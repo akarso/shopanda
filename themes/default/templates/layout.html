@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ template "title" . }} · {{ .Layout.SiteName }}</title>
+    {{ if .Layout.FaviconURL }}<link rel="icon" href="{{ .Layout.FaviconURL }}"{{ if .Layout.FaviconType }} type="{{ .Layout.FaviconType }}"{{ end }}>{{ end }}
     <link rel="stylesheet" href="{{ .Layout.StyleCSSURL }}">
     <link rel="stylesheet" href="{{ .Layout.CustomCSSURL }}">
     {{ range .Layout.Assets.HeadCSS }}<link rel="stylesheet" href="{{ .URL }}">{{ end }}

@@ -16,7 +16,7 @@
 | PR-1220 | C | done | [Theme catalog + activate API](PR-1220.md) |
 | PR-1221 | C | done | [Admin Themes page](PR-1221.md) |
 | PR-1222 | C | done | [Site Identity](PR-1222.md) |
-| PR-1223 | C | planned | [Default theme consume](PR-1223.md) |
+| PR-1223 | C | done | [Default theme consume](PR-1223.md) |
 | PR-1230 | D | planned | [Seed legal pages + footer menu](PR-1230.md) |
 | PR-1231 | D | planned | [Footer identity + CMS links](PR-1231.md) |
 | PR-1240 | E | planned | [Spec + operator docs](PR-1240.md) |

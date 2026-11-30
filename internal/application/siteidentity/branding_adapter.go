@@ -3,6 +3,7 @@ package siteidentity
 import "context"
 
 // BrandingAdapter exposes ResolvePublic in the shape storeidentity.BrandingSource expects.
+// Logo/favicon URLs are absolutized for headless / cross-origin public JSON.
 type BrandingAdapter struct {
 	Svc *Service
 }
@@ -16,5 +17,5 @@ func (a BrandingAdapter) ResolvePublic(ctx context.Context, storeID string) (tit
 	if err != nil {
 		return "", "", "", "", err
 	}
-	return b.Title, b.Tagline, b.LogoURL, b.FaviconURL, nil
+	return b.Title, b.Tagline, a.Svc.AbsolutizePublic(b.LogoURL), a.Svc.AbsolutizePublic(b.FaviconURL), nil
 }

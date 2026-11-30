@@ -2,10 +2,14 @@
 <header class="site-shell site-header">
     <div class="site-header__bar">
         <a class="site-brand" href="/">
+            {{ if .Layout.LogoURL }}
+            <img class="site-brand__logo" src="{{ .Layout.LogoURL }}" alt="">
+            {{ else }}
             <span class="site-brand__mark">S</span>
+            {{ end }}
             <span>
                 <strong>{{ .Layout.SiteName }}</strong>
-                <small>Merchant-ready storefront</small>
+                {{ if .Layout.Tagline }}<small>{{ .Layout.Tagline }}</small>{{ end }}
             </span>
         </a>
 

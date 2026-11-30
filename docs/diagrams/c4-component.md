@@ -66,7 +66,7 @@ C4Component
         Boundary(application, "Application Layer (Use Cases)") {
             Component(authService, "AuthService", "Go", "Register, Login, Logout, JWT validation, password reset")
             Component(storeIdentityService, "StoreIdentityService", "Go", "PR-1202: identity/address/tax CRUD, address placeholders, invoice→general and returns→origin→general read fallbacks, public view (+ optional Site Identity branding)")
-            Component(siteIdentityService, "SiteIdentityService", "Go", "PR-1222: store branding CRUD, media URL resolve, store.logo backfill")
+            Component(siteIdentityService, "SiteIdentityService", "Go", "PR-1222/1223: store branding CRUD, media URL resolve, store.logo backfill; SSR layout ResolvePublic")
             Component(cartService, "CartService", "Go", "Cart management with pricing integration")
             Component(checkoutWorkflow, "CheckoutWorkflow", "Go", "6-step ordered flow: validate → price → reserve → order → ship → pay")
             Component(pricingPipeline, "PricingPipeline", "Go", "Step-based price calculation: BasePriceStep → plugin steps → FinalizeStep")
@@ -193,6 +193,7 @@ C4Component
     Rel(storefrontHandler, compositionPipeline, "Runs PDP pipeline")
     Rel(storefrontHandler, postgresRepos, "Product lookup by slug")
     Rel(storefrontHandler, themeEngine, "Renders product page template")
+    Rel(storefrontHandler, siteIdentityService, "ResolvePublic → layout title/tagline/logo/favicon (PR-1223)")
 
     Rel(cartService, pricingPipeline, "Prices cart items")
     Rel(checkoutWorkflow, pricingPipeline, "Recalculates pricing")
