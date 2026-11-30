@@ -2,7 +2,7 @@
 <footer class="site-shell site-footer">
     <div>
         <strong>{{ .Layout.SiteName }}</strong>
-        <p>SSR-first commerce storefront with a bundled base theme.</p>
+        {{ if .Layout.Tagline }}<p>{{ .Layout.Tagline }}</p>{{ end }}
     </div>
     <div>
         <a href="/">Home</a>

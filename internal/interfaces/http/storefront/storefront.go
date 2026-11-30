@@ -27,6 +27,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/hooks"
 	orderApp "github.com/akarso/shopanda/internal/application/order"
 	returnsApp "github.com/akarso/shopanda/internal/application/returns"
+	"github.com/akarso/shopanda/internal/application/siteidentity"
 	storeidentity "github.com/akarso/shopanda/internal/application/storeidentity"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/cms"
@@ -77,6 +78,7 @@ type StorefrontHandler struct {
 	checkoutFlashSecret  []byte
 	legalConfig          legal.ConfigGetter
 	storeIdentity        *storeidentity.Service
+	siteIdentity         *siteidentity.Service
 	menus                cms.MenuRepository
 	menuResolver         *cmsApp.MenuResolver
 	pages                cms.PageRepository
@@ -128,6 +130,10 @@ type StorefrontCategorySummary struct {
 
 type StorefrontLayoutData struct {
 	SiteName           string
+	Tagline            string // Site Identity (PR-1223); omit in theme when empty
+	LogoURL            string // Site Identity logo; theme falls back to "S" mark
+	FaviconURL         string // Site Identity favicon; omit link when empty
+	FaviconType        string // optional MIME for <link type=…> (e.g. image/svg+xml)
 	SearchAction       string
 	SearchQuery        string
 	CartURL            string
@@ -416,6 +422,13 @@ func (h *StorefrontHandler) WithLegalConfig(cfg legal.ConfigGetter) *StorefrontH
 // Theme footer markup that renders them is Track D (PR-1231).
 func (h *StorefrontHandler) WithStoreIdentity(svc *storeidentity.Service) *StorefrontHandler {
 	h.storeIdentity = svc
+	return h
+}
+
+// WithSiteIdentity fills layout branding (title, tagline, logo, favicon) from
+// Appearance Site Identity (PR-1223). Failures are best-effort.
+func (h *StorefrontHandler) WithSiteIdentity(svc *siteidentity.Service) *StorefrontHandler {
+	h.siteIdentity = svc
 	return h
 }
 
@@ -1058,11 +1071,45 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 		customCSS = themefs.StaticURL(roots, "css/custom.css")
 		htmxJS = themefs.StaticURL(roots, "js/htmx.min.js")
 	}
+	tagline, logoURL, faviconURL, faviconType := "", "", "", ""
+	if h.siteIdentity != nil && storeID != "" {
+		if brand, brandErr := h.siteIdentity.ResolvePublic(r.Context(), storeID); brandErr != nil {
+			h.log.Warn("storefront.site_identity.load_failed", map[string]interface{}{
+				"store_id": storeID,
+				"path":     r.URL.Path,
+				"error":    brandErr.Error(),
+			})
+			// Do not cache the store-name / "S" fallback — same as category
+			// and content-block best-effort failures. Tag only on success so
+			// Apply still purges pages that rendered real branding.
+			cacheapp.SkipStore(r.Context())
+		} else {
+			cacheapp.AddPageTags(r.Context(), cacheapp.BrandingTag(storeID))
+			if brand.Title != "" {
+				siteName = brand.Title
+			}
+			tagline = brand.Tagline
+			logoURL = brand.LogoURL
+			faviconURL = brand.FaviconURL
+			faviconType = faviconMIMEFromURL(faviconURL)
+		}
+		if httpshared.IsRequestSecure(r, h.trustedProxies) {
+			logoURL = dropInsecureHTTPURL(logoURL)
+			faviconURL = dropInsecureHTTPURL(faviconURL)
+			if faviconURL == "" {
+				faviconType = ""
+			}
+		}
+	}
 	// LegalName / StoreAddress / TaxIDLine / … stay on the layout struct for
 	// PR-1231. Do not call LayoutFields here until the footer template exists —
 	// every SSR hit would otherwise pay for identity + address + tax queries.
 	return StorefrontLayoutData{
 		SiteName:            siteName,
+		Tagline:             tagline,
+		LogoURL:             logoURL,
+		FaviconURL:          faviconURL,
+		FaviconType:         faviconType,
 		SearchAction:        searchAction,
 		SearchQuery:         strings.TrimSpace(r.URL.Query().Get("q")),
 		CartURL:             cartURL,
@@ -1738,4 +1785,49 @@ func storefrontCategoryDescription(meta map[string]interface{}) string {
 		return strings.TrimSpace(raw)
 	}
 	return ""
+}
+
+// dropInsecureHTTPURL blanks http:// asset URLs on an https page so the
+// theme falls back to the "S" mark instead of a broken mixed-content image.
+func dropInsecureHTTPURL(raw string) string {
+	u := strings.TrimSpace(raw)
+	if strings.HasPrefix(strings.ToLower(u), "http://") {
+		return ""
+	}
+	return u
+}
+
+// faviconMIMEFromURL derives a <link type> from a common image extension.
+func faviconMIMEFromURL(raw string) string {
+	u := strings.TrimSpace(raw)
+	if u == "" {
+		return ""
+	}
+	path := u
+	if i := strings.IndexByte(path, '?'); i >= 0 {
+		path = path[:i]
+	}
+	if i := strings.IndexByte(path, '#'); i >= 0 {
+		path = path[:i]
+	}
+	dot := strings.LastIndexByte(path, '.')
+	if dot < 0 || dot == len(path)-1 {
+		return ""
+	}
+	switch strings.ToLower(path[dot+1:]) {
+	case "svg":
+		return "image/svg+xml"
+	case "png":
+		return "image/png"
+	case "ico":
+		return "image/x-icon"
+	case "jpg", "jpeg":
+		return "image/jpeg"
+	case "webp":
+		return "image/webp"
+	case "gif":
+		return "image/gif"
+	default:
+		return ""
+	}
 }

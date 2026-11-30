@@ -1205,6 +1205,30 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		repos.storeRepo,
 		mediaService,
 	).WithConfig(repos.configRepo).WithPublicBaseURL(cfg.Server.PublicBaseURL)
+	siteIdentitySvc.WithAfterApply(func(ctx context.Context, storeID string) {
+		tag := cacheApp.BrandingTag(storeID)
+		if tag == "" || appCache == nil {
+			return
+		}
+		n, err := appCache.DeleteByTag(ctx, tag)
+		if err != nil {
+			log.Error("site_identity.fpc_purge_failed", err, map[string]interface{}{
+				"store_id": storeID,
+				"tag":      tag,
+			})
+			return
+		}
+		if n > 0 {
+			if fpcObs != nil {
+				fpcObs.Purge(metrics.FPCPurgeTagInvalidation, n)
+			}
+			log.Info("site_identity.fpc_purged", map[string]interface{}{
+				"store_id": storeID,
+				"tag":      tag,
+				"deleted":  n,
+			})
+		}
+	})
 	storeIdentitySvc.WithBranding(siteidentity.BrandingAdapter{Svc: siteIdentitySvc})
 	notifSvc.SetSiteLogo(siteIdentitySvc)
 	siteIdentityAdmin := admin.NewSiteIdentityAdminHandlerWithAuditor(siteIdentitySvc, sharedAuditor)

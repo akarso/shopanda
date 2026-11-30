@@ -9,8 +9,14 @@ import (
 
 	"github.com/akarso/shopanda/internal/domain/legal"
 	"github.com/akarso/shopanda/internal/domain/store"
+	"github.com/akarso/shopanda/internal/infrastructure/localcache"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
+
+// brandCacheTTL matches storefront category-nav L1 freshness (45s).
+const brandCacheTTL = 45 * time.Second
+
+const brandCacheMaxEntries = 64
 
 // PublicAssetURL resolves a media asset id to a permanent public URL.
 type PublicAssetURL interface {
@@ -23,7 +29,9 @@ type Service struct {
 	stores        store.StoreRepository
 	assets        PublicAssetURL
 	config        legal.ConfigGetter // optional store.logo backfill
-	publicBaseURL string             // optional; absolutizes root-relative media URLs
+	publicBaseURL string             // optional; absolutizes root-relative media URLs for mail / public JSON
+	brandCache    *localcache.Store[PublicBranding]
+	afterApply    func(ctx context.Context, storeID string) // optional FPC purge, etc.
 }
 
 // NewService constructs a site-identity application service.
@@ -41,7 +49,12 @@ func NewService(
 	if assets == nil {
 		panic("siteidentity.NewService: nil asset URL resolver")
 	}
-	return &Service{repo: repo, stores: stores, assets: assets}
+	return &Service{
+		repo:       repo,
+		stores:     stores,
+		assets:     assets,
+		brandCache: localcache.New[PublicBranding](brandCacheMaxEntries, brandCacheTTL),
+	}
 }
 
 // WithConfig enables legacy store.logo URL backfill until a media id is set
@@ -53,12 +66,40 @@ func (s *Service) WithConfig(cfg legal.ConfigGetter) *Service {
 	return s
 }
 
-// WithPublicBaseURL absolutizes root-relative media URLs (mail + public JSON).
+// WithPublicBaseURL absolutizes root-relative media URLs for mail and public
+// JSON (via AbsolutizePublic). Storefront SSR uses ResolvePublic as-is so
+// root-relative /media/... keeps working when public_base_url is unset.
 func (s *Service) WithPublicBaseURL(base string) *Service {
 	if s != nil {
 		s.publicBaseURL = strings.TrimSpace(base)
 	}
 	return s
+}
+
+// WithAfterApply runs after a successful Apply (e.g. purge storefront FPC).
+// Failures inside fn are the caller's responsibility; Apply still returns the view.
+func (s *Service) WithAfterApply(fn func(ctx context.Context, storeID string)) *Service {
+	if s != nil {
+		s.afterApply = fn
+	}
+	return s
+}
+
+// AbsolutizePublic joins a root-relative media URL with publicBaseURL.
+// Absolute http(s) URLs pass through. Empty base + relative → "" (mail-safe).
+func (s *Service) AbsolutizePublic(raw string) string {
+	if s == nil {
+		return ""
+	}
+	return Absolutize(s.publicBaseURL, raw)
+}
+
+// InvalidateBrandCache drops the memoized PublicBranding for storeID.
+func (s *Service) InvalidateBrandCache(storeID string) {
+	if s == nil || s.brandCache == nil {
+		return
+	}
+	s.brandCache.Delete(strings.TrimSpace(storeID))
 }
 
 // View is the admin site-identity payload (ids + resolved URLs).
@@ -197,31 +238,58 @@ func (s *Service) Apply(ctx context.Context, storeID string, patch Patch) (View,
 	if err != nil {
 		return View{}, err
 	}
-	return s.toView(ctx, storeID, &saved), nil
+	s.InvalidateBrandCache(storeID)
+	view := s.toView(ctx, storeID, &saved)
+	if s.afterApply != nil {
+		s.afterApply(ctx, storeID)
+	}
+	return view, nil
 }
 
-// ResolvePublic returns branding URLs for storefront / email consumers.
-// URLs are absolutized when publicBaseURL is configured. Asset lookup failures
-// leave logo/favicon empty but still return title and tagline.
+// ResolvePublic returns branding URLs for storefront SSR (and other same-origin
+// consumers). Root-relative media URLs are preserved so an empty
+// server.public_base_url still yields /media/... in the theme. Mail and public
+// JSON callers must AbsolutizePublic (or LogoURL) when they need absolute URLs.
+// Asset lookup failures leave logo/favicon empty but still return title/tagline.
+// Results are memoized per store (~45s); Apply invalidates the entry.
 func (s *Service) ResolvePublic(ctx context.Context, storeID string) (PublicBranding, error) {
 	storeID = strings.TrimSpace(storeID)
 	if storeID == "" {
 		return PublicBranding{}, apperror.Validation("store id must not be empty")
 	}
+	if s.brandCache == nil {
+		return s.resolvePublicUncached(ctx, storeID)
+	}
+	return s.brandCache.GetOrLoad(storeID, func() (PublicBranding, error) {
+		return s.resolvePublicUncached(ctx, storeID)
+	})
+}
+
+func (s *Service) resolvePublicUncached(ctx context.Context, storeID string) (PublicBranding, error) {
 	row, err := s.repo.Get(ctx, storeID)
 	if err != nil {
 		return PublicBranding{}, err
 	}
-	view := s.toView(ctx, storeID, row)
+	title, tagline := "", ""
+	logoID, favID := "", ""
+	logoCleared, favCleared := false, false
+	if row != nil {
+		title = row.Title
+		tagline = row.Tagline
+		logoID = row.LogoMediaID
+		favID = row.FaviconMediaID
+		logoCleared = row.LogoCleared
+		favCleared = row.FaviconCleared
+	}
 	return PublicBranding{
-		Title:      view.Title,
-		Tagline:    view.Tagline,
-		LogoURL:    Absolutize(s.publicBaseURL, view.LogoURL),
-		FaviconURL: Absolutize(s.publicBaseURL, view.FaviconURL),
+		Title:      title,
+		Tagline:    tagline,
+		LogoURL:    s.resolveLogoURL(ctx, storeID, logoID, logoCleared),
+		FaviconURL: s.resolveFaviconURL(ctx, favID, favCleared),
 	}, nil
 }
 
-// LogoURL prefers media logo (absolutized), else safe legacy store.logo.
+// LogoURL prefers media logo (absolutized for mail), else safe legacy store.logo.
 // Explicit clear returns "". Asset infra failures return "" (not legacy).
 // Repo failures return "" (do not invent a logo for a failed read).
 func (s *Service) LogoURL(ctx context.Context, storeID string) string {
@@ -229,7 +297,7 @@ func (s *Service) LogoURL(ctx context.Context, storeID string) string {
 	if err != nil {
 		return ""
 	}
-	return b.LogoURL
+	return s.AbsolutizePublic(b.LogoURL)
 }
 
 func (s *Service) toView(ctx context.Context, storeID string, row *store.SiteIdentity) View {
@@ -246,21 +314,23 @@ func (s *Service) toView(ctx context.Context, storeID string, row *store.SiteIde
 		out.Persisted = true
 	}
 
+	// Admin view always surfaces the legacy note. ResolvePublic skips this
+	// read when a media id is already set (see resolveLogoURL).
 	legacy := legacyLogoURL(ctx, s.config, storeID)
 	out.LogoLegacyURL = legacy
-
-	out.LogoURL = s.resolveLogoURL(ctx, out.LogoMediaID, out.LogoCleared, legacy)
+	out.LogoURL = s.resolveLogoURL(ctx, storeID, out.LogoMediaID, out.LogoCleared)
 	out.FaviconURL = s.resolveFaviconURL(ctx, out.FaviconMediaID, out.FaviconCleared)
 	return out
 }
 
-func (s *Service) resolveLogoURL(ctx context.Context, mediaID string, cleared bool, legacy string) string {
+// resolveLogoURL loads legacy store.logo only when needed (no media id, or
+// missing-asset fallback). Skips the config reads when a media id resolves.
+func (s *Service) resolveLogoURL(ctx context.Context, storeID, mediaID string, cleared bool) string {
 	if mediaID != "" {
 		u, err := s.assets.PublicURL(ctx, mediaID)
 		if err != nil {
 			if isMissingAsset(err) && !cleared {
-				// Deleted asset, never cleared: fall back to legacy.
-				return legacy
+				return legacyLogoURL(ctx, s.config, storeID)
 			}
 			// Private asset or infra error: empty (do not publish legacy).
 			return ""
@@ -270,7 +340,7 @@ func (s *Service) resolveLogoURL(ctx context.Context, mediaID string, cleared bo
 	if cleared {
 		return ""
 	}
-	return legacy
+	return legacyLogoURL(ctx, s.config, storeID)
 }
 
 func (s *Service) resolveFaviconURL(ctx context.Context, mediaID string, cleared bool) string {

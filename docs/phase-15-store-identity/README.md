@@ -14,8 +14,8 @@ Phase 6 shipped a working admin. Phase 14 finished theme packaging (`theme:init`
 | Phone / legal company name | Missing | GPSR manufacturer name is product-safety, not seller identity |
 | Invoice PDF seller block | Missing | PDF has invoice # and customer id only |
 | Transactional email templates | Files + DB overrides + admin API + SPA editor (PR-1210–1214) | Track B complete |
-| Theme switch + Site Identity | Catalog/activate + Themes SPA + Site Identity admin/public branding (PR-1220–1222) | Default theme consume still open (PR-1223) |
-| Logo / tagline | Logo is a URL string unused by the default theme; tagline is hardcoded | Appearance requires a theme fork |
+| Theme switch + Site Identity | Catalog/activate + Themes SPA + Site Identity + default theme consume (PR-1220–1223) | Track C complete |
+| Logo / tagline | Default theme reads Site Identity (title, tagline, logo, favicon) | Legal footer CMS links still Track D |
 
 This phase closes that merchant-presence gap. It does **not** add Magento layout XML, a WordPress customizer iframe, or a country-specific plugin pack.
 

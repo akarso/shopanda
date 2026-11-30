@@ -214,6 +214,10 @@ func ListingTag() string { return "fpc:listing" }
 // NavigationTag marks pages whose chrome rendered the category tree.
 func NavigationTag() string { return "fpc:navigation" }
 
+// BrandingTag marks pages whose chrome rendered Site Identity (title,
+// tagline, logo, favicon). Purge on Site Identity save (PR-1223).
+func BrandingTag(storeID string) string { return tagged("branding", storeID) }
+
 // IsFPCTag reports whether tag is one the storefront FPC writes (or the
 // shared listing/navigation shells). Used so admin Clear-by-tag does not
 // treat unrelated L2 consumers as FPC purges.
@@ -225,7 +229,7 @@ func IsFPCTag(tag string) bool {
 	if tag == ListingTag() || tag == NavigationTag() {
 		return true
 	}
-	for _, prefix := range []string{"product:", "category:", "page:", "cms:", "fpc:"} {
+	for _, prefix := range []string{"product:", "category:", "page:", "cms:", "fpc:", "branding:"} {
 		if strings.HasPrefix(tag, prefix) {
 			return true
 		}
