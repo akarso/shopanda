@@ -94,6 +94,8 @@ type StorefrontHandler struct {
 	fpc                  *fpcConfig
 	fpcObs               *cacheapp.FPCObserver // set before or after WithFullPageCache
 	fpcMissingCatTags    sync.Once
+	fpcThemeMu           sync.RWMutex
+	fpcThemeToken        string // process-local theme code; namespaces FPC keys (PR-1220)
 }
 
 // categoryCacheKey is the sole entry catNav ever holds — one category
@@ -306,7 +308,7 @@ func (h *StorefrontHandler) theme() *theme.Engine {
 	return e
 }
 
-// ReplaceEngine swaps the loaded theme (dev-mode watch).
+// ReplaceEngine swaps the loaded theme (dev-mode watch / theme activate).
 func (h *StorefrontHandler) ReplaceEngine(e *theme.Engine) {
 	if h == nil || e == nil {
 		return
@@ -314,6 +316,26 @@ func (h *StorefrontHandler) ReplaceEngine(e *theme.Engine) {
 	h.engineMu.Lock()
 	h.engine = e
 	h.engineMu.Unlock()
+}
+
+// SetFPCThemeToken namespaces full-page cache keys by the active theme code
+// so a replica still on an old engine cannot refill keys for a new theme.
+func (h *StorefrontHandler) SetFPCThemeToken(token string) {
+	if h == nil {
+		return
+	}
+	h.fpcThemeMu.Lock()
+	h.fpcThemeToken = strings.TrimSpace(token)
+	h.fpcThemeMu.Unlock()
+}
+
+func (h *StorefrontHandler) fpcThemeTokenValue() string {
+	if h == nil {
+		return ""
+	}
+	h.fpcThemeMu.RLock()
+	defer h.fpcThemeMu.RUnlock()
+	return h.fpcThemeToken
 }
 
 func (h *StorefrontHandler) hasTemplate(name string) bool {

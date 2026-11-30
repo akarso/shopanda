@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	extensionApp "github.com/akarso/shopanda/internal/application/extension"
@@ -382,6 +383,9 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("DELETE /api/v1/admin/tax-identifiers", requireSettingsWrite(rt.storeIdentityAdmin.DeleteTaxIdentifier()))
 	router.Handle("GET /api/v1/admin/tax-identifier-types", requireSettingsRead(rt.storeIdentityAdmin.ListTaxIdentifierTypes()))
 
+	router.Handle("GET /api/v1/admin/themes", requireSettingsRead(rt.themesAdmin.List()))
+	router.Handle("PUT /api/v1/admin/themes/active", requireSettingsWrite(rt.themesAdmin.Activate()))
+
 	// Plugin admin routes (permission-guarded; registered during plugin Init).
 	// Use TryHandle so a conflicting or malformed pattern fails startup instead of panicking.
 	for _, route := range rt.pluginApp.AdminRoutes() {
@@ -468,7 +472,11 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			// Fragment paths / htmx markup live in the storefront adapter, not domain.
 			domtheme.WithFragment(storefront.FragmentTemplateFunc(config.DevModeEnabled())),
 		}
-		themeEngine, thErr := themeapp.Load(cfg.Frontend.ThemePath, themeOpts...)
+		themeLoadPath := strings.TrimSpace(rt.resolvedThemePath)
+		if themeLoadPath == "" {
+			themeLoadPath = cfg.Frontend.ThemePath
+		}
+		themeEngine, thErr := themeapp.Load(themeLoadPath, themeOpts...)
 		if thErr != nil {
 			return nil, fmt.Errorf("theme load: %w", thErr)
 		}
@@ -533,18 +541,93 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			})
 		}
 		router.Handle("GET /static/{path...}", themefs.StaticHandler(sfHandler.ThemeStaticRoots, config.DevModeEnabled()))
-		if config.DevModeEnabled() {
-			watchCtx := serveCtx
-			if watchCtx == nil {
-				watchCtx = context.Background()
+
+		bootThemeCode := ""
+		if rt.themeCatalog != nil {
+			if active, err := rt.themeCatalog.Resolve(context.Background(), rt.defaultStoreID); err == nil {
+				bootThemeCode = active.Code
 			}
-			go themeapp.WatchLoop(watchCtx, cfg.Frontend.ThemePath, time.Second, themeOpts, func(e *domtheme.Engine) {
-				sfHandler.ReplaceEngine(e)
-				sfHandler.ClearCategoryNavCache()
-				if rt.appCache != nil {
-					_ = rt.appCache.DeleteByPrefix(context.Background(), "fpc:")
+		}
+		sfHandler.SetFPCThemeToken(bootThemeCode)
+
+		clearThemeCaches := func() error {
+			sfHandler.ClearCategoryNavCache()
+			if rt.appCache == nil {
+				return nil
+			}
+			return rt.appCache.DeleteByPrefix(context.Background(), "fpc:")
+		}
+
+		var watchMu sync.Mutex
+		var watchCancel context.CancelFunc
+		var watchGen uint64
+		// startThemeWatchLocked requires watchMu held.
+		startThemeWatchLocked := func(dir string) {
+			if !config.DevModeEnabled() {
+				return
+			}
+			if watchCancel != nil {
+				watchCancel()
+				watchCancel = nil
+			}
+			watchGen++
+			gen := watchGen
+			parent := serveCtx
+			if parent == nil {
+				parent = context.Background()
+			}
+			var watchCtx context.Context
+			watchCtx, watchCancel = context.WithCancel(parent)
+			go themeapp.WatchLoop(watchCtx, dir, time.Second, themeOpts, func(e *domtheme.Engine) {
+				watchMu.Lock()
+				defer watchMu.Unlock()
+				if gen != watchGen {
+					return
 				}
+				sfHandler.ReplaceEngine(e)
+				_ = clearThemeCaches()
 			}, log)
+		}
+		watchMu.Lock()
+		startThemeWatchLocked(themeLoadPath)
+		watchMu.Unlock()
+
+		if rt.themesAdmin != nil {
+			defaultStoreID := rt.defaultStoreID
+			rt.themesAdmin.OnActivated = func(storeID, path, code string) error {
+				// Persist-only when this process has a default store and the
+				// activation targets a different store.
+				if defaultStoreID != "" && storeID != defaultStoreID {
+					return nil
+				}
+				engine, err := themeapp.Load(path, themeOpts...)
+				if err != nil {
+					return fmt.Errorf("theme reload after activate: %w", err)
+				}
+				watchMu.Lock()
+				watchGen++ // invalidate in-flight watch callbacks before swap
+				if watchCancel != nil {
+					watchCancel()
+					watchCancel = nil
+				}
+				sfHandler.ReplaceEngine(engine)
+				sfHandler.SetFPCThemeToken(code)
+				if rt.slotRegistry != nil {
+					if anchors, anchorErr := themeapp.DeclaredAnchorsFromDir(path); anchorErr == nil {
+						rt.slotRegistry.SetThemeMarkers(anchors)
+					}
+				}
+				startThemeWatchLocked(path)
+				watchMu.Unlock()
+				if err := clearThemeCaches(); err != nil {
+					log.Warn("theme.activate.cache_purge_failed", map[string]interface{}{
+						"path":  path,
+						"code":  code,
+						"error": err.Error(),
+					})
+				}
+				return nil
+			}
 		}
 		router.HandleFunc("GET /cart", sfHandler.Cart())
 		router.HandleFunc("GET /account/login", sfHandler.Login())

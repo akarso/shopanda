@@ -1656,6 +1656,31 @@ frontend:
 	}
 }
 
+func TestFrontendThemesDir_FlattenAndEnv(t *testing.T) {
+	withTestBaseURL(t)
+	yaml := `
+frontend:
+  themes_dir: "custom-themes"
+`
+	path := writeYAML(t, yaml)
+	_, err := loadIsolated(t, path)
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if got := Get("frontend.themes_dir"); got != "custom-themes" {
+		t.Errorf("Get(frontend.themes_dir) = %q, want custom-themes", got)
+	}
+
+	t.Setenv("SHOPANDA_FRONTEND_THEMES_DIR", "env-themes")
+	_, err = loadIsolated(t, path)
+	if err != nil {
+		t.Fatalf("Load() with env: %v", err)
+	}
+	if got := Get("frontend.themes_dir"); got != "env-themes" {
+		t.Errorf("Get(frontend.themes_dir) after env = %q, want env-themes", got)
+	}
+}
+
 func TestLoad_DotEnvUsedTrue(t *testing.T) {
 	withTestBaseURL(t)
 	dir := t.TempDir()

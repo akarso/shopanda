@@ -14,7 +14,7 @@ Phase 6 shipped a working admin. Phase 14 finished theme packaging (`theme:init`
 | Phone / legal company name | Missing | GPSR manufacturer name is product-safety, not seller identity |
 | Invoice PDF seller block | Missing | PDF has invoice # and customer id only |
 | Transactional email templates | Files + DB overrides + admin API + SPA editor (PR-1210–1214) | Track B complete |
-| Theme switch | `frontend.theme_path` / env / CLI | No `/admin/themes` |
+| Theme switch | Catalog + activate API (PR-1220); SPA in PR-1221 | Admin Themes page still missing |
 | Logo / tagline | Logo is a URL string unused by the default theme; tagline is hardcoded | Appearance requires a theme fork |
 
 This phase closes that merchant-presence gap. It does **not** add Magento layout XML, a WordPress customizer iframe, or a country-specific plugin pack.

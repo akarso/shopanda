@@ -213,6 +213,10 @@ type serveRuntime struct {
 	storeIdentitySvc               *storeidentity.Service
 	storeIdentityAdmin             *admin.StoreIdentityAdminHandler
 	storeIdentityHandler           *storefront.StoreIdentityHandler
+	themeCatalog                   *themeapp.Catalog
+	themesAdmin                    *admin.ThemesAdminHandler
+	resolvedThemePath              string
+	defaultStoreID                 string
 	emailTemplateAdmin             *admin.EmailTemplateAdminHandler
 	mailTemplates                  *mail.Templates
 	emailLayout                    mail.Layout
@@ -260,10 +264,53 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	exportRegistry := exportctxApp.NewRegistry(log)
 	promotionEvaluators := promotion.NewEvaluatorRegistry()
 	slotRegistry := slotsApp.NewRegistry(log)
-	if cfg.Frontend.Enabled && cfg.Frontend.ThemePath != "" {
-		if anchors, anchorErr := themeapp.DeclaredAnchorsFromDir(cfg.Frontend.ThemePath); anchorErr != nil {
+	themeCatalog := &themeapp.Catalog{
+		ThemesDir: cfg.Frontend.ThemesDir,
+		ThemePath: cfg.Frontend.ThemePath,
+		Config:    repos.configRepo,
+		Log:       log,
+		ProbeLoad: func(path string) error {
+			if _, err := themeapp.Load(path); err != nil {
+				return err
+			}
+			if !cfg.Frontend.StrictSlotMarkers {
+				return nil
+			}
+			anchors, err := themeapp.DeclaredAnchorsFromDir(path)
+			if err != nil {
+				return err
+			}
+			_, err = themeapp.ValidateDeclaredAnchors(anchors, true)
+			return err
+		},
+	}
+	themeLoadPath := cfg.Frontend.ThemePath
+	var bootDefaultStoreID string
+	if cfg.Frontend.Enabled {
+		st, storeErr := repos.storeRepo.FindDefault(initCtx)
+		if storeErr != nil {
+			return nil, fmt.Errorf("theme resolve: default store: %w", storeErr)
+		}
+		if st != nil {
+			bootDefaultStoreID = st.ID
+			active, resolveErr := themeCatalog.Resolve(initCtx, st.ID)
+			if resolveErr != nil {
+				return nil, fmt.Errorf("theme resolve: %w", resolveErr)
+			}
+			themeLoadPath = active.Path
+			if active.Warning != "" {
+				log.Warn("theme.resolve.fallback", map[string]interface{}{
+					"code":    active.Code,
+					"path":    active.Path,
+					"warning": active.Warning,
+				})
+			}
+		}
+	}
+	if cfg.Frontend.Enabled && themeLoadPath != "" {
+		if anchors, anchorErr := themeapp.DeclaredAnchorsFromDir(themeLoadPath); anchorErr != nil {
 			log.Warn("slots.theme_markers.load_failed", map[string]interface{}{
-				"theme_path": cfg.Frontend.ThemePath,
+				"theme_path": themeLoadPath,
 				"error":      anchorErr.Error(),
 			})
 		} else {
@@ -271,7 +318,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 			for _, anchor := range unknown {
 				log.Warn("slots.theme.unknown_anchor", map[string]interface{}{
 					"anchor":     anchor,
-					"theme_path": cfg.Frontend.ThemePath,
+					"theme_path": themeLoadPath,
 				})
 			}
 			if valErr != nil {
@@ -1185,6 +1232,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	storeAdmin := admin.NewStoreAdminHandlerWithAuditor(repos.storeRepo, bus, sharedAuditor)
 	storeIdentityAdmin := admin.NewStoreIdentityAdminHandlerWithAuditor(storeIdentitySvc, sharedAuditor)
 	storeIdentityHandler := storefront.NewStoreIdentityHandler(storeIdentitySvc)
+	themesAdmin := admin.NewThemesAdminHandlerWithAuditor(themeCatalog, sharedAuditor)
 	emailTemplateAdmin := admin.NewEmailTemplateAdminHandler(admin.EmailTemplateAdminConfig{
 		Templates: mailTemplates,
 		Layout:    emailLayout,
@@ -1363,6 +1411,10 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		storeIdentitySvc:               storeIdentitySvc,
 		storeIdentityAdmin:             storeIdentityAdmin,
 		storeIdentityHandler:           storeIdentityHandler,
+		themeCatalog:                   themeCatalog,
+		themesAdmin:                    themesAdmin,
+		resolvedThemePath:              themeLoadPath,
+		defaultStoreID:                 bootDefaultStoreID,
 		emailTemplateAdmin:             emailTemplateAdmin,
 		mailTemplates:                  mailTemplates,
 		emailLayout:                    emailLayout,
