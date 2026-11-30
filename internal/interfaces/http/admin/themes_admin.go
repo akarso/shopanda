@@ -171,6 +171,21 @@ func (h *ThemesAdminHandler) Activate() http.HandlerFunc {
 	}
 }
 
+// Screenshot handles GET /api/v1/admin/themes/{code}/screenshot.
+func (h *ThemesAdminHandler) Screenshot() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		code := strings.TrimSpace(r.PathValue("code"))
+		path, err := h.catalog.ScreenshotPath(r.Context(), code)
+		if err != nil {
+			httpshared.JSONError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "private, max-age=60")
+		http.ServeFile(w, r, path)
+	}
+}
+
 func themeEntryJSON(e domtheme.CatalogEntry) themeCatalogJSON {
 	return themeCatalogJSON{
 		Code:          e.Code,

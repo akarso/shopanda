@@ -86,7 +86,7 @@ See [`specs/APPEARANCE.md`](specs/APPEARANCE.md).
 | PR | Title | Short description |
 | --- | --- | --- |
 | PR-1220 | Theme catalog + activate API | Scan `themes/*/theme.yaml`; store-scoped active theme; `frontend.theme_path` is fallback. — **done** |
-| PR-1221 | Admin Themes page | Appearance → Themes: cards (name, parent, screenshot), Activate. |
+| PR-1221 | Admin Themes page | Appearance → Themes: cards (name, parent, screenshot), Activate. — **done** |
 | PR-1222 | Site Identity | Appearance → Site Identity: title, tagline, logo + favicon via media library (replaces `store.logo` URL field). |
 | PR-1223 | Default theme consume | `_header.html` / `_footer.html` / `_starter` use logo, title, tagline; drop hardcoded “Merchant-ready storefront”. |
 
