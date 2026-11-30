@@ -14,6 +14,9 @@ const ActiveThemeConfigKey = "appearance.active_theme"
 // MaxThemeCodeLen caps theme directory names used as codes.
 const MaxThemeCodeLen = 64
 
+// MaxScreenshotBytes caps admin-served theme screenshot.png files (PR-1221).
+const MaxScreenshotBytes = 2 << 20 // 2 MiB
+
 // ErrUnsafeThemeCode is returned when a theme code is not a safe directory name.
 var ErrUnsafeThemeCode = errors.New("unsafe theme code")
 

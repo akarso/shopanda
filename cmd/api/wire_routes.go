@@ -384,6 +384,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/tax-identifier-types", requireSettingsRead(rt.storeIdentityAdmin.ListTaxIdentifierTypes()))
 
 	router.Handle("GET /api/v1/admin/themes", requireSettingsRead(rt.themesAdmin.List()))
+	router.Handle("GET /api/v1/admin/themes/{code}/screenshot", requireSettingsRead(rt.themesAdmin.Screenshot()))
 	router.Handle("PUT /api/v1/admin/themes/active", requireSettingsWrite(rt.themesAdmin.Activate()))
 
 	// Plugin admin routes (permission-guarded; registered during plugin Init).

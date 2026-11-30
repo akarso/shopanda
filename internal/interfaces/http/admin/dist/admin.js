@@ -188,6 +188,8 @@
         "/admin/content/email-templates": { title: "Email Templates", render: renderEmailTemplatesGrid, auth: true },
         "/admin/content/home-blocks": { title: "Home Blocks", render: renderHomeBlockPlacements, auth: true },
         "/admin/media": { title: "Media", render: renderMediaLibrary, auth: true },
+        // Appearance
+        "/admin/appearance/themes": { title: "Themes", render: renderThemesPage, auth: true },
         // Operations
         "/admin/operations/inventory": { title: "Inventory", render: renderInventoryGrid, auth: true },
         "/admin/operations/shipping": { title: "Shipping", render: renderShippingSettingsPage, auth: true },
@@ -4649,8 +4651,13 @@
         });
     }
 
-    // Single remount predicate for Store Information + Store Addresses (language/currency).
+    // Single remount predicate for Store Information + Store Addresses + Themes (language/currency).
     function headerContextChangeRequiresRemount(path) {
+        if (typeof ShopandaThemesAdminUI !== "undefined" &&
+            ShopandaThemesAdminUI.headerContextChangeRequiresRemount &&
+            !ShopandaThemesAdminUI.headerContextChangeRequiresRemount(path)) {
+            return false;
+        }
         if (typeof ShopandaStoreInformationAdminUI !== "undefined" &&
             ShopandaStoreInformationAdminUI.headerContextChangeRequiresRemount) {
             return ShopandaStoreInformationAdminUI.headerContextChangeRequiresRemount(path);
@@ -4660,6 +4667,9 @@
         }
         if (path === "/admin/settings/store-addresses" ||
             (path && path.indexOf("/admin/settings/store-addresses/") === 0)) {
+            return false;
+        }
+        if (path === "/admin/appearance/themes") {
             return false;
         }
         return true;
@@ -4693,6 +4703,10 @@
         updateUserInfo();
 
         var content = document.getElementById("admin-content");
+        if (content && typeof content._themesPageCleanup === "function") {
+            content._themesPageCleanup();
+            content._themesPageCleanup = null;
+        }
         content.innerHTML = "";
         route.render(content);
     }
@@ -10118,6 +10132,399 @@
             ? storeInfoUI.scopeBannerCopy(store, storeID)
             : { text: store ? ("Editing store: " + (store.name || store.id)) : (storeID ? ("Editing store id " + storeID) : "Select a store.") };
         banner.innerHTML = "<p><strong>" + esc(copy.text) + "</strong></p>";
+    }
+
+    var themesUI = (typeof ShopandaThemesAdminUI !== "undefined") ? ShopandaThemesAdminUI : null;
+    var themesLoadGate = themesUI && themesUI.newThemesLoadGate
+        ? themesUI.newThemesLoadGate()
+        : { start: function (storeID) { return { storeID: storeID || "", isCurrent: function () { return true; } }; } };
+
+    function renderThemesPage(container) {
+        var ticket = themesLoadGate.start(adminScope.store_id || "");
+        var shell = themesUI && themesUI.pageShellHTML ? themesUI.pageShellHTML() : "<h2>Themes</h2><div id=\"themes-grid-host\"></div>";
+        container.innerHTML = shell;
+
+        var catalogPayload = null;
+        var previewObjectURLs = {};
+        var previewControllers = {};
+        var maxShot = (themesUI && themesUI.MAX_SCREENSHOT_BYTES) || (2 * 1024 * 1024);
+
+        function revokeAllPreviews() {
+            Object.keys(previewControllers).forEach(function (code) {
+                try { previewControllers[code].abort(); } catch (e) { /* ignore */ }
+            });
+            previewControllers = {};
+            Object.keys(previewObjectURLs).forEach(function (code) {
+                try { URL.revokeObjectURL(previewObjectURLs[code]); } catch (e) { /* ignore */ }
+            });
+            previewObjectURLs = {};
+        }
+
+        // Wipe of #admin-content on navigation must not leak blob URLs.
+        var previousUnload = container._themesPageCleanup;
+        if (typeof previousUnload === "function") {
+            previousUnload();
+        }
+        container._themesPageCleanup = revokeAllPreviews;
+
+        function setThemesMessage(message, isError) {
+            var el = document.getElementById("themes-msg");
+            if (!el) {
+                return;
+            }
+            if (!message) {
+                el.innerHTML = "";
+                return;
+            }
+            el.innerHTML = '<p role="alert"' + (isError ? ' class="error"' : "") + ">" + esc(message) + "</p>";
+        }
+
+        function showWarning(text) {
+            var banner = document.getElementById("themes-warning");
+            if (!banner) {
+                return;
+            }
+            if (!text) {
+                banner.hidden = true;
+                banner.innerHTML = "";
+                return;
+            }
+            banner.hidden = false;
+            banner.innerHTML = "<p role=\"status\"><strong>" + esc(text) + "</strong></p>";
+        }
+
+        function paintScopeBanner(store, storeID) {
+            var banner = document.getElementById("themes-scope-banner");
+            if (!banner) {
+                return;
+            }
+            if (!storeID) {
+                banner.innerHTML = "<p><strong>Select a store in the header switcher to activate themes.</strong></p>";
+                return;
+            }
+            var label = store ? (store.name || store.id) : storeID;
+            banner.innerHTML = "<p><strong>Editing store: " + esc(label) + "</strong></p>";
+        }
+
+        function loadThemeScreenshots(host, themes) {
+            if (!host || !themes || !themesUI) {
+                return;
+            }
+            themes.forEach(function (theme) {
+                if (!theme || !theme.has_screenshot || !theme.code) {
+                    return;
+                }
+                var code = theme.code;
+                var box = null;
+                host.querySelectorAll("[data-theme-preview]").forEach(function (el) {
+                    if (el.getAttribute("data-theme-preview") === code) {
+                        box = el;
+                    }
+                });
+                if (!box) {
+                    return;
+                }
+                if (previewObjectURLs[code] && box.querySelector("img")) {
+                    return;
+                }
+                if (previewControllers[code]) {
+                    try { previewControllers[code].abort(); } catch (e) { /* ignore */ }
+                }
+                var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+                if (controller) {
+                    previewControllers[code] = controller;
+                }
+                var headers = buildHeaders({});
+                fetch(API_BASE + "/admin/themes/" + encodeURIComponent(code) + "/screenshot", {
+                    headers: headers,
+                    signal: controller ? controller.signal : undefined
+                }).then(function (res) {
+                    if (!ticket.isCurrent(adminScope.store_id)) {
+                        return null;
+                    }
+                    if (res.status === 401) {
+                        clearToken();
+                        setLoginMessage("Your session expired. Sign in again to continue.");
+                        navigateTo("/admin");
+                        return null;
+                    }
+                    if (!res.ok) {
+                        themesUI.setPreviewFallback(box, "Preview unavailable");
+                        return null;
+                    }
+                    var len = parseInt(res.headers.get("Content-Length") || "0", 10);
+                    if (len > maxShot) {
+                        themesUI.setPreviewFallback(box, "Preview unavailable");
+                        return null;
+                    }
+                    return res.blob().then(function (blob) {
+                        if (!blob || !ticket.isCurrent(adminScope.store_id)) {
+                            return null;
+                        }
+                        if (blob.size > maxShot) {
+                            themesUI.setPreviewFallback(box, "Preview unavailable");
+                            return null;
+                        }
+                        if (previewObjectURLs[code]) {
+                            try { URL.revokeObjectURL(previewObjectURLs[code]); } catch (e) { /* ignore */ }
+                        }
+                        var url = URL.createObjectURL(blob);
+                        previewObjectURLs[code] = url;
+                        themesUI.applyPreviewImage(box, url, theme.name || theme.code);
+                        return null;
+                    });
+                }).catch(function (err) {
+                    if (err && err.name === "AbortError") {
+                        return;
+                    }
+                    if (!ticket.isCurrent(adminScope.store_id)) {
+                        return;
+                    }
+                    themesUI.setPreviewFallback(box, "Preview unavailable");
+                }).then(function () {
+                    if (previewControllers[code] === controller) {
+                        delete previewControllers[code];
+                    }
+                });
+            });
+        }
+
+        // Bumped on every Activate click. Catalog GET handlers ignore stale gens.
+        var activateGen = 0;
+        var activateInFlight = "";
+
+        // Apply activate result to local catalog before any refresh so the badge
+        // matches the server even if GET fails afterward. Keep activateInFlight
+        // so buttons stay disabled until the matching refresh settles.
+        function applyLocalActive(active) {
+            var themes = (catalogPayload && catalogPayload.themes) || [];
+            var next = {
+                code: "",
+                warning: ""
+            };
+            if (typeof active === "string") {
+                next.code = active;
+            } else if (active && typeof active === "object") {
+                next.code = String(active.code || "");
+                next.warning = String(active.warning || "");
+            }
+            catalogPayload = { themes: themes, active: next };
+            showWarning(next.warning);
+            setActivatingState(activateInFlight);
+        }
+
+        function isCurrentActivate(gen) {
+            return ticket.isCurrent(adminScope.store_id) && gen === activateGen;
+        }
+
+        function bindActivateButtons(host) {
+            if (!host) {
+                return;
+            }
+            host.querySelectorAll(".theme-activate-btn").forEach(function (btn) {
+                btn.addEventListener("click", function () {
+                    var code = btn.getAttribute("data-theme-code") || "";
+                    if (!code || !ticket.isCurrent(adminScope.store_id)) {
+                        return;
+                    }
+                    if (!window.confirm(
+                        "Activate theme \"" + code + "\" for the current store? " +
+                        "This saves the selection for that store. On this process the live storefront also reloads unless another store is configured as the default."
+                    )) {
+                        return;
+                    }
+                    activateGen += 1;
+                    var gen = activateGen;
+                    activateInFlight = code;
+                    setThemesMessage("", false);
+                    setActivatingState(code);
+                    api("/admin/themes/active", {
+                        method: "PUT",
+                        body: JSON.stringify({ code: code })
+                    }).then(function (body) {
+                        if (!isCurrentActivate(gen)) {
+                            return;
+                        }
+                        if (body && body.error && body.error.code === "forbidden") {
+                            activateInFlight = "";
+                            revokeAllPreviews();
+                            container.innerHTML = "<h2>Themes</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                            return;
+                        }
+                        if (body && body.error) {
+                            activateInFlight = "";
+                            setThemesMessage(extractErrorMessage(body, "Failed to activate theme."), true);
+                            setActivatingState("");
+                            return;
+                        }
+                        var putActive = body && body.data && body.data.active
+                            ? body.data.active
+                            : { code: code, warning: "" };
+                        applyLocalActive(putActive);
+                        setThemesMessage("Theme activated.", false);
+                        return refreshCatalog({
+                            gen: gen,
+                            successMessage: "Theme activated."
+                        });
+                    }).catch(function (err) {
+                        if (!isCurrentActivate(gen)) {
+                            return;
+                        }
+                        // api() already navigated away on 401; do not follow up with GET.
+                        if (err && err.message === "unauthorized") {
+                            activateInFlight = "";
+                            return;
+                        }
+                        // PUT may have committed; trust the clicked code until refresh says otherwise.
+                        applyLocalActive(code);
+                        setThemesMessage("Network error after activate. Confirming current theme…", false);
+                        return refreshCatalog({
+                            gen: gen,
+                            successMessage: "Theme status confirmed.",
+                            refreshFailMessage: "Could not confirm theme status. The Active badge shows the last known selection; reload the page if unsure."
+                        });
+                    });
+                });
+            });
+        }
+
+        function setActivatingState(activatingCode) {
+            var host = document.getElementById("themes-grid-host");
+            if (!host || !themesUI || !catalogPayload) {
+                return;
+            }
+            var normalized = themesUI.normalizeThemesPayload(catalogPayload);
+            themesUI.updateActivateButtons(
+                host,
+                normalized.active.code,
+                activatingCode || "",
+                userHasPermission("settings.write")
+            );
+            bindActivateButtons(host);
+        }
+
+        function paintGrid(payload, activatingCode, opts) {
+            opts = opts || {};
+            var host = document.getElementById("themes-grid-host");
+            if (!host || !themesUI) {
+                return;
+            }
+            catalogPayload = payload;
+            var normalized = themesUI.normalizeThemesPayload(payload);
+            showWarning(normalized.active.warning);
+            if (opts.rebuild !== false) {
+                revokeAllPreviews();
+                host.innerHTML = themesUI.themesGridHTML(normalized.themes, normalized.active.code, {
+                    hasSettingsWrite: userHasPermission("settings.write"),
+                    activatingCode: activatingCode || ""
+                });
+                loadThemeScreenshots(host, normalized.themes);
+            } else {
+                themesUI.updateActivateButtons(
+                    host,
+                    normalized.active.code,
+                    activatingCode || "",
+                    userHasPermission("settings.write")
+                );
+            }
+            bindActivateButtons(host);
+        }
+
+        function refreshCatalog(opts) {
+            opts = opts || {};
+            var gen = opts.gen;
+            return api("/admin/themes").then(function (fresh) {
+                if (gen !== undefined && !isCurrentActivate(gen)) {
+                    return;
+                }
+                if (!ticket.isCurrent(adminScope.store_id)) {
+                    return;
+                }
+                if (fresh && fresh.error && fresh.error.code === "forbidden") {
+                    activateInFlight = "";
+                    revokeAllPreviews();
+                    container.innerHTML = "<h2>Themes</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                    return;
+                }
+                if (fresh && fresh.error) {
+                    if (gen !== undefined && !isCurrentActivate(gen)) {
+                        return;
+                    }
+                    setThemesMessage(
+                        extractErrorMessage(fresh, opts.refreshFailMessage || "Failed to refresh themes."),
+                        true
+                    );
+                    // Badge already reflects applyLocalActive / PUT; clear spinner for this gen only.
+                    activateInFlight = "";
+                    setActivatingState("");
+                    return;
+                }
+                if (gen !== undefined && !isCurrentActivate(gen)) {
+                    return;
+                }
+                if (typeof opts.successMessage === "string") {
+                    setThemesMessage(opts.successMessage, false);
+                }
+                activateInFlight = "";
+                paintGrid((fresh && fresh.data) || {}, "", { rebuild: true });
+            }).catch(function (err) {
+                if (gen !== undefined && !isCurrentActivate(gen)) {
+                    return;
+                }
+                if (!ticket.isCurrent(adminScope.store_id)) {
+                    return;
+                }
+                if (err && err.message === "unauthorized") {
+                    activateInFlight = "";
+                    return;
+                }
+                setThemesMessage(
+                    opts.refreshFailMessage || "Failed to refresh themes.",
+                    true
+                );
+                activateInFlight = "";
+                setActivatingState("");
+            });
+        }
+
+        api("/admin/stores").then(function (storesResponse) {
+            if (!ticket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            if (storesResponse && storesResponse.error && storesResponse.error.code === "forbidden") {
+                container.innerHTML = "<h2>Themes</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                return;
+            }
+            var stores = normalizeStores(storesResponse && storesResponse.data && storesResponse.data.stores);
+            var storeID = ticket.storeID;
+            paintScopeBanner(findStoreByID(stores, storeID), storeID);
+            if (!storeID) {
+                var host = document.getElementById("themes-grid-host");
+                if (host) {
+                    host.innerHTML = '<p role="alert">Select a store in the header switcher to view and activate themes. Theme activation is store-scoped.</p>';
+                }
+                return;
+            }
+            return api("/admin/themes").then(function (body) {
+                if (!ticket.isCurrent(adminScope.store_id)) {
+                    return;
+                }
+                if (body && body.error && body.error.code === "forbidden") {
+                    container.innerHTML = "<h2>Themes</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                    return;
+                }
+                if (body && body.error) {
+                    setThemesMessage(extractErrorMessage(body, "Failed to load themes."), true);
+                    return;
+                }
+                paintGrid((body && body.data) || {}, "", { rebuild: true });
+            });
+        }).catch(function (err) {
+            if (!ticket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            setThemesMessage(extractErrorMessage(err, "Failed to load themes."), true);
+        });
     }
 
     function renderStoreInformationPage(container) {

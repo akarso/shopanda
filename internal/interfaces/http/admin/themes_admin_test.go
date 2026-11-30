@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	adminapp "github.com/akarso/shopanda/internal/application/admin"
@@ -280,6 +281,69 @@ func TestThemesAdminHandler_OnActivatedFailureRestoresConfig(t *testing.T) {
 	h.Activate()(rr, req)
 	if cfg[key] != "child" {
 		t.Fatalf("previous code not restored: %v", cfg[key])
+	}
+}
+
+func TestThemesAdminHandler_Screenshot(t *testing.T) {
+	t.Parallel()
+	root, fallback := writeLoadableThemesTree(t)
+	pngPath := filepath.Join(root, "default", "screenshot.png")
+	// minimal PNG header bytes are enough for ServeFile
+	if err := os.WriteFile(pngPath, []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+	}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat := &themeapp.Catalog{
+		ThemesDir: root,
+		ThemePath: fallback,
+		Config:    themesMemConfig{},
+	}
+	h := admin.NewThemesAdminHandlerWithAuditor(cat, adminapp.NewAuditor(logger.NewWithWriter(io.Discard, "error")))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/themes/default/screenshot", nil)
+	req.SetPathValue("code", "default")
+	rr := httptest.NewRecorder()
+	h.Screenshot()(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if ct := rr.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/png") {
+		t.Fatalf("Content-Type=%q", ct)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/themes/child/screenshot", nil)
+	req.SetPathValue("code", "child")
+	rr = httptest.NewRecorder()
+	h.Screenshot()(rr, req)
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("missing screenshot status=%d", rr.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/themes/../etc/screenshot", nil)
+	req.SetPathValue("code", "../etc")
+	rr = httptest.NewRecorder()
+	h.Screenshot()(rr, req)
+	if rr.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unsafe code status=%d", rr.Code)
+	}
+
+	// Symlink directory under themes_dir must not be served via screenshot GET
+	// (Scan skips it; handler must also refuse).
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "screenshot.png"), []byte{0x89, 0x50}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "linked")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skip("symlink not supported")
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/themes/linked/screenshot", nil)
+	req.SetPathValue("code", "linked")
+	rr = httptest.NewRecorder()
+	h.Screenshot()(rr, req)
+	if rr.Code == http.StatusOK {
+		t.Fatal("symlink theme dir must not serve screenshot")
 	}
 }
 

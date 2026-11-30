@@ -28,7 +28,7 @@ C4Component
             Component(assignmentAdmin, "AssignmentAdminHandler", "HTTP", "PR-1071 admin list/create/revoke. assignments.read for GET, assignments.write for POST (Admin, Manager, Support). List, current, and revoke return live unit facts. List returns has_more. Create calls AssignmentFlow.AdminAssign. Revoke calls ProductAssignmentService.Revoke, is idempotent, and skips a second audit. Contract is in DEVELOPER.md.")
             Component(pageAdmin, "PageAdminHandler", "HTTP", "Create/Update/Delete CMS pages with explicit language scope and audit (admin, content.* permissions)")
             Component(emailTemplateAdmin, "EmailTemplateAdminHandler", "HTTP", "PR-1213: list/get/put/delete/preview/test-send for transactional email templates (content.*); DB overrides via EmailTemplateRepository")
-            Component(themesAdmin, "ThemesAdminHandler", "HTTP", "PR-1220: GET catalog + PUT activate store-scoped theme code (settings.*); persists appearance.active_theme")
+            Component(themesAdmin, "ThemesAdminHandler", "HTTP", "PR-1220/1221: GET catalog + screenshot + PUT activate store-scoped theme code (settings.*); persists appearance.active_theme")
             Component(variantHandler, "VariantHandler", "HTTP", "CRUD variants")
             Component(cartHandler, "CartHandler", "HTTP", "Create, Get, AddItem, UpdateItem, RemoveItem")
             Component(checkoutHandler, "CheckoutHandler", "HTTP", "StartCheckout")

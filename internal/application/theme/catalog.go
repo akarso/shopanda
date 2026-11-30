@@ -159,6 +159,77 @@ func (c *Catalog) RestoreActive(ctx context.Context, storeID, code string) error
 	return c.Config.Set(ctx, key, code)
 }
 
+// ScreenshotPath returns the absolute path to screenshot.png for code when the
+// theme is in the catalog with HasScreenshot, the directory resolves under
+// themes_dir (no symlink escape), and the file is a regular file within
+// MaxScreenshotBytes. Unknown/unsafe codes are validation errors.
+func (c *Catalog) ScreenshotPath(ctx context.Context, code string) (string, error) {
+	if c == nil {
+		return "", fmt.Errorf("theme catalog: nil")
+	}
+	code = strings.TrimSpace(code)
+	if !domtheme.SafeThemeCode(code) {
+		return "", apperror.Validation("unknown theme code")
+	}
+	entries, err := c.List(ctx)
+	if err != nil {
+		return "", err
+	}
+	found := false
+	for _, e := range entries {
+		if e.Code == code && e.HasScreenshot {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return "", apperror.NotFound("screenshot not found")
+	}
+	dir, err := domtheme.DirForCode(c.themesDir(), code)
+	if err != nil {
+		return "", apperror.Validation("unknown theme code")
+	}
+	absRoot, err := filepath.Abs(c.themesDir())
+	if err != nil {
+		return "", fmt.Errorf("theme catalog: themes dir: %w", err)
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		return "", fmt.Errorf("theme catalog: themes dir resolve: %w", err)
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", fmt.Errorf("theme catalog: theme dir: %w", err)
+	}
+	resolvedDir, err := filepath.EvalSymlinks(absDir)
+	if err != nil {
+		return "", apperror.NotFound("screenshot not found")
+	}
+	rel, err := filepath.Rel(resolvedRoot, resolvedDir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", apperror.NotFound("screenshot not found")
+	}
+	if rel != code {
+		// Must be exactly themes_dir/<code>, not a nested or escaped path.
+		return "", apperror.NotFound("screenshot not found")
+	}
+	path := filepath.Join(resolvedDir, "screenshot.png")
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", apperror.NotFound("screenshot not found")
+		}
+		return "", fmt.Errorf("theme catalog: screenshot stat: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", apperror.NotFound("screenshot not found")
+	}
+	if info.Size() > domtheme.MaxScreenshotBytes {
+		return "", apperror.Validation("screenshot too large")
+	}
+	return path, nil
+}
+
 func (c *Catalog) themesDir() string {
 	dir := strings.TrimSpace(c.ThemesDir)
 	if dir == "" {
