@@ -50,6 +50,10 @@ func Stamp(dir string) (string, error) {
 	return strings.Join(parts, "\n"), nil
 }
 
+// AfterLoadHook runs after a successful Load and before the cancel check.
+// Tests use it to cancel between Load and onReload; production leaves it nil.
+var AfterLoadHook func()
+
 // WatchLoop reloads the theme when template metadata changes.
 // It is intended for SHOPANDA_DEV_MODE only.
 func WatchLoop(ctx context.Context, dir string, interval time.Duration, opts []domtheme.Option, onReload func(*domtheme.Engine), log logger.Logger) {
@@ -94,6 +98,14 @@ func WatchLoop(ctx context.Context, dir string, interval time.Duration, opts []d
 					})
 				}
 				continue
+			}
+			// Test hook: cancel can land after Load and before the gate below.
+			if AfterLoadHook != nil {
+				AfterLoadHook()
+			}
+			// Cancel may land during Stamp/Load; do not apply a stale engine.
+			if ctx.Err() != nil {
+				return
 			}
 			stamp = next
 			if onReload != nil {

@@ -28,6 +28,7 @@ C4Component
             Component(assignmentAdmin, "AssignmentAdminHandler", "HTTP", "PR-1071 admin list/create/revoke. assignments.read for GET, assignments.write for POST (Admin, Manager, Support). List, current, and revoke return live unit facts. List returns has_more. Create calls AssignmentFlow.AdminAssign. Revoke calls ProductAssignmentService.Revoke, is idempotent, and skips a second audit. Contract is in DEVELOPER.md.")
             Component(pageAdmin, "PageAdminHandler", "HTTP", "Create/Update/Delete CMS pages with explicit language scope and audit (admin, content.* permissions)")
             Component(emailTemplateAdmin, "EmailTemplateAdminHandler", "HTTP", "PR-1213: list/get/put/delete/preview/test-send for transactional email templates (content.*); DB overrides via EmailTemplateRepository")
+            Component(themesAdmin, "ThemesAdminHandler", "HTTP", "PR-1220: GET catalog + PUT activate store-scoped theme code (settings.*); persists appearance.active_theme")
             Component(variantHandler, "VariantHandler", "HTTP", "CRUD variants")
             Component(cartHandler, "CartHandler", "HTTP", "Create, Get, AddItem, UpdateItem, RemoveItem")
             Component(checkoutHandler, "CheckoutHandler", "HTTP", "StartCheckout")
@@ -129,6 +130,7 @@ C4Component
             Component(adminRegistry, "AdminSchemaRegistry", "Go", "In-memory registry of Form and Grid schemas; plugins append fields, columns, actions")
             Component(attributeRegistry, "AttributeRegistry", "Go", "In-memory registry of Attribute and AttributeGroup; typed validation of product attribute values")
             Component(themeEngine, "ThemeEngine", "Go, html/template", "Loads theme templates with layout support; renders pages via Render(name, data)")
+            Component(themeCatalog, "ThemeCatalog", "Go", "PR-1220: scans themes_dir for theme.yaml; resolves store active code to path with theme_path fallback; activate reloads ThemeEngine")
             Component(taxDomain, "TaxDomain", "Go", "TaxClass, TaxRate, TaxMode, Calculate — country-based VAT rate lookup and tax amount computation")
         }
 
@@ -280,6 +282,9 @@ C4Component
     Rel(storeIdentityAdmin, storeIdentityService, "Admin identity/address/tax API")
     Rel(storeIdentityHandler, storeIdentityService, "Public identity GET")
     Rel(storeIdentityService, postgresRepos, "store_identities / store_addresses / store_tax_identifiers")
+    Rel(themesAdmin, themeCatalog, "List / activate themes")
+    Rel(themeCatalog, postgresRepos, "Reads/writes store-scoped appearance.active_theme")
+    Rel(themeCatalog, themeEngine, "Resolve path → Load / ReplaceEngine")
 
     Rel(postgresRepos, postgres, "SQL queries", "pgx")
     Rel(postgresSearch, postgres, "Full-text search queries", "pgx")

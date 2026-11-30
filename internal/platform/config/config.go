@@ -689,6 +689,9 @@ type FrontendConfig struct {
 	Enabled           bool   `yaml:"enabled"`
 	Mode              string `yaml:"mode"`
 	ThemePath         string `yaml:"theme_path"`
+	// ThemesDir is the catalog root scanned for theme.yaml (PR-1220).
+	// ThemePath remains the deploy fallback when no store activation exists.
+	ThemesDir         string `yaml:"themes_dir"`
 	CSPEnabled        bool   `yaml:"csp_enabled"`
 	StrictSlotMarkers bool   `yaml:"strict_slot_markers"`
 	// ClaimURL is the shopper-facing claim page (no query string).
@@ -910,6 +913,7 @@ func defaults() Config {
 			Enabled:   false,
 			Mode:      "ssr",
 			ThemePath: "themes/default",
+			ThemesDir: "themes",
 		},
 		Dev: DevConfig{
 			EmbedScheduler: true,
@@ -1338,6 +1342,9 @@ func applyEnv(cfg *Config) error {
 	if v := os.Getenv("SHOPANDA_FRONTEND_THEME_PATH"); v != "" {
 		cfg.Frontend.ThemePath = v
 	}
+	if v := os.Getenv("SHOPANDA_FRONTEND_THEMES_DIR"); v != "" {
+		cfg.Frontend.ThemesDir = v
+	}
 	if v := os.Getenv("SHOPANDA_FRONTEND_CSP_ENABLED"); v != "" {
 		cfg.Frontend.CSPEnabled = parseEnvBool(v)
 	}
@@ -1606,6 +1613,7 @@ func flattenWith(cfg *Config, redact func(string) string) map[string]string {
 	m["frontend.enabled"] = strconv.FormatBool(cfg.Frontend.Enabled)
 	m["frontend.mode"] = cfg.Frontend.Mode
 	m["frontend.theme_path"] = cfg.Frontend.ThemePath
+	m["frontend.themes_dir"] = cfg.Frontend.ThemesDir
 	m["frontend.strict_slot_markers"] = strconv.FormatBool(cfg.Frontend.StrictSlotMarkers)
 	m["frontend.claim_url"] = cfg.Frontend.ClaimURL
 	m["dev.embed_scheduler"] = strconv.FormatBool(cfg.Dev.EmbedScheduler)
@@ -1677,7 +1685,7 @@ func (c *Config) String() string {
 		fmt.Sprintf("search.engine=%s", c.Search.Engine),
 		fmt.Sprintf("cache.driver=%s cache.full_page.enabled=%t cache.full_page.ttl=%s cache.full_page.expose_header=%t", c.Cache.Driver, c.Cache.FullPage.Enabled, c.Cache.FullPage.TTL, c.Cache.FullPage.ExposeHeader),
 		fmt.Sprintf("queue.driver=%s", c.Queue.Driver),
-		fmt.Sprintf("frontend.enabled=%t frontend.mode=%s frontend.theme_path=%s", c.Frontend.Enabled, c.Frontend.Mode, c.Frontend.ThemePath),
+		fmt.Sprintf("frontend.enabled=%t frontend.mode=%s frontend.theme_path=%s frontend.themes_dir=%s", c.Frontend.Enabled, c.Frontend.Mode, c.Frontend.ThemePath, c.Frontend.ThemesDir),
 	}, " ")
 }
 

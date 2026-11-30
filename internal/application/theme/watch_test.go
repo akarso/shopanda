@@ -173,6 +173,68 @@ func TestWatchLoop_StopsOnCancel(t *testing.T) {
 	}
 }
 
+func TestWatchLoop_CancelledContextDoesNotReload(t *testing.T) {
+	_, child := writeWatchThemePair(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // already cancelled before any tick completes a reload
+	calls := 0
+	done := make(chan struct{})
+	go func() {
+		themeapp.WatchLoop(ctx, child, 10*time.Millisecond, nil, func(*domtheme.Engine) {
+			calls++
+		}, nil)
+		close(done)
+	}()
+	if err := os.WriteFile(filepath.Join(child, "theme.yaml"), []byte("name: cancelled\nversion: 0.1.0\nparent: ../parent\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("WatchLoop did not return")
+	}
+	if calls != 0 {
+		t.Fatalf("onReload calls=%d want 0", calls)
+	}
+}
+
+func TestWatchLoop_CancelAfterLoadSkipsOnReload(t *testing.T) {
+	_, child := writeWatchThemePair(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	prev := themeapp.AfterLoadHook
+	defer func() { themeapp.AfterLoadHook = prev }()
+	themeapp.AfterLoadHook = func() { cancel() }
+
+	calls := 0
+	done := make(chan struct{})
+	go func() {
+		themeapp.WatchLoop(ctx, child, 15*time.Millisecond, nil, func(*domtheme.Engine) {
+			calls++
+		}, nil)
+		close(done)
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for n := 1; time.Now().Before(deadline); n++ {
+		content := fmt.Sprintf("name: after-load\nversion: 0.2.0\nparent: ../parent\n# %d\n", n)
+		if err := os.WriteFile(filepath.Join(child, "theme.yaml"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-done:
+			if calls != 0 {
+				t.Fatalf("onReload calls=%d want 0 when cancel lands after Load", calls)
+			}
+			return
+		default:
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	t.Fatal("WatchLoop did not return after cancel-after-load")
+}
+
 func TestWatchLoop_ReloadsOnThemeYAML(t *testing.T) {
 	_, child := writeWatchThemePair(t)
 	reloaded := make(chan string, 1)
