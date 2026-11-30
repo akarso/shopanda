@@ -49,6 +49,7 @@ import (
 	searchApp "github.com/akarso/shopanda/internal/application/search"
 	setupApp "github.com/akarso/shopanda/internal/application/setup"
 	shippingApp "github.com/akarso/shopanda/internal/application/shipping"
+	"github.com/akarso/shopanda/internal/application/siteidentity"
 	slotsApp "github.com/akarso/shopanda/internal/application/slots"
 	storecreditApp "github.com/akarso/shopanda/internal/application/storecredit"
 	storeidentity "github.com/akarso/shopanda/internal/application/storeidentity"
@@ -213,6 +214,8 @@ type serveRuntime struct {
 	storeIdentitySvc               *storeidentity.Service
 	storeIdentityAdmin             *admin.StoreIdentityAdminHandler
 	storeIdentityHandler           *storefront.StoreIdentityHandler
+	siteIdentitySvc                *siteidentity.Service
+	siteIdentityAdmin              *admin.SiteIdentityAdminHandler
 	themeCatalog                   *themeapp.Catalog
 	themesAdmin                    *admin.ThemesAdminHandler
 	resolvedThemePath              string
@@ -517,7 +520,9 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		repos.storeIdentityRepo,
 		repos.storeRepo,
 		pluginApp.TaxIdentifierTypes(),
-	)
+	).WithWarn(func(msg string, fields map[string]interface{}) {
+		log.Warn(msg, fields)
+	})
 	defaultStoreID := func(ctx context.Context) (string, error) {
 		st, err := repos.storeRepo.FindDefault(ctx)
 		if err != nil {
@@ -1194,6 +1199,16 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	}
 	mediaHandler := admin.NewMediaHandlerWithAuditor(mediaService, sharedAuditor)
 	mediaHandler.SetMaxUploadBytes(cfg.HTTP.MediaMaxBodyBytes)
+
+	siteIdentitySvc := siteidentity.NewService(
+		repos.siteIdentityRepo,
+		repos.storeRepo,
+		mediaService,
+	).WithConfig(repos.configRepo).WithPublicBaseURL(cfg.Server.PublicBaseURL)
+	storeIdentitySvc.WithBranding(siteidentity.BrandingAdapter{Svc: siteIdentitySvc})
+	notifSvc.SetSiteLogo(siteIdentitySvc)
+	siteIdentityAdmin := admin.NewSiteIdentityAdminHandlerWithAuditor(siteIdentitySvc, sharedAuditor)
+
 	configAdmin := admin.NewConfigAdminHandler(repos.configRepo, cfg, func(ctx context.Context, smtpCfg admin.SMTPTestConfig, to string) error {
 		mailer := smtpmail.New(smtpmail.Config{
 			Host:     smtpCfg.Host,
@@ -1243,6 +1258,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 			Identity: storeIdentitySvc,
 			Stores:   repos.storeRepo,
 			Config:   repos.configRepo,
+			Site:     siteIdentitySvc,
 		},
 		StoreURL: cfg.Server.PublicBaseURL,
 		Auditor:  sharedAuditor,
@@ -1411,6 +1427,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		storeIdentitySvc:               storeIdentitySvc,
 		storeIdentityAdmin:             storeIdentityAdmin,
 		storeIdentityHandler:           storeIdentityHandler,
+		siteIdentitySvc:                siteIdentitySvc,
+		siteIdentityAdmin:              siteIdentityAdmin,
 		themeCatalog:                   themeCatalog,
 		themesAdmin:                    themesAdmin,
 		resolvedThemePath:              themeLoadPath,

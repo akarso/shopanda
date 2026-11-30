@@ -12,11 +12,16 @@ import (
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
+// warnFn is optional structured logging (avoid forcing a logger dependency).
+type warnFn func(msg string, fields map[string]interface{})
+
 // Service orchestrates store identity, addresses, and tax identifier values.
 type Service struct {
 	identity store.IdentityRepository
 	stores   store.StoreRepository
 	types    *store.TaxIdentifierTypeRegistry
+	branding BrandingSource // optional Site Identity (PR-1222)
+	warn     warnFn
 }
 
 // NewService constructs a store-identity application service.
@@ -35,6 +40,22 @@ func NewService(
 		panic("storeidentity.NewService: nil tax identifier type registry")
 	}
 	return &Service{identity: identity, stores: stores, types: types}
+}
+
+// WithBranding attaches Appearance Site Identity for public GET enrichment.
+func (s *Service) WithBranding(b BrandingSource) *Service {
+	if s != nil {
+		s.branding = b
+	}
+	return s
+}
+
+// WithWarn attaches a warn callback for soft branding failures.
+func (s *Service) WithWarn(fn warnFn) *Service {
+	if s != nil {
+		s.warn = fn
+	}
+	return s
 }
 
 // IdentityView is the admin identity payload.
@@ -490,14 +511,25 @@ type PublicIdentity struct {
 	General      *PublicAddress `json:"general,omitempty"`
 	Invoice      *PublicAddress `json:"invoice,omitempty"`
 	TaxIDs       []PublicTaxID  `json:"tax_identifiers"`
+	StoreName    string         `json:"store_name,omitempty"`
+	Title        string         `json:"title,omitempty"`
+	Tagline      string         `json:"tagline,omitempty"`
+	LogoURL      string         `json:"logo_url,omitempty"`
+	FaviconURL   string         `json:"favicon_url,omitempty"`
+}
+
+// BrandingSource supplies Appearance Site Identity fields for the public payload.
+type BrandingSource interface {
+	ResolvePublic(ctx context.Context, storeID string) (title, tagline, logoURL, faviconURL string, err error)
 }
 
 // GetPublicIdentity builds the public view for the current store.
 func (s *Service) GetPublicIdentity(ctx context.Context, storeID string) (PublicIdentity, error) {
-	storeID, err := s.requireStore(ctx, storeID)
+	st, err := s.loadStore(ctx, storeID)
 	if err != nil {
 		return PublicIdentity{}, err
 	}
+	storeID = st.ID
 	id, err := s.identity.GetIdentity(ctx, storeID)
 	if err != nil {
 		return PublicIdentity{}, err
@@ -515,7 +547,10 @@ func (s *Service) GetPublicIdentity(ctx context.Context, storeID string) (Public
 	if err != nil {
 		return PublicIdentity{}, err
 	}
-	out := PublicIdentity{TaxIDs: make([]PublicTaxID, 0)}
+	out := PublicIdentity{
+		TaxIDs:    make([]PublicTaxID, 0),
+		StoreName: strings.TrimSpace(st.Name),
+	}
 	if id != nil {
 		out.LegalName = id.LegalName
 		out.Phone = id.Phone
@@ -536,6 +571,25 @@ func (s *Service) GetPublicIdentity(ctx context.Context, storeID string) (Public
 			continue
 		}
 		out.TaxIDs = append(out.TaxIDs, PublicTaxID{Type: ti.Type, Value: ti.Value})
+	}
+	if s.branding != nil {
+		title, tagline, logoURL, faviconURL, bErr := s.branding.ResolvePublic(ctx, storeID)
+		if bErr != nil {
+			if s.warn != nil {
+				s.warn("storeidentity.branding_failed", map[string]interface{}{
+					"store_id": storeID,
+					"error":    bErr.Error(),
+				})
+			}
+		} else {
+			out.Title = title
+			out.Tagline = tagline
+			out.LogoURL = logoURL
+			out.FaviconURL = faviconURL
+		}
+	}
+	if out.Title == "" {
+		out.Title = out.StoreName
 	}
 	return out, nil
 }

@@ -19,9 +19,11 @@ import (
 	extensionApp "github.com/akarso/shopanda/internal/application/extension"
 	integrationApp "github.com/akarso/shopanda/internal/application/integration"
 	inventoryApp "github.com/akarso/shopanda/internal/application/inventory"
+	mediaApp "github.com/akarso/shopanda/internal/application/media"
 	"github.com/akarso/shopanda/internal/application/notification"
 	searchApp "github.com/akarso/shopanda/internal/application/search"
 	setupApp "github.com/akarso/shopanda/internal/application/setup"
+	"github.com/akarso/shopanda/internal/application/siteidentity"
 	slotsApp "github.com/akarso/shopanda/internal/application/slots"
 	storeidentity "github.com/akarso/shopanda/internal/application/storeidentity"
 	webhookApp "github.com/akarso/shopanda/internal/application/webhook"
@@ -1007,7 +1009,8 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	if _, err := resolveAndBindMediaStorage(app, cfg); err != nil {
+	mediaStorage, err := resolveAndBindMediaStorage(app, cfg)
+	if err != nil {
 		return nil, nil, nil, nil, err
 	}
 	jobWorker := jobs.NewWorker(jobQueue, log, time.Second).WithMetrics(metricsRecorder)
@@ -1059,11 +1062,23 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
+	siteIdentityRepo, err := postgres.NewSiteIdentityRepo(conn)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	assetRepo, err := postgres.NewAssetRepo(conn)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
 	recoveryIdentity := storeidentity.NewService(
 		storeIdentityRepo,
 		storeRepo,
 		app.TaxIdentifierTypes(),
 	)
+	recoveryMedia := mediaApp.NewService(mediaStorage, assetRepo, event.NewBus(log), log)
+	recoverySite := siteidentity.NewService(siteIdentityRepo, storeRepo, recoveryMedia).
+		WithConfig(configRepo).
+		WithPublicBaseURL(cfg.Server.PublicBaseURL)
 	emailTemplateRepo, err := postgres.NewEmailTemplateRepo(conn)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -1084,6 +1099,7 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 			Identity: recoveryIdentity,
 			Stores:   storeRepo,
 			Config:   configRepo,
+			Site:     recoverySite,
 		},
 		Log: log,
 	}))

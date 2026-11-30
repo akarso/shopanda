@@ -190,6 +190,7 @@
         "/admin/media": { title: "Media", render: renderMediaLibrary, auth: true },
         // Appearance
         "/admin/appearance/themes": { title: "Themes", render: renderThemesPage, auth: true },
+        "/admin/appearance/site-identity": { title: "Site Identity", render: renderSiteIdentityPage, auth: true },
         // Operations
         "/admin/operations/inventory": { title: "Inventory", render: renderInventoryGrid, auth: true },
         "/admin/operations/shipping": { title: "Shipping", render: renderShippingSettingsPage, auth: true },
@@ -4651,11 +4652,16 @@
         });
     }
 
-    // Single remount predicate for Store Information + Store Addresses + Themes (language/currency).
+    // Single remount predicate for Store Information + Store Addresses + Themes + Site Identity (language/currency).
     function headerContextChangeRequiresRemount(path) {
         if (typeof ShopandaThemesAdminUI !== "undefined" &&
             ShopandaThemesAdminUI.headerContextChangeRequiresRemount &&
             !ShopandaThemesAdminUI.headerContextChangeRequiresRemount(path)) {
+            return false;
+        }
+        if (typeof ShopandaSiteIdentityAdminUI !== "undefined" &&
+            ShopandaSiteIdentityAdminUI.headerContextChangeRequiresRemount &&
+            !ShopandaSiteIdentityAdminUI.headerContextChangeRequiresRemount(path)) {
             return false;
         }
         if (typeof ShopandaStoreInformationAdminUI !== "undefined" &&
@@ -4670,6 +4676,9 @@
             return false;
         }
         if (path === "/admin/appearance/themes") {
+            return false;
+        }
+        if (path === "/admin/appearance/site-identity") {
             return false;
         }
         return true;
@@ -8945,7 +8954,7 @@
             '<h2>Settings</h2>' +
             '<div id="settings-global-msg"></div>' +
             '<div id="settings-scope-banner" class="settings-scope-banner"></div>' +
-            '<p class="settings-scope-note">Operational configuration has moved to <a href="/admin/operations/shipping" data-link>Shipping</a> and <a href="/admin/operations/payments" data-link>Payments</a>. Legal name, contact emails, and tax IDs are under <a href="/admin/settings/store-information" data-link>Store Information</a>. Structured addresses are under <a href="/admin/settings/store-addresses" data-link>Store Addresses</a>. Logo moves to Site Identity; existing logo values remain served until that page ships.</p>' +
+            '<p class="settings-scope-note">Operational configuration has moved to <a href="/admin/operations/shipping" data-link>Shipping</a> and <a href="/admin/operations/payments" data-link>Payments</a>. Legal name, contact emails, and tax IDs are under <a href="/admin/settings/store-information" data-link>Store Information</a>. Structured addresses are under <a href="/admin/settings/store-addresses" data-link>Store Addresses</a>. Logo and favicon are under <a href="/admin/appearance/site-identity" data-link>Site Identity</a>; legacy store.logo URLs remain until a media logo is set.</p>' +
             '<div class="settings-grid">' +
             '<section><h3>Store</h3><div id="settings-store-msg"></div><form id="settings-store-form"></form></section>' +
             '<section><h3>Email</h3><div id="settings-email-msg"></div><form id="settings-email-form"></form></section>' +
@@ -10524,6 +10533,175 @@
                 return;
             }
             setThemesMessage(extractErrorMessage(err, "Failed to load themes."), true);
+        });
+    }
+
+    var siteIdentityUI = (typeof ShopandaSiteIdentityAdminUI !== "undefined") ? ShopandaSiteIdentityAdminUI : null;
+    var siteIdentityLoadGate = siteIdentityUI && siteIdentityUI.newSiteIdentityLoadGate
+        ? siteIdentityUI.newSiteIdentityLoadGate()
+        : { start: function (storeID) { return { storeID: storeID || "", isCurrent: function () { return true; } }; } };
+
+    function renderSiteIdentityPage(container) {
+        var ticket = siteIdentityLoadGate.start(adminScope.store_id || "");
+        var capturedStoreID = ticket.storeID || "";
+        var capturedGen = ticket.generation;
+        var shell = siteIdentityUI && siteIdentityUI.pageShellHTML
+            ? siteIdentityUI.pageShellHTML()
+            : "<h2>Site Identity</h2><div id=\"site-identity-form-host\"></div>";
+        container.innerHTML = shell;
+
+        // Language/currency do not remount (see headerContextChangeRequiresRemount),
+        // so generation stays put across those changes. A same-store remount
+        // (leave and re-enter the page) bumps the gate — drop the stale PUT paint.
+        function siteIdentityWriteStillLive() {
+            if (siteIdentityUI && siteIdentityUI.shouldApplyWriteResult) {
+                var liveGen = ticket.isCurrent(adminScope.store_id) ? capturedGen : -1;
+                return siteIdentityUI.shouldApplyWriteResult(
+                    capturedStoreID,
+                    adminScope.store_id,
+                    capturedGen,
+                    liveGen
+                );
+            }
+            return ticket.isCurrent(adminScope.store_id);
+        }
+
+        function setMessage(text, isError) {
+            var el = document.getElementById("site-identity-msg");
+            if (!el) {
+                return;
+            }
+            el.innerHTML = text
+                ? "<p" + (isError ? ' role="alert"' : "") + ">" + esc(text) + "</p>"
+                : "";
+        }
+
+        function paintScopeBanner(store, storeID) {
+            var banner = document.getElementById("site-identity-scope-banner");
+            if (!banner) {
+                return;
+            }
+            var label = store
+                ? ("Editing store: " + (store.name || store.id))
+                : (storeID ? ("Editing store id " + storeID) : "Select a store.");
+            banner.innerHTML = "<p><strong>" + esc(label) + "</strong></p>";
+        }
+
+        function bindForm(host, payload) {
+            if (!host || !siteIdentityUI) {
+                return;
+            }
+            host.innerHTML = siteIdentityUI.formHTML(payload, {
+                hasSettingsWrite: userHasPermission("settings.write")
+            });
+            var form = document.getElementById("site-identity-form");
+            if (!form) {
+                return;
+            }
+            var pickLogo = document.getElementById("site-identity-pick-logo");
+            var clearLogo = document.getElementById("site-identity-clear-logo");
+            var pickFavicon = document.getElementById("site-identity-pick-favicon");
+            var clearFavicon = document.getElementById("site-identity-clear-favicon");
+            if (pickLogo) {
+                pickLogo.addEventListener("click", function () {
+                    openMediaPicker(function (asset) {
+                        if (!siteIdentityWriteStillLive()) {
+                            return;
+                        }
+                        siteIdentityUI.setMediaField(form, "logo_media_id", asset);
+                    });
+                });
+            }
+            if (clearLogo) {
+                clearLogo.addEventListener("click", function () {
+                    siteIdentityUI.setMediaField(form, "logo_media_id", null);
+                });
+            }
+            if (pickFavicon) {
+                pickFavicon.addEventListener("click", function () {
+                    openMediaPicker(function (asset) {
+                        if (!siteIdentityWriteStillLive()) {
+                            return;
+                        }
+                        siteIdentityUI.setMediaField(form, "favicon_media_id", asset);
+                    });
+                });
+            }
+            if (clearFavicon) {
+                clearFavicon.addEventListener("click", function () {
+                    siteIdentityUI.setMediaField(form, "favicon_media_id", null);
+                });
+            }
+            form.addEventListener("submit", function (e) {
+                e.preventDefault();
+                if (!siteIdentityWriteStillLive() || !userHasPermission("settings.write")) {
+                    return;
+                }
+                setMessage("", false);
+                var body = siteIdentityUI.buildPutBody(form);
+                api("/admin/site-identity", {
+                    method: "PUT",
+                    body: JSON.stringify(body)
+                }).then(function (res) {
+                    if (!siteIdentityWriteStillLive()) {
+                        return;
+                    }
+                    if (res && res.error && res.error.code === "forbidden") {
+                        container.innerHTML = "<h2>Site Identity</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                        return;
+                    }
+                    if (res && res.error) {
+                        setMessage(extractErrorMessage(res, "Failed to save site identity."), true);
+                        return;
+                    }
+                    setMessage("Site identity saved.", false);
+                    bindForm(host, (res && res.data) || body);
+                }).catch(function (err) {
+                    if (!siteIdentityWriteStillLive()) {
+                        return;
+                    }
+                    setMessage(extractErrorMessage(err, "Failed to save site identity."), true);
+                });
+            });
+        }
+
+        api("/admin/stores").then(function (storesResponse) {
+            if (!ticket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            if (storesResponse && storesResponse.error && storesResponse.error.code === "forbidden") {
+                container.innerHTML = "<h2>Site Identity</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                return;
+            }
+            var stores = normalizeStores(storesResponse && storesResponse.data && storesResponse.data.stores);
+            var storeID = ticket.storeID;
+            paintScopeBanner(findStoreByID(stores, storeID), storeID);
+            var host = document.getElementById("site-identity-form-host");
+            if (!storeID) {
+                if (host) {
+                    host.innerHTML = '<p role="alert">Select a store in the header switcher to edit site identity. Branding is store-scoped.</p>';
+                }
+                return;
+            }
+            return api("/admin/site-identity").then(function (body) {
+                if (!ticket.isCurrent(adminScope.store_id)) {
+                    return;
+                }
+                if (body && body.error && body.error.code === "forbidden") {
+                    container.innerHTML = "<h2>Site Identity</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                    return;
+                }
+                if (body && body.error) {
+                    setMessage(extractErrorMessage(body, "Failed to load site identity."), true);
+                    return;
+                }
+                bindForm(host, (body && body.data) || {});
+            });
+        }).catch(function (err) {
+            if (!ticket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            setMessage(extractErrorMessage(err, "Failed to load site identity."), true);
         });
     }
 

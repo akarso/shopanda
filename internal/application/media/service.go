@@ -380,6 +380,26 @@ func (s *Service) List(ctx context.Context, offset, limit int) ([]AssetView, err
 	return views, nil
 }
 
+// PublicURL returns the permanent public URL for an asset id.
+// Private-download / private-blob assets are rejected (site branding must be public).
+func (s *Service) PublicURL(ctx context.Context, assetID string) (string, error) {
+	assetID = strings.TrimSpace(assetID)
+	if assetID == "" {
+		return "", apperror.Validation("media asset id must not be empty")
+	}
+	asset, err := s.assets.FindByID(ctx, assetID)
+	if err != nil {
+		return "", err
+	}
+	if asset == nil {
+		return "", apperror.Validation("media asset not found")
+	}
+	if domainMedia.IsPrivatePath(asset.Path) {
+		return "", apperror.Validation("media asset is not publicly addressable")
+	}
+	return s.storage.URL(asset.Path), nil
+}
+
 // Delete removes an asset row first, then its stored files.
 //
 // Order is intentional (PR-1074 review): delete the assets row before the

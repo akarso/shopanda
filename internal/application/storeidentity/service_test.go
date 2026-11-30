@@ -2,6 +2,7 @@ package storeidentity_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -433,5 +434,96 @@ func TestService_InvoiceSellerAndLayoutFields(t *testing.T) {
 	}
 	if strings.Contains(layout.TaxIDLine, "EIN") || strings.Contains(layout.TaxIDLine, "12-3456789") {
 		t.Fatalf("layout must filter imprint-public only: %q", layout.TaxIDLine)
+	}
+}
+
+type brandingOK struct{}
+
+func (brandingOK) ResolvePublic(context.Context, string) (string, string, string, string, error) {
+	return "Site Title", "Tag", "https://cdn.example/logo.png", "/media/fav.png", nil
+}
+
+type brandingFail struct{}
+
+func (brandingFail) ResolvePublic(context.Context, string) (string, string, string, string, error) {
+	return "", "", "", "", errors.New("branding unavailable")
+}
+
+func TestService_PublicIdentityWithBranding(t *testing.T) {
+	st := testStore()
+	st.Name = "DBA Name"
+	mem := newMemIdentity()
+	nip, _ := store.NewTaxIdentifier(st.ID, "pl_nip", "1234567890")
+	_ = mem.UpsertTaxIdentifier(context.Background(), nip)
+	svc := storeidentity.NewService(
+		mem,
+		&memStoreRepo{byID: map[string]*store.Store{st.ID: st}},
+		store.DefaultTaxIdentifierTypeRegistry(),
+	).WithBranding(brandingOK{})
+	view, err := svc.GetPublicIdentity(context.Background(), st.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Title != "Site Title" || view.LogoURL != "https://cdn.example/logo.png" {
+		t.Fatalf("%+v", view)
+	}
+	if view.StoreName != "DBA Name" || len(view.TaxIDs) != 1 {
+		t.Fatalf("%+v", view)
+	}
+}
+
+func TestService_PublicIdentityBrandingErrorKeepsLegal(t *testing.T) {
+	st := testStore()
+	st.Name = "DBA Name"
+	mem := newMemIdentity()
+	addr, _ := store.NewAddress(st.ID, store.AddressRoleGeneral, "Street 1", "", "City", "", "00-001", "PL", "")
+	_ = mem.SaveAddress(context.Background(), addr)
+	nip, _ := store.NewTaxIdentifier(st.ID, "pl_nip", "1234567890")
+	_ = mem.UpsertTaxIdentifier(context.Background(), nip)
+	var warned bool
+	svc := storeidentity.NewService(
+		mem,
+		&memStoreRepo{byID: map[string]*store.Store{st.ID: st}},
+		store.DefaultTaxIdentifierTypeRegistry(),
+	).WithBranding(brandingFail{}).WithWarn(func(string, map[string]interface{}) {
+		warned = true
+	})
+	view, err := svc.GetPublicIdentity(context.Background(), st.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !warned {
+		t.Fatal("expected branding warn")
+	}
+	if view.Title != "DBA Name" {
+		t.Fatalf("title fallback=%q", view.Title)
+	}
+	if view.LogoURL != "" || view.General == nil || len(view.TaxIDs) != 1 {
+		t.Fatalf("%+v", view)
+	}
+}
+
+type brandingTitleNoLogo struct{}
+
+func (brandingTitleNoLogo) ResolvePublic(context.Context, string) (string, string, string, string, error) {
+	// Simulates logo asset infra failure: title/tagline kept, logo empty.
+	return "Custom Title", "Custom Tag", "", "", nil
+}
+
+func TestService_PublicIdentityKeepsTitleWhenLogoEmpty(t *testing.T) {
+	st := testStore()
+	st.Name = "DBA Name"
+	mem := newMemIdentity()
+	svc := storeidentity.NewService(
+		mem,
+		&memStoreRepo{byID: map[string]*store.Store{st.ID: st}},
+		store.DefaultTaxIdentifierTypeRegistry(),
+	).WithBranding(brandingTitleNoLogo{})
+	view, err := svc.GetPublicIdentity(context.Background(), st.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Title != "Custom Title" || view.Tagline != "Custom Tag" || view.LogoURL != "" {
+		t.Fatalf("%+v", view)
 	}
 }
