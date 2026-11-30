@@ -387,6 +387,9 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/themes/{code}/screenshot", requireSettingsRead(rt.themesAdmin.Screenshot()))
 	router.Handle("PUT /api/v1/admin/themes/active", requireSettingsWrite(rt.themesAdmin.Activate()))
 
+	router.Handle("GET /api/v1/admin/site-identity", requireSettingsRead(rt.siteIdentityAdmin.Get()))
+	router.Handle("PUT /api/v1/admin/site-identity", requireSettingsWrite(rt.siteIdentityAdmin.Put()))
+
 	// Plugin admin routes (permission-guarded; registered during plugin Init).
 	// Use TryHandle so a conflicting or malformed pattern fails startup instead of panicking.
 	for _, route := range rt.pluginApp.AdminRoutes() {
@@ -790,6 +793,7 @@ func newStorefrontOrderClaimEmailer(sf *storefront.StorefrontHandler, rt *serveR
 				Identity: rt.storeIdentitySvc,
 				Stores:   rt.repos.storeRepo,
 				Config:   rt.repos.configRepo,
+				Site:     rt.siteIdentitySvc,
 			}
 		}
 	}

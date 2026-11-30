@@ -9,12 +9,18 @@ import (
 	"github.com/akarso/shopanda/internal/domain/store"
 )
 
+// LogoResolver prefers Site Identity media logo, else legacy store.logo.
+type LogoResolver interface {
+	LogoURL(ctx context.Context, storeID string) string
+}
+
 // EmailBrandSource fills mail.EmailData brand fields for async jobs
 // (cart recovery) that are outside the notification service.
 type EmailBrandSource struct {
 	Identity *Service
 	Stores   store.StoreRepository
-	Config   legal.ConfigGetter // optional store.logo until PR-1222
+	Config   legal.ConfigGetter // optional legacy store.logo when Site unset
+	Site     LogoResolver       // optional Site Identity (PR-1222)
 }
 
 // BrandEmailData returns StoreName/StoreAddress/LogoURL/StoreURL for templates.
@@ -35,7 +41,11 @@ func (b EmailBrandSource) BrandEmailData(ctx context.Context, storeURL string) m
 			ed.StoreAddress = addr
 		}
 	}
-	ed.LogoURL = logoURL(ctx, b.Config, st.ID)
+	if b.Site != nil {
+		ed.LogoURL = b.Site.LogoURL(ctx, st.ID)
+	} else {
+		ed.LogoURL = logoURL(ctx, b.Config, st.ID)
+	}
 	return ed
 }
 

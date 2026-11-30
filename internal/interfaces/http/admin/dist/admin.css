@@ -336,6 +336,49 @@
     color: var(--pico-primary, #0172ad);
 }
 
+.site-identity-media {
+    border: 1px solid var(--pico-muted-border-color, #ddd);
+    border-radius: 0.25rem;
+    padding: 0.75rem 1rem 1rem;
+    margin: 0 0 1rem;
+}
+
+.site-identity-media legend {
+    padding: 0 0.25rem;
+    font-weight: 600;
+}
+
+.site-identity-preview {
+    display: block;
+    max-width: 12rem;
+    max-height: 6rem;
+    object-fit: contain;
+    margin: 0.5rem 0;
+}
+
+.site-identity-preview--favicon {
+    max-width: 2rem;
+    max-height: 2rem;
+}
+
+.site-identity-preview-empty {
+    margin: 0.5rem 0;
+    color: var(--pico-muted-color, #666);
+    font-size: 0.875rem;
+}
+
+.site-identity-media-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.site-identity-legacy-note {
+    margin: 0.5rem 0;
+    color: var(--pico-muted-color, #666);
+    font-size: 0.875rem;
+}
+
 .media-card-preview {
     aspect-ratio: 4 / 3;
     background: var(--pico-secondary-background);

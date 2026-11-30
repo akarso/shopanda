@@ -79,9 +79,10 @@ type Service struct {
 	voucherPDF          domainvoucher.PDFRenderer
 	identity            *storeidentity.Service
 	stores              store.StoreRepository
-	config              legal.ConfigGetter    // optional — interim store.logo for LogoURL
-	invoicePDF          media.ReadableStorage // optional — prefer sealed stored PDF over re-render
-	overrides           mail.OverrideSource   // optional — DB template overrides (PR-1212)
+	config              legal.ConfigGetter         // optional — legacy store.logo when Site unset
+	siteLogo            storeidentity.LogoResolver // optional Site Identity (PR-1222)
+	invoicePDF          media.ReadableStorage      // optional — prefer sealed stored PDF over re-render
+	overrides           mail.OverrideSource        // optional — DB template overrides (PR-1212)
 }
 
 // Option configures optional Service fields.
@@ -158,9 +159,21 @@ func WithStoreIdentity(svc *storeidentity.Service, stores store.StoreRepository)
 	}
 }
 
-// WithConfig enables interim LogoURL from store.logo until Site Identity (PR-1222).
+// WithConfig enables legacy LogoURL from store.logo when Site Identity has no media logo.
 func WithConfig(cfg legal.ConfigGetter) Option {
 	return func(s *Service) { s.config = cfg }
+}
+
+// WithSiteLogo prefers Site Identity media logo (falls back via the resolver).
+func WithSiteLogo(r storeidentity.LogoResolver) Option {
+	return func(s *Service) { s.siteLogo = r }
+}
+
+// SetSiteLogo attaches Site Identity after construction (wire order).
+func (s *Service) SetSiteLogo(r storeidentity.LogoResolver) {
+	if s != nil {
+		s.siteLogo = r
+	}
 }
 
 // WithInvoicePDFStorage prefers the sealed stored PDF for invoice emails.
@@ -313,7 +326,13 @@ func (s *Service) beginEmail(ctx context.Context, o *order.Order, templateName s
 }
 
 func (s *Service) logoURL(ctx context.Context, storeID string) string {
-	if s == nil || s.config == nil {
+	if s == nil {
+		return ""
+	}
+	if s.siteLogo != nil {
+		return s.siteLogo.LogoURL(ctx, storeID)
+	}
+	if s.config == nil {
 		return ""
 	}
 	read := func(key string) string {
