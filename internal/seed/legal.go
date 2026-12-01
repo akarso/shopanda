@@ -39,8 +39,10 @@ func legalPageSpecs() []legalPageSpec {
 // menu row each. The menu row id is stable. Re-seed does not change an existing
 // page or an existing row's label, position, parent, link type, or active flag.
 // A slug rename is left in place: the footer row still points at that page, and
-// the old slug is not created again. A deleted page is replaced and the same
-// menu row's link_target is updated. A deleted menu row is inserted again.
+// the old slug is not created again. A deleted page is replaced and that footer
+// row's link_target is updated when no other page link already uses the new id.
+// A reserved id that lives on another menu is ignored. A row whose link type is
+// no longer page does not grow a new slug. A deleted menu row is inserted again.
 type LegalPagesSeeder struct{}
 
 func (s *LegalPagesSeeder) Name() string { return "legal-pages" }
@@ -55,7 +57,12 @@ func (s *LegalPagesSeeder) Seed(ctx context.Context, deps Deps) error {
 		return fmt.Errorf("legal pages: default store: %w", err)
 	}
 	if store == nil {
-		return fmt.Errorf("legal pages: default store not found")
+		if deps.Logger != nil {
+			deps.Logger.Info("seed.legal.store.skip", map[string]interface{}{
+				"reason": "default store not found",
+			})
+		}
+		return nil
 	}
 
 	tx, err := deps.DB.BeginTx(ctx, nil)
@@ -110,18 +117,32 @@ func insertReservedFooter(ctx context.Context, tx *sql.Tx) error {
 }
 
 func seedLegalPage(ctx context.Context, tx *sql.Tx, deps Deps, menuID string, spec legalPageSpec, language string) error {
-	item, err := findMenuItem(ctx, tx, spec.menuItemID)
+	item, err := findFooterMenuItem(ctx, tx, menuID, spec.menuItemID)
 	if err != nil {
 		return err
 	}
-	if item != nil && item.LinkType() == cms.LinkTypePage {
+	if item != nil && item.LinkType() != cms.LinkTypePage {
+		logLegal(deps, "seed.legal.menu.skip", map[string]interface{}{
+			"slug":   spec.slug,
+			"reason": "link type changed",
+		})
+		return nil
+	}
+	if item != nil {
+		if !id.IsUUID(item.LinkTarget()) {
+			logLegal(deps, "seed.legal.menu.skip", map[string]interface{}{
+				"slug":   spec.slug,
+				"reason": "target is not a page id",
+			})
+			return nil
+		}
 		target, err := findPageByID(ctx, tx, item.LinkTarget())
 		if err != nil {
 			return err
 		}
 		if target != nil {
-			if target.Slug() != spec.slug && deps.Logger != nil {
-				deps.Logger.Info("seed.legal.page.slug_moved", map[string]interface{}{
+			if target.Slug() != spec.slug {
+				logLegal(deps, "seed.legal.page.slug_moved", map[string]interface{}{
 					"slug":    spec.slug,
 					"page_id": target.ID(),
 				})
@@ -132,48 +153,118 @@ func seedLegalPage(ctx context.Context, tx *sql.Tx, deps Deps, menuID string, sp
 		if err != nil {
 			return err
 		}
-		if page.ID() == item.LinkTarget() {
-			return nil
-		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE menu_items
-			SET link_target = $2, updated_at = now()
-			WHERE id = $1`, spec.menuItemID, page.ID()); err != nil {
-			return fmt.Errorf("legal pages: retarget %s: %w", spec.slug, err)
-		}
-		if deps.Logger != nil {
-			deps.Logger.Info("seed.legal.menu.retarget", map[string]interface{}{
-				"slug":    spec.slug,
-				"page_id": page.ID(),
-			})
-		}
-		return nil
+		return retargetFooterPageLink(ctx, tx, deps, menuID, item.ID(), page.ID(), spec.slug, true)
 	}
 
 	page, created, err := ensureLegalPage(ctx, tx, spec, language)
 	if err != nil {
 		return err
 	}
-	if item != nil {
+	if existingID, ok, err := footerPageLinkByTarget(ctx, tx, menuID, page.ID(), ""); err != nil {
+		return err
+	} else if ok {
+		logLegal(deps, "seed.legal.menu.keep", map[string]interface{}{
+			"slug":    spec.slug,
+			"item_id": existingID,
+		})
 		return nil
 	}
+	if danglingID, ok, err := danglingFooterPageLink(ctx, tx, menuID); err != nil {
+		return err
+	} else if ok {
+		return retargetFooterPageLink(ctx, tx, deps, menuID, danglingID, page.ID(), spec.slug, false)
+	}
 
+	insertID, err := footerInsertID(ctx, tx, menuID, spec.menuItemID)
+	if err != nil {
+		return err
+	}
 	label := spec.title
 	if !created {
 		if title := strings.TrimSpace(page.Title()); title != "" {
 			label = title
 		}
 	}
-	inserted, err := insertFooterPageLink(ctx, tx, menuID, spec, label, page.ID())
+	inserted, err := insertFooterPageLink(ctx, tx, menuID, insertID, label, page.ID())
 	if err != nil {
 		return fmt.Errorf("legal pages: footer link %s: %w", spec.slug, err)
 	}
-	if deps.Logger != nil {
-		deps.Logger.Info("seed.legal.menu", map[string]interface{}{
-			"slug":     spec.slug,
-			"inserted": inserted,
+	logLegal(deps, "seed.legal.menu", map[string]interface{}{
+		"slug":     spec.slug,
+		"inserted": inserted,
+	})
+	return nil
+}
+
+func retargetFooterPageLink(ctx context.Context, tx *sql.Tx, deps Deps, menuID, itemID, pageID, slug string, dropIfBlocked bool) error {
+	pageID = canonicalPageTarget(pageID)
+	if !id.IsUUID(pageID) {
+		logLegal(deps, "seed.legal.menu.skip", map[string]interface{}{
+			"slug":   slug,
+			"reason": "replacement page id is not a uuid",
 		})
+		return nil
 	}
+	otherID, blocked, err := footerPageLinkByTarget(ctx, tx, menuID, pageID, itemID)
+	if err != nil {
+		return err
+	}
+	if blocked {
+		if dropIfBlocked {
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE menu_items AS child
+				SET parent_id = CASE
+				        WHEN child.id = $2 THEN (SELECT parent_id FROM menu_items WHERE id = $1)
+				        ELSE $2
+				    END,
+				    updated_at = now()
+				WHERE child.parent_id = $1 AND child.menu_id = $3`, itemID, otherID, menuID); err != nil {
+				return fmt.Errorf("legal pages: reparent %s: %w", slug, err)
+			}
+			if _, err := tx.ExecContext(ctx, `
+				DELETE FROM menu_items WHERE id = $1 AND menu_id = $2`, itemID, menuID); err != nil {
+				return fmt.Errorf("legal pages: drop dangling %s: %w", slug, err)
+			}
+		}
+		logLegal(deps, "seed.legal.menu.skip", map[string]interface{}{
+			"slug":    slug,
+			"reason":  "page link already exists",
+			"item_id": otherID,
+		})
+		return nil
+	}
+
+	if _, err := tx.ExecContext(ctx, "SAVEPOINT legal_retarget"); err != nil {
+		return fmt.Errorf("legal pages: retarget savepoint: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `
+		UPDATE menu_items
+		SET link_target = $2, updated_at = now()
+		WHERE id = $1 AND menu_id = $3`, itemID, pageID, menuID)
+	if err != nil {
+		if _, rbErr := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT legal_retarget"); rbErr != nil {
+			return fmt.Errorf("legal pages: retarget rollback: %w", rbErr)
+		}
+		if _, rbErr := tx.ExecContext(ctx, "RELEASE SAVEPOINT legal_retarget"); rbErr != nil {
+			return fmt.Errorf("legal pages: retarget release: %w", rbErr)
+		}
+		if isUniqueViolation(err) {
+			logLegal(deps, "seed.legal.menu.skip", map[string]interface{}{
+				"slug":   slug,
+				"reason": "page link already exists",
+			})
+			return nil
+		}
+		return fmt.Errorf("legal pages: retarget %s: %w", slug, err)
+	}
+	if _, err := tx.ExecContext(ctx, "RELEASE SAVEPOINT legal_retarget"); err != nil {
+		return fmt.Errorf("legal pages: retarget release: %w", err)
+	}
+	logLegal(deps, "seed.legal.menu.retarget", map[string]interface{}{
+		"slug":    slug,
+		"page_id": pageID,
+		"item_id": itemID,
+	})
 	return nil
 }
 
@@ -230,8 +321,9 @@ func insertLegalPage(ctx context.Context, tx *sql.Tx, page *cms.Page) error {
 	return err
 }
 
-func insertFooterPageLink(ctx context.Context, tx *sql.Tx, menuID string, spec legalPageSpec, label, pageID string) (bool, error) {
-	if _, err := cms.NewMenuItem(spec.menuItemID, menuID, "", label, cms.LinkTypePage, pageID, 0); err != nil {
+func insertFooterPageLink(ctx context.Context, tx *sql.Tx, menuID, itemID, label, pageID string) (bool, error) {
+	pageID = canonicalPageTarget(pageID)
+	if _, err := cms.NewMenuItem(itemID, menuID, "", label, cms.LinkTypePage, pageID, 0); err != nil {
 		return false, err
 	}
 	res, err := tx.ExecContext(ctx, `
@@ -241,7 +333,7 @@ func insertFooterPageLink(ctx context.Context, tx *sql.Tx, menuID string, spec l
 		SELECT $1, $2, NULL, $3, 'page', $4,
 			COALESCE((SELECT MAX(position) FROM menu_items WHERE menu_id = $2), -1) + 1,
 			true, now(), now()
-		ON CONFLICT DO NOTHING`, spec.menuItemID, menuID, label, pageID)
+		ON CONFLICT DO NOTHING`, itemID, menuID, label, pageID)
 	if err != nil {
 		return false, err
 	}
@@ -259,6 +351,9 @@ func findPageBySlug(ctx context.Context, tx *sql.Tx, slug string) (*cms.Page, er
 }
 
 func findPageByID(ctx context.Context, tx *sql.Tx, pageID string) (*cms.Page, error) {
+	if !id.IsUUID(pageID) {
+		return nil, nil
+	}
 	return scanPage(tx.QueryRowContext(ctx, `
 		SELECT id, slug, title, content, language, is_active, created_at, updated_at
 		FROM pages WHERE id = $1`, pageID))
@@ -278,16 +373,16 @@ func scanPage(row *sql.Row) (*cms.Page, error) {
 	return cms.NewPageFromDB(pageID, slug, title, content, language, active, createdAt, updatedAt), nil
 }
 
-func findMenuItem(ctx context.Context, tx *sql.Tx, itemID string) (*cms.MenuItem, error) {
-	var itemIDOut, menuID, label, linkType, linkTarget string
+func findFooterMenuItem(ctx context.Context, tx *sql.Tx, menuID, itemID string) (*cms.MenuItem, error) {
+	var itemIDOut, gotMenuID, label, linkType, linkTarget string
 	var parent sql.NullString
 	var position int
 	var active bool
 	var createdAt, updatedAt time.Time
 	err := tx.QueryRowContext(ctx, `
 		SELECT id, menu_id, parent_id, label, link_type, link_target, position, is_active, created_at, updated_at
-		FROM menu_items WHERE id = $1`, itemID).Scan(
-		&itemIDOut, &menuID, &parent, &label, &linkType, &linkTarget, &position, &active, &createdAt, &updatedAt,
+		FROM menu_items WHERE id = $1 AND menu_id = $2`, itemID, menuID).Scan(
+		&itemIDOut, &gotMenuID, &parent, &label, &linkType, &linkTarget, &position, &active, &createdAt, &updatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -295,7 +390,81 @@ func findMenuItem(ctx context.Context, tx *sql.Tx, itemID string) (*cms.MenuItem
 	if err != nil {
 		return nil, fmt.Errorf("legal pages: menu item %s: %w", itemID, err)
 	}
-	return cms.NewMenuItemFromDB(itemIDOut, menuID, parent.String, label, cms.LinkType(linkType), linkTarget, position, active, createdAt, updatedAt), nil
+	return cms.NewMenuItemFromDB(itemIDOut, gotMenuID, parent.String, label, cms.LinkType(linkType), linkTarget, position, active, createdAt, updatedAt), nil
+}
+
+func footerPageLinkByTarget(ctx context.Context, tx *sql.Tx, menuID, pageID, excludeID string) (string, bool, error) {
+	if !id.IsUUID(pageID) {
+		return "", false, nil
+	}
+	var itemID string
+	err := tx.QueryRowContext(ctx, `
+		SELECT id::text
+		FROM menu_items
+		WHERE menu_id = $1
+		  AND link_type = 'page'
+		  AND lower(link_target) = lower($2)
+		  AND id::text <> $3
+		ORDER BY position ASC, created_at ASC, id ASC
+		LIMIT 1`, menuID, canonicalPageTarget(pageID), excludeID).Scan(&itemID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("legal pages: page link lookup: %w", err)
+	}
+	return itemID, true, nil
+}
+
+func danglingFooterPageLink(ctx context.Context, tx *sql.Tx, menuID string) (string, bool, error) {
+	var itemID string
+	err := tx.QueryRowContext(ctx, `
+		SELECT mi.id::text
+		FROM menu_items mi
+		WHERE mi.menu_id = $1
+		  AND mi.link_type = 'page'
+		  AND mi.link_target ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+		  AND NOT EXISTS (
+		    SELECT 1 FROM pages p WHERE lower(p.id::text) = lower(mi.link_target)
+		  )
+		ORDER BY mi.position ASC, mi.created_at ASC, mi.id ASC
+		LIMIT 1`, menuID).Scan(&itemID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("legal pages: dangling links: %w", err)
+	}
+	return itemID, true, nil
+}
+
+func footerInsertID(ctx context.Context, tx *sql.Tx, menuID, reservedID string) (string, error) {
+	var owner string
+	err := tx.QueryRowContext(ctx, `SELECT menu_id::text FROM menu_items WHERE id = $1`, reservedID).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return reservedID, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("legal pages: reserved item %s: %w", reservedID, err)
+	}
+	if owner == menuID {
+		return reservedID, nil
+	}
+	return id.New(), nil
+}
+
+func canonicalPageTarget(pageID string) string {
+	pageID = strings.TrimSpace(pageID)
+	if id.IsUUID(pageID) {
+		return strings.ToLower(pageID)
+	}
+	return pageID
+}
+
+func logLegal(deps Deps, event string, fields map[string]interface{}) {
+	if deps.Logger != nil {
+		deps.Logger.Info(event, fields)
+	}
 }
 
 func isUniqueViolation(err error) bool {

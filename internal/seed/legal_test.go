@@ -3,6 +3,7 @@ package seed
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"sync"
 	"testing"
 
@@ -54,8 +55,11 @@ func TestLegalPagesSeeder_Postgres(t *testing.T) {
 	deps := Deps{DB: iso.DB, Logger: &silentSeedLogger{}}
 	seeder := &LegalPagesSeeder{}
 
-	if err := seeder.Seed(ctx, deps); err == nil {
-		t.Fatal("expected error when no default store exists")
+	if err := seeder.Seed(ctx, deps); err != nil {
+		t.Fatalf("seed without a default store: %v", err)
+	}
+	if got := countQuery(t, ctx, iso.DB, `SELECT count(*) FROM pages`); got != 0 {
+		t.Fatalf("pages inserted without a default store: %d", got)
 	}
 
 	if err := (&StoreSeeder{}).Seed(ctx, deps); err != nil {
@@ -455,4 +459,229 @@ func legalSpec(t *testing.T, slug string) legalPageSpec {
 	}
 	t.Fatalf("no legal spec %s", slug)
 	return legalPageSpec{}
+}
+
+func TestLegalPagesSeeder_PreexistingPageLinkSurvivesDelete(t *testing.T) {
+	iso := harness.OpenIsolated(t, harness.IsolatedOptions{})
+	ctx := context.Background()
+	deps := Deps{DB: iso.DB, Logger: &silentSeedLogger{}}
+	if err := (&StoreSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("store seed: %v", err)
+	}
+	const pageID = "00000000-0000-4000-8000-000000000721"
+	const itemID = "00000000-0000-4000-8000-000000000722"
+	if _, err := iso.DB.ExecContext(ctx, `
+		INSERT INTO pages (id, slug, title, content, language, is_active, created_at, updated_at)
+		VALUES ($1, 'about', 'O nas', '<p>Nasza.</p>', 'pl', true, now(), now())
+	`, pageID); err != nil {
+		t.Fatalf("insert page: %v", err)
+	}
+	if _, err := iso.DB.ExecContext(ctx, `
+		INSERT INTO menu_items (id, menu_id, parent_id, label, link_type, link_target, position, is_active)
+		VALUES ($1, $2, NULL, 'O nas', 'page', $3, 3, true)
+	`, itemID, footerMenuID, pageID); err != nil {
+		t.Fatalf("insert link: %v", err)
+	}
+
+	seeder := &LegalPagesSeeder{}
+	if err := seeder.Seed(ctx, deps); err != nil {
+		t.Fatalf("first seed: %v", err)
+	}
+	aboutReserved := legalSpec(t, "about").menuItemID
+	if got := countQuery(t, ctx, iso.DB, `SELECT count(*) FROM menu_items WHERE id = $1`, aboutReserved); got != 0 {
+		t.Fatalf("reserved about row inserted beside an existing link: %d", got)
+	}
+	first := loadMenuItem(t, ctx, iso.DB, itemID)
+	if first.label != "O nas" || !strings.EqualFold(first.linkTarget, pageID) {
+		t.Fatalf("existing link changed: %+v", first)
+	}
+
+	if _, err := iso.DB.ExecContext(ctx, `DELETE FROM pages WHERE id = $1`, pageID); err != nil {
+		t.Fatalf("delete page: %v", err)
+	}
+	if err := seeder.Seed(ctx, deps); err != nil {
+		t.Fatalf("seed after delete: %v", err)
+	}
+	if got := countQuery(t, ctx, iso.DB, `SELECT count(*) FROM menu_items WHERE id = $1`, aboutReserved); got != 0 {
+		t.Fatalf("reserved row inserted beside the dangling link: %d", got)
+	}
+	if got := countQuery(t, ctx, iso.DB, `
+		SELECT count(*) FROM menu_items WHERE menu_id = $1 AND link_type = 'page' AND lower(link_target) = (
+			SELECT lower(id::text) FROM pages WHERE slug = 'about'
+		)`, footerMenuID); got != 1 {
+		t.Fatalf("about page links = %d", got)
+	}
+	got := loadMenuItem(t, ctx, iso.DB, itemID)
+	if got.label != "O nas" || got.linkTarget == pageID {
+		t.Fatalf("dangling link was not retargeted: %+v", got)
+	}
+	assertPage(t, ctx, iso.DB, "about", "About", legalPagePlaceholder, "pl", false)
+}
+
+func TestLegalPagesSeeder_ReservedRowYieldsToExistingReplacement(t *testing.T) {
+	iso := harness.OpenIsolated(t, harness.IsolatedOptions{})
+	ctx := context.Background()
+	deps := Deps{DB: iso.DB, Logger: &silentSeedLogger{}}
+	if err := (&StoreSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("store seed: %v", err)
+	}
+	seeder := &LegalPagesSeeder{}
+	if err := seeder.Seed(ctx, deps); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if _, err := iso.DB.ExecContext(ctx, `DELETE FROM pages WHERE slug = 'about'`); err != nil {
+		t.Fatalf("delete about: %v", err)
+	}
+	const pageID = "00000000-0000-4000-8000-000000000731"
+	const otherID = "00000000-0000-4000-8000-000000000732"
+	if _, err := iso.DB.ExecContext(ctx, `
+		INSERT INTO pages (id, slug, title, content, language, is_active, created_at, updated_at)
+		VALUES ($1, 'about', 'Kept', '<p>Kept.</p>', 'pl', true, now(), now())
+	`, pageID); err != nil {
+		t.Fatalf("insert replacement: %v", err)
+	}
+	if _, err := iso.DB.ExecContext(ctx, `
+		INSERT INTO menu_items (id, menu_id, parent_id, label, link_type, link_target, position, is_active)
+		VALUES ($1, $2, NULL, 'Kept', 'page', $3, 9, true)
+	`, otherID, footerMenuID, pageID); err != nil {
+		t.Fatalf("insert replacement link: %v", err)
+	}
+	if err := seeder.Seed(ctx, deps); err != nil {
+		t.Fatalf("seed with two about links: %v", err)
+	}
+	reserved := legalSpec(t, "about").menuItemID
+	if got := countQuery(t, ctx, iso.DB, `SELECT count(*) FROM menu_items WHERE id = $1`, reserved); got != 0 {
+		t.Fatalf("dangling reserved row remained: %d", got)
+	}
+	other := loadMenuItem(t, ctx, iso.DB, otherID)
+	if other.label != "Kept" || !strings.EqualFold(other.linkTarget, pageID) {
+		t.Fatalf("replacement link changed: %+v", other)
+	}
+	if got := countQuery(t, ctx, iso.DB, `
+		SELECT count(*) FROM menu_items
+		WHERE menu_id = $1 AND link_type = 'page' AND lower(link_target) = lower($2)
+	`, footerMenuID, pageID); got != 1 {
+		t.Fatalf("links to replacement = %d", got)
+	}
+	assertPage(t, ctx, iso.DB, "about", "Kept", "<p>Kept.</p>", "pl", true)
+}
+
+func TestLegalPagesSeeder_RetargetedRowDoesNotRecreateSlug(t *testing.T) {
+	iso := harness.OpenIsolated(t, harness.IsolatedOptions{})
+	ctx := context.Background()
+	deps := Deps{DB: iso.DB, Logger: &silentSeedLogger{}}
+	if err := (&StoreSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("store seed: %v", err)
+	}
+	if err := (&LegalPagesSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	privacyID := legalSpec(t, "privacy").menuItemID
+	if _, err := iso.DB.ExecContext(ctx, `
+		UPDATE menu_items SET link_type = 'url', link_target = 'https://example.com/privacy' WHERE id = $1
+	`, privacyID); err != nil {
+		t.Fatalf("retarget: %v", err)
+	}
+	if _, err := iso.DB.ExecContext(ctx, `DELETE FROM pages WHERE slug = 'privacy'`); err != nil {
+		t.Fatalf("delete privacy: %v", err)
+	}
+	if err := (&LegalPagesSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("reseed: %v", err)
+	}
+	if got := countQuery(t, ctx, iso.DB, `SELECT count(*) FROM pages WHERE slug = 'privacy'`); got != 0 {
+		t.Fatalf("privacy slug recreated: %d", got)
+	}
+	row := loadMenuItem(t, ctx, iso.DB, privacyID)
+	if row.linkType != "url" || row.linkTarget != "https://example.com/privacy" {
+		t.Fatalf("privacy row changed: %+v", row)
+	}
+}
+
+func TestLegalPagesSeeder_ReservedIDOnAnotherMenu(t *testing.T) {
+	iso := harness.OpenIsolated(t, harness.IsolatedOptions{})
+	ctx := context.Background()
+	deps := Deps{DB: iso.DB, Logger: &silentSeedLogger{}}
+	if err := (&StoreSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("store seed: %v", err)
+	}
+	var headerID string
+	if err := iso.DB.QueryRowContext(ctx, `SELECT id::text FROM menus WHERE code = 'header'`).Scan(&headerID); err != nil {
+		t.Fatalf("header: %v", err)
+	}
+	const pageID = "00000000-0000-4000-8000-000000000741"
+	reserved := legalSpec(t, "about").menuItemID
+	if _, err := iso.DB.ExecContext(ctx, `
+		INSERT INTO pages (id, slug, title, content, language, is_active, created_at, updated_at)
+		VALUES ($1, 'about', 'O nas', '<p>Nasza.</p>', 'pl', true, now(), now())
+	`, pageID); err != nil {
+		t.Fatalf("insert page: %v", err)
+	}
+	if _, err := iso.DB.ExecContext(ctx, `
+		INSERT INTO menu_items (id, menu_id, parent_id, label, link_type, link_target, position, is_active)
+		VALUES ($1, $2, NULL, 'Header about', 'page', $3, 0, true)
+	`, reserved, headerID, pageID); err != nil {
+		t.Fatalf("insert header item: %v", err)
+	}
+	seeder := &LegalPagesSeeder{}
+	if err := seeder.Seed(ctx, deps); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	header := loadMenuItem(t, ctx, iso.DB, reserved)
+	if header.label != "Header about" || !strings.EqualFold(header.linkTarget, pageID) {
+		t.Fatalf("header row changed: %+v", header)
+	}
+	var footerID string
+	if err := iso.DB.QueryRowContext(ctx, `
+		SELECT id::text FROM menu_items
+		WHERE menu_id = $1 AND link_type = 'page' AND lower(link_target) = lower($2)
+	`, footerMenuID, pageID).Scan(&footerID); err != nil {
+		t.Fatalf("footer link: %v", err)
+	}
+	if footerID == reserved {
+		t.Fatal("footer reused the header row id")
+	}
+	if err := seeder.Seed(ctx, deps); err != nil {
+		t.Fatalf("second seed: %v", err)
+	}
+	if got := countQuery(t, ctx, iso.DB, `
+		SELECT count(*) FROM menu_items
+		WHERE menu_id = $1 AND link_type = 'page' AND lower(link_target) = lower($2)
+	`, footerMenuID, pageID); got != 1 {
+		t.Fatalf("footer about links = %d", got)
+	}
+}
+
+func TestLegalPagesSeeder_PageTargetCase(t *testing.T) {
+	iso := harness.OpenIsolated(t, harness.IsolatedOptions{})
+	ctx := context.Background()
+	deps := Deps{DB: iso.DB, Logger: &silentSeedLogger{}}
+	if err := (&StoreSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("store seed: %v", err)
+	}
+	const pageID = "00000000-0000-4000-8000-000000000751"
+	const itemID = "00000000-0000-4000-8000-000000000752"
+	if _, err := iso.DB.ExecContext(ctx, `
+		INSERT INTO pages (id, slug, title, content, language, is_active, created_at, updated_at)
+		VALUES ($1, 'about', 'O nas', '<p>Nasza.</p>', 'pl', true, now(), now())
+	`, pageID); err != nil {
+		t.Fatalf("insert page: %v", err)
+	}
+	if _, err := iso.DB.ExecContext(ctx, `
+		INSERT INTO menu_items (id, menu_id, parent_id, label, link_type, link_target, position, is_active)
+		VALUES ($1, $2, NULL, 'O nas', 'page', upper($3::text), 1, true)
+	`, itemID, footerMenuID, pageID); err != nil {
+		t.Fatalf("insert link: %v", err)
+	}
+	if err := (&LegalPagesSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if got := countQuery(t, ctx, iso.DB, `
+		SELECT count(*) FROM menu_items
+		WHERE menu_id = $1 AND link_type = 'page' AND lower(link_target) = lower($2)
+	`, footerMenuID, pageID); got != 1 {
+		t.Fatalf("case-folded about links = %d", got)
+	}
+	if got := countQuery(t, ctx, iso.DB, `SELECT count(*) FROM menu_items WHERE id = $1`, legalSpec(t, "about").menuItemID); got != 0 {
+		t.Fatalf("reserved row inserted for a different-case target: %d", got)
+	}
 }
