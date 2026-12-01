@@ -27,6 +27,8 @@ C4Component
             Component(productPriceAdmin, "ProductPriceAdminHandler", "HTTP", "Read/write store-scoped variant prices for active store+currency scope (admin). PUT records a price_history snapshot on the same transaction as the upsert and fails closed when the history repo is unwired.")
             Component(assignmentAdmin, "AssignmentAdminHandler", "HTTP", "PR-1071 admin list/create/revoke. assignments.read for GET, assignments.write for POST (Admin, Manager, Support). List, current, and revoke return live unit facts. List returns has_more. Create calls AssignmentFlow.AdminAssign. Revoke calls ProductAssignmentService.Revoke, is idempotent, and skips a second audit. Contract is in DEVELOPER.md.")
             Component(pageAdmin, "PageAdminHandler", "HTTP", "Create/Update/Delete CMS pages with explicit language scope and audit (admin, content.* permissions)")
+            Component(emailTemplateAdmin, "EmailTemplateAdminHandler", "HTTP", "PR-1213: list/get/put/delete/preview/test-send for transactional email templates (content.*); DB overrides via EmailTemplateRepository")
+            Component(themesAdmin, "ThemesAdminHandler", "HTTP", "PR-1220/1221: GET catalog + screenshot + PUT activate store-scoped theme code (settings.*); persists appearance.active_theme")
             Component(variantHandler, "VariantHandler", "HTTP", "CRUD variants")
             Component(cartHandler, "CartHandler", "HTTP", "Create, Get, AddItem, UpdateItem, RemoveItem")
             Component(checkoutHandler, "CheckoutHandler", "HTTP", "StartCheckout")
@@ -56,10 +58,15 @@ C4Component
             Component(webhookHandler, "PaymentWebhookHandler", "HTTP", "Handle payment callbacks (public)")
             Component(storefrontHandler, "StorefrontHandler", "HTTP", "SSR storefront: catalog/PDP/PLP, cart, checkout (prefilled from default saved address), profile-side account pages incl. saved addresses + marketing preferences, and step-up-gated account email change with re-verification (optional, gated by frontend.StorefrontHTML — enabled and not mode=headless). Guest claim JSON is always mounted. Allowlisted catalog/CMS/home HTML is stored in cache.Cache (PR-1044 full-page cache); cart/account/checkout/admin are denylisted.")
             Component(storeAdmin, "StoreAdminHandler", "HTTP", "List, Create, Update stores (admin)")
+            Component(storeIdentityAdmin, "StoreIdentityAdminHandler", "HTTP", "PR-1202: store identity, addresses, tax identifiers + types (admin, settings.*)")
+            Component(storeIdentityHandler, "StoreIdentityHandler", "HTTP", "PR-1202/1222: public GET /api/v1/store/identity (legal/contact + branding title/tagline/logo_url/favicon_url; private no-store + Vary Host; no SMTP)")
+            Component(siteIdentityAdmin, "SiteIdentityAdminHandler", "HTTP", "PR-1222: GET/PUT site identity (title, tagline, logo/favicon media ids; settings.*)")
         }
 
         Boundary(application, "Application Layer (Use Cases)") {
             Component(authService, "AuthService", "Go", "Register, Login, Logout, JWT validation, password reset")
+            Component(storeIdentityService, "StoreIdentityService", "Go", "PR-1202: identity/address/tax CRUD, address placeholders, invoice→general and returns→origin→general read fallbacks, public view (+ optional Site Identity branding)")
+            Component(siteIdentityService, "SiteIdentityService", "Go", "PR-1222/1223: store branding CRUD, media URL resolve, store.logo backfill; SSR layout ResolvePublic")
             Component(cartService, "CartService", "Go", "Cart management with pricing integration")
             Component(checkoutWorkflow, "CheckoutWorkflow", "Go", "6-step ordered flow: validate → price → reserve → order → ship → pay")
             Component(pricingPipeline, "PricingPipeline", "Go", "Step-based price calculation: BasePriceStep → plugin steps → FinalizeStep")
@@ -76,7 +83,8 @@ C4Component
             Component(catExporter, "CategoryExporter", "Go", "Exports category tree to CSV in parent-before-child order")
             Component(priceImporter, "PriceImporter", "Go", "CSV price import: SKU lookup, currency validation, upsert per variant+currency, and a price_history snapshot on that same transaction when history is configured")
             Component(priceExporter, "PriceExporter", "Go", "Paginated price export to CSV with SKU resolution")
-            Component(notifService, "NotificationService", "Go", "Listens to order.paid, renders email template, enqueues email.send job")
+            Component(notifService, "NotificationService", "Go", "Listens to order.paid / ship / invoice / auth events; render-time DB→file→builtin email templates (PR-1212); enqueues email.send job")
+            Component(emailTemplateRepo, "EmailTemplateRepository", "Go, SQL", "PR-1212/1213: store-scoped email_templates overrides (name+locale); render + admin CRUD")
             Component(auditor, "Auditor", "Go", "Structured admin audit logging with best-effort DB persistence")
             Component(mediaService, "MediaService", "Go", "Upload files: validate type, save to storage, persist asset record. Delete is row-then-blob (PR-1074): count downloadable_files, delete assets row first (RESTRICT if attached), then blob; blob errors after row delete are logged and EventAssetDeleted still publishes (nil return). AssetRepo maps FK 23503 if a join still exists.")
             Component(cacheCleanupHandler, "CacheCleanupHandler", "Go", "Handles cache.cleanup jobs: removes expired cache entries")
@@ -124,6 +132,7 @@ C4Component
             Component(adminRegistry, "AdminSchemaRegistry", "Go", "In-memory registry of Form and Grid schemas; plugins append fields, columns, actions")
             Component(attributeRegistry, "AttributeRegistry", "Go", "In-memory registry of Attribute and AttributeGroup; typed validation of product attribute values")
             Component(themeEngine, "ThemeEngine", "Go, html/template", "Loads theme templates with layout support; renders pages via Render(name, data)")
+            Component(themeCatalog, "ThemeCatalog", "Go", "PR-1220: scans themes_dir for theme.yaml; resolves store active code to path with theme_path fallback; activate reloads ThemeEngine")
             Component(taxDomain, "TaxDomain", "Go", "TaxClass, TaxRate, TaxMode, Calculate — country-based VAT rate lookup and tax amount computation")
         }
 
@@ -138,6 +147,7 @@ C4Component
             Component(adminSeeder, "AdminSeeder", "Go", "Seeds default admin user (admin@example.com)")
             Component(configSeeder, "ConfigSeeder", "Go", "Seeds store config (default currency EUR)")
             Component(catalogSeeder, "CatalogSeeder", "Go", "Seeds categories, products, variants, prices, stock")
+            Component(legalPagesSeeder, "LegalPagesSeeder", "Go", "PR-1230: seeds inactive About, Privacy, Terms, Imprint and stable footer page links; does not republish or retitle existing rows")
         }
 
         Boundary(corePlugins, "Core Plugins (plugins/core/, config-gated)") {
@@ -184,6 +194,7 @@ C4Component
     Rel(storefrontHandler, compositionPipeline, "Runs PDP pipeline")
     Rel(storefrontHandler, postgresRepos, "Product lookup by slug")
     Rel(storefrontHandler, themeEngine, "Renders product page template")
+    Rel(storefrontHandler, siteIdentityService, "ResolvePublic → layout title/tagline/logo/favicon (PR-1223)")
 
     Rel(cartService, pricingPipeline, "Prices cart items")
     Rel(checkoutWorkflow, pricingPipeline, "Recalculates pricing")
@@ -199,6 +210,9 @@ C4Component
     Rel(eventBus, voucherService, "order.paid → voucher issuance; voucher.issued → email PDF")
     Rel(notifService, postgresRepos, "Looks up order + customer")
     Rel(notifService, postgresJobQueue, "Enqueues email.send job")
+    Rel(notifService, emailTemplateRepo, "RenderWithOverrides (optional DB subject/body)")
+    Rel(emailTemplateAdmin, emailTemplateRepo, "Get/Upsert/Delete/ListByStore; preview/test-send via Templates+Mailer")
+    Rel(emailTemplateRepo, postgresRepos, "email_templates")
     Rel(jobWorker, smtpMailer, "EmailSendHandler sends via Mailer")
     Rel(jobWorker, cacheCleanupHandler, "Dispatches cache.cleanup jobs")
     Rel(cacheCleanupHandler, pgCacheStore, "Calls DeleteExpired (TTL rows + orphan cache_tags)")
@@ -243,6 +257,7 @@ C4Component
     Rel(adminSeeder, seedRegistry, "Registered as seeder")
     Rel(configSeeder, seedRegistry, "Registered as seeder")
     Rel(catalogSeeder, seedRegistry, "Registered as seeder")
+    Rel(legalPagesSeeder, seedRegistry, "Registered as seeder")
     Rel(productSchemaRegistration, adminRegistry, "Registers product form + grid")
     Rel(bundleService, postgresRepos, "Reads products and writes bundle_components")
     Rel(groupedService, postgresRepos, "Reads products and writes grouped_members")
@@ -269,6 +284,15 @@ C4Component
     Rel(taxDomain, postgresRepos, "Tax rate queries")
     Rel(storeAdmin, postgresRepos, "Store CRUD")
     Rel(storeAdmin, eventBus, "Publishes store.created, store.updated")
+    Rel(storeIdentityAdmin, storeIdentityService, "Admin identity/address/tax API")
+    Rel(storeIdentityHandler, storeIdentityService, "Public identity GET")
+    Rel(siteIdentityAdmin, siteIdentityService, "Admin site identity API")
+    Rel(storeIdentityService, siteIdentityService, "Optional branding for public identity")
+    Rel(storeIdentityService, postgresRepos, "store_identities / store_addresses / store_tax_identifiers")
+    Rel(siteIdentityService, postgresRepos, "store_site_identities")
+    Rel(themesAdmin, themeCatalog, "List / activate themes")
+    Rel(themeCatalog, postgresRepos, "Reads/writes store-scoped appearance.active_theme")
+    Rel(themeCatalog, themeEngine, "Resolve path → Load / ReplaceEngine")
 
     Rel(postgresRepos, postgres, "SQL queries", "pgx")
     Rel(postgresSearch, postgres, "Full-text search queries", "pgx")

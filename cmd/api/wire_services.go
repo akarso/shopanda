@@ -33,6 +33,7 @@ import (
 	hooksApp "github.com/akarso/shopanda/internal/application/hooks"
 	importctxApp "github.com/akarso/shopanda/internal/application/importctx"
 	integrationApp "github.com/akarso/shopanda/internal/application/integration"
+	invoiceapp "github.com/akarso/shopanda/internal/application/invoice"
 	jobsApp "github.com/akarso/shopanda/internal/application/jobs"
 	mediaApp "github.com/akarso/shopanda/internal/application/media"
 	mfaApp "github.com/akarso/shopanda/internal/application/mfa"
@@ -48,8 +49,10 @@ import (
 	searchApp "github.com/akarso/shopanda/internal/application/search"
 	setupApp "github.com/akarso/shopanda/internal/application/setup"
 	shippingApp "github.com/akarso/shopanda/internal/application/shipping"
+	"github.com/akarso/shopanda/internal/application/siteidentity"
 	slotsApp "github.com/akarso/shopanda/internal/application/slots"
 	storecreditApp "github.com/akarso/shopanda/internal/application/storecredit"
+	storeidentity "github.com/akarso/shopanda/internal/application/storeidentity"
 	themeapp "github.com/akarso/shopanda/internal/application/theme"
 	voucherApp "github.com/akarso/shopanda/internal/application/voucher"
 	webhookApp "github.com/akarso/shopanda/internal/application/webhook"
@@ -112,6 +115,12 @@ type serveRuntime struct {
 	tokenParser  *authApp.ValidatingTokenParser
 	jwtIssuer    *jwt.Issuer
 	jwtSecretStr string
+
+	// claimAPIOrders / claimAPIAuther override repos.orderRepo and authService for
+	// attachStorefrontClaimAPI in tests (production leaves both nil). Claim and
+	// link services are still constructed unconditionally.
+	claimAPIOrders order.OrderRepository
+	claimAPIAuther orderApp.OrderAuther
 
 	pdp *composition.Pipeline[composition.ProductContext]
 	plp *composition.Pipeline[composition.ListingContext]
@@ -202,6 +211,19 @@ type serveRuntime struct {
 	extensionPortAdmin             *admin.ExtensionPortAdminHandler
 	inventoryAdmin                 *admin.InventoryAdminHandler
 	storeAdmin                     *admin.StoreAdminHandler
+	storeIdentitySvc               *storeidentity.Service
+	storeIdentityAdmin             *admin.StoreIdentityAdminHandler
+	storeIdentityHandler           *storefront.StoreIdentityHandler
+	siteIdentitySvc                *siteidentity.Service
+	siteIdentityAdmin              *admin.SiteIdentityAdminHandler
+	themeCatalog                   *themeapp.Catalog
+	themesAdmin                    *admin.ThemesAdminHandler
+	resolvedThemePath              string
+	defaultStoreID                 string
+	emailTemplateAdmin             *admin.EmailTemplateAdminHandler
+	mailTemplates                  *mail.Templates
+	emailLayout                    mail.Layout
+	mailer                         mail.Mailer
 	auditLogAdmin                  *admin.AuditLogAdminHandler
 	webhookEndpointAdmin           *admin.WebhookEndpointAdminHandler
 	integrationIdempotencyAdmin    *admin.IntegrationIdempotencyAdminHandler
@@ -245,10 +267,53 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	exportRegistry := exportctxApp.NewRegistry(log)
 	promotionEvaluators := promotion.NewEvaluatorRegistry()
 	slotRegistry := slotsApp.NewRegistry(log)
-	if cfg.Frontend.Enabled && cfg.Frontend.ThemePath != "" {
-		if anchors, anchorErr := themeapp.DeclaredAnchorsFromDir(cfg.Frontend.ThemePath); anchorErr != nil {
+	themeCatalog := &themeapp.Catalog{
+		ThemesDir: cfg.Frontend.ThemesDir,
+		ThemePath: cfg.Frontend.ThemePath,
+		Config:    repos.configRepo,
+		Log:       log,
+		ProbeLoad: func(path string) error {
+			if _, err := themeapp.Load(path); err != nil {
+				return err
+			}
+			if !cfg.Frontend.StrictSlotMarkers {
+				return nil
+			}
+			anchors, err := themeapp.DeclaredAnchorsFromDir(path)
+			if err != nil {
+				return err
+			}
+			_, err = themeapp.ValidateDeclaredAnchors(anchors, true)
+			return err
+		},
+	}
+	themeLoadPath := cfg.Frontend.ThemePath
+	var bootDefaultStoreID string
+	if cfg.Frontend.Enabled {
+		st, storeErr := repos.storeRepo.FindDefault(initCtx)
+		if storeErr != nil {
+			return nil, fmt.Errorf("theme resolve: default store: %w", storeErr)
+		}
+		if st != nil {
+			bootDefaultStoreID = st.ID
+			active, resolveErr := themeCatalog.Resolve(initCtx, st.ID)
+			if resolveErr != nil {
+				return nil, fmt.Errorf("theme resolve: %w", resolveErr)
+			}
+			themeLoadPath = active.Path
+			if active.Warning != "" {
+				log.Warn("theme.resolve.fallback", map[string]interface{}{
+					"code":    active.Code,
+					"path":    active.Path,
+					"warning": active.Warning,
+				})
+			}
+		}
+	}
+	if cfg.Frontend.Enabled && themeLoadPath != "" {
+		if anchors, anchorErr := themeapp.DeclaredAnchorsFromDir(themeLoadPath); anchorErr != nil {
 			log.Warn("slots.theme_markers.load_failed", map[string]interface{}{
-				"theme_path": cfg.Frontend.ThemePath,
+				"theme_path": themeLoadPath,
 				"error":      anchorErr.Error(),
 			})
 		} else {
@@ -256,7 +321,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 			for _, anchor := range unknown {
 				log.Warn("slots.theme.unknown_anchor", map[string]interface{}{
 					"anchor":     anchor,
-					"theme_path": cfg.Frontend.ThemePath,
+					"theme_path": themeLoadPath,
 				})
 			}
 			if valErr != nil {
@@ -439,13 +504,46 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	// Email notifications (needs jobQueue from setupWorker).
 	mailTemplates := mail.NewTemplates()
 	notification.RegisterTemplates(mailTemplates)
+	emailLayout, err := loadFileEmailTemplates(mailTemplates, defaultEmailTemplatesDir, log)
+	if err != nil {
+		return nil, fmt.Errorf("email templates: %w", err)
+	}
+	mailer, err := resolveMailer(pluginApp, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("mailer: %w", err)
+	}
 
 	invoicePDFRenderer := invoicepdf.NewRenderer()
 	voucherPDFRenderer := voucherpdf.NewRenderer()
 
-	notifSvc := notification.New(mailTemplates, repos.customerRepo, repos.orderRepo, jobQueue, log,
+	storeIdentitySvc := storeidentity.NewService(
+		repos.storeIdentityRepo,
+		repos.storeRepo,
+		pluginApp.TaxIdentifierTypes(),
+	).WithWarn(func(msg string, fields map[string]interface{}) {
+		log.Warn(msg, fields)
+	})
+	defaultStoreID := func(ctx context.Context) (string, error) {
+		st, err := repos.storeRepo.FindDefault(ctx)
+		if err != nil {
+			return "", err
+		}
+		if st == nil {
+			return "", nil
+		}
+		return st.ID, nil
+	}
+
+	// Media storage (resolve + bind so BoundMediaStorage matches this instance).
+	mediaStorage, err := resolveAndBindMediaStorage(pluginApp, cfg)
+	if err != nil {
+		return nil, err
+	}
+	invoicePDFReadable, _ := mediaStorage.(media.ReadableStorage)
+
+	notifOpts := []notification.Option{
 		notification.WithStoreURL(cfg.Server.PublicBaseURL),
-		notification.WithResetBaseURL(cfg.Server.PublicBaseURL+"/auth/reset-password"),
+		notification.WithResetBaseURL(cfg.Server.PublicBaseURL + "/auth/reset-password"),
 		notification.WithInvoices(repos.invoiceRepo),
 		notification.WithPDFRenderer(invoicePDFRenderer),
 		notification.WithEmailDedupe(repos.notificationDedupeRepo),
@@ -453,6 +551,10 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		notification.WithOrderLineHooks(hookRegistry),
 		notification.WithVouchers(repos.voucherRepo),
 		notification.WithVoucherPDF(voucherPDFRenderer),
+		notification.WithStoreIdentity(storeIdentitySvc, repos.storeRepo),
+		notification.WithConfig(repos.configRepo),
+		notification.WithLayout(emailLayout),
+		notification.WithEmailTemplateOverrides(mail.RepoOverrideSource{Repo: repos.emailTemplateRepo}),
 		notification.WithStoreLanguageLookup(func(ctx context.Context) (string, error) {
 			st, err := repos.storeRepo.FindDefault(ctx)
 			if err != nil {
@@ -463,13 +565,11 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 			}
 			return translation.PrimaryLanguage(st.Language), nil
 		}),
-	)
-
-	// Media storage (resolve + bind so BoundMediaStorage matches this instance).
-	mediaStorage, err := resolveAndBindMediaStorage(pluginApp, cfg)
-	if err != nil {
-		return nil, err
 	}
+	if invoicePDFReadable != nil {
+		notifOpts = append(notifOpts, notification.WithInvoicePDFStorage(invoicePDFReadable))
+	}
+	notifSvc := notification.New(mailTemplates, repos.customerRepo, repos.orderRepo, jobQueue, log, notifOpts...)
 
 	menuResolver := cmsApp.NewMenuResolver(repos.categoryRepo, repos.pageRepo)
 
@@ -984,7 +1084,14 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	orderAdmin := admin.NewOrderAdminHandlerWithAuditor(repos.orderRepo, sharedAuditor, extensionApp.AsValueAPI(extensionValueService)).
 		WithEventBus(bus).
 		WithShipmentStatusService(shipmentStatusService)
-	invoiceAdmin := admin.NewInvoiceAdminHandler(repos.invoiceRepo, repos.orderRepo, invoicePDFRenderer, mediaStorage)
+	invoiceAdmin := admin.NewInvoiceAdminHandler(repos.invoiceRepo, repos.orderRepo, invoicePDFRenderer, mediaStorage).
+		WithLog(log)
+	invoiceSvc := invoiceapp.NewService(repos.orderRepo, repos.invoiceRepo, invoicePDFRenderer, mediaStorage, bus, log).
+		WithSellerLoader(storeIdentitySvc).
+		WithDefaultStoreLookup(defaultStoreID)
+	// Seal seller_snapshot + store PDF on order.paid; invoice.created → email attachment.
+	bus.OnAsync(order.EventOrderPaid, invoiceSvc.HandleOrderPaid)
+
 	statsAdmin := admin.NewStatsAdminHandler(repos.statsRepo)
 	authHandler := storefront.NewAuthHandler(authService, cfg.RateLimit.TrustedProxies...)
 	adminMFAHandler := admin.NewAdminMFAHandler(mfaService)
@@ -1092,6 +1199,40 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	}
 	mediaHandler := admin.NewMediaHandlerWithAuditor(mediaService, sharedAuditor)
 	mediaHandler.SetMaxUploadBytes(cfg.HTTP.MediaMaxBodyBytes)
+
+	siteIdentitySvc := siteidentity.NewService(
+		repos.siteIdentityRepo,
+		repos.storeRepo,
+		mediaService,
+	).WithConfig(repos.configRepo).WithPublicBaseURL(cfg.Server.PublicBaseURL)
+	siteIdentitySvc.WithAfterApply(func(ctx context.Context, storeID string) {
+		tag := cacheApp.BrandingTag(storeID)
+		if tag == "" || appCache == nil {
+			return
+		}
+		n, err := appCache.DeleteByTag(ctx, tag)
+		if err != nil {
+			log.Error("site_identity.fpc_purge_failed", err, map[string]interface{}{
+				"store_id": storeID,
+				"tag":      tag,
+			})
+			return
+		}
+		if n > 0 {
+			if fpcObs != nil {
+				fpcObs.Purge(metrics.FPCPurgeTagInvalidation, n)
+			}
+			log.Info("site_identity.fpc_purged", map[string]interface{}{
+				"store_id": storeID,
+				"tag":      tag,
+				"deleted":  n,
+			})
+		}
+	})
+	storeIdentitySvc.WithBranding(siteidentity.BrandingAdapter{Svc: siteIdentitySvc})
+	notifSvc.SetSiteLogo(siteIdentitySvc)
+	siteIdentityAdmin := admin.NewSiteIdentityAdminHandlerWithAuditor(siteIdentitySvc, sharedAuditor)
+
 	configAdmin := admin.NewConfigAdminHandler(repos.configRepo, cfg, func(ctx context.Context, smtpCfg admin.SMTPTestConfig, to string) error {
 		mailer := smtpmail.New(smtpmail.Config{
 			Host:     smtpCfg.Host,
@@ -1128,6 +1269,24 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithTxStarter(conn)
 	inventoryAdmin.SetBus(bus) // PR-1036: stock adjustment → search index update
 	storeAdmin := admin.NewStoreAdminHandlerWithAuditor(repos.storeRepo, bus, sharedAuditor)
+	storeIdentityAdmin := admin.NewStoreIdentityAdminHandlerWithAuditor(storeIdentitySvc, sharedAuditor)
+	storeIdentityHandler := storefront.NewStoreIdentityHandler(storeIdentitySvc)
+	themesAdmin := admin.NewThemesAdminHandlerWithAuditor(themeCatalog, sharedAuditor)
+	emailTemplateAdmin := admin.NewEmailTemplateAdminHandler(admin.EmailTemplateAdminConfig{
+		Templates: mailTemplates,
+		Layout:    emailLayout,
+		Repo:      repos.emailTemplateRepo,
+		Mailer:    mailer,
+		Stores:    repos.storeRepo,
+		Brand: storeidentity.EmailBrandSource{
+			Identity: storeIdentitySvc,
+			Stores:   repos.storeRepo,
+			Config:   repos.configRepo,
+			Site:     siteIdentitySvc,
+		},
+		StoreURL: cfg.Server.PublicBaseURL,
+		Auditor:  sharedAuditor,
+	})
 	auditLogAdmin := admin.NewAuditLogAdminHandler(repos.auditLogRepo, sharedAuditor)
 	webhookService := webhookApp.NewService(repos.webhookEndpointRepo)
 	webhookEndpointAdmin := admin.NewWebhookEndpointAdminHandler(webhookService)
@@ -1289,6 +1448,19 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		extensionPortAdmin:             extensionPortAdmin,
 		inventoryAdmin:                 inventoryAdmin,
 		storeAdmin:                     storeAdmin,
+		storeIdentitySvc:               storeIdentitySvc,
+		storeIdentityAdmin:             storeIdentityAdmin,
+		storeIdentityHandler:           storeIdentityHandler,
+		siteIdentitySvc:                siteIdentitySvc,
+		siteIdentityAdmin:              siteIdentityAdmin,
+		themeCatalog:                   themeCatalog,
+		themesAdmin:                    themesAdmin,
+		resolvedThemePath:              themeLoadPath,
+		defaultStoreID:                 bootDefaultStoreID,
+		emailTemplateAdmin:             emailTemplateAdmin,
+		mailTemplates:                  mailTemplates,
+		emailLayout:                    emailLayout,
+		mailer:                         mailer,
 		auditLogAdmin:                  auditLogAdmin,
 		webhookEndpointAdmin:           webhookEndpointAdmin,
 		integrationIdempotencyAdmin:    integrationIdempotencyAdmin,

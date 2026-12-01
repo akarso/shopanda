@@ -13,9 +13,9 @@ Phase 6 shipped a working admin. Phase 14 finished theme packaging (`theme:init`
 | Contact emails | One SMTP From | No sales / support / general identities |
 | Phone / legal company name | Missing | GPSR manufacturer name is product-safety, not seller identity |
 | Invoice PDF seller block | Missing | PDF has invoice # and customer id only |
-| Transactional email templates | Hardcoded strings in `RegisterTemplates` | File templates exist but are not loaded; no admin edit |
-| Theme switch | `frontend.theme_path` / env / CLI | No `/admin/themes` |
-| Logo / tagline | Logo is a URL string unused by the default theme; tagline is hardcoded | Appearance requires a theme fork |
+| Transactional email templates | Files + DB overrides + admin API + SPA editor (PR-1210–1214) | Track B complete |
+| Theme switch + Site Identity | Catalog/activate + Themes SPA + Site Identity + default theme consume (PR-1220–1223) | Track C complete |
+| Logo / tagline | Default theme reads Site Identity (title, tagline, logo, favicon). Legal pages and footer menu rows are seeded inactive (PR-1230) | Default footer still hardcodes Legal/Privacy until PR-1231 |
 
 This phase closes that merchant-presence gap. It does **not** add Magento layout XML, a WordPress customizer iframe, or a country-specific plugin pack.
 
@@ -33,7 +33,7 @@ See [`ROADMAP.md`](ROADMAP.md), [`specs/`](specs/), and [`prs/`](prs/).
 
 ## Status
 
-**Planned.** PR range **PR-1200–1240**. Independent of Phase 12 catalog work and Phase 13 plugin runtime; can run in parallel. Do not start a merchant site without Track A (identity on invoices) at minimum.
+**In progress** (through PR-1230). Next: PR-1231 footer template, then PR-1240 docs. PR range **PR-1200–1240**. Independent of Phase 12 catalog work and Phase 13 plugin runtime; can run in parallel. Do not start a merchant site without Track A (identity on invoices) at minimum.
 
 ## Relationship
 
@@ -43,4 +43,4 @@ See [`ROADMAP.md`](ROADMAP.md), [`specs/`](specs/), and [`prs/`](prs/).
 | Phase 5 | EU compliance flags (Omnibus / WEEE / EPR / GPSR / OSS) | Shipped — stays separate from seller tax IDs |
 | Phase 6 | Merchant-complete admin; email editor left as backlog | Shipped |
 | Phase 7 Track F / 14 | Theme inheritance, slots, `theme:init`, headless | Shipped — no activate UI |
-| **Phase 15** | Store identity, email template admin, Appearance | **Planned** |
+| **Phase 15** | Store identity, email template admin, Appearance | **In progress** (PR-1200–1201 done) |

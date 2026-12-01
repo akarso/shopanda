@@ -241,6 +241,21 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 
 Product docs: [docs/README.md](docs/README.md). Phase roadmaps and PR specs stay on the `dev` branch under `docs/phase-*`.
 
+## Legal page seed (`shopanda seed`)
+
+`shopanda seed` and `shopanda setup` insert four CMS pages (`about`, `privacy`, `terms`, `imprint`) and four footer menu rows with reserved ids. New pages are **inactive**. The title and body are the English placeholder `<p>Replace this with your legal text.</p>`. The `language` column is the default store language. `/pages/{slug}`, `GET /api/v1/pages/{slug}`, and `sitemap.xml` omit them until an admin activates the page.
+
+A later seed does not change an existing page, and it does not change an existing footer row's label, position, parent, link type, or active flag. It does:
+
+- recreate a missing legal slug
+- recreate a missing footer row, including a link the merchant deleted, with `is_active = true` and the current page title as the label
+- when the reserved footer row's page was deleted and no other footer page link points at the replacement, point that same row at the replacement page (`link_target` only). If another footer page link already uses the replacement, the reserved row is removed instead
+- leave a non-reserved link to a deleted page in place beside the new row. Children of that dead item move up to its parent (the submenu is not left under an item the storefront will not render). The dead item's `link_target` stays unchanged
+
+A slug rename stays as the merchant left it. The footer row keeps pointing at that page, and the old slug is not created again. A footer row whose link type was changed does not grow a new placeholder page. If the reserved footer menu id is already used by a menu whose code is not `footer`, seed logs `seed.legal.footer.skip` and setup continues with the tax, admin, and catalog seeders. A database with stores but no default store logs `seed.legal.store.skip` and also continues.
+
+Migration `121` collapses duplicate page links in one menu (the target is compared case-insensitively). Children of a removed row are reparented onto the surviving link, or onto the first ancestor that is not itself a duplicate. Each removed label is written to the Postgres log at WARNING: `menu page-link duplicate removed`.
+
 ## Plugin extension (operators & integrators)
 
 Shopanda plugins are **compile-time registered** — there is no `.so` drop-in loader.

@@ -266,9 +266,117 @@
     gap: 1rem;
 }
 
-.media-card {
+.theme-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 1rem;
+}
+
+.media-card,
+.theme-card {
     margin: 0;
     overflow: hidden;
+}
+
+.theme-card {
+    border: 1px solid var(--pico-muted-border-color, #ddd);
+    border-radius: var(--pico-border-radius, 0.25rem);
+    padding: 0.75rem;
+    background: var(--pico-card-background-color, #fff);
+}
+
+.theme-card-preview {
+    aspect-ratio: 4 / 3;
+    background: var(--pico-secondary-background);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.theme-card-preview img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.theme-card-fallback {
+    color: var(--pico-muted-color, #666);
+    font-size: 0.875rem;
+}
+
+.theme-card-body {
+    display: grid;
+    gap: 0.35rem;
+    padding-top: 0.75rem;
+}
+
+.theme-card-body h3 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.theme-card-meta {
+    margin: 0;
+    color: var(--pico-muted-color, #666);
+    font-size: 0.875rem;
+}
+
+.theme-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 0.25rem;
+}
+
+.theme-card-badge {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--pico-primary, #0172ad);
+}
+
+.site-identity-media {
+    border: 1px solid var(--pico-muted-border-color, #ddd);
+    border-radius: 0.25rem;
+    padding: 0.75rem 1rem 1rem;
+    margin: 0 0 1rem;
+}
+
+.site-identity-media legend {
+    padding: 0 0.25rem;
+    font-weight: 600;
+}
+
+.site-identity-preview {
+    display: block;
+    max-width: 12rem;
+    max-height: 6rem;
+    object-fit: contain;
+    margin: 0.5rem 0;
+}
+
+.site-identity-preview--favicon {
+    max-width: 2rem;
+    max-height: 2rem;
+}
+
+.site-identity-preview-empty {
+    margin: 0.5rem 0;
+    color: var(--pico-muted-color, #666);
+    font-size: 0.875rem;
+}
+
+.site-identity-media-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.site-identity-legacy-note {
+    margin: 0.5rem 0;
+    color: var(--pico-muted-color, #666);
+    font-size: 0.875rem;
 }
 
 .media-card-preview {

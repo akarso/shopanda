@@ -185,8 +185,12 @@
         "/admin/content/pages": { title: "Pages", render: renderPagesGrid, auth: true },
         "/admin/content/navigation": { title: "Navigation", render: renderNavigationGrid, auth: true },
         "/admin/content/blocks": { title: "Blocks", render: renderBlocksGrid, auth: true },
+        "/admin/content/email-templates": { title: "Email Templates", render: renderEmailTemplatesGrid, auth: true },
         "/admin/content/home-blocks": { title: "Home Blocks", render: renderHomeBlockPlacements, auth: true },
         "/admin/media": { title: "Media", render: renderMediaLibrary, auth: true },
+        // Appearance
+        "/admin/appearance/themes": { title: "Themes", render: renderThemesPage, auth: true },
+        "/admin/appearance/site-identity": { title: "Site Identity", render: renderSiteIdentityPage, auth: true },
         // Operations
         "/admin/operations/inventory": { title: "Inventory", render: renderInventoryGrid, auth: true },
         "/admin/operations/shipping": { title: "Shipping", render: renderShippingSettingsPage, auth: true },
@@ -197,6 +201,8 @@
         "/admin/operations/cache": { title: "Cache", render: renderCacheAdminPage, auth: true },
         // Settings
         "/admin/settings": { title: "Settings", render: renderSettingsPage, auth: true },
+        "/admin/settings/store-information": { title: "Store Information", render: renderStoreInformationPage, auth: true },
+        "/admin/settings/store-addresses": { title: "Store Addresses", render: renderStoreAddressesIndexPage, auth: true },
         "/admin/settings/localization": { title: "Localization", render: renderLocalizationSettingsPage, auth: true },
         "/admin/settings/users": { title: "Users & Roles", render: renderUsersRolesPage, auth: true },
         "/admin/settings/audit": { title: "Audit Log", render: renderAuditLogPage, auth: true },
@@ -332,6 +338,15 @@
                 render: function (container) { renderBlockEdit(container, blockID); }
             };
         }
+        var emailTemplateMatch = path.match(/^\/admin\/content\/email-templates\/([^/]+)$/);
+        if (emailTemplateMatch) {
+            var emailTemplateName = decodeURIComponent(emailTemplateMatch[1]);
+            return {
+                title: "Email Template",
+                auth: true,
+                render: function (container) { renderEmailTemplateEdit(container, emailTemplateName); }
+            };
+        }
         var webhookMatch = path.match(/^\/admin\/integrations\/webhooks\/([^/]+)$/);
         if (webhookMatch) {
             var webhookID = decodeURIComponent(webhookMatch[1]);
@@ -403,6 +418,21 @@
                 title: "Job Detail",
                 auth: true,
                 render: function (container) { renderJobDetail(container, jobID); }
+            };
+        }
+        var storeAddressRoleMatch = path.match(/^\/admin\/settings\/store-addresses\/([^/]+)$/);
+        if (storeAddressRoleMatch) {
+            var addressRole = decodeURIComponent(storeAddressRoleMatch[1]);
+            var addressMeta = (typeof ShopandaStoreAddressesAdminUI !== "undefined" &&
+                ShopandaStoreAddressesAdminUI.roleMeta)
+                ? ShopandaStoreAddressesAdminUI.roleMeta(addressRole)
+                : null;
+            return {
+                title: addressMeta && addressMeta.label
+                    ? (addressMeta.label + " address")
+                    : "Store Address",
+                auth: true,
+                render: function (container) { renderStoreAddressRolePage(container, addressRole); }
             };
         }
         return routes["/admin/dashboard"];
@@ -4474,6 +4504,9 @@
     }
 
     function findStoreByID(stores, storeID) {
+        if (!storeID || !stores) {
+            return null;
+        }
         for (var i = 0; i < stores.length; i++) {
             if (stores[i] && stores[i].id === storeID) {
                 return stores[i];
@@ -4605,14 +4638,50 @@
         languageSelect.addEventListener("change", function () {
             adminScope.language = languageSelect.value;
             saveAdminScope();
-            handleRoute();
+            if (headerContextChangeRequiresRemount(location.pathname)) {
+                handleRoute();
+            }
         });
 
         currencySelect.addEventListener("change", function () {
             adminScope.currency = currencySelect.value;
             saveAdminScope();
-            handleRoute();
+            if (headerContextChangeRequiresRemount(location.pathname)) {
+                handleRoute();
+            }
         });
+    }
+
+    // Single remount predicate for Store Information + Store Addresses + Themes + Site Identity (language/currency).
+    function headerContextChangeRequiresRemount(path) {
+        if (typeof ShopandaThemesAdminUI !== "undefined" &&
+            ShopandaThemesAdminUI.headerContextChangeRequiresRemount &&
+            !ShopandaThemesAdminUI.headerContextChangeRequiresRemount(path)) {
+            return false;
+        }
+        if (typeof ShopandaSiteIdentityAdminUI !== "undefined" &&
+            ShopandaSiteIdentityAdminUI.headerContextChangeRequiresRemount &&
+            !ShopandaSiteIdentityAdminUI.headerContextChangeRequiresRemount(path)) {
+            return false;
+        }
+        if (typeof ShopandaStoreInformationAdminUI !== "undefined" &&
+            ShopandaStoreInformationAdminUI.headerContextChangeRequiresRemount) {
+            return ShopandaStoreInformationAdminUI.headerContextChangeRequiresRemount(path);
+        }
+        if (path === "/admin/settings/store-information") {
+            return false;
+        }
+        if (path === "/admin/settings/store-addresses" ||
+            (path && path.indexOf("/admin/settings/store-addresses/") === 0)) {
+            return false;
+        }
+        if (path === "/admin/appearance/themes") {
+            return false;
+        }
+        if (path === "/admin/appearance/site-identity") {
+            return false;
+        }
+        return true;
     }
 
     function navigateTo(path) {
@@ -4643,17 +4712,27 @@
         updateUserInfo();
 
         var content = document.getElementById("admin-content");
+        if (content && typeof content._themesPageCleanup === "function") {
+            content._themesPageCleanup();
+            content._themesPageCleanup = null;
+        }
         content.innerHTML = "";
         route.render(content);
     }
 
     function updateSidebar(currentPath) {
         var links = document.querySelectorAll(".admin-sidebar nav a");
+        var linkIsActive = (typeof ShopandaStoreInformationAdminUI !== "undefined" &&
+            ShopandaStoreInformationAdminUI.sidebarLinkIsActive)
+            ? ShopandaStoreInformationAdminUI.sidebarLinkIsActive
+            : function (href, path) {
+                return href !== "/admin" &&
+                    path.indexOf(href) === 0 &&
+                    (path.length === href.length || path.charAt(href.length) === "/");
+            };
         for (var i = 0; i < links.length; i++) {
             var href = links[i].getAttribute("href");
-            var active = href !== "/admin" &&
-                currentPath.indexOf(href) === 0 &&
-                (currentPath.length === href.length || currentPath.charAt(href.length) === "/");
+            var active = linkIsActive(href, currentPath);
             if (active) {
                 links[i].setAttribute("aria-current", "page");
             } else {
@@ -4709,6 +4788,7 @@
                     'customers.read', 'customers.write',
                     'invoices.read',
                     'media.read', 'media.write',
+                    'content.read', 'content.write',
                     'settings.read', 'settings.write',
                     'audit.read',
                     'shipping.read', 'shipping.write',
@@ -4728,6 +4808,7 @@
                     'customers.read',
                     'invoices.read',
                     'media.read', 'media.write',
+                    'content.read',
                     'shipping.read', 'shipping.write'
                 ]
             },
@@ -4737,7 +4818,8 @@
                 permissions: [
                     'products.read', 'products.write',
                     'categories.read', 'categories.write',
-                    'media.read', 'media.write'
+                    'media.read', 'media.write',
+                    'content.read', 'content.write'
                 ]
             },
             {
@@ -4747,7 +4829,8 @@
                     'products.read',
                     'orders.read',
                     'customers.read',
-                    'invoices.read'
+                    'invoices.read',
+                    'content.read'
                 ]
             }
         ];
@@ -8871,28 +8954,27 @@
             '<h2>Settings</h2>' +
             '<div id="settings-global-msg"></div>' +
             '<div id="settings-scope-banner" class="settings-scope-banner"></div>' +
-            '<p class="settings-scope-note">Operational configuration has moved to <a href="/admin/operations/shipping" data-link>Shipping</a> and <a href="/admin/operations/payments" data-link>Payments</a>.</p>' +
+            '<p class="settings-scope-note">Operational configuration has moved to <a href="/admin/operations/shipping" data-link>Shipping</a> and <a href="/admin/operations/payments" data-link>Payments</a>. Legal name, contact emails, and tax IDs are under <a href="/admin/settings/store-information" data-link>Store Information</a>. Structured addresses are under <a href="/admin/settings/store-addresses" data-link>Store Addresses</a>. Logo and favicon are under <a href="/admin/appearance/site-identity" data-link>Site Identity</a>; legacy store.logo URLs remain until a media logo is set.</p>' +
             '<div class="settings-grid">' +
-            '<section><h3>Store Info</h3><div id="settings-store-msg"></div><form id="settings-store-form"></form></section>' +
+            '<section><h3>Store</h3><div id="settings-store-msg"></div><form id="settings-store-form"></form></section>' +
             '<section><h3>Email</h3><div id="settings-email-msg"></div><form id="settings-email-form"></form></section>' +
             '<section><h3>Media</h3><div id="settings-media-msg"></div><form id="settings-media-form"></form></section>' +
             '</div>';
 
         Promise.all([
             api('/admin/stores'),
-            api('/admin/config?group=store'),
             api('/admin/config?group=email'),
             api('/admin/config?group=media')
         ]).then(function (results) {
             var stores = normalizeStores(results[0] && results[0].data && results[0].data.stores ? results[0].data.stores : []);
-            var storePayload = settingsPayloadFromResult(results[1]);
-            var emailPayload = settingsPayloadFromResult(results[2]);
-            var mediaPayload = settingsPayloadFromResult(results[3]);
+            var emailPayload = settingsPayloadFromResult(results[1]);
+            var mediaPayload = settingsPayloadFromResult(results[2]);
 
-            var activeScope = resolveSettingsScope([storePayload, emailPayload, mediaPayload]);
+            var activeScope = resolveSettingsScope([emailPayload, mediaPayload]);
             renderSettingsScopeBanner(stores, activeScope);
 
-            renderStoreSettingsForm(container, choosePrimaryStore(stores), storePayload.entries, storePayload.fieldScopes, activeScope.storeID);
+            var scopedStore = findStoreByID(stores, activeScope.storeID) || choosePrimaryStore(stores);
+            renderStoreSettingsForm(container, scopedStore, activeScope.storeID);
             renderEmailSettingsForm(container, emailPayload.entries, emailPayload.fieldScopes, activeScope.storeID);
             renderMediaSettingsForm(container, mediaPayload.entries, mediaPayload.fieldScopes, activeScope.storeID);
         }).catch(function () {
@@ -9270,6 +9352,644 @@
         });
     }
 
+    var emailTemplatesUI = (typeof ShopandaEmailTemplatesAdminUI !== "undefined")
+        ? ShopandaEmailTemplatesAdminUI
+        : null;
+
+    var emailTemplateLabels = {
+        order_confirmed: "Order confirmed",
+        order_shipped: "Order shipped",
+        invoice_created: "Invoice created",
+        cart_recovery: "Cart recovery",
+        password_reset: "Password reset",
+        email_verification: "Email verification",
+        security_verification: "Security verification",
+        email_change_verification: "Email change verification",
+        email_change_notice: "Email change notice",
+        order_claim: "Order claim",
+        voucher_issued: "Voucher issued"
+    };
+
+    function emailTemplateLabel(name) {
+        return emailTemplateLabels[name] || name;
+    }
+
+    function formatEmailTemplateLocales(locales) {
+        if (!Array.isArray(locales) || locales.length === 0) {
+            return "—";
+        }
+        var fmt = emailTemplatesUI ? emailTemplatesUI.formatLocaleLabel : function (l) {
+            return (l === "" || l == null) ? "default" : String(l);
+        };
+        var out = [];
+        for (var i = 0; i < locales.length; i++) {
+            out.push(fmt(locales[i]));
+        }
+        return out.join(", ");
+    }
+
+    function renderEmailTemplatesGrid(container) {
+        container.innerHTML = '<h2>Email Templates</h2>' +
+            '<p class="admin-form-hint">Transactional templates. Overrides apply for the default store. Auth, claim, and voucher templates are view-only.</p>' +
+            '<div id="email-templates-grid"></div>';
+
+        var grid = document.getElementById("email-templates-grid");
+        api("/admin/email-templates").then(function (body) {
+            if (body && body.error && body.error.code === "forbidden") {
+                grid.innerHTML = '<p role="alert">Your account does not have content access.</p>';
+                return;
+            }
+            var items = body && body.data;
+            if (!Array.isArray(items)) {
+                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load email templates.")) + "</p>";
+                return;
+            }
+            var html = '<table><thead><tr>' +
+                "<th>Template</th><th>Name</th><th>Source</th><th>Locales</th><th>Writable</th>" +
+                "</tr></thead><tbody>";
+            if (items.length === 0) {
+                html += '<tr><td colspan="5">No templates registered.</td></tr>';
+            } else {
+                for (var i = 0; i < items.length; i++) {
+                    var item = items[i] || {};
+                    var name = item.name || "";
+                    var href = "/admin/content/email-templates/" + encodeURIComponent(name);
+                    html += "<tr>" +
+                        '<td><a href="' + href + '" data-link>' + esc(emailTemplateLabel(name)) + "</a></td>" +
+                        "<td><code>" + esc(name) + "</code></td>" +
+                        "<td>" + esc(item.source || "") + "</td>" +
+                        "<td>" + esc(formatEmailTemplateLocales(item.locales)) + "</td>" +
+                        "<td>" + (item.writable ? "Yes" : "No") + "</td>" +
+                        "</tr>";
+                }
+            }
+            html += "</tbody></table>";
+            grid.innerHTML = html;
+        }).catch(function (err) {
+            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load email templates.")) + "</p>";
+        });
+    }
+
+    function renderEmailTemplateEdit(container, templateName) {
+        container.innerHTML =
+            "<h2>" + esc(emailTemplateLabel(templateName)) + "</h2>" +
+            '<p><a href="/admin/content/email-templates" data-link>Back to email templates</a></p>' +
+            '<p class="admin-form-hint"><code>' + esc(templateName) + "</code></p>" +
+            '<div id="email-template-msg"></div>' +
+            '<div id="email-template-editor"><p>Loading…</p></div>';
+
+        var msg = document.getElementById("email-template-msg");
+        var editor = document.getElementById("email-template-editor");
+        if (!emailTemplatesUI) {
+            msg.innerHTML = '<p role="alert">Email template UI helpers failed to load.</p>';
+            editor.innerHTML = "";
+            return;
+        }
+
+        Promise.all([
+            api("/admin/email-templates"),
+            api("/admin/email-templates/" + encodeURIComponent(templateName)),
+            api("/admin/stores")
+        ]).then(function (results) {
+            if (!editor.isConnected) {
+                return;
+            }
+            var listResult = emailTemplatesUI.listLoadResult(results[0]);
+            if (!listResult.ok) {
+                msg.innerHTML = '<p role="alert">' + esc(listResult.forbidden
+                    ? "Your account does not have content access."
+                    : listResult.message) + "</p>";
+                editor.innerHTML = "";
+                return;
+            }
+            var getBody = results[1];
+            if (getBody && getBody.error) {
+                msg.innerHTML = '<p role="alert">' + esc(getBody.error.code === "forbidden"
+                    ? "Your account does not have content access."
+                    : extractErrorMessage(getBody, "Failed to load template.")) + "</p>";
+                editor.innerHTML = "";
+                return;
+            }
+            var storesBody = results[2];
+            var storesRaw = (storesBody && storesBody.data && storesBody.data.stores)
+                ? storesBody.data.stores
+                : (Array.isArray(adminScopeStores) ? adminScopeStores : []);
+            var stores = normalizeStores(storesRaw);
+            var defaultStore = null;
+            for (var s = 0; s < stores.length; s++) {
+                if (stores[s].is_default) {
+                    defaultStore = stores[s];
+                    break;
+                }
+            }
+            var meta = emailTemplatesUI.findListMeta(listResult.items, templateName);
+            var tpl = (getBody && getBody.data) || {};
+            var templateWritable = !!tpl.writable;
+            var locales = (meta && Array.isArray(meta.locales)) ? meta.locales.slice() : [];
+            bindEmailTemplateEditor(editor, msg, templateName, tpl, templateWritable, locales, defaultStore);
+        }).catch(function (err) {
+            if (!editor.isConnected) {
+                return;
+            }
+            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load template.")) + "</p>";
+            editor.innerHTML = "";
+        });
+    }
+
+    function bindEmailTemplateEditor(editor, msg, templateName, tpl, templateWritable, locales, defaultStore) {
+        var ui = emailTemplatesUI;
+        var hasContentWrite = userHasPermission("content.write");
+        var canWrite = ui.canShowWriteControls(templateWritable, hasContentWrite);
+        var session = ui.createScopedEditorSession(editor);
+        var baseline = ui.baselineFromRow(tpl);
+        var localeOptions = [];
+        var seen = {};
+        var loadingLocale = false;
+        var writing = false;
+        var testSendInFlight = false;
+
+        function addLocaleOption(loc) {
+            var key = loc == null ? "" : String(loc);
+            if (seen[key]) {
+                return false;
+            }
+            seen[key] = true;
+            localeOptions.push(key);
+            return true;
+        }
+        addLocaleOption("");
+        for (var i = 0; i < locales.length; i++) {
+            addLocaleOption(locales[i]);
+        }
+        addLocaleOption(baseline.locale);
+
+        function metaHTML(row) {
+            var parts = ["Source: <strong>" + esc(row.source || "") + "</strong>"];
+            if (row.updated_at) {
+                parts.push("Updated: " + esc(String(row.updated_at)));
+            }
+            if (row.updated_by) {
+                parts.push("By: " + esc(String(row.updated_by)));
+            }
+            return '<p class="admin-form-hint" id="email-template-meta">' + parts.join(" · ") + "</p>";
+        }
+
+        function bannerHTML() {
+            var defID = defaultStore && defaultStore.id ? defaultStore.id : "";
+            if (!ui.defaultStoreBannerNeeded(adminScope.store_id, defID)) {
+                return "";
+            }
+            var label = (defaultStore && defaultStore.name) ? defaultStore.name : "default store";
+            return '<p class="admin-form-hint" role="status" id="email-template-store-banner">' +
+                "Header store is not the default. Save, revert, and test-send still apply to the default store (" +
+                esc(label) + ").</p>";
+        }
+
+        function rebuildLocaleSelect(fields, selected) {
+            if (!fields.localeSelect) {
+                return;
+            }
+            fields.localeSelect.innerHTML = ui.buildLocaleOptionsHTML(localeOptions, selected, esc);
+            fields.localeSelect.value = selected;
+        }
+
+        function updateMeta(row) {
+            var el = session.q("email-template-meta");
+            if (el) {
+                el.outerHTML = metaHTML(row || {});
+            }
+        }
+
+        function collectFields() {
+            var subjectInput = session.q("email-template-subject");
+            var bodyInput = session.q("email-template-body");
+            if (subjectInput) {
+                subjectInput.dataset.ro = canWrite ? "0" : "1";
+            }
+            if (bodyInput) {
+                bodyInput.dataset.ro = canWrite ? "0" : "1";
+            }
+            return {
+                form: session.q("email-template-form"),
+                localeSelect: session.q("email-template-locale"),
+                subjectInput: subjectInput,
+                bodyInput: bodyInput,
+                saveBtn: session.q("email-template-save"),
+                revertBtn: session.q("email-template-revert"),
+                testBtn: session.q("email-template-test-send"),
+                testToInput: session.q("email-template-test-to"),
+                addLocaleBtn: session.q("email-template-add-locale"),
+                newLocaleInput: session.q("email-template-new-locale"),
+                previewBtn: session.q("email-template-preview-btn"),
+                previewMeta: session.q("email-template-preview-meta"),
+                previewSubject: session.q("email-template-preview-subject"),
+                previewFrame: session.q("email-template-preview-frame")
+            };
+        }
+
+        function restoreReadOnlyFields(fields) {
+            if (!canWrite) {
+                if (fields.subjectInput) {
+                    fields.subjectInput.disabled = true;
+                }
+                if (fields.bodyInput) {
+                    fields.bodyInput.disabled = true;
+                }
+            }
+        }
+
+        function unlockForm() {
+            var fields = collectFields();
+            ui.setWriteControlsLocked(fields, false);
+            restoreReadOnlyFields(fields);
+            syncTestSendEnabled(fields);
+        }
+
+        function syncTestSendEnabled(fields) {
+            if (!canWrite || !fields.testBtn) {
+                return;
+            }
+            var clean = ui.formMatchesBaseline(
+                fields.subjectInput ? fields.subjectInput.value : "",
+                fields.bodyInput ? fields.bodyInput.value : "",
+                fields.localeSelect ? fields.localeSelect.value : "",
+                baseline
+            );
+            ui.setTestSendEnabled(fields.testBtn, clean && !loadingLocale && !writing && !testSendInFlight);
+        }
+
+        function refreshPreview() {
+            if (!session.alive()) {
+                return;
+            }
+            var fields = collectFields();
+            var locale = baseline.locale;
+            var url = "/admin/email-templates/" + encodeURIComponent(templateName) + "/preview";
+            if (locale) {
+                url += "?locale=" + encodeURIComponent(locale);
+            }
+            var previewTicket = session.beginPreview();
+            api(url, { method: "POST", body: "{}" }).then(function (body) {
+                if (session.settlePreview(previewTicket) !== "apply") {
+                    return;
+                }
+                if (body && body.error) {
+                    if (fields.previewMeta) {
+                        fields.previewMeta.innerHTML = '<span role="alert">' +
+                            esc(extractErrorMessage(body, "Preview failed.")) + "</span>";
+                    }
+                    return;
+                }
+                ui.paintPreview({
+                    meta: fields.previewMeta,
+                    subject: fields.previewSubject,
+                    frame: fields.previewFrame
+                }, (body && body.data) || {}, previewTicket);
+            }).catch(function (err) {
+                if (session.settlePreview(previewTicket) !== "apply") {
+                    return;
+                }
+                if (fields.previewMeta) {
+                    fields.previewMeta.innerHTML = '<span role="alert">' +
+                        esc(extractErrorMessage(err, "Preview failed.")) + "</span>";
+                }
+            });
+        }
+
+        function applyLoadedRow(row, statusHTML) {
+            if (!session.alive()) {
+                return;
+            }
+            var fields = collectFields();
+            var loc = row.locale != null ? String(row.locale) : "";
+            addLocaleOption(loc);
+            rebuildLocaleSelect(fields, loc);
+            baseline = ui.applyRowToFields(fields, row);
+            updateMeta(row);
+            loadingLocale = false;
+            writing = false;
+            ui.setWriteControlsLocked(fields, false);
+            restoreReadOnlyFields(fields);
+            syncTestSendEnabled(fields);
+            if (statusHTML && msg && msg.isConnected) {
+                msg.innerHTML = statusHTML;
+            }
+            refreshPreview();
+        }
+
+        function loadLocale(requestedLocale, statusHTML) {
+            if (!session.alive()) {
+                return;
+            }
+            var fields = collectFields();
+            var previous = baseline.locale;
+            if (fields.localeSelect) {
+                fields.localeSelect.value = previous;
+            }
+            loadingLocale = true;
+            ui.setWriteControlsLocked(fields, true);
+            syncTestSendEnabled(fields);
+            // Keep a pending status (e.g. revert) until applyLoadedRow; otherwise clear.
+            if (!statusHTML && msg && msg.isConnected) {
+                msg.innerHTML = "";
+            }
+            var ticket = session.beginLocaleLoad();
+            var qs = requestedLocale ? ("?locale=" + encodeURIComponent(requestedLocale)) : "";
+            api("/admin/email-templates/" + encodeURIComponent(templateName) + qs).then(function (body) {
+                var outcome = session.settleLocaleLoad(ticket);
+                if (outcome === "detached" || outcome === "stale-ignore") {
+                    return;
+                }
+                if (outcome === "stale-unlock") {
+                    loadingLocale = false;
+                    unlockForm();
+                    return;
+                }
+                if (body && body.error) {
+                    loadingLocale = false;
+                    writing = false;
+                    fields = collectFields();
+                    if (fields.localeSelect) {
+                        fields.localeSelect.value = previous;
+                    }
+                    unlockForm();
+                    if (msg && msg.isConnected) {
+                        msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load locale.")) + "</p>";
+                    }
+                    return;
+                }
+                applyLoadedRow((body && body.data) || { locale: requestedLocale }, statusHTML);
+            }).catch(function (err) {
+                var outcome = session.settleLocaleLoad(ticket);
+                if (outcome === "detached" || outcome === "stale-ignore") {
+                    return;
+                }
+                loadingLocale = false;
+                writing = false;
+                if (outcome === "stale-unlock" || outcome === "apply") {
+                    fields = collectFields();
+                    if (fields.localeSelect) {
+                        fields.localeSelect.value = previous;
+                    }
+                    unlockForm();
+                }
+                if (outcome === "apply" && msg && msg.isConnected) {
+                    msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load locale.")) + "</p>";
+                }
+            });
+        }
+
+        editor.innerHTML = ui.editorShellHTML({
+            canWrite: canWrite,
+            templateWritable: templateWritable,
+            hasContentWrite: hasContentWrite,
+            selectedLocale: baseline.locale,
+            localeOptions: localeOptions,
+            escText: esc,
+            metaHTML: metaHTML(tpl || {}),
+            bannerHTML: bannerHTML()
+        });
+
+        var fields = collectFields();
+        ui.applyRowToFields(fields, tpl || {});
+        restoreReadOnlyFields(fields);
+        syncTestSendEnabled(fields);
+
+        if (fields.localeSelect) {
+            fields.localeSelect.addEventListener("change", function () {
+                loadLocale(fields.localeSelect.value);
+            });
+        }
+
+        function runAddLocale() {
+            var input = session.q("email-template-new-locale");
+            var parsed = ui.normalizeLocaleInput(input ? input.value : "");
+            if (!parsed.ok) {
+                msg.innerHTML = '<p role="alert">Enter a valid locale (e.g. de). Tags like und are rejected.</p>';
+                return;
+            }
+            if (parsed.locale === "") {
+                msg.innerHTML = '<p role="alert">Enter a locale (e.g. de).</p>';
+                return;
+            }
+            addLocaleOption(parsed.locale);
+            rebuildLocaleSelect(collectFields(), baseline.locale);
+            loadLocale(parsed.locale);
+        }
+
+        function finishTestSend(sideTicket, onApply) {
+            var outcome = session.settleSideAction(sideTicket);
+            var plan = ui.sideActionControlPlan(outcome, loadingLocale, writing);
+            if (plan.clearInFlight) {
+                testSendInFlight = false;
+            }
+            if (plan.unlockForm) {
+                unlockForm();
+            } else if (plan.syncOnly) {
+                // Locale/write still owns the lock; only refresh the button flag.
+                syncTestSendEnabled(collectFields());
+            }
+            if (plan.paintStatus && typeof onApply === "function") {
+                onApply();
+            }
+            return plan;
+        }
+
+        function runTestSend() {
+            var f = collectFields();
+            if (!session.alive() || loadingLocale || writing) {
+                return;
+            }
+            if (testSendInFlight) {
+                msg.innerHTML = '<p role="status">Test send in progress…</p>';
+                return;
+            }
+            // Dirty check before the disabled-button return so Enter in To still explains why.
+            if (!ui.formMatchesBaseline(
+                f.subjectInput ? f.subjectInput.value : "",
+                f.bodyInput ? f.bodyInput.value : "",
+                f.localeSelect ? f.localeSelect.value : "",
+                baseline
+            )) {
+                msg.innerHTML = '<p role="alert">Save your edits before test-send. The mail uses the saved render.</p>';
+                return;
+            }
+            if (f.testBtn && f.testBtn.disabled) {
+                return;
+            }
+            var toInput = session.q("email-template-test-to");
+            var to = toInput ? String(toInput.value || "").trim() : "";
+            if (!to) {
+                msg.innerHTML = '<p role="alert">Enter a test recipient email.</p>';
+                return;
+            }
+            var sentLocale = baseline.locale;
+            testSendInFlight = true;
+            // Lock locale + To for the SMTP request (same lock set as locale/write).
+            ui.setWriteControlsLocked(f, true);
+            syncTestSendEnabled(f);
+            var sideTicket = session.beginSideAction();
+            api("/admin/email-templates/" + encodeURIComponent(templateName) + "/test-send", {
+                method: "POST",
+                body: JSON.stringify({ to: to, locale: sentLocale })
+            }).then(function (body) {
+                finishTestSend(sideTicket, function () {
+                    if (body && body.error) {
+                        var code = body.error.code || "";
+                        var errMsg = extractErrorMessage(body, "Test send failed.");
+                        if (code === "rate_limited") {
+                            errMsg = "Test send rate limited. Wait about 30 seconds and try again.";
+                        }
+                        msg.innerHTML = '<p role="alert">' + esc(errMsg) + "</p>";
+                        return;
+                    }
+                    var data = (body && body.data) || {};
+                    var locLabel = ui.formatTestSendLocaleLabel(sentLocale, data);
+                    msg.innerHTML = "<p>Test sent to " + esc(data.to || to) +
+                        " (" + esc(locLabel) + ")" +
+                        (data.subject ? (" — " + esc(data.subject)) : "") + ".</p>";
+                });
+            }).catch(function (err) {
+                finishTestSend(sideTicket, function () {
+                    msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Test send failed.")) + "</p>";
+                });
+            });
+        }
+
+        if (fields.addLocaleBtn) {
+            fields.addLocaleBtn.addEventListener("click", function () {
+                runAddLocale();
+            });
+        }
+        if (fields.newLocaleInput) {
+            fields.newLocaleInput.addEventListener("keydown", function (e) {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    runAddLocale();
+                }
+            });
+        }
+
+        if (fields.subjectInput) {
+            fields.subjectInput.addEventListener("input", function () {
+                syncTestSendEnabled(collectFields());
+            });
+        }
+        if (fields.bodyInput) {
+            fields.bodyInput.addEventListener("input", function () {
+                syncTestSendEnabled(collectFields());
+            });
+        }
+
+        if (canWrite && fields.form) {
+            fields.form.addEventListener("submit", function (e) {
+                e.preventDefault();
+                if (loadingLocale || writing || !session.alive()) {
+                    return;
+                }
+                var f = collectFields();
+                var payload = {
+                    subject: f.subjectInput ? f.subjectInput.value : "",
+                    body: f.bodyInput ? f.bodyInput.value : "",
+                    locale: baseline.locale
+                };
+                writing = true;
+                var writeTicket = session.beginWrite();
+                ui.setWriteControlsLocked(f, true);
+                syncTestSendEnabled(f);
+                api("/admin/email-templates/" + encodeURIComponent(templateName), {
+                    method: "PUT",
+                    body: JSON.stringify(payload)
+                }).then(function (body) {
+                    var outcome = session.settleWrite(writeTicket);
+                    writing = false;
+                    if (outcome !== "apply") {
+                        return;
+                    }
+                    if (body && body.error) {
+                        unlockForm();
+                        msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Save failed.")) + "</p>";
+                        return;
+                    }
+                    var saved = (body && body.data) || payload;
+                    addLocaleOption(saved.locale != null ? String(saved.locale) : payload.locale);
+                    applyLoadedRow(saved, "<p>Saved.</p>");
+                }).catch(function (err) {
+                    writing = false;
+                    if (session.settleWrite(writeTicket) !== "apply") {
+                        return;
+                    }
+                    unlockForm();
+                    msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Save failed.")) + "</p>";
+                });
+            });
+
+            if (fields.revertBtn) {
+                fields.revertBtn.addEventListener("click", function () {
+                    if (loadingLocale || writing || !session.alive()) {
+                        return;
+                    }
+                    var locLabel = ui.formatLocaleLabel(baseline.locale);
+                    if (!window.confirm("Revert " + templateName + " (" + locLabel + ") to the file/builtin template?")) {
+                        return;
+                    }
+                    var hadDb = baseline.source === "db";
+                    var localeAtStart = baseline.locale;
+                    var qs = localeAtStart ? ("?locale=" + encodeURIComponent(localeAtStart)) : "";
+                    writing = true;
+                    var writeTicket = session.beginWrite();
+                    ui.setWriteControlsLocked(collectFields(), true);
+                    syncTestSendEnabled(collectFields());
+                    var statusHTML = "<p>" + esc(ui.revertMessage(hadDb)) + "</p>";
+                    apiDelete("/admin/email-templates/" + encodeURIComponent(templateName) + qs).then(function (body) {
+                        var outcome = session.settleWrite(writeTicket);
+                        writing = false;
+                        if (outcome !== "apply") {
+                            return;
+                        }
+                        if (body && body.error) {
+                            unlockForm();
+                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Revert failed.")) + "</p>";
+                            return;
+                        }
+                        loadLocale(localeAtStart, statusHTML);
+                    }).catch(function (err) {
+                        writing = false;
+                        if (session.settleWrite(writeTicket) !== "apply") {
+                            return;
+                        }
+                        unlockForm();
+                        msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Revert failed.")) + "</p>";
+                    });
+                });
+            }
+
+            if (fields.testBtn) {
+                fields.testBtn.addEventListener("click", function () {
+                    runTestSend();
+                });
+            }
+            var testTo = session.q("email-template-test-to");
+            if (testTo) {
+                testTo.addEventListener("keydown", function (e) {
+                    if (e.key === "Enter") {
+                        e.preventDefault();
+                        runTestSend();
+                    }
+                });
+            }
+        }
+
+        if (fields.previewBtn) {
+            fields.previewBtn.addEventListener("click", function () {
+                // Preview uses its own sequence — must not retire the locale lock ticket.
+                refreshPreview();
+            });
+        }
+
+        refreshPreview();
+    }
+
     function renderAbandonedCartSettingsPage(container) {
         container.innerHTML =
             '<h2>Abandoned Cart</h2>' +
@@ -9310,7 +10030,7 @@
             '<small class="admin-form-hint">When disabled, the scheduled recovery job skips sending emails. Carts stay active so shoppers can return anytime.</small>' +
             '<label>Delay (hours)<input type="number" name="cart_recovery_delay_hours" min="1" max="720" step="1" value="' + esc(String(delayHours)) + '"></label>' +
             '<small class="admin-form-hint">Hours of inactivity before the first recovery email is sent (1–720).</small>' +
-            '<p class="admin-form-hint">Email template: <strong>cart_recovery</strong> (“You left items in your cart”). Configure SMTP under <a href="/admin/settings" data-link>Settings → General</a>.</p>' +
+            '<p class="admin-form-hint">Email template: <a href="/admin/content/email-templates/cart_recovery" data-link><strong>cart_recovery</strong></a> (“You left items in your cart”). Configure SMTP under <a href="/admin/settings" data-link>Settings → General</a>.</p>' +
             '<button type="submit">Save</button>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -9322,6 +10042,1725 @@
             saveSettingsEntries('abandoned-cart-msg', {
                 'marketing.cart_recovery.enabled': !!form.elements.cart_recovery_enabled.checked,
                 'marketing.cart_recovery.delay_hours': delay
+            });
+        });
+    }
+
+    var storeInfoUI = (typeof ShopandaStoreInformationAdminUI !== "undefined")
+        ? ShopandaStoreInformationAdminUI
+        : null;
+    var storeInfoLoadGate = storeInfoUI && storeInfoUI.newStoreInfoLoadGate
+        ? storeInfoUI.newStoreInfoLoadGate()
+        : {
+            start: function (storeID) {
+                var captured = storeID || "";
+                return {
+                    storeID: captured,
+                    isCurrent: function (currentStoreID) {
+                        return captured === (currentStoreID || "");
+                    }
+                };
+            }
+        };
+    var storeInfoTaxPanelGate = storeInfoUI && storeInfoUI.newTaxPanelLoadGate
+        ? storeInfoUI.newTaxPanelLoadGate()
+        : {
+            start: function () {
+                return { isCurrent: function () { return true; } };
+            }
+        };
+
+    function storeInfoEscAttr(s) {
+        if (storeInfoUI && storeInfoUI.escAttr) {
+            return storeInfoUI.escAttr(s);
+        }
+        return esc(s);
+    }
+
+    function storeInfoScopeMatches(capturedStoreID) {
+        if (storeInfoUI && storeInfoUI.shouldApplyWriteResult) {
+            return storeInfoUI.shouldApplyWriteResult(capturedStoreID, adminScope.store_id);
+        }
+        return (capturedStoreID || "") === (adminScope.store_id || "");
+    }
+
+    function storeInfoSuccessReloadMessage(successMessage, errorMessage) {
+        if (storeInfoUI && storeInfoUI.composeSuccessReloadMessage) {
+            return storeInfoUI.composeSuccessReloadMessage(successMessage, errorMessage);
+        }
+        return (successMessage ? successMessage + " " : "") + "Reload failed: " + (errorMessage || "unknown error");
+    }
+
+    function normalizeTaxIdentifierTypes(raw) {
+        if (!Array.isArray(raw)) {
+            return [];
+        }
+        var out = [];
+        for (var i = 0; i < raw.length; i++) {
+            var t = raw[i] || {};
+            var code = pick(t, "code", "Code");
+            if (!code) {
+                continue;
+            }
+            out.push({
+                code: code,
+                label: pick(t, "label", "Label") || code,
+                countries: pick(t, "countries", "Countries") || [],
+                region: pick(t, "region", "Region") || "",
+                format_hint: pick(t, "format_hint", "FormatHint") || ""
+            });
+        }
+        return out;
+    }
+
+    function normalizeTaxIdentifiers(raw) {
+        if (!Array.isArray(raw)) {
+            return [];
+        }
+        var out = [];
+        for (var i = 0; i < raw.length; i++) {
+            var ti = raw[i] || {};
+            var typ = pick(ti, "type", "Type");
+            if (!typ) {
+                continue;
+            }
+            out.push({
+                type: typ,
+                value: pick(ti, "value", "Value") || ""
+            });
+        }
+        return out;
+    }
+
+    function renderStoreInfoScopeBanner(store, storeID) {
+        var banner = document.getElementById("store-info-scope-banner");
+        if (!banner) {
+            return;
+        }
+        var copy = storeInfoUI && storeInfoUI.scopeBannerCopy
+            ? storeInfoUI.scopeBannerCopy(store, storeID)
+            : { text: store ? ("Editing store: " + (store.name || store.id)) : (storeID ? ("Editing store id " + storeID) : "Select a store.") };
+        banner.innerHTML = "<p><strong>" + esc(copy.text) + "</strong></p>";
+    }
+
+    var themesUI = (typeof ShopandaThemesAdminUI !== "undefined") ? ShopandaThemesAdminUI : null;
+    var themesLoadGate = themesUI && themesUI.newThemesLoadGate
+        ? themesUI.newThemesLoadGate()
+        : { start: function (storeID) { return { storeID: storeID || "", isCurrent: function () { return true; } }; } };
+
+    function renderThemesPage(container) {
+        var ticket = themesLoadGate.start(adminScope.store_id || "");
+        var shell = themesUI && themesUI.pageShellHTML ? themesUI.pageShellHTML() : "<h2>Themes</h2><div id=\"themes-grid-host\"></div>";
+        container.innerHTML = shell;
+
+        var catalogPayload = null;
+        var previewObjectURLs = {};
+        var previewControllers = {};
+        var maxShot = (themesUI && themesUI.MAX_SCREENSHOT_BYTES) || (2 * 1024 * 1024);
+
+        function revokeAllPreviews() {
+            Object.keys(previewControllers).forEach(function (code) {
+                try { previewControllers[code].abort(); } catch (e) { /* ignore */ }
+            });
+            previewControllers = {};
+            Object.keys(previewObjectURLs).forEach(function (code) {
+                try { URL.revokeObjectURL(previewObjectURLs[code]); } catch (e) { /* ignore */ }
+            });
+            previewObjectURLs = {};
+        }
+
+        // Wipe of #admin-content on navigation must not leak blob URLs.
+        var previousUnload = container._themesPageCleanup;
+        if (typeof previousUnload === "function") {
+            previousUnload();
+        }
+        container._themesPageCleanup = revokeAllPreviews;
+
+        function setThemesMessage(message, isError) {
+            var el = document.getElementById("themes-msg");
+            if (!el) {
+                return;
+            }
+            if (!message) {
+                el.innerHTML = "";
+                return;
+            }
+            el.innerHTML = '<p role="alert"' + (isError ? ' class="error"' : "") + ">" + esc(message) + "</p>";
+        }
+
+        function showWarning(text) {
+            var banner = document.getElementById("themes-warning");
+            if (!banner) {
+                return;
+            }
+            if (!text) {
+                banner.hidden = true;
+                banner.innerHTML = "";
+                return;
+            }
+            banner.hidden = false;
+            banner.innerHTML = "<p role=\"status\"><strong>" + esc(text) + "</strong></p>";
+        }
+
+        function paintScopeBanner(store, storeID) {
+            var banner = document.getElementById("themes-scope-banner");
+            if (!banner) {
+                return;
+            }
+            if (!storeID) {
+                banner.innerHTML = "<p><strong>Select a store in the header switcher to activate themes.</strong></p>";
+                return;
+            }
+            var label = store ? (store.name || store.id) : storeID;
+            banner.innerHTML = "<p><strong>Editing store: " + esc(label) + "</strong></p>";
+        }
+
+        function loadThemeScreenshots(host, themes) {
+            if (!host || !themes || !themesUI) {
+                return;
+            }
+            themes.forEach(function (theme) {
+                if (!theme || !theme.has_screenshot || !theme.code) {
+                    return;
+                }
+                var code = theme.code;
+                var box = null;
+                host.querySelectorAll("[data-theme-preview]").forEach(function (el) {
+                    if (el.getAttribute("data-theme-preview") === code) {
+                        box = el;
+                    }
+                });
+                if (!box) {
+                    return;
+                }
+                if (previewObjectURLs[code] && box.querySelector("img")) {
+                    return;
+                }
+                if (previewControllers[code]) {
+                    try { previewControllers[code].abort(); } catch (e) { /* ignore */ }
+                }
+                var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+                if (controller) {
+                    previewControllers[code] = controller;
+                }
+                var headers = buildHeaders({});
+                fetch(API_BASE + "/admin/themes/" + encodeURIComponent(code) + "/screenshot", {
+                    headers: headers,
+                    signal: controller ? controller.signal : undefined
+                }).then(function (res) {
+                    if (!ticket.isCurrent(adminScope.store_id)) {
+                        return null;
+                    }
+                    if (res.status === 401) {
+                        clearToken();
+                        setLoginMessage("Your session expired. Sign in again to continue.");
+                        navigateTo("/admin");
+                        return null;
+                    }
+                    if (!res.ok) {
+                        themesUI.setPreviewFallback(box, "Preview unavailable");
+                        return null;
+                    }
+                    var len = parseInt(res.headers.get("Content-Length") || "0", 10);
+                    if (len > maxShot) {
+                        themesUI.setPreviewFallback(box, "Preview unavailable");
+                        return null;
+                    }
+                    return res.blob().then(function (blob) {
+                        if (!blob || !ticket.isCurrent(adminScope.store_id)) {
+                            return null;
+                        }
+                        if (blob.size > maxShot) {
+                            themesUI.setPreviewFallback(box, "Preview unavailable");
+                            return null;
+                        }
+                        if (previewObjectURLs[code]) {
+                            try { URL.revokeObjectURL(previewObjectURLs[code]); } catch (e) { /* ignore */ }
+                        }
+                        var url = URL.createObjectURL(blob);
+                        previewObjectURLs[code] = url;
+                        themesUI.applyPreviewImage(box, url, theme.name || theme.code);
+                        return null;
+                    });
+                }).catch(function (err) {
+                    if (err && err.name === "AbortError") {
+                        return;
+                    }
+                    if (!ticket.isCurrent(adminScope.store_id)) {
+                        return;
+                    }
+                    themesUI.setPreviewFallback(box, "Preview unavailable");
+                }).then(function () {
+                    if (previewControllers[code] === controller) {
+                        delete previewControllers[code];
+                    }
+                });
+            });
+        }
+
+        // Bumped on every Activate click. Catalog GET handlers ignore stale gens.
+        var activateGen = 0;
+        var activateInFlight = "";
+
+        // Apply activate result to local catalog before any refresh so the badge
+        // matches the server even if GET fails afterward. Keep activateInFlight
+        // so buttons stay disabled until the matching refresh settles.
+        function applyLocalActive(active) {
+            var themes = (catalogPayload && catalogPayload.themes) || [];
+            var next = {
+                code: "",
+                warning: ""
+            };
+            if (typeof active === "string") {
+                next.code = active;
+            } else if (active && typeof active === "object") {
+                next.code = String(active.code || "");
+                next.warning = String(active.warning || "");
+            }
+            catalogPayload = { themes: themes, active: next };
+            showWarning(next.warning);
+            setActivatingState(activateInFlight);
+        }
+
+        function isCurrentActivate(gen) {
+            return ticket.isCurrent(adminScope.store_id) && gen === activateGen;
+        }
+
+        function bindActivateButtons(host) {
+            if (!host) {
+                return;
+            }
+            host.querySelectorAll(".theme-activate-btn").forEach(function (btn) {
+                btn.addEventListener("click", function () {
+                    var code = btn.getAttribute("data-theme-code") || "";
+                    if (!code || !ticket.isCurrent(adminScope.store_id)) {
+                        return;
+                    }
+                    if (!window.confirm(
+                        "Activate theme \"" + code + "\" for the current store? " +
+                        "This saves the selection for that store. On this process the live storefront also reloads unless another store is configured as the default."
+                    )) {
+                        return;
+                    }
+                    activateGen += 1;
+                    var gen = activateGen;
+                    activateInFlight = code;
+                    setThemesMessage("", false);
+                    setActivatingState(code);
+                    api("/admin/themes/active", {
+                        method: "PUT",
+                        body: JSON.stringify({ code: code })
+                    }).then(function (body) {
+                        if (!isCurrentActivate(gen)) {
+                            return;
+                        }
+                        if (body && body.error && body.error.code === "forbidden") {
+                            activateInFlight = "";
+                            revokeAllPreviews();
+                            container.innerHTML = "<h2>Themes</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                            return;
+                        }
+                        if (body && body.error) {
+                            activateInFlight = "";
+                            setThemesMessage(extractErrorMessage(body, "Failed to activate theme."), true);
+                            setActivatingState("");
+                            return;
+                        }
+                        var putActive = body && body.data && body.data.active
+                            ? body.data.active
+                            : { code: code, warning: "" };
+                        applyLocalActive(putActive);
+                        setThemesMessage("Theme activated.", false);
+                        return refreshCatalog({
+                            gen: gen,
+                            successMessage: "Theme activated."
+                        });
+                    }).catch(function (err) {
+                        if (!isCurrentActivate(gen)) {
+                            return;
+                        }
+                        // api() already navigated away on 401; do not follow up with GET.
+                        if (err && err.message === "unauthorized") {
+                            activateInFlight = "";
+                            return;
+                        }
+                        // PUT may have committed; trust the clicked code until refresh says otherwise.
+                        applyLocalActive(code);
+                        setThemesMessage("Network error after activate. Confirming current theme…", false);
+                        return refreshCatalog({
+                            gen: gen,
+                            successMessage: "Theme status confirmed.",
+                            refreshFailMessage: "Could not confirm theme status. The Active badge shows the last known selection; reload the page if unsure."
+                        });
+                    });
+                });
+            });
+        }
+
+        function setActivatingState(activatingCode) {
+            var host = document.getElementById("themes-grid-host");
+            if (!host || !themesUI || !catalogPayload) {
+                return;
+            }
+            var normalized = themesUI.normalizeThemesPayload(catalogPayload);
+            themesUI.updateActivateButtons(
+                host,
+                normalized.active.code,
+                activatingCode || "",
+                userHasPermission("settings.write")
+            );
+            bindActivateButtons(host);
+        }
+
+        function paintGrid(payload, activatingCode, opts) {
+            opts = opts || {};
+            var host = document.getElementById("themes-grid-host");
+            if (!host || !themesUI) {
+                return;
+            }
+            catalogPayload = payload;
+            var normalized = themesUI.normalizeThemesPayload(payload);
+            showWarning(normalized.active.warning);
+            if (opts.rebuild !== false) {
+                revokeAllPreviews();
+                host.innerHTML = themesUI.themesGridHTML(normalized.themes, normalized.active.code, {
+                    hasSettingsWrite: userHasPermission("settings.write"),
+                    activatingCode: activatingCode || ""
+                });
+                loadThemeScreenshots(host, normalized.themes);
+            } else {
+                themesUI.updateActivateButtons(
+                    host,
+                    normalized.active.code,
+                    activatingCode || "",
+                    userHasPermission("settings.write")
+                );
+            }
+            bindActivateButtons(host);
+        }
+
+        function refreshCatalog(opts) {
+            opts = opts || {};
+            var gen = opts.gen;
+            return api("/admin/themes").then(function (fresh) {
+                if (gen !== undefined && !isCurrentActivate(gen)) {
+                    return;
+                }
+                if (!ticket.isCurrent(adminScope.store_id)) {
+                    return;
+                }
+                if (fresh && fresh.error && fresh.error.code === "forbidden") {
+                    activateInFlight = "";
+                    revokeAllPreviews();
+                    container.innerHTML = "<h2>Themes</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                    return;
+                }
+                if (fresh && fresh.error) {
+                    if (gen !== undefined && !isCurrentActivate(gen)) {
+                        return;
+                    }
+                    setThemesMessage(
+                        extractErrorMessage(fresh, opts.refreshFailMessage || "Failed to refresh themes."),
+                        true
+                    );
+                    // Badge already reflects applyLocalActive / PUT; clear spinner for this gen only.
+                    activateInFlight = "";
+                    setActivatingState("");
+                    return;
+                }
+                if (gen !== undefined && !isCurrentActivate(gen)) {
+                    return;
+                }
+                if (typeof opts.successMessage === "string") {
+                    setThemesMessage(opts.successMessage, false);
+                }
+                activateInFlight = "";
+                paintGrid((fresh && fresh.data) || {}, "", { rebuild: true });
+            }).catch(function (err) {
+                if (gen !== undefined && !isCurrentActivate(gen)) {
+                    return;
+                }
+                if (!ticket.isCurrent(adminScope.store_id)) {
+                    return;
+                }
+                if (err && err.message === "unauthorized") {
+                    activateInFlight = "";
+                    return;
+                }
+                setThemesMessage(
+                    opts.refreshFailMessage || "Failed to refresh themes.",
+                    true
+                );
+                activateInFlight = "";
+                setActivatingState("");
+            });
+        }
+
+        api("/admin/stores").then(function (storesResponse) {
+            if (!ticket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            if (storesResponse && storesResponse.error && storesResponse.error.code === "forbidden") {
+                container.innerHTML = "<h2>Themes</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                return;
+            }
+            var stores = normalizeStores(storesResponse && storesResponse.data && storesResponse.data.stores);
+            var storeID = ticket.storeID;
+            paintScopeBanner(findStoreByID(stores, storeID), storeID);
+            if (!storeID) {
+                var host = document.getElementById("themes-grid-host");
+                if (host) {
+                    host.innerHTML = '<p role="alert">Select a store in the header switcher to view and activate themes. Theme activation is store-scoped.</p>';
+                }
+                return;
+            }
+            return api("/admin/themes").then(function (body) {
+                if (!ticket.isCurrent(adminScope.store_id)) {
+                    return;
+                }
+                if (body && body.error && body.error.code === "forbidden") {
+                    container.innerHTML = "<h2>Themes</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                    return;
+                }
+                if (body && body.error) {
+                    setThemesMessage(extractErrorMessage(body, "Failed to load themes."), true);
+                    return;
+                }
+                paintGrid((body && body.data) || {}, "", { rebuild: true });
+            });
+        }).catch(function (err) {
+            if (!ticket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            setThemesMessage(extractErrorMessage(err, "Failed to load themes."), true);
+        });
+    }
+
+    var siteIdentityUI = (typeof ShopandaSiteIdentityAdminUI !== "undefined") ? ShopandaSiteIdentityAdminUI : null;
+    var siteIdentityLoadGate = siteIdentityUI && siteIdentityUI.newSiteIdentityLoadGate
+        ? siteIdentityUI.newSiteIdentityLoadGate()
+        : { start: function (storeID) { return { storeID: storeID || "", isCurrent: function () { return true; } }; } };
+
+    function renderSiteIdentityPage(container) {
+        var ticket = siteIdentityLoadGate.start(adminScope.store_id || "");
+        var capturedStoreID = ticket.storeID || "";
+        var capturedGen = ticket.generation;
+        var shell = siteIdentityUI && siteIdentityUI.pageShellHTML
+            ? siteIdentityUI.pageShellHTML()
+            : "<h2>Site Identity</h2><div id=\"site-identity-form-host\"></div>";
+        container.innerHTML = shell;
+
+        // Language/currency do not remount (see headerContextChangeRequiresRemount),
+        // so generation stays put across those changes. A same-store remount
+        // (leave and re-enter the page) bumps the gate — drop the stale PUT paint.
+        function siteIdentityWriteStillLive() {
+            if (siteIdentityUI && siteIdentityUI.shouldApplyWriteResult) {
+                var liveGen = ticket.isCurrent(adminScope.store_id) ? capturedGen : -1;
+                return siteIdentityUI.shouldApplyWriteResult(
+                    capturedStoreID,
+                    adminScope.store_id,
+                    capturedGen,
+                    liveGen
+                );
+            }
+            return ticket.isCurrent(adminScope.store_id);
+        }
+
+        function setMessage(text, isError) {
+            var el = document.getElementById("site-identity-msg");
+            if (!el) {
+                return;
+            }
+            el.innerHTML = text
+                ? "<p" + (isError ? ' role="alert"' : "") + ">" + esc(text) + "</p>"
+                : "";
+        }
+
+        function paintScopeBanner(store, storeID) {
+            var banner = document.getElementById("site-identity-scope-banner");
+            if (!banner) {
+                return;
+            }
+            var label = store
+                ? ("Editing store: " + (store.name || store.id))
+                : (storeID ? ("Editing store id " + storeID) : "Select a store.");
+            banner.innerHTML = "<p><strong>" + esc(label) + "</strong></p>";
+        }
+
+        function bindForm(host, payload) {
+            if (!host || !siteIdentityUI) {
+                return;
+            }
+            host.innerHTML = siteIdentityUI.formHTML(payload, {
+                hasSettingsWrite: userHasPermission("settings.write")
+            });
+            var form = document.getElementById("site-identity-form");
+            if (!form) {
+                return;
+            }
+            var pickLogo = document.getElementById("site-identity-pick-logo");
+            var clearLogo = document.getElementById("site-identity-clear-logo");
+            var pickFavicon = document.getElementById("site-identity-pick-favicon");
+            var clearFavicon = document.getElementById("site-identity-clear-favicon");
+            if (pickLogo) {
+                pickLogo.addEventListener("click", function () {
+                    openMediaPicker(function (asset) {
+                        if (!siteIdentityWriteStillLive()) {
+                            return;
+                        }
+                        siteIdentityUI.setMediaField(form, "logo_media_id", asset);
+                    });
+                });
+            }
+            if (clearLogo) {
+                clearLogo.addEventListener("click", function () {
+                    siteIdentityUI.setMediaField(form, "logo_media_id", null);
+                });
+            }
+            if (pickFavicon) {
+                pickFavicon.addEventListener("click", function () {
+                    openMediaPicker(function (asset) {
+                        if (!siteIdentityWriteStillLive()) {
+                            return;
+                        }
+                        siteIdentityUI.setMediaField(form, "favicon_media_id", asset);
+                    });
+                });
+            }
+            if (clearFavicon) {
+                clearFavicon.addEventListener("click", function () {
+                    siteIdentityUI.setMediaField(form, "favicon_media_id", null);
+                });
+            }
+            form.addEventListener("submit", function (e) {
+                e.preventDefault();
+                if (!siteIdentityWriteStillLive() || !userHasPermission("settings.write")) {
+                    return;
+                }
+                setMessage("", false);
+                var body = siteIdentityUI.buildPutBody(form);
+                api("/admin/site-identity", {
+                    method: "PUT",
+                    body: JSON.stringify(body)
+                }).then(function (res) {
+                    if (!siteIdentityWriteStillLive()) {
+                        return;
+                    }
+                    if (res && res.error && res.error.code === "forbidden") {
+                        container.innerHTML = "<h2>Site Identity</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                        return;
+                    }
+                    if (res && res.error) {
+                        setMessage(extractErrorMessage(res, "Failed to save site identity."), true);
+                        return;
+                    }
+                    setMessage("Site identity saved.", false);
+                    bindForm(host, (res && res.data) || body);
+                }).catch(function (err) {
+                    if (!siteIdentityWriteStillLive()) {
+                        return;
+                    }
+                    setMessage(extractErrorMessage(err, "Failed to save site identity."), true);
+                });
+            });
+        }
+
+        api("/admin/stores").then(function (storesResponse) {
+            if (!ticket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            if (storesResponse && storesResponse.error && storesResponse.error.code === "forbidden") {
+                container.innerHTML = "<h2>Site Identity</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                return;
+            }
+            var stores = normalizeStores(storesResponse && storesResponse.data && storesResponse.data.stores);
+            var storeID = ticket.storeID;
+            paintScopeBanner(findStoreByID(stores, storeID), storeID);
+            var host = document.getElementById("site-identity-form-host");
+            if (!storeID) {
+                if (host) {
+                    host.innerHTML = '<p role="alert">Select a store in the header switcher to edit site identity. Branding is store-scoped.</p>';
+                }
+                return;
+            }
+            return api("/admin/site-identity").then(function (body) {
+                if (!ticket.isCurrent(adminScope.store_id)) {
+                    return;
+                }
+                if (body && body.error && body.error.code === "forbidden") {
+                    container.innerHTML = "<h2>Site Identity</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                    return;
+                }
+                if (body && body.error) {
+                    setMessage(extractErrorMessage(body, "Failed to load site identity."), true);
+                    return;
+                }
+                bindForm(host, (body && body.data) || {});
+            });
+        }).catch(function (err) {
+            if (!ticket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            setMessage(extractErrorMessage(err, "Failed to load site identity."), true);
+        });
+    }
+
+    function renderStoreInformationPage(container) {
+        var ticket = storeInfoLoadGate.start(adminScope.store_id || "");
+        container.innerHTML =
+            '<h2>Store Information</h2>' +
+            '<div id="store-info-scope-banner" class="settings-scope-banner"></div>' +
+            '<div id="store-info-global-msg"></div>' +
+            '<div class="settings-grid">' +
+            '<section><h3>Legal &amp; contact</h3><div id="store-identity-msg"></div><form id="store-identity-form"></form></section>' +
+            '<section><h3>Tax identifiers</h3><div id="store-tax-msg"></div><div id="store-tax-panel"></div></section>' +
+            '</div>';
+
+        api('/admin/stores').then(function (storesResponse) {
+            if (!ticket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            if (storesResponse && storesResponse.error && storesResponse.error.code === 'forbidden') {
+                container.innerHTML = '<h2>Store Information</h2><p role="alert">Your account does not have settings access.</p>';
+                return;
+            }
+            var stores = normalizeStores(storesResponse && storesResponse.data && storesResponse.data.stores);
+            var storeID = ticket.storeID;
+            var activeStore = findStoreByID(stores, storeID);
+            renderStoreInfoScopeBanner(activeStore, storeID);
+
+            if (!storeID) {
+                var grid = container.querySelector('.settings-grid');
+                if (grid) {
+                    grid.innerHTML = '<p role="alert">Select a store in the header switcher to edit store information. Identity and tax IDs are store-scoped; there is no global record.</p>';
+                }
+                return;
+            }
+
+            // Identity and tax load independently so one failure does not blank the other card.
+            api('/admin/store-identity').then(function (identityResponse) {
+                if (!ticket.isCurrent(adminScope.store_id)) {
+                    return;
+                }
+                if (identityResponse && identityResponse.error && identityResponse.error.code === 'forbidden') {
+                    container.innerHTML = '<h2>Store Information</h2><p role="alert">Your account does not have settings access.</p>';
+                    return;
+                }
+                if (identityResponse && identityResponse.error) {
+                    setSettingsMessage('store-identity-msg', extractErrorMessage(identityResponse, 'Failed to load store identity.'), true);
+                    return;
+                }
+                renderStoreIdentityForm(container, (identityResponse && identityResponse.data) || {}, ticket);
+            }).catch(function (err) {
+                if (!ticket.isCurrent(adminScope.store_id)) {
+                    return;
+                }
+                setSettingsMessage('store-identity-msg', extractErrorMessage(err, 'Failed to load store identity.'), true);
+            });
+
+            // Start the tax panel gate before the list GET so a slow response
+            // cannot become "newest" after a later refresh already painted.
+            var initialTaxPanelTicket = storeInfoTaxPanelGate.start();
+            api('/admin/tax-identifiers').then(function (taxResponse) {
+                if (!ticket.isCurrent(adminScope.store_id)) {
+                    return;
+                }
+                if (!initialTaxPanelTicket.isCurrent()) {
+                    return;
+                }
+                if (taxResponse && taxResponse.error && taxResponse.error.code === 'forbidden') {
+                    setSettingsMessage('store-tax-msg', 'Your account does not have settings access.', true);
+                    return;
+                }
+                if (taxResponse && taxResponse.error) {
+                    setSettingsMessage('store-tax-msg', extractErrorMessage(taxResponse, 'Failed to load tax identifiers.'), true);
+                    return;
+                }
+                var taxIDs = normalizeTaxIdentifiers(taxResponse && taxResponse.data && taxResponse.data.tax_identifiers);
+                var country = (activeStore && activeStore.country) || '';
+                return loadAndRenderTaxIdentifiersPanel(container, taxIDs, country, ticket, {
+                    panelTicket: initialTaxPanelTicket
+                });
+            }).catch(function (err) {
+                if (!ticket.isCurrent(adminScope.store_id)) {
+                    return;
+                }
+                if (!initialTaxPanelTicket.isCurrent()) {
+                    return;
+                }
+                setSettingsMessage('store-tax-msg', extractErrorMessage(err, 'Failed to load tax identifiers.'), true);
+            });
+        }).catch(function (err) {
+            if (!ticket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            container.innerHTML = '<h2>Store Information</h2><p role="alert">' + esc(extractErrorMessage(err, 'Failed to load store information.')) + '</p>';
+        });
+    }
+
+    function identityFormTargets(form) {
+        if (!form || !form.elements) {
+            return null;
+        }
+        return {
+            legal_name: form.elements.legal_name,
+            phone: form.elements.phone,
+            hours: form.elements.hours,
+            email_general: form.elements.email_general,
+            email_sales: form.elements.email_sales,
+            email_support: form.elements.email_support
+        };
+    }
+
+    function fillStoreIdentityForm(form, identity) {
+        if (storeInfoUI && storeInfoUI.applyIdentityValues) {
+            storeInfoUI.applyIdentityValues(identityFormTargets(form), identity);
+            return;
+        }
+        if (!form || !form.elements) {
+            return;
+        }
+        form.elements.legal_name.value = (identity && identity.legal_name) || "";
+        form.elements.phone.value = (identity && identity.phone) || "";
+        form.elements.hours.value = (identity && identity.hours) || "";
+        form.elements.email_general.value = (identity && identity.email_general) || "";
+        form.elements.email_sales.value = (identity && identity.email_sales) || "";
+        form.elements.email_support.value = (identity && identity.email_support) || "";
+    }
+
+    function refreshStoreIdentityForm(ticket, opts) {
+        opts = opts || {};
+        return api('/admin/store-identity').then(function (res) {
+            if (!storeInfoScopeMatches(ticket.storeID)) {
+                return;
+            }
+            // Initial loads require the page ticket; post-write refreshes may outlive a same-store remount.
+            if (!opts.afterWrite && !ticket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            if (res && res.error) {
+                setSettingsMessage('store-identity-msg', 'Saved, but reload failed: ' + extractErrorMessage(res, 'unknown error'), true);
+                return;
+            }
+            var form = document.getElementById('store-identity-form');
+            if (form) {
+                fillStoreIdentityForm(form, (res && res.data) || {});
+            }
+        }).catch(function (err) {
+            if (!storeInfoScopeMatches(ticket.storeID)) {
+                return;
+            }
+            if (!opts.afterWrite && !ticket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            setSettingsMessage('store-identity-msg', 'Saved, but reload failed: ' + extractErrorMessage(err, 'unknown error'), true);
+        });
+    }
+
+    function renderStoreIdentityForm(container, identity, ticket) {
+        var form = document.getElementById('store-identity-form');
+        if (!form) {
+            return;
+        }
+        form.innerHTML = '' +
+            '<p class="settings-scope-note">Company legal name and contact emails shown on invoices, imprint, and the storefront. SMTP From stays under Settings → General → Email.</p>' +
+            '<label>Legal name<input name="legal_name" maxlength="255"></label>' +
+            '<label>Phone<input name="phone" maxlength="64"></label>' +
+            '<label>Hours<textarea name="hours" maxlength="255" rows="3"></textarea></label>' +
+            '<label>General email<input name="email_general" type="email" maxlength="254"></label>' +
+            '<label>Sales email<input name="email_sales" type="email" maxlength="254"></label>' +
+            '<label>Support email<input name="email_support" type="email" maxlength="254"></label>' +
+            '<button type="submit">Save Store Information</button>';
+        fillStoreIdentityForm(form, identity);
+
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            // Cancel only on store switch — same-store generation bumps must not drop the write.
+            if (!storeInfoScopeMatches(ticket.storeID)) {
+                setSettingsMessage('store-identity-msg', 'Store scope changed; save cancelled.', true);
+                return;
+            }
+            var btn = form.querySelector('button[type="submit"]');
+            var payload = {
+                legal_name: form.elements.legal_name.value,
+                phone: form.elements.phone.value,
+                hours: form.elements.hours.value,
+                email_general: form.elements.email_general.value,
+                email_sales: form.elements.email_sales.value,
+                email_support: form.elements.email_support.value
+            };
+            withButtonBusy(btn, 'Saving…', function () {
+                if (!storeInfoScopeMatches(ticket.storeID)) {
+                    setSettingsMessage('store-identity-msg', 'Store scope changed; save cancelled.', true);
+                    return Promise.resolve();
+                }
+                return api('/admin/store-identity', {
+                    method: 'PUT',
+                    body: JSON.stringify(payload)
+                }).then(function (res) {
+                    if (!storeInfoScopeMatches(ticket.storeID)) {
+                        return;
+                    }
+                    if (res && res.error) {
+                        setSettingsMessage('store-identity-msg', extractErrorMessage(res, 'Failed to save store information.'), true);
+                        return;
+                    }
+                    setSettingsMessage('store-identity-msg', 'Store information saved.', false);
+                    return refreshStoreIdentityForm(ticket, { afterWrite: true });
+                }).catch(function (err) {
+                    if (!storeInfoScopeMatches(ticket.storeID)) {
+                        return;
+                    }
+                    setSettingsMessage('store-identity-msg', extractErrorMessage(err, 'Failed to save store information.'), true);
+                });
+            });
+        });
+    }
+
+    // panelTicket must be created with storeInfoTaxPanelGate.start() before the
+    // tax-identifiers list GET. Never start() here after that list returns.
+    function loadAndRenderTaxIdentifiersPanel(container, taxIDs, country, pageTicket, opts) {
+        opts = opts || {};
+        var panelTicket = opts.panelTicket;
+        if (!panelTicket) {
+            return Promise.resolve();
+        }
+        var countryQ = country ? ('?country=' + encodeURIComponent(country)) : '';
+        return Promise.all([
+            api('/admin/tax-identifier-types' + countryQ),
+            api('/admin/tax-identifier-types')
+        ]).then(function (results) {
+            if (!storeInfoScopeMatches(pageTicket.storeID)) {
+                return;
+            }
+            // Page loads require the page ticket; post-write refreshes only need store + panel seq.
+            if (!opts.afterWrite && !pageTicket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            if (!panelTicket.isCurrent()) {
+                return;
+            }
+            var countryRes = results[0];
+            var allRes = results[1];
+            if (allRes && allRes.error) {
+                var typeErr = extractErrorMessage(allRes, 'Failed to load tax identifier types.');
+                if (opts.successMessage) {
+                    setSettingsMessage('store-tax-msg', storeInfoSuccessReloadMessage(opts.successMessage, typeErr), true);
+                } else {
+                    setSettingsMessage('store-tax-msg', typeErr, true);
+                }
+                return;
+            }
+            var allTypes = normalizeTaxIdentifierTypes(allRes && allRes.data && allRes.data.types);
+            var countryFilterFailed = !!(countryRes && countryRes.error);
+            var applicableRaw = countryFilterFailed
+                ? []
+                : normalizeTaxIdentifierTypes(countryRes && countryRes.data && countryRes.data.types);
+            if (countryFilterFailed) {
+                var filterMsg = 'Could not filter types by store country (' +
+                    extractErrorMessage(countryRes, 'validation error') +
+                    '). Showing all types.';
+                if (opts.successMessage) {
+                    setSettingsMessage('store-tax-msg', opts.successMessage + ' ' + filterMsg, true);
+                } else if (!opts.preserveMessage) {
+                    setSettingsMessage('store-tax-msg', filterMsg, true);
+                }
+            }
+            var parts = storeInfoUI && storeInfoUI.partitionTaxTypes
+                ? storeInfoUI.partitionTaxTypes(allTypes, applicableRaw, countryFilterFailed)
+                : { applicable: countryFilterFailed ? allTypes : applicableRaw, other: [] };
+            if (!storeInfoUI && !countryFilterFailed) {
+                var codes = {};
+                for (var a = 0; a < parts.applicable.length; a++) {
+                    codes[parts.applicable[a].code] = true;
+                }
+                for (var i = 0; i < allTypes.length; i++) {
+                    if (!codes[allTypes[i].code]) {
+                        parts.other.push(allTypes[i]);
+                    }
+                }
+            }
+            renderTaxIdentifiersPanel(container, taxIDs, parts.applicable, parts.other, allTypes, country, pageTicket);
+        }).catch(function (err) {
+            if (!storeInfoScopeMatches(pageTicket.storeID)) {
+                return;
+            }
+            if (!opts.afterWrite && !pageTicket.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            if (!panelTicket.isCurrent()) {
+                return;
+            }
+            var catchErr = extractErrorMessage(err, 'Failed to load tax identifier types.');
+            if (opts.successMessage) {
+                setSettingsMessage('store-tax-msg', storeInfoSuccessReloadMessage(opts.successMessage, catchErr), true);
+            } else {
+                setSettingsMessage('store-tax-msg', catchErr, true);
+            }
+        });
+    }
+
+    function refreshTaxIdentifiersPanel(container, country, pageTicket, successMessage) {
+        // Claim the panel sequence before the list GET so a slow earlier list
+        // cannot start() later and paint over this refresh.
+        var panelTicket = storeInfoTaxPanelGate.start();
+        return api('/admin/tax-identifiers').then(function (taxResponse) {
+            if (!storeInfoScopeMatches(pageTicket.storeID)) {
+                return;
+            }
+            if (!panelTicket.isCurrent()) {
+                return;
+            }
+            if (taxResponse && taxResponse.error) {
+                setSettingsMessage('store-tax-msg', storeInfoSuccessReloadMessage(successMessage, extractErrorMessage(taxResponse, 'unknown error')), true);
+                return;
+            }
+            if (successMessage) {
+                setSettingsMessage('store-tax-msg', successMessage, false);
+            }
+            var taxIDs = normalizeTaxIdentifiers(taxResponse && taxResponse.data && taxResponse.data.tax_identifiers);
+            // Return the type-list promise so withButtonBusy stays locked until the panel paints.
+            return loadAndRenderTaxIdentifiersPanel(container, taxIDs, country, pageTicket, {
+                afterWrite: true,
+                preserveMessage: !!successMessage,
+                successMessage: successMessage || "",
+                panelTicket: panelTicket
+            });
+        }).catch(function (err) {
+            if (!storeInfoScopeMatches(pageTicket.storeID)) {
+                return;
+            }
+            if (!panelTicket.isCurrent()) {
+                return;
+            }
+            setSettingsMessage('store-tax-msg', storeInfoSuccessReloadMessage(successMessage, extractErrorMessage(err, 'unknown error')), true);
+        });
+    }
+
+    function renderTaxIdentifiersPanel(container, taxIDs, applicable, other, allTypes, country, ticket) {
+        var panel = document.getElementById('store-tax-panel');
+        if (!panel) {
+            return;
+        }
+        var labelByCode = {};
+        for (var j = 0; j < (allTypes || []).length; j++) {
+            labelByCode[allTypes[j].code] = allTypes[j].label;
+        }
+
+        var html = '<p class="settings-scope-note">Types suggested for store country <strong>' + esc(country || '—') + '</strong>. Use Add other for non-local identifiers.</p>';
+        html += '<table><thead><tr><th>Type</th><th>Value</th><th></th></tr></thead><tbody>';
+        if (!taxIDs || taxIDs.length === 0) {
+            html += '<tr><td colspan="3">No tax identifiers yet.</td></tr>';
+        } else {
+            for (var k = 0; k < taxIDs.length; k++) {
+                var row = taxIDs[k];
+                var label = labelByCode[row.type] || row.type;
+                html += '<tr>' +
+                    '<td>' + esc(label) + ' <code>' + esc(row.type) + '</code></td>' +
+                    '<td>' + esc(row.value) + '</td>' +
+                    '<td><button type="button" data-tax-delete="' + storeInfoEscAttr(row.type) + '">Delete</button></td>' +
+                    '</tr>';
+            }
+        }
+        html += '</tbody></table>';
+        html += '<form id="store-tax-form">' +
+            '<label>Type<select name="type" required>' +
+            '<option value="">Select type…</option>' +
+            '<optgroup label="Applicable">' + renderTaxTypeOptions(applicable) + '</optgroup>' +
+            '<optgroup label="Add other">' + renderTaxTypeOptions(other) + '</optgroup>' +
+            '</select></label>' +
+            '<label>Value<input name="value" required maxlength="64"></label>' +
+            '<button type="submit">Save tax ID</button>' +
+            '</form>';
+        panel.innerHTML = html;
+
+        function storeTaxPanelActionControls() {
+            var out = [];
+            var dels = panel.querySelectorAll('[data-tax-delete]');
+            for (var di = 0; di < dels.length; di++) {
+                out.push(dels[di]);
+            }
+            var taxForm = panel.querySelector('#store-tax-form');
+            if (taxForm) {
+                if (taxForm.elements.type) {
+                    out.push(taxForm.elements.type);
+                }
+                if (taxForm.elements.value) {
+                    out.push(taxForm.elements.value);
+                }
+                var submit = taxForm.querySelector('button[type="submit"]');
+                if (submit) {
+                    out.push(submit);
+                }
+            }
+            return out;
+        }
+
+        function lockStoreTaxPanelActions(locked) {
+            if (storeInfoUI && storeInfoUI.setTaxPanelActionsLocked) {
+                storeInfoUI.setTaxPanelActionsLocked(storeTaxPanelActionControls(), locked);
+                return;
+            }
+            var controls = storeTaxPanelActionControls();
+            for (var ci = 0; ci < controls.length; ci++) {
+                controls[ci].disabled = !!locked;
+            }
+        }
+
+        // Lock every tax action for the whole write so Save PUT and Delete cannot cross.
+        function withStoreTaxPanelBusy(activeBtn, busyLabel, startAction) {
+            if (!panel || panel.getAttribute('data-tax-busy') === '1') {
+                return;
+            }
+            panel.setAttribute('data-tax-busy', '1');
+            var originalLabel = activeBtn ? activeBtn.textContent : '';
+            lockStoreTaxPanelActions(true);
+            if (activeBtn) {
+                activeBtn.textContent = busyLabel;
+            }
+            var restore = function () {
+                // Successful refresh replaces the panel; skip unlock on a detached node.
+                if (!panel.parentNode) {
+                    return;
+                }
+                panel.removeAttribute('data-tax-busy');
+                if (activeBtn) {
+                    activeBtn.textContent = originalLabel;
+                }
+                lockStoreTaxPanelActions(false);
+            };
+            Promise.resolve().then(startAction).then(restore, restore);
+        }
+
+        var form = document.getElementById('store-tax-form');
+        if (form) {
+            var typeSelect = form.elements.type;
+            var valueInput = form.elements.value;
+            var submitBtn = form.querySelector('button[type="submit"]');
+
+            function syncTaxUpsertUI() {
+                var existing = storeInfoUI && storeInfoUI.existingTaxValue
+                    ? storeInfoUI.existingTaxValue(taxIDs, typeSelect.value)
+                    : null;
+                if (existing != null) {
+                    valueInput.value = existing;
+                } else {
+                    valueInput.value = "";
+                }
+                if (submitBtn && panel.getAttribute('data-tax-busy') !== '1') {
+                    submitBtn.textContent = storeInfoUI && storeInfoUI.taxSubmitLabel
+                        ? storeInfoUI.taxSubmitLabel(existing)
+                        : (existing != null ? "Replace tax ID" : "Save tax ID");
+                }
+            }
+
+            typeSelect.addEventListener("change", syncTaxUpsertUI);
+
+            form.addEventListener('submit', function (e) {
+                e.preventDefault();
+                if (!storeInfoScopeMatches(ticket.storeID)) {
+                    setSettingsMessage('store-tax-msg', 'Store scope changed; save cancelled.', true);
+                    return;
+                }
+                var typ = typeSelect.value;
+                var value = valueInput.value;
+                var existing = storeInfoUI && storeInfoUI.existingTaxValue
+                    ? storeInfoUI.existingTaxValue(taxIDs, typ)
+                    : null;
+                if (storeInfoUI && storeInfoUI.shouldConfirmTaxOverwrite &&
+                    storeInfoUI.shouldConfirmTaxOverwrite(existing, value)) {
+                    if (!window.confirm('Replace existing ' + typ + ' value? This overwrites the stored identifier.')) {
+                        return;
+                    }
+                }
+                withStoreTaxPanelBusy(submitBtn, 'Saving…', function () {
+                    if (!storeInfoScopeMatches(ticket.storeID)) {
+                        setSettingsMessage('store-tax-msg', 'Store scope changed; save cancelled.', true);
+                        return;
+                    }
+                    return api('/admin/tax-identifiers', {
+                        method: 'PUT',
+                        body: JSON.stringify({ type: typ, value: value })
+                    }).then(function (res) {
+                        if (!storeInfoScopeMatches(ticket.storeID)) {
+                            return;
+                        }
+                        if (res && res.error) {
+                            setSettingsMessage('store-tax-msg', extractErrorMessage(res, 'Failed to save tax identifier.'), true);
+                            return;
+                        }
+                        return refreshTaxIdentifiersPanel(container, country, ticket, 'Tax identifier saved.');
+                    }).catch(function (err) {
+                        if (!storeInfoScopeMatches(ticket.storeID)) {
+                            return;
+                        }
+                        setSettingsMessage('store-tax-msg', extractErrorMessage(err, 'Failed to save tax identifier.'), true);
+                    });
+                });
+            });
+        }
+
+        var deletes = panel.querySelectorAll('[data-tax-delete]');
+        for (var d = 0; d < deletes.length; d++) {
+            deletes[d].addEventListener('click', function (evt) {
+                var typ = evt.currentTarget.getAttribute('data-tax-delete');
+                if (!typ || !window.confirm('Delete tax identifier ' + typ + '?')) {
+                    return;
+                }
+                if (!storeInfoScopeMatches(ticket.storeID)) {
+                    setSettingsMessage('store-tax-msg', 'Store scope changed; delete cancelled.', true);
+                    return;
+                }
+                var delBtn = evt.currentTarget;
+                withStoreTaxPanelBusy(delBtn, 'Deleting…', function () {
+                    if (!storeInfoScopeMatches(ticket.storeID)) {
+                        setSettingsMessage('store-tax-msg', 'Store scope changed; delete cancelled.', true);
+                        return;
+                    }
+                    return apiDelete('/admin/tax-identifiers?type=' + encodeURIComponent(typ)).then(function (res) {
+                        if (!storeInfoScopeMatches(ticket.storeID)) {
+                            return;
+                        }
+                        if (res && res.error) {
+                            setSettingsMessage('store-tax-msg', extractErrorMessage(res, 'Failed to delete tax identifier.'), true);
+                            return;
+                        }
+                        return refreshTaxIdentifiersPanel(container, country, ticket, 'Tax identifier deleted.');
+                    }).catch(function (err) {
+                        if (!storeInfoScopeMatches(ticket.storeID)) {
+                            return;
+                        }
+                        setSettingsMessage('store-tax-msg', extractErrorMessage(err, 'Failed to delete tax identifier.'), true);
+                    });
+                });
+            });
+        }
+    }
+
+    function renderTaxTypeOptions(types) {
+        var html = '';
+        for (var i = 0; i < (types || []).length; i++) {
+            var t = types[i];
+            var hint = t.format_hint ? (' — ' + t.format_hint) : '';
+            html += '<option value="' + storeInfoEscAttr(t.code) + '">' + esc(t.label) + ' (' + esc(t.code) + ')' + esc(hint) + '</option>';
+        }
+        return html;
+    }
+
+    var storeAddressesUI = (typeof ShopandaStoreAddressesAdminUI !== "undefined")
+        ? ShopandaStoreAddressesAdminUI
+        : null;
+    var storeAddressesLoadGate = storeAddressesUI && storeAddressesUI.newStoreAddressesLoadGate
+        ? storeAddressesUI.newStoreAddressesLoadGate()
+        : {
+            start: function (storeID) {
+                var captured = storeID || "";
+                return {
+                    storeID: captured,
+                    isCurrent: function (currentStoreID) {
+                        return captured === (currentStoreID || "");
+                    }
+                };
+            }
+        };
+    var storeAddressesFillGate = storeAddressesUI && storeAddressesUI.newAddressFillGate
+        ? storeAddressesUI.newAddressFillGate()
+        : {
+            begin: function (storeID) {
+                var captured = storeID || "";
+                return {
+                    storeID: captured,
+                    isCurrent: function (currentStoreID) {
+                        return captured === (currentStoreID || "");
+                    },
+                    acceptsResponse: function (currentStoreID, responseStoreID) {
+                        if (captured !== (currentStoreID || "")) {
+                            return false;
+                        }
+                        if (responseStoreID != null && responseStoreID !== "" &&
+                            String(responseStoreID) !== captured) {
+                            return false;
+                        }
+                        return true;
+                    }
+                };
+            }
+        };
+
+    function storeAddressesScopeMatches(capturedStoreID) {
+        if (storeAddressesUI && storeAddressesUI.storeScopeMatches) {
+            return storeAddressesUI.storeScopeMatches(capturedStoreID, adminScope.store_id);
+        }
+        return (capturedStoreID || "") === (adminScope.store_id || "");
+    }
+
+    function liveStoreAddressRoleForm(role) {
+        var form = document.getElementById("store-address-role-form");
+        if (!form) {
+            return null;
+        }
+        if ((form.getAttribute("data-role") || "") !== role) {
+            return null;
+        }
+        return form;
+    }
+
+    function storeAddressFormIsReady(form) {
+        return !!(form && form.elements && form.elements.line1);
+    }
+
+    function syncStoreAddressFallbackHint(form, role, addr) {
+        if (!form) {
+            return;
+        }
+        var nextHint = storeAddressesUI && storeAddressesUI.fallbackHintForRole
+            ? storeAddressesUI.fallbackHintForRole(role, addr)
+            : "";
+        var hintEl = form.querySelector(".admin-form-hint");
+        if (hintEl) {
+            if (nextHint) {
+                hintEl.textContent = nextHint;
+            } else if (hintEl.parentNode) {
+                hintEl.parentNode.removeChild(hintEl);
+            }
+            return;
+        }
+        if (!nextHint) {
+            return;
+        }
+        var note = form.querySelector(".settings-scope-note");
+        var p = document.createElement("p");
+        p.className = "admin-form-hint";
+        p.textContent = nextHint;
+        if (note && note.nextSibling) {
+            form.insertBefore(p, note.nextSibling);
+        } else {
+            form.insertBefore(p, form.firstChild);
+        }
+    }
+
+    function refreshStoreAddressRoleForm(role, capturedStoreID) {
+        var storeID = capturedStoreID || "";
+        var fill = storeAddressesFillGate.begin(storeID);
+        return api("/admin/store-addresses/" + encodeURIComponent(role)).then(function (res) {
+            var responseStoreID = res && res.data ? res.data.store_id : "";
+            var fillAccepted = storeAddressesUI && storeAddressesUI.shouldApplyAddressFill
+                ? storeAddressesUI.shouldApplyAddressFill(fill, adminScope.store_id, responseStoreID)
+                : fill.acceptsResponse(adminScope.store_id, responseStoreID);
+            var live = liveStoreAddressRoleForm(role);
+            var action = storeAddressesUI && storeAddressesUI.addressRefetchPaintAction
+                ? storeAddressesUI.addressRefetchPaintAction(
+                    fillAccepted,
+                    !!live,
+                    storeAddressFormIsReady(live),
+                    !!(res && res.error)
+                )
+                : (fillAccepted && live
+                    ? (storeAddressFormIsReady(live)
+                        ? ((res && res.error) ? "error-ready" : "fill")
+                        : ((res && res.error) ? "error-shell" : "build"))
+                    : "skip");
+            if (action === "skip") {
+                return;
+            }
+            if (action === "error-ready" || action === "error-shell") {
+                setSettingsMessage("store-address-role-msg", "Saved, but reload failed: " + extractErrorMessage(res, "unknown error"), true);
+                if (action === "error-shell" && live) {
+                    live.innerHTML = "";
+                }
+                return;
+            }
+            var addr = (res && res.data) || {};
+            if (action === "fill") {
+                fillStoreAddressRoleForm(live, addr);
+                syncStoreAddressFallbackHint(live, role, addr);
+                return;
+            }
+            // Remount left a Loading… shell: build the real form from this payload.
+            var meta = storeAddressesUI.roleMeta(role) || { role: role, label: role, blurb: "" };
+            var ticket = {
+                storeID: storeID,
+                isCurrent: function (currentStoreID) {
+                    return storeID === (currentStoreID || "");
+                }
+            };
+            renderStoreAddressRoleForm(null, role, meta, addr, ticket);
+        }).catch(function (err) {
+            if (!fill.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            var live = liveStoreAddressRoleForm(role);
+            if (!live) {
+                return;
+            }
+            setSettingsMessage("store-address-role-msg", "Saved, but reload failed: " + extractErrorMessage(err, "unknown error"), true);
+            if (!storeAddressFormIsReady(live)) {
+                live.innerHTML = "";
+            }
+        });
+    }
+
+    function refreshStoreAddressesIndex(capturedStoreID) {
+        var storeID = capturedStoreID || "";
+        var grid = document.getElementById("store-addresses-grid");
+        if (!grid) {
+            return Promise.resolve();
+        }
+        var fill = storeAddressesFillGate.begin(storeID);
+        return api("/admin/store-addresses").then(function (res) {
+            if (!fill.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            if (!document.getElementById("store-addresses-grid")) {
+                return;
+            }
+            if (res && res.error) {
+                setSettingsMessage("store-addresses-msg", "Saved, but reload failed: " + extractErrorMessage(res, "unknown error"), true);
+                return;
+            }
+            var addresses = (res && res.data && res.data.addresses) || [];
+            var responseStoreID = addresses[0] && addresses[0].store_id ? addresses[0].store_id : storeID;
+            if (storeAddressesUI && storeAddressesUI.shouldApplyAddressFill &&
+                !storeAddressesUI.shouldApplyAddressFill(fill, adminScope.store_id, responseStoreID)) {
+                return;
+            }
+            renderStoreAddressesIndexCards(addresses);
+        }).catch(function (err) {
+            if (!fill.isCurrent(adminScope.store_id)) {
+                return;
+            }
+            if (!document.getElementById("store-addresses-grid")) {
+                return;
+            }
+            setSettingsMessage("store-addresses-msg", "Saved, but reload failed: " + extractErrorMessage(err, "unknown error"), true);
+        });
+    }
+
+    function renderStoreAddressesScopeBanner(store, storeID) {
+        var banner = document.getElementById("store-addresses-scope-banner");
+        if (!banner) {
+            return;
+        }
+        var copy = storeAddressesUI && storeAddressesUI.scopeBannerCopy
+            ? storeAddressesUI.scopeBannerCopy(store, storeID)
+            : { text: store ? ("Editing store: " + (store.name || store.id)) : (storeID ? ("Editing store id " + storeID) : "Select a store.") };
+        banner.innerHTML = "<p><strong>" + esc(copy.text) + "</strong></p>";
+    }
+
+    function renderStoreAddressesIndexPage(container) {
+        if (!storeAddressesUI) {
+            container.innerHTML = '<h2>Store Addresses</h2><p role="alert">Store Addresses UI is unavailable.</p>';
+            return;
+        }
+        var ticket = storeAddressesLoadGate.start(adminScope.store_id || "");
+        var storeID = ticket.storeID;
+        var fill = storeID ? storeAddressesFillGate.begin(storeID) : null;
+        container.innerHTML =
+            '<h2>Store Addresses</h2>' +
+            '<div id="store-addresses-scope-banner" class="settings-scope-banner"></div>' +
+            '<div id="store-addresses-msg"></div>' +
+            '<div id="store-addresses-grid"><p class="settings-scope-note">Loading…</p></div>';
+
+        var reqs = [api("/admin/stores")];
+        if (storeID) {
+            reqs.push(api("/admin/store-addresses"));
+        }
+        Promise.all(reqs).then(function (results) {
+            var paint = storeAddressesUI.pageLoadPaintAction
+                ? storeAddressesUI.pageLoadPaintAction(ticket, fill, adminScope.store_id)
+                : (ticket.isCurrent(adminScope.store_id) ? "commit" : "skip");
+            if (paint === "skip") {
+                return;
+            }
+            var storesResponse = results[0];
+            if (storesResponse && storesResponse.error && storesResponse.error.code === "forbidden") {
+                if (paint !== "commit") {
+                    return;
+                }
+                container.innerHTML = '<h2>Store Addresses</h2><p role="alert">Your account does not have settings access.</p>';
+                return;
+            }
+            var stores = normalizeStores(storesResponse && storesResponse.data && storesResponse.data.stores);
+            var activeStore = findStoreByID(stores, storeID);
+            if (!(storesResponse && storesResponse.error)) {
+                renderStoreAddressesScopeBanner(activeStore, storeID);
+            }
+            if (paint === "banner") {
+                return;
+            }
+
+            if (!storeID) {
+                document.getElementById("store-addresses-grid").innerHTML =
+                    '<p role="alert">Select a store in the header switcher to edit store addresses. Addresses are store-scoped; there is no global record.</p>';
+                return;
+            }
+
+            var addrResponse = results[1];
+            if (addrResponse && addrResponse.error && addrResponse.error.code === "forbidden") {
+                container.innerHTML = '<h2>Store Addresses</h2><p role="alert">Your account does not have settings access.</p>';
+                return;
+            }
+            if (addrResponse && addrResponse.error) {
+                setSettingsMessage("store-addresses-msg", extractErrorMessage(addrResponse, "Failed to load store addresses."), true);
+                document.getElementById("store-addresses-grid").innerHTML = "";
+                return;
+            }
+            var addresses = (addrResponse && addrResponse.data && addrResponse.data.addresses) || [];
+            var responseStoreID = addresses[0] && addresses[0].store_id ? addresses[0].store_id : storeID;
+            if (storeAddressesUI.shouldApplyAddressFill &&
+                !storeAddressesUI.shouldApplyAddressFill(fill, adminScope.store_id, responseStoreID)) {
+                return;
+            }
+            renderStoreAddressesIndexCards(addresses);
+        }).catch(function (err) {
+            if (!storeAddressesUI.shouldCommitPageLoadResult(ticket, fill, adminScope.store_id)) {
+                return;
+            }
+            container.innerHTML = '<h2>Store Addresses</h2><p role="alert">' + esc(extractErrorMessage(err, "Failed to load store addresses.")) + "</p>";
+        });
+    }
+
+    function renderStoreAddressesIndexCards(addresses) {
+        var grid = document.getElementById("store-addresses-grid");
+        if (!grid || !storeAddressesUI) {
+            return;
+        }
+        var byRole = storeAddressesUI.indexByRole(addresses);
+        var roles = storeAddressesUI.addressRoles();
+
+        var html = '<p class="settings-scope-note">Four Magento-like address roles. Invoice falls back to general; returns fall back to shipping origin, then general.</p>';
+        html += '<div class="settings-grid">';
+        for (var r = 0; r < roles.length; r++) {
+            var meta = roles[r];
+            var addr = byRole[meta.role] || { role: meta.role };
+            var summary = storeAddressesUI.formatAddressSummary(addr);
+            var hint = storeAddressesUI.fallbackHintForRole(meta.role, addr);
+            html += "<section>" +
+                "<h3>" + esc(meta.label) + "</h3>" +
+                '<p class="settings-scope-note">' + esc(meta.blurb) + "</p>" +
+                "<p>" + esc(summary) + "</p>" +
+                (hint ? ('<p class="admin-form-hint">' + esc(hint) + "</p>") : "") +
+                '<p><a href="/admin/settings/store-addresses/' + encodeURIComponent(meta.role) + '" data-link>Edit ' + esc(meta.label) + "</a></p>" +
+                "</section>";
+        }
+        html += "</div>";
+        grid.innerHTML = html;
+    }
+
+    function renderStoreAddressRolePage(container, role) {
+        var normalizedRole = String(role || "").toLowerCase();
+        if (!storeAddressesUI) {
+            container.innerHTML = '<h2>Store Address</h2><p role="alert">Store Addresses UI is unavailable.</p>';
+            return;
+        }
+        if (!storeAddressesUI.isValidAddressRole(normalizedRole)) {
+            container.innerHTML = '<h2>Store Address</h2><p role="alert">Unknown address role.</p>' +
+                '<p><a href="/admin/settings/store-addresses" data-link>Back to Store Addresses</a></p>';
+            return;
+        }
+        var meta = storeAddressesUI.roleMeta(normalizedRole);
+        var ticket = storeAddressesLoadGate.start(adminScope.store_id || "");
+        var storeID = ticket.storeID;
+        var fill = storeID ? storeAddressesFillGate.begin(storeID) : null;
+        container.innerHTML =
+            "<h2>" + esc(meta.label || "Store Address") + "</h2>" +
+            '<p><a href="/admin/settings/store-addresses" data-link>Back to Store Addresses</a></p>' +
+            '<div id="store-addresses-scope-banner" class="settings-scope-banner"></div>' +
+            '<div id="store-address-role-msg"></div>' +
+            '<form id="store-address-role-form" data-role="' + storeAddressesUI.escAttr(normalizedRole) + '"><p class="settings-scope-note">Loading…</p></form>';
+
+        var reqs = [api("/admin/stores")];
+        if (storeID) {
+            reqs.push(api("/admin/store-addresses/" + encodeURIComponent(normalizedRole)));
+        }
+        Promise.all(reqs).then(function (results) {
+            var paint = storeAddressesUI.pageLoadPaintAction
+                ? storeAddressesUI.pageLoadPaintAction(ticket, fill, adminScope.store_id)
+                : (ticket.isCurrent(adminScope.store_id) ? "commit" : "skip");
+            if (paint === "skip") {
+                return;
+            }
+            var storesResponse = results[0];
+            if (storesResponse && storesResponse.error && storesResponse.error.code === "forbidden") {
+                if (paint !== "commit") {
+                    return;
+                }
+                container.innerHTML = '<h2>Store Address</h2><p role="alert">Your account does not have settings access.</p>';
+                return;
+            }
+            var stores = normalizeStores(storesResponse && storesResponse.data && storesResponse.data.stores);
+            var activeStore = findStoreByID(stores, storeID);
+            if (!(storesResponse && storesResponse.error)) {
+                renderStoreAddressesScopeBanner(activeStore, storeID);
+            }
+            if (paint === "banner") {
+                return;
+            }
+
+            if (!storeID) {
+                document.getElementById("store-address-role-form").innerHTML =
+                    '<p role="alert">Select a store in the header switcher to edit this address.</p>';
+                return;
+            }
+
+            var addrResponse = results[1];
+            if (addrResponse && addrResponse.error && addrResponse.error.code === "forbidden") {
+                container.innerHTML = '<h2>Store Address</h2><p role="alert">Your account does not have settings access.</p>';
+                return;
+            }
+            if (addrResponse && addrResponse.error) {
+                setSettingsMessage("store-address-role-msg", extractErrorMessage(addrResponse, "Failed to load address."), true);
+                var errForm = document.getElementById("store-address-role-form");
+                if (errForm) {
+                    errForm.innerHTML = "";
+                }
+                return;
+            }
+            var addr = (addrResponse && addrResponse.data) || {
+                role: normalizedRole,
+                store_id: storeID,
+                country: (activeStore && activeStore.country) || "",
+                persisted: false
+            };
+            if (storeAddressesUI.shouldApplyAddressFill &&
+                !storeAddressesUI.shouldApplyAddressFill(fill, adminScope.store_id, addr.store_id || storeID)) {
+                return;
+            }
+            if (!addr.country && activeStore && activeStore.country) {
+                addr.country = activeStore.country;
+            }
+            renderStoreAddressRoleForm(container, normalizedRole, meta, addr, ticket);
+        }).catch(function (err) {
+            if (!storeAddressesUI.shouldCommitPageLoadResult(ticket, fill, adminScope.store_id)) {
+                return;
+            }
+            container.innerHTML = '<h2>Store Address</h2><p role="alert">' + esc(extractErrorMessage(err, "Failed to load address.")) + "</p>";
+        });
+    }
+
+    function fillStoreAddressRoleForm(form, addr) {
+        if (!form || !form.elements) {
+            return;
+        }
+        var targets = {
+            line1: form.elements.line1,
+            line2: form.elements.line2,
+            city: form.elements.city,
+            region: form.elements.region,
+            postcode: form.elements.postcode,
+            country: form.elements.country,
+            phone: form.elements.phone
+        };
+        if (storeAddressesUI && storeAddressesUI.applyAddressValues) {
+            storeAddressesUI.applyAddressValues(targets, addr);
+            return;
+        }
+        form.elements.line1.value = (addr && addr.line1) || "";
+        form.elements.line2.value = (addr && addr.line2) || "";
+        form.elements.city.value = (addr && addr.city) || "";
+        form.elements.region.value = (addr && addr.region) || "";
+        form.elements.postcode.value = (addr && addr.postcode) || "";
+        form.elements.country.value = (addr && addr.country) || "";
+        form.elements.phone.value = (addr && addr.phone) || "";
+    }
+
+    function renderStoreAddressRoleForm(container, role, meta, addr, ticket) {
+        var form = document.getElementById("store-address-role-form");
+        if (!form || !storeAddressesUI) {
+            return;
+        }
+        var max = storeAddressesUI.fieldMaxLengths();
+        var hint = storeAddressesUI.fallbackHintForRole(role, addr);
+        form.setAttribute("data-role", role);
+        form.setAttribute("novalidate", "");
+        form.innerHTML = "" +
+            '<p class="settings-scope-note">' + esc(meta.blurb || "") + "</p>" +
+            (hint ? ('<p class="admin-form-hint">' + esc(hint) + "</p>") : "") +
+            '<label>Address line 1<input name="line1" maxlength="' + max.line1 + '" autocomplete="section-store address-line1"></label>' +
+            '<label>Address line 2<input name="line2" maxlength="' + max.line2 + '" autocomplete="section-store address-line2"></label>' +
+            '<label>City<input name="city" maxlength="' + max.city + '" autocomplete="section-store address-level2"></label>' +
+            '<label>Region / state<input name="region" maxlength="' + max.region + '" autocomplete="section-store address-level1"></label>' +
+            '<label>Postcode<input name="postcode" maxlength="' + max.postcode + '" autocomplete="section-store postal-code"></label>' +
+            '<label>Country (ISO-2)<input name="country" maxlength="' + max.country + '" required autocomplete="section-store country"></label>' +
+            '<label>Phone (optional)<input name="phone" maxlength="' + max.phone + '" autocomplete="section-store tel"></label>' +
+            '<button type="submit">Save address</button>';
+        fillStoreAddressRoleForm(form, addr);
+
+        form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            if (!storeAddressesScopeMatches(ticket.storeID)) {
+                setSettingsMessage("store-address-role-msg", "Store scope changed; save cancelled.", true);
+                return;
+            }
+            if (typeof form.reportValidity === "function" && !form.reportValidity()) {
+                var validityMsg = storeAddressesUI.firstValidationMessage
+                    ? storeAddressesUI.firstValidationMessage(form)
+                    : "Fix the highlighted fields before saving.";
+                setSettingsMessage("store-address-role-msg", validityMsg, true);
+                return;
+            }
+            var btn = form.querySelector('button[type="submit"]');
+            var fields = {
+                line1: form.elements.line1.value,
+                line2: form.elements.line2.value,
+                city: form.elements.city.value,
+                region: form.elements.region.value,
+                postcode: form.elements.postcode.value,
+                country: form.elements.country.value,
+                phone: form.elements.phone.value
+            };
+            var payload = storeAddressesUI.buildAddressPutBody(fields);
+            withButtonBusy(btn, "Saving…", function () {
+                if (!storeAddressesScopeMatches(ticket.storeID)) {
+                    setSettingsMessage("store-address-role-msg", "Store scope changed; save cancelled.", true);
+                    return Promise.resolve();
+                }
+                return api("/admin/store-addresses/" + encodeURIComponent(role), {
+                    method: "PUT",
+                    body: JSON.stringify(payload)
+                }).then(function (res) {
+                    var live = liveStoreAddressRoleForm(role);
+                    var liveRole = live ? live.getAttribute("data-role") : "";
+                    var showFeedback = storeAddressesUI.shouldShowAddressWriteFeedback(
+                        ticket.storeID,
+                        adminScope.store_id,
+                        liveRole,
+                        role
+                    );
+                    var grid = document.getElementById("store-addresses-grid");
+                    var refreshIndex = storeAddressesUI.shouldRefreshAddressIndexAfterWrite(
+                        ticket.storeID,
+                        adminScope.store_id,
+                        !!(grid && grid.parentNode)
+                    );
+
+                    if (res && res.error) {
+                        if (showFeedback) {
+                            setSettingsMessage("store-address-role-msg", extractErrorMessage(res, "Failed to save address."), true);
+                        }
+                        return;
+                    }
+
+                    if (showFeedback) {
+                        setSettingsMessage("store-address-role-msg", "Address saved.", false);
+                        return refreshStoreAddressRoleForm(role, ticket.storeID);
+                    }
+                    if (refreshIndex) {
+                        return refreshStoreAddressesIndex(ticket.storeID);
+                    }
+                }).catch(function (err) {
+                    var live = liveStoreAddressRoleForm(role);
+                    var liveRole = live ? live.getAttribute("data-role") : "";
+                    if (!storeAddressesUI.shouldShowAddressWriteFeedback(
+                        ticket.storeID,
+                        adminScope.store_id,
+                        liveRole,
+                        role
+                    )) {
+                        return;
+                    }
+                    setSettingsMessage("store-address-role-msg", extractErrorMessage(err, "Failed to save address."), true);
+                });
             });
         });
     }
@@ -10041,24 +12480,44 @@
         return stores[0];
     }
 
-    function renderStoreSettingsForm(container, store, storeSettings, fieldScopes, activeStoreID) {
+    function renderStoreSettingsForm(container, store, activeStoreID) {
         var form = document.getElementById('settings-store-form');
+        var scopeNote = activeStoreID
+            ? 'Editing the store selected in the header switcher (or the default when none matches).'
+            : 'No store selected in the header; editing the primary/default store.';
         form.innerHTML = '' +
-            renderFormScopeNote(fieldScopes, ['store.address', 'store.logo'], activeStoreID) +
-            '<label>Code<input name="code" value="' + esc(store ? store.code : '') + '" required></label>' +
-            '<label>Name<input name="name" value="' + esc(store ? store.name : '') + '" required></label>' +
-            '<label>Domain / URL<input name="domain" value="' + esc(store ? store.domain : '') + '"></label>' +
-            '<label>Country<input name="country" value="' + esc(store ? store.country : '') + '" required></label>' +
-            '<label>Language<input name="language" value="' + esc(store ? store.language : '') + '" required></label>' +
-            '<label>Currency<input name="currency" value="' + esc(store ? store.currency : '') + '" required></label>' +
-            '<label>Address' + renderFieldScopeBadge(fieldScopes, 'store.address') + '<textarea name="store_address">' + esc(valueOf(storeSettings, 'store.address', '')) + '</textarea></label>' +
-            '<label>Logo URL' + renderFieldScopeBadge(fieldScopes, 'store.logo') + '<input name="store_logo" value="' + esc(valueOf(storeSettings, 'store.logo', '')) + '"></label>' +
-            '<label><input type="checkbox" name="is_default" ' + (store && store.is_default ? 'checked' : '') + '> Default store</label>' +
-            '<button type="submit">Save Store Info</button>';
+            '<p class="settings-scope-note">Store code, name, domain, country, language, and currency. Legal contact fields are on <a href="/admin/settings/store-information" data-link>Store Information</a>. ' + esc(scopeNote) + '</p>' +
+            '<label>Code<input name="code" required></label>' +
+            '<label>Name<input name="name" required></label>' +
+            '<label>Domain / URL<input name="domain"></label>' +
+            '<label>Country<input name="country" required></label>' +
+            '<label>Language<input name="language" required></label>' +
+            '<label>Currency<input name="currency" required></label>' +
+            '<label><input type="checkbox" name="is_default"> Default store</label>' +
+            '<button type="submit">Save Store</button>';
+        if (storeInfoUI && storeInfoUI.applyGeneralStoreValues) {
+            storeInfoUI.applyGeneralStoreValues({
+                code: form.elements.code,
+                name: form.elements.name,
+                domain: form.elements.domain,
+                country: form.elements.country,
+                language: form.elements.language,
+                currency: form.elements.currency,
+                is_default: form.elements.is_default
+            }, store || {});
+        } else if (store) {
+            form.elements.code.value = store.code || "";
+            form.elements.name.value = store.name || "";
+            form.elements.domain.value = store.domain || "";
+            form.elements.country.value = store.country || "";
+            form.elements.language.value = store.language || "";
+            form.elements.currency.value = store.currency || "";
+            form.elements.is_default.checked = !!store.is_default;
+        }
 
         form.addEventListener('submit', function (e) {
             e.preventDefault();
-            var payload = {
+            var fields = {
                 code: form.elements.code.value,
                 name: form.elements.name.value,
                 domain: form.elements.domain.value,
@@ -10067,12 +12526,9 @@
                 currency: form.elements.currency.value,
                 is_default: !!form.elements.is_default.checked
             };
-            var configPayload = {
-                entries: {
-                    'store.address': form.elements.store_address.value,
-                    'store.logo': form.elements.store_logo.value
-                }
-            };
+            var payload = storeInfoUI && storeInfoUI.buildGeneralStorePutBody
+                ? storeInfoUI.buildGeneralStorePutBody(fields)
+                : fields;
             var storeReq;
             if (store && store.id) {
                 storeReq = api('/admin/stores/' + encodeURIComponent(store.id), {
@@ -10085,12 +12541,9 @@
                     body: JSON.stringify(payload)
                 });
             }
-            Promise.all([
-                storeReq,
-                api('/admin/config', { method: 'PUT', body: JSON.stringify(configPayload) })
-            ]).then(function (responses) {
-                if ((responses[0] && responses[0].error) || (responses[1] && responses[1].error)) {
-                    setSettingsMessage('settings-store-msg', extractErrorMessage(responses[0] || responses[1], 'Failed to save store settings.'), true);
+            storeReq.then(function (response) {
+                if (response && response.error) {
+                    setSettingsMessage('settings-store-msg', extractErrorMessage(response, 'Failed to save store settings.'), true);
                     return;
                 }
                 setSettingsMessage('settings-store-msg', 'Store settings saved.', false);

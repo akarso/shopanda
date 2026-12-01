@@ -91,6 +91,8 @@ If you prefer explicit CLI commands instead of `setup`:
 ./shopanda seed
 ```
 
+`seed` also inserts inactive legal pages and footer links. See [RUNBOOK.md](../../RUNBOOK.md#legal-page-seed-shopanda-seed).
+
 Run `migrate` (or `setup`) **before** `serve` / `worker` / `scheduler` so plugin-owned tables exist before processes boot. `InitAll` still applies the same `Migrator` FS idempotently before `Init` if migrate was skipped.
 
 ### 5. Start the application
@@ -226,10 +228,13 @@ Responses always include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DE
 | --- | --- | --- | --- |
 | `SHOPANDA_FRONTEND_ENABLED` | No | `false` | Enable the built-in SSR storefront |
 | `SHOPANDA_FRONTEND_MODE` | No | `ssr` | `ssr` mounts HTML when enabled; `headless` skips HTML even if enabled |
-| `SHOPANDA_FRONTEND_THEME_PATH` | No | `themes/default` | Active storefront theme path |
+| `SHOPANDA_FRONTEND_THEME_PATH` | No | `themes/default` | Fallback storefront theme path when no store activation exists |
+| `SHOPANDA_FRONTEND_THEMES_DIR` | No | `themes` | Catalog root scanned for `*/theme.yaml` (admin activate) |
 | `SHOPANDA_FRONTEND_CLAIM_URL` | Yes, for headless claim | empty | Absolute shopper claim page (no query). Required so claim emails can include the token `claim-register` needs. SSR defaults to `{public_base_url}/account/orders/claim` |
 | `SHOPANDA_HTTP_CORS_ALLOWED_ORIGINS` | No | empty | Comma-separated browser origins for headless clients (`*` is anonymous) |
 | `SHOPANDA_HTTP_CORS_ALLOW_CREDENTIALS` | No | `false` | Cookie CORS only with an explicit allowlist; `/api/v1` is not CSRF-checked |
+
+Admin `PUT /api/v1/admin/themes/active` persists a store-scoped code. Live `ReplaceEngine` runs only on the process that handles the request, and only when the activated store is that process’s default store. Other replicas (and non-default stores) pick up the new theme on **rolling restart**. Full-page cache keys are namespaced by theme token so an old-engine replica cannot refill keys for the new theme.
 
 ### CDN
 
@@ -590,6 +595,7 @@ Do not separate the binary from its working directory unless you deliberately wa
 - `migrations/` for `setup` and `migrate`
 - `openapi.yaml` for `/docs/openapi.yaml`
 - `themes/` if `SHOPANDA_FRONTEND_ENABLED=true`
+- `templates/emails/` for transactional HTML (file templates overwrite builtins; resolved from cwd, then `/app/templates/emails` in containers; missing dir keeps builtins)
 
 ### Create the config and environment files
 

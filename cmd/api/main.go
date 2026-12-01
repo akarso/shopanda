@@ -19,10 +19,13 @@ import (
 	extensionApp "github.com/akarso/shopanda/internal/application/extension"
 	integrationApp "github.com/akarso/shopanda/internal/application/integration"
 	inventoryApp "github.com/akarso/shopanda/internal/application/inventory"
+	mediaApp "github.com/akarso/shopanda/internal/application/media"
 	"github.com/akarso/shopanda/internal/application/notification"
 	searchApp "github.com/akarso/shopanda/internal/application/search"
 	setupApp "github.com/akarso/shopanda/internal/application/setup"
+	"github.com/akarso/shopanda/internal/application/siteidentity"
 	slotsApp "github.com/akarso/shopanda/internal/application/slots"
+	storeidentity "github.com/akarso/shopanda/internal/application/storeidentity"
 	webhookApp "github.com/akarso/shopanda/internal/application/webhook"
 	"github.com/akarso/shopanda/internal/domain/cache"
 	"github.com/akarso/shopanda/internal/domain/customer"
@@ -46,6 +49,7 @@ import (
 	"github.com/akarso/shopanda/internal/seed"
 
 	shophttp "github.com/akarso/shopanda/internal/interfaces/http"
+	"github.com/akarso/shopanda/internal/interfaces/http/storefront"
 
 	"gopkg.in/yaml.v3"
 )
@@ -781,6 +785,7 @@ Flags:
 func registerDefaultSeeders(reg *seed.Registry) {
 	reg.Register(&seed.ConfigSeeder{})
 	reg.Register(&seed.StoreSeeder{})
+	reg.Register(&seed.LegalPagesSeeder{})
 	reg.Register(&seed.TaxSeeder{})
 	reg.Register(&seed.AdminSeeder{})
 	reg.Register(&seed.CatalogSeeder{})
@@ -850,8 +855,19 @@ Commands:
 }
 
 type storefrontOrderClaimEmailer struct {
-	mailer   mail.Mailer
-	claimURL string
+	mailer    mail.Mailer
+	claimURL  string
+	storeURL  string
+	templates *mail.Templates
+	layout    mail.Layout
+	overrides mail.OverrideSource
+	// resolve returns default store id + primary-language locale in one FindDefault.
+	resolve func(context.Context) (storeID, locale string, err error)
+	// storeID / locale are legacy split lookups (tests); prefer resolve.
+	storeID  func(context.Context) (string, error)
+	locale   func(context.Context) (string, error)
+	brand    storeidentity.EmailBrandSource
+	tokenTTL time.Duration
 }
 
 func storefrontClaimPageURL(cfg *config.Config) string {
@@ -871,9 +887,15 @@ func storefrontClaimPageURL(cfg *config.Config) string {
 	return ""
 }
 
-func (e storefrontOrderClaimEmailer) SendClaimEmail(contactEmail, claimToken string) error {
+func (e storefrontOrderClaimEmailer) SendClaimEmail(ctx context.Context, contactEmail, claimToken string) error {
 	if e.mailer == nil {
 		return fmt.Errorf("storefront order claim emailer: mailer not configured")
+	}
+	if e.templates == nil {
+		return fmt.Errorf("storefront order claim emailer: templates not configured")
+	}
+	if strings.TrimSpace(claimToken) == "" {
+		return fmt.Errorf("storefront order claim emailer: empty claim token")
 	}
 	baseURL, err := url.Parse(strings.TrimSpace(e.claimURL))
 	if err != nil || baseURL.Scheme == "" || baseURL.Host == "" {
@@ -882,13 +904,99 @@ func (e storefrontOrderClaimEmailer) SendClaimEmail(contactEmail, claimToken str
 	q := baseURL.Query()
 	q.Set("claim_token", claimToken)
 	baseURL.RawQuery = q.Encode()
+	claimLink := baseURL.String()
 
-	body := "Use the link below to claim your guest order and view it in your account:\n\n" + baseURL.String()
-	return e.mailer.Send(context.Background(), mail.Message{
-		To:      contactEmail,
-		Subject: "Claim your guest order",
-		Body:    body,
-	})
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	ed := e.brand.BrandEmailData(ctx, strings.TrimRight(strings.TrimSpace(e.storeURL), "/"))
+	ed.Data = map[string]interface{}{
+		"ClaimURL":  claimLink,
+		"ExpiresIn": formatClaimTokenTTL(e.tokenTTL),
+	}
+	// order_claim is not overridable: a FindDefault failure must not block the
+	// file/builtin body (same fail-open as auth mail via prepareEmailStore).
+	storeID, locale := e.resolveStoreLocale(ctx)
+	res, err := mail.RenderWithOverrides(ctx, e.templates, e.overrides, storeID, "order_claim", locale, contactEmail, ed)
+	if err != nil {
+		return fmt.Errorf("storefront order claim emailer: render: %w", err)
+	}
+	msg, err := mail.ApplyLayout(e.layout, res.Message, ed)
+	if err != nil {
+		return fmt.Errorf("storefront order claim emailer: layout: %w", err)
+	}
+	// order_claim is not overridable; file/builtin HTML is trusted. Still require
+	// the bearer link in the rendered body (and plain text) so a broken file
+	// template cannot enqueue a token-less message.
+	if !claimBodyContainsURL(msg.Body, claimLink) {
+		return fmt.Errorf("storefront order claim emailer: rendered body missing claim URL")
+	}
+	msg.Text = "Use the link below to claim your guest order and view it in your account:\n\n" +
+		claimLink + "\n\nThis link expires in " + formatClaimTokenTTL(e.tokenTTL) + ".\n\n" +
+		"If you did not place an order with us, you can safely ignore this email.\n"
+	if !strings.Contains(msg.Text, claimLink) {
+		return fmt.Errorf("storefront order claim emailer: plain text missing claim URL")
+	}
+	return e.mailer.Send(ctx, msg)
+}
+
+func claimBodyContainsURL(body, claimLink string) bool {
+	if strings.Contains(body, claimLink) {
+		return true
+	}
+	// html/template attribute/text escaping turns & into &amp;.
+	escaped := strings.ReplaceAll(claimLink, "&", "&amp;")
+	return escaped != claimLink && strings.Contains(body, escaped)
+}
+
+// resolveStoreLocale best-effort loads store id + locale for RenderWithOverrides.
+// order_claim never applies DB overrides, so a FindDefault error returns empty
+// values and the file template still renders.
+func (e storefrontOrderClaimEmailer) resolveStoreLocale(ctx context.Context) (storeID, locale string) {
+	if e.resolve != nil {
+		id, storeLocale, err := e.resolve(ctx)
+		if err != nil {
+			return "", ""
+		}
+		return id, storeLocale
+	}
+	// Legacy split closures (tests / older wiring).
+	if e.storeID != nil {
+		id, err := e.storeID(ctx)
+		if err == nil {
+			storeID = id
+		}
+	}
+	if e.locale != nil {
+		lang, err := e.locale(ctx)
+		if err == nil {
+			locale = lang
+		}
+	}
+	return storeID, locale
+}
+
+func formatClaimTokenTTL(d time.Duration) string {
+	if d <= 0 {
+		d = storefront.DefaultSecurityEmailTokenTTL
+	}
+	// Truncate toward zero so the advertised lifetime never exceeds ExpiresAt.
+	mins := int(d / time.Minute)
+	if mins >= 1 {
+		if mins == 1 {
+			return "1 minute"
+		}
+		return fmt.Sprintf("%d minutes", mins)
+	}
+	secs := int(d / time.Second)
+	if secs < 1 {
+		return "less than 1 second"
+	}
+	if secs == 1 {
+		return "1 second"
+	}
+	return fmt.Sprintf("%d seconds", secs)
 }
 
 // setupWorker creates a job queue, worker, mail handler, and cache cleanup
@@ -902,7 +1010,8 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	if _, err := resolveAndBindMediaStorage(app, cfg); err != nil {
+	mediaStorage, err := resolveAndBindMediaStorage(app, cfg)
+	if err != nil {
 		return nil, nil, nil, nil, err
 	}
 	jobWorker := jobs.NewWorker(jobQueue, log, time.Second).WithMetrics(metricsRecorder)
@@ -925,6 +1034,10 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 
 	mailTemplates := mail.NewTemplates()
 	notification.RegisterTemplates(mailTemplates)
+	emailLayout, err := loadFileEmailTemplates(mailTemplates, defaultEmailTemplatesDir, log)
+	if err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("email templates: %w", err)
+	}
 	cartRepo, err := postgres.NewCartRepo(conn)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -942,16 +1055,54 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 		return nil, nil, nil, nil, err
 	}
 	configRepo := postgres.NewConfigRepo(conn)
+	storeRepo, err := postgres.NewStoreRepo(conn)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	storeIdentityRepo, err := postgres.NewStoreIdentityRepo(conn)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	siteIdentityRepo, err := postgres.NewSiteIdentityRepo(conn)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	assetRepo, err := postgres.NewAssetRepo(conn)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	recoveryIdentity := storeidentity.NewService(
+		storeIdentityRepo,
+		storeRepo,
+		app.TaxIdentifierTypes(),
+	)
+	recoveryMedia := mediaApp.NewService(mediaStorage, assetRepo, event.NewBus(log), log)
+	recoverySite := siteidentity.NewService(siteIdentityRepo, storeRepo, recoveryMedia).
+		WithConfig(configRepo).
+		WithPublicBaseURL(cfg.Server.PublicBaseURL)
+	emailTemplateRepo, err := postgres.NewEmailTemplateRepo(conn)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
 	jobWorker.Register(cartApp.NewRecoveryHandler(cartApp.RecoveryHandlerConfig{
-		Carts:     cartRepo,
-		Customers: customerRepo,
-		Variants:  variantRepo,
-		Products:  productRepo,
-		Templates: mailTemplates,
-		Queue:     jobQueue,
-		StoreURL:  cfg.Server.PublicBaseURL,
-		Settings:  configRepo,
-		Log:       log,
+		Carts:        cartRepo,
+		Customers:    customerRepo,
+		Variants:     variantRepo,
+		Products:     productRepo,
+		Templates:    mailTemplates,
+		Layout:       emailLayout,
+		Overrides:    mail.RepoOverrideSource{Repo: emailTemplateRepo},
+		ResolveStore: defaultStoreIDAndLocale(storeRepo),
+		Queue:        jobQueue,
+		StoreURL:     cfg.Server.PublicBaseURL,
+		Settings:     configRepo,
+		Brand: storeidentity.EmailBrandSource{
+			Identity: recoveryIdentity,
+			Stores:   storeRepo,
+			Config:   configRepo,
+			Site:     recoverySite,
+		},
+		Log: log,
 	}))
 
 	auditLogRepo, err := postgres.NewAuditLogRepo(conn)

@@ -140,6 +140,16 @@ input {
     font-weight: 700;
 }
 
+.site-brand__logo {
+    display: block;
+    width: auto;
+    max-width: 10rem;
+    height: 2.75rem;
+    max-height: 2.75rem;
+    object-fit: contain;
+    border-radius: 0.35rem;
+}
+
 .site-search {
     display: flex;
     align-items: center;

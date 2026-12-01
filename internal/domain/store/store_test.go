@@ -175,10 +175,14 @@ func TestNormalizeCountry(t *testing.T) {
 		{"valid uppercase", "DE", "DE", false},
 		{"valid lowercase", "us", "US", false},
 		{"trims whitespace", " de ", "DE", false},
+		{"uk to gb", "uk", "GB", false},
 		{"empty", "", "", true},
 		{"whitespace only", "  ", "", true},
 		{"too short", "D", "", true},
 		{"too long", "DEU", "", true},
+		{"digits", "12", "", true},
+		{"alnum", "A1", "", true},
+		{"two-byte rune", "Å", "", true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

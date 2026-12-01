@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	extensionApp "github.com/akarso/shopanda/internal/application/extension"
@@ -15,11 +16,13 @@ import (
 
 	cacheApp "github.com/akarso/shopanda/internal/application/cache"
 	orderApp "github.com/akarso/shopanda/internal/application/order"
+	storeidentity "github.com/akarso/shopanda/internal/application/storeidentity"
 	themeapp "github.com/akarso/shopanda/internal/application/theme"
+	"github.com/akarso/shopanda/internal/domain/mail"
+	domainOrder "github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/rbac"
 	domtheme "github.com/akarso/shopanda/internal/domain/theme"
 	"github.com/akarso/shopanda/internal/infrastructure/localfs"
-	smtpmail "github.com/akarso/shopanda/internal/infrastructure/smtp"
 	"github.com/akarso/shopanda/internal/infrastructure/themefs"
 	"github.com/akarso/shopanda/internal/platform/config"
 	"github.com/akarso/shopanda/internal/platform/logger"
@@ -62,6 +65,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 		"/api/v1/account",
 		"/api/v1/auth",
 		"/api/v1/shipping",
+		"/api/v1/store",
 		"/api/v1/admin",
 	}
 	noCachePrefixes = append(noCachePrefixes, plugin.NoCachePathPrefixes(rt.pluginApp.PublicRoutes())...)
@@ -324,6 +328,12 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("DELETE /api/v1/admin/content-blocks/{id}", requireContentWrite(rt.contentBlockAdmin.Delete()))
 	router.Handle("GET /api/v1/admin/content-block-targets/{targetType}/{targetKey}", requireContentRead(rt.contentBlockAdmin.GetTarget()))
 	router.Handle("PUT /api/v1/admin/content-block-targets/{targetType}/{targetKey}", requireContentWrite(rt.contentBlockAdmin.UpdateTarget()))
+	router.Handle("GET /api/v1/admin/email-templates", requireContentRead(rt.emailTemplateAdmin.List()))
+	router.Handle("GET /api/v1/admin/email-templates/{name}", requireContentRead(rt.emailTemplateAdmin.Get()))
+	router.Handle("PUT /api/v1/admin/email-templates/{name}", requireContentWrite(rt.emailTemplateAdmin.Put()))
+	router.Handle("DELETE /api/v1/admin/email-templates/{name}", requireContentWrite(rt.emailTemplateAdmin.Delete()))
+	router.Handle("POST /api/v1/admin/email-templates/{name}/preview", requireContentRead(rt.emailTemplateAdmin.Preview()))
+	router.Handle("POST /api/v1/admin/email-templates/{name}/test-send", requireContentWrite(rt.emailTemplateAdmin.TestSend()))
 	router.Handle("GET /api/v1/admin/coupons", requireProductsRead(rt.couponAdmin.List()))
 	router.Handle("GET /api/v1/admin/coupons/{id}", requireProductsRead(rt.couponAdmin.Get()))
 	router.Handle("POST /api/v1/admin/coupons", requireProductsWrite(rt.couponAdmin.Create()))
@@ -362,6 +372,23 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/stores", requireSettingsRead(rt.storeAdmin.List()))
 	router.Handle("POST /api/v1/admin/stores", requireSettingsWrite(rt.storeAdmin.Create()))
 	router.Handle("PUT /api/v1/admin/stores/{id}", requireSettingsWrite(rt.storeAdmin.Update()))
+
+	router.Handle("GET /api/v1/admin/store-identity", requireSettingsRead(rt.storeIdentityAdmin.GetIdentity()))
+	router.Handle("PUT /api/v1/admin/store-identity", requireSettingsWrite(rt.storeIdentityAdmin.PutIdentity()))
+	router.Handle("GET /api/v1/admin/store-addresses", requireSettingsRead(rt.storeIdentityAdmin.ListAddresses()))
+	router.Handle("GET /api/v1/admin/store-addresses/{role}", requireSettingsRead(rt.storeIdentityAdmin.GetAddress()))
+	router.Handle("PUT /api/v1/admin/store-addresses/{role}", requireSettingsWrite(rt.storeIdentityAdmin.PutAddress()))
+	router.Handle("GET /api/v1/admin/tax-identifiers", requireSettingsRead(rt.storeIdentityAdmin.ListTaxIdentifiers()))
+	router.Handle("PUT /api/v1/admin/tax-identifiers", requireSettingsWrite(rt.storeIdentityAdmin.PutTaxIdentifier()))
+	router.Handle("DELETE /api/v1/admin/tax-identifiers", requireSettingsWrite(rt.storeIdentityAdmin.DeleteTaxIdentifier()))
+	router.Handle("GET /api/v1/admin/tax-identifier-types", requireSettingsRead(rt.storeIdentityAdmin.ListTaxIdentifierTypes()))
+
+	router.Handle("GET /api/v1/admin/themes", requireSettingsRead(rt.themesAdmin.List()))
+	router.Handle("GET /api/v1/admin/themes/{code}/screenshot", requireSettingsRead(rt.themesAdmin.Screenshot()))
+	router.Handle("PUT /api/v1/admin/themes/active", requireSettingsWrite(rt.themesAdmin.Activate()))
+
+	router.Handle("GET /api/v1/admin/site-identity", requireSettingsRead(rt.siteIdentityAdmin.Get()))
+	router.Handle("PUT /api/v1/admin/site-identity", requireSettingsWrite(rt.siteIdentityAdmin.Put()))
 
 	// Plugin admin routes (permission-guarded; registered during plugin Init).
 	// Use TryHandle so a conflicting or malformed pattern fails startup instead of panicking.
@@ -422,6 +449,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("DELETE /api/v1/account/addresses/{addressId}", requireAuth(addressHandler.Delete()))
 
 	// Shipping rates (behind RequireAuth — used during checkout).
+	router.Handle("GET /api/v1/store/identity", rt.storeIdentityHandler.Get())
 	router.Handle("GET /api/v1/shipping/rates", requireAuth(rt.shippingRates.List()))
 
 	// Payment webhook (public — called by external payment providers).
@@ -448,7 +476,11 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			// Fragment paths / htmx markup live in the storefront adapter, not domain.
 			domtheme.WithFragment(storefront.FragmentTemplateFunc(config.DevModeEnabled())),
 		}
-		themeEngine, thErr := themeapp.Load(cfg.Frontend.ThemePath, themeOpts...)
+		themeLoadPath := strings.TrimSpace(rt.resolvedThemePath)
+		if themeLoadPath == "" {
+			themeLoadPath = cfg.Frontend.ThemePath
+		}
+		themeEngine, thErr := themeapp.Load(themeLoadPath, themeOpts...)
 		if thErr != nil {
 			return nil, fmt.Errorf("theme load: %w", thErr)
 		}
@@ -456,6 +488,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithVisibilityFacts(rt.visibilityFacts, rt.visibilityOpts).
 			WithBus(rt.bus).
 			WithLegalConfig(rt.repos.configRepo).
+			WithStoreIdentity(rt.storeIdentitySvc).
+			WithSiteIdentity(rt.siteIdentitySvc).
 			WithMenus(rt.repos.menuRepo, rt.menuResolver).
 			WithContentBlocks(rt.repos.contentBlockRepo, rt.blockResolver, rt.repos.pageRepo).
 			WithCart(rt.repos.variantRepo, rt.cartService).
@@ -512,18 +546,93 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			})
 		}
 		router.Handle("GET /static/{path...}", themefs.StaticHandler(sfHandler.ThemeStaticRoots, config.DevModeEnabled()))
-		if config.DevModeEnabled() {
-			watchCtx := serveCtx
-			if watchCtx == nil {
-				watchCtx = context.Background()
+
+		bootThemeCode := ""
+		if rt.themeCatalog != nil {
+			if active, err := rt.themeCatalog.Resolve(context.Background(), rt.defaultStoreID); err == nil {
+				bootThemeCode = active.Code
 			}
-			go themeapp.WatchLoop(watchCtx, cfg.Frontend.ThemePath, time.Second, themeOpts, func(e *domtheme.Engine) {
-				sfHandler.ReplaceEngine(e)
-				sfHandler.ClearCategoryNavCache()
-				if rt.appCache != nil {
-					_ = rt.appCache.DeleteByPrefix(context.Background(), "fpc:")
+		}
+		sfHandler.SetFPCThemeToken(bootThemeCode)
+
+		clearThemeCaches := func() error {
+			sfHandler.ClearCategoryNavCache()
+			if rt.appCache == nil {
+				return nil
+			}
+			return rt.appCache.DeleteByPrefix(context.Background(), "fpc:")
+		}
+
+		var watchMu sync.Mutex
+		var watchCancel context.CancelFunc
+		var watchGen uint64
+		// startThemeWatchLocked requires watchMu held.
+		startThemeWatchLocked := func(dir string) {
+			if !config.DevModeEnabled() {
+				return
+			}
+			if watchCancel != nil {
+				watchCancel()
+				watchCancel = nil
+			}
+			watchGen++
+			gen := watchGen
+			parent := serveCtx
+			if parent == nil {
+				parent = context.Background()
+			}
+			var watchCtx context.Context
+			watchCtx, watchCancel = context.WithCancel(parent)
+			go themeapp.WatchLoop(watchCtx, dir, time.Second, themeOpts, func(e *domtheme.Engine) {
+				watchMu.Lock()
+				defer watchMu.Unlock()
+				if gen != watchGen {
+					return
 				}
+				sfHandler.ReplaceEngine(e)
+				_ = clearThemeCaches()
 			}, log)
+		}
+		watchMu.Lock()
+		startThemeWatchLocked(themeLoadPath)
+		watchMu.Unlock()
+
+		if rt.themesAdmin != nil {
+			defaultStoreID := rt.defaultStoreID
+			rt.themesAdmin.OnActivated = func(storeID, path, code string) error {
+				// Persist-only when this process has a default store and the
+				// activation targets a different store.
+				if defaultStoreID != "" && storeID != defaultStoreID {
+					return nil
+				}
+				engine, err := themeapp.Load(path, themeOpts...)
+				if err != nil {
+					return fmt.Errorf("theme reload after activate: %w", err)
+				}
+				watchMu.Lock()
+				watchGen++ // invalidate in-flight watch callbacks before swap
+				if watchCancel != nil {
+					watchCancel()
+					watchCancel = nil
+				}
+				sfHandler.ReplaceEngine(engine)
+				sfHandler.SetFPCThemeToken(code)
+				if rt.slotRegistry != nil {
+					if anchors, anchorErr := themeapp.DeclaredAnchorsFromDir(path); anchorErr == nil {
+						rt.slotRegistry.SetThemeMarkers(anchors)
+					}
+				}
+				startThemeWatchLocked(path)
+				watchMu.Unlock()
+				if err := clearThemeCaches(); err != nil {
+					log.Warn("theme.activate.cache_purge_failed", map[string]interface{}{
+						"path":  path,
+						"code":  code,
+						"error": err.Error(),
+					})
+				}
+				return nil
+			}
 		}
 		router.HandleFunc("GET /cart", sfHandler.Cart())
 		router.HandleFunc("GET /account/login", sfHandler.Login())
@@ -633,27 +742,87 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 }
 
 func attachStorefrontClaimAPI(sf *storefront.StorefrontHandler, rt *serveRuntime, cfg *config.Config) *storefront.StorefrontHandler {
-	claimService := orderApp.NewClaimService(rt.repos.orderRepo)
-	claimEmailer := storefrontOrderClaimEmailer{
-		mailer: smtpmail.New(smtpmail.Config{
-			Host:     cfg.Mail.SMTP.Host,
-			Port:     cfg.Mail.SMTP.Port,
-			User:     cfg.Mail.SMTP.User,
-			Password: cfg.Mail.SMTP.Password,
-			From:     cfg.Mail.SMTP.From,
-		}),
-		claimURL: storefrontClaimPageURL(cfg),
-	}
-	linkService := orderApp.NewLinkOrderService(rt.repos.orderRepo, rt.authService, rt.jwtIssuer).
+	orders, auther := claimAttachDeps(rt)
+	claimService := orderApp.NewClaimService(orders)
+	linkService := orderApp.NewLinkOrderService(orders, auther, rt.jwtIssuer).
 		WithVouchers(rt.voucherService).
 		WithTxStarter(rt.db)
 	sf = sf.
 		WithOrderClaim(claimService).
-		WithOrderClaimEmailer(claimEmailer).
 		WithOrderLinker(storefront.NewStorefrontOrderLinkerAdapter(linkService)).
 		WithAccountSecurity(rt.jwtSecretStr, 10*time.Minute)
 	if strings.TrimSpace(cfg.Server.PublicBaseURL) != "" {
-		sf = sf.WithAccountSecurityEmailLinks(cfg.Server.PublicBaseURL, 45*time.Minute)
+		// Same TTL orderClaimToken writes into ExpiresAt and claim mail advertises.
+		sf = sf.WithAccountSecurityEmailLinks(cfg.Server.PublicBaseURL, storefront.OrderClaimEmailTokenTTL)
 	}
-	return sf
+	return sf.WithOrderClaimEmailer(newStorefrontOrderClaimEmailer(sf, rt, cfg))
+}
+
+// claimAttachDeps resolves order/auth deps for claim wiring. Test overrides
+// (claimAPIOrders / claimAPIAuther) win when set; otherwise production repos.
+func claimAttachDeps(rt *serveRuntime) (domainOrder.OrderRepository, orderApp.OrderAuther) {
+	var orders domainOrder.OrderRepository
+	if rt.repos != nil {
+		orders = rt.repos.orderRepo
+	}
+	if rt.claimAPIOrders != nil {
+		orders = rt.claimAPIOrders
+	}
+	var auther orderApp.OrderAuther = rt.authService
+	if rt.claimAPIAuther != nil {
+		auther = rt.claimAPIAuther
+	}
+	return orders, auther
+}
+
+// newStorefrontOrderClaimEmailer builds the claim mailer using the verifier TTL
+// already configured on sf (attachStorefrontClaimAPI must call this after
+// WithAccountSecurity / WithAccountSecurityEmailLinks).
+func newStorefrontOrderClaimEmailer(sf *storefront.StorefrontHandler, rt *serveRuntime, cfg *config.Config) storefrontOrderClaimEmailer {
+	var brand storeidentity.EmailBrandSource
+	var mailer mail.Mailer
+	var templates *mail.Templates
+	var layout mail.Layout
+	if rt != nil {
+		mailer = rt.mailer
+		templates = rt.mailTemplates
+		layout = rt.emailLayout
+		// Typed-nil *StoreRepo in an interface is non-nil; only wire brand
+		// when the concrete repo pointer is present.
+		if rt.repos != nil && rt.repos.storeRepo != nil {
+			brand = storeidentity.EmailBrandSource{
+				Identity: rt.storeIdentitySvc,
+				Stores:   rt.repos.storeRepo,
+				Config:   rt.repos.configRepo,
+				Site:     rt.siteIdentitySvc,
+			}
+		}
+	}
+	tokenTTL := storefront.DefaultSecurityEmailTokenTTL
+	if sf != nil {
+		tokenTTL = sf.SecurityEmailTokenTTL()
+	}
+	publicBase := ""
+	if cfg != nil {
+		publicBase = strings.TrimRight(strings.TrimSpace(cfg.Server.PublicBaseURL), "/")
+	}
+	var overrides mail.OverrideSource
+	var resolveFn func(context.Context) (storeID, locale string, err error)
+	if rt != nil && rt.repos != nil && rt.repos.emailTemplateRepo != nil {
+		overrides = mail.RepoOverrideSource{Repo: rt.repos.emailTemplateRepo}
+	}
+	if rt != nil && rt.repos != nil && rt.repos.storeRepo != nil {
+		resolveFn = defaultStoreIDAndLocale(rt.repos.storeRepo)
+	}
+	return storefrontOrderClaimEmailer{
+		mailer:    mailer,
+		claimURL:  storefrontClaimPageURL(cfg),
+		storeURL:  publicBase,
+		templates: templates,
+		layout:    layout,
+		overrides: overrides,
+		resolve:   resolveFn,
+		brand:     brand,
+		tokenTTL:  tokenTTL,
+	}
 }

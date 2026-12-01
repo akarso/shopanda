@@ -973,3 +973,25 @@ func TestUpload_WebPDisabled(t *testing.T) {
 		t.Errorf("thumbnail URLs = %d, want 1", len(result.Thumbnails))
 	}
 }
+
+func TestService_PublicURL_RejectsPrivatePath(t *testing.T) {
+	repo := &mockAssetRepo{findByID: map[string]*domainMedia.Asset{
+		"priv": {ID: "priv", Path: "private/downloads/x/y.pdf", Filename: "y.pdf", MimeType: "application/pdf", Size: 1},
+	}}
+	svc := NewService(&mockStorage{name: "local"}, repo, event.NewBus(mockLogger{}), mockLogger{})
+	_, err := svc.PublicURL(context.Background(), "priv")
+	if err == nil || !apperror.Is(err, apperror.CodeValidation) {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestService_PublicURL_OK(t *testing.T) {
+	repo := &mockAssetRepo{findByID: map[string]*domainMedia.Asset{
+		"a1": {ID: "a1", Path: "uploads/a1/logo.png", Filename: "logo.png", MimeType: "image/png", Size: 1},
+	}}
+	svc := NewService(&mockStorage{name: "local"}, repo, event.NewBus(mockLogger{}), mockLogger{})
+	u, err := svc.PublicURL(context.Background(), "a1")
+	if err != nil || u != "/media/uploads/a1/logo.png" {
+		t.Fatalf("u=%q err=%v", u, err)
+	}
+}

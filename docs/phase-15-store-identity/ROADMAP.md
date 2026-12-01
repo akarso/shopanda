@@ -52,12 +52,12 @@ See [`specs/STORE_IDENTITY.md`](specs/STORE_IDENTITY.md).
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1200 | Identity domain | `Identity` (legal name, phone, hours, contact emails), `Address` + four roles, `TaxIdentifier`. No postgres yet. |
-| PR-1201 | Tax identifier type registry | Core catalog (`pl_nip`, `eu_vat`, `de_ustidnr`, `us_ein`, …) + `RegisterTaxIdentifierType` plugin port. |
-| PR-1202 | Persistence + admin/public API | Migration; store-scoped CRUD; backfill `store.address` into `general`; `GET` public identity for storefront/headless. |
-| PR-1203 | Store Information admin page | Settings → Store Information: legal name, phone, hours, three emails. Move those fields off Settings → General. |
-| PR-1204 | Address pages | Settings → Store Addresses: index of four roles + per-role structured form (Magento-like). |
-| PR-1205 | Consumers | Invoice PDF seller block; `EmailData` from identity; storefront layout + footer partial fields. |
+| PR-1200 | Identity domain | `Identity` (legal name, phone, hours, contact emails), `Address` + four roles, `TaxIdentifier`. No postgres yet. — **done** |
+| PR-1201 | Tax identifier type registry | Core catalog (`pl_nip`, `eu_vat`, `de_ustidnr`, `us_ein`, …) + `RegisterTaxIdentifierType` plugin port. — **done** |
+| PR-1202 | Persistence + admin/public API | Migration; store-scoped CRUD; backfill `store.address` into `general`; `GET` public identity for storefront/headless. — **done** |
+| PR-1203 | Store Information admin page | Settings → Store Information: legal name, phone, hours, three emails. Move those fields off Settings → General. — **done** |
+| PR-1204 | Address pages | Settings → Store Addresses: index of four roles + per-role structured form (Magento-like). — **done** |
+| PR-1205 | Consumers | Invoice PDF seller block; `EmailData` from identity; storefront layout + footer partial fields. — **done** |
 
 **Out of scope for the track:** Peppol e-invoicing, per-country checksum validation (format hints only), GPSR auto-fill from legal name, Magento “sender identity” picker per email type.
 
@@ -69,11 +69,11 @@ See [`specs/EMAIL_TEMPLATES_ADMIN.md`](specs/EMAIL_TEMPLATES_ADMIN.md) and [Phas
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1210 | Wire file loader | `email.LoadDir` in `cmd/`; wrap with `_layout.html`; fill `EmailData` from current store name/address/logo (identity in 1205). |
-| PR-1211 | Remaining file templates | `email_verification`, `security_verification`, `email_change_*`, `cart_recovery`, guest order-claim — same layout. |
-| PR-1212 | DB template store | Table + loader: DB (name + locale) → file → builtin. |
-| PR-1213 | Admin email-template API | List registered names; GET/PUT subject+html per locale; reset-to-file. |
-| PR-1214 | Admin editor UI | Content → Email Templates: list, edit, preview (sample data), test send via existing SMTP test path. |
+| PR-1210 | Wire file loader | `email.LoadDir` in `cmd/`; wrap with `_layout.html`; fill `EmailData` from current store name/address/logo (identity in 1205). — **done** |
+| PR-1211 | Remaining file templates | `email_verification`, `security_verification`, `email_change_*`, `cart_recovery`, guest order-claim — same layout. — **done** |
+| PR-1212 | DB template store | Table + loader: DB (name + locale) → file → builtin. — **done** |
+| PR-1213 | Admin email-template API | List registered names; GET/PUT subject+html per locale; reset-to-file. — **done** |
+| PR-1214 | Admin editor UI | Content → Email Templates: list, edit, preview (sample data), test send via existing SMTP test path. — **done** |
 
 **Out of scope for the track:** WYSIWYG / drag-drop, A/B tests, marketing/newsletters, MJML, SMS/push, per-email “from name” picker.
 
@@ -85,10 +85,10 @@ See [`specs/APPEARANCE.md`](specs/APPEARANCE.md).
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1220 | Theme catalog + activate API | Scan `themes/*/theme.yaml`; store-scoped active theme; `frontend.theme_path` is fallback. |
-| PR-1221 | Admin Themes page | Appearance → Themes: cards (name, parent, screenshot), Activate. |
-| PR-1222 | Site Identity | Appearance → Site Identity: title, tagline, logo + favicon via media library (replaces `store.logo` URL field). |
-| PR-1223 | Default theme consume | `_header.html` / `_footer.html` / `_starter` use logo, title, tagline; drop hardcoded “Merchant-ready storefront”. |
+| PR-1220 | Theme catalog + activate API | Scan `themes/*/theme.yaml`; store-scoped active theme; `frontend.theme_path` is fallback. — **done** |
+| PR-1221 | Admin Themes page | Appearance → Themes: cards (name, parent, screenshot), Activate. — **done** |
+| PR-1222 | Site Identity | Appearance → Site Identity: title, tagline, logo + favicon via media library (replaces `store.logo` URL field). — **done** |
+| PR-1223 | Default theme consume | `_header.html` / `_footer.html` / `_starter` use logo, title, tagline; drop hardcoded “Merchant-ready storefront”. — **done** |
 
 **Out of scope for the track:** Live preview iframe, theme upload ZIP, SCSS pipeline, color palettes, Magento layout XML, embedding themes in the binary.
 
@@ -98,7 +98,7 @@ See [`specs/APPEARANCE.md`](specs/APPEARANCE.md).
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1230 | Seed legal pages + footer menu | About, Privacy, Terms, Imprint (store language); footer menu items `page` type. Idempotent seed. |
+| PR-1230 | Seed legal pages + footer menu | About, Privacy, Terms, Imprint (store language); footer menu items `page` type. Idempotent seed. — **done** |
 | PR-1231 | Footer identity + CMS links | Default footer renders DB footer menu and identity (legal name, general address, tax IDs). Remove hardcoded Legal/Privacy spans. |
 
 **Out of scope for the track:** Contact form, CMS `{{identity.*}}` tokens, per-country legal copy packs, cookie consent.

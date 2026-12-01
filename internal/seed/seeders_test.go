@@ -14,6 +14,7 @@ var (
 	_ Seeder = (*CatalogSeeder)(nil)
 	_ Seeder = (*StoreSeeder)(nil)
 	_ Seeder = (*TaxSeeder)(nil)
+	_ Seeder = (*LegalPagesSeeder)(nil)
 )
 
 func TestAdminSeeder_Name(t *testing.T) {

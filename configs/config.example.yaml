@@ -323,8 +323,11 @@ frontend:
   enabled: false
   # ssr mounts HTML when enabled. headless skips HTML even if enabled is true.
   mode: "ssr"
-  # Filesystem path to the active theme directory.
+  # Filesystem path used when no store-scoped theme activation exists (fallback).
   theme_path: "themes/default"
+  # Catalog root scanned for */theme.yaml (admin Themes + activate API).
+  # Env: SHOPANDA_FRONTEND_THEMES_DIR
+  themes_dir: "themes"
   # Fail startup when theme templates declare slot anchors outside the standard catalog.
   # strict_slot_markers: false
   # Shopper-facing guest-order claim page (no query). Required for claim emails

@@ -143,6 +143,20 @@ Default theme split:
 
 **Convention:** files named `_something.html` are partials — registered in the layout template set, not as standalone page routes.
 
+### Layout branding fields (Site Identity)
+
+SSR fills `StorefrontLayoutData` from Appearance → Site Identity. Child themes that override `_header.html` / `layout.html` / `_footer.html` should consume these fields (or deliberately omit them):
+
+| Field | Use |
+| --- | --- |
+| `.Layout.SiteName` | Visible brand name (Site Identity title when set, else store name / theme name) |
+| `.Layout.Tagline` | Optional subtitle; omit markup when empty |
+| `.Layout.LogoURL` | Logo `<img src>`; keep an “S” (or similar) mark when empty. Root-relative `/media/...` is valid |
+| `.Layout.FaviconURL` | `<link rel="icon" href>` when set |
+| `.Layout.FaviconType` | Optional MIME for the favicon link (`image/svg+xml`, …) |
+
+Do not hardcode marketing taglines. Logo `alt` should be empty when `SiteName` is already visible text in the same link.
+
 ---
 
 ## Slot markers

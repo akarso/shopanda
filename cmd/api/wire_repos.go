@@ -50,6 +50,9 @@ type serveRepos struct {
 	menuRepo                      *postgres.MenuRepo
 	contentBlockRepo              *postgres.ContentBlockRepo
 	storeRepo                     *postgres.StoreRepo
+	storeIdentityRepo             *postgres.StoreIdentityRepo
+	siteIdentityRepo              *postgres.SiteIdentityRepo
+	emailTemplateRepo             *postgres.EmailTemplateRepo
 	translationRepo               *postgres.TranslationRepo
 	contentTranslationRepo        *postgres.ContentTranslationRepo
 	consentRepo                   *postgres.ConsentRepo
@@ -272,6 +275,21 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	repos.storeRepo, err = postgres.NewStoreRepo(conn)
 	if err != nil {
 		return nil, wrapRepoOpen("storeRepo", err)
+	}
+
+	repos.storeIdentityRepo, err = postgres.NewStoreIdentityRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("storeIdentityRepo", err)
+	}
+
+	repos.siteIdentityRepo, err = postgres.NewSiteIdentityRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("siteIdentityRepo", err)
+	}
+
+	repos.emailTemplateRepo, err = postgres.NewEmailTemplateRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("emailTemplateRepo", err)
 	}
 
 	repos.translationRepo, err = postgres.NewTranslationRepo(conn)
