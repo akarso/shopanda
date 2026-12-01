@@ -18,6 +18,10 @@
 
     {{ template "_header.html" . }}
 
+    {{ if .Layout.ClaimNotice }}
+    <p class="site-shell muted-note" role="status">{{ .Layout.ClaimNotice }}</p>
+    {{ end }}
+
     {{slot_container "layout.main"}}
     <main id="content" class="site-shell site-main">
         {{ template "content" . }}

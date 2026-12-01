@@ -3,7 +3,9 @@ package storefront
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
@@ -73,13 +75,27 @@ func (h *AssignmentAccountHandler) ListParents() http.HandlerFunc {
 			httpshared.JSONError(w, apperror.Validation("child_product_id is required"))
 			return
 		}
-		list, err := h.flow.ListOwnedParents(r.Context(), customerID, childProductID)
+		limit := assignmentapp.OwnedParentsPageMax
+		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 1 || n > assignmentapp.OwnedParentsPageMax {
+				httpshared.JSONError(w, apperror.Validation("owned parent limit must be 1..20"))
+				return
+			}
+			limit = n
+		}
+		before, beforeID, err := ownedParentCursor(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return
 		}
-		out := make([]ownedParentResponse, 0, len(list))
-		for _, p := range list {
+		page, err := h.flow.ListOwnedParentsPage(r.Context(), customerID, childProductID, limit, before, beforeID)
+		if err != nil {
+			httpshared.JSONError(w, err)
+			return
+		}
+		out := make([]ownedParentResponse, 0, len(page.Parents))
+		for _, p := range page.Parents {
 			out = append(out, ownedParentResponse{
 				UnitID:    p.UnitID,
 				OrderID:   p.OrderID,
@@ -88,8 +104,35 @@ func (h *AssignmentAccountHandler) ListParents() http.HandlerFunc {
 				Name:      p.Name,
 			})
 		}
-		httpshared.JSON(w, http.StatusOK, map[string]interface{}{"parents": out})
+		body := map[string]interface{}{
+			"parents":  out,
+			"has_more": page.HasMore,
+		}
+		if page.HasMore {
+			body["next_before"] = page.NextBefore.UTC().Format(time.RFC3339Nano)
+			body["next_before_id"] = page.NextBeforeID
+		}
+		httpshared.JSON(w, http.StatusOK, body)
 	}
+}
+
+func ownedParentCursor(r *http.Request) (time.Time, string, error) {
+	rawBefore := strings.TrimSpace(r.URL.Query().Get("before"))
+	beforeID := strings.TrimSpace(r.URL.Query().Get("before_id"))
+	if rawBefore == "" && beforeID == "" {
+		return time.Time{}, "", nil
+	}
+	if rawBefore == "" || beforeID == "" {
+		return time.Time{}, "", apperror.Validation("owned parent cursor needs both before and before_id")
+	}
+	before, err := time.Parse(time.RFC3339Nano, rawBefore)
+	if err != nil {
+		before, err = time.Parse(time.RFC3339, rawBefore)
+	}
+	if err != nil {
+		return time.Time{}, "", apperror.Validation("owned parent cursor before must be RFC3339")
+	}
+	return before, beforeID, nil
 }
 
 // GetCurrent handles GET /api/v1/account/assignments?child_unit_id=.

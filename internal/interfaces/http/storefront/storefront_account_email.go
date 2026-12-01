@@ -40,7 +40,7 @@ func (h *StorefrontHandler) AccountEmailChange() http.HandlerFunc {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
-		page := storefrontAccountSecurityPage(h, r, profile)
+		page := storefrontAccountSecurityPage(h, w, r, profile)
 
 		newEmail := strings.TrimSpace(r.FormValue("new_email"))
 		now := time.Now().UTC()
@@ -90,7 +90,7 @@ func (h *StorefrontHandler) AccountEmailChangeConfirm() http.HandlerFunc {
 			return
 		}
 		page := StorefrontAccountEmailVerificationPageData{
-			Layout:      h.layoutDataBestEffort(r),
+			Layout:      h.layoutDataBestEffort(w, r),
 			Theme:       h.themeMeta(),
 			ContinueURL: "/account/login",
 		}

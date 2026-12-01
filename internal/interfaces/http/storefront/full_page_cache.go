@@ -142,7 +142,7 @@ func (h *StorefrontHandler) withFullPageCache(routeTemplate string, inner http.H
 			inner.ServeHTTP(w, r)
 			return
 		}
-		if r.Method != http.MethodGet || !cacheapp.Cacheable(routeTemplate, r.URL.Path) {
+		if r.Method != http.MethodGet || !cacheapp.Cacheable(routeTemplate, r.URL.Path) || storefrontHasClaimNotice(r) {
 			if h.fpc.exposeHeader {
 				w.Header().Set(fpcHeader, "BYPASS")
 			}
@@ -484,27 +484,31 @@ func (h *StorefrontHandler) fpcVary(r *http.Request) cacheapp.Vary {
 	return v
 }
 
-func (h *StorefrontHandler) layoutForCacheablePage(r *http.Request, categories []catalog.Category) StorefrontLayoutData {
+func (h *StorefrontHandler) layoutForCacheablePage(w http.ResponseWriter, r *http.Request, categories []catalog.Category) StorefrontLayoutData {
+	var layout StorefrontLayoutData
 	if h.fpc == nil {
 		if categories != nil {
-			return h.buildLayoutData(r, categories, false)
-		}
-		return h.layoutDataBestEffort(r)
-	}
-	if categories == nil {
-		cats, err := h.cachedCategories(r.Context())
-		if err != nil {
-			h.log.Warn("storefront.categories.load_failed", map[string]interface{}{
-				"path":  r.URL.Path,
-				"error": err.Error(),
-			})
-			cacheapp.SkipStore(r.Context())
+			layout = h.buildLayoutData(r, categories, false)
 		} else {
-			categories = cats
+			layout = h.layoutWithoutClaimNotice(r)
 		}
+	} else {
+		if categories == nil {
+			cats, err := h.cachedCategories(r.Context())
+			if err != nil {
+				h.log.Warn("storefront.categories.load_failed", map[string]interface{}{
+					"path":  r.URL.Path,
+					"error": err.Error(),
+				})
+				cacheapp.SkipStore(r.Context())
+			} else {
+				categories = cats
+			}
+		}
+		addCategoryTreeTags(r.Context(), categories)
+		layout = h.buildLayoutData(r, categories, true)
 	}
-	addCategoryTreeTags(r.Context(), categories)
-	return h.buildLayoutData(r, categories, true)
+	return h.applyClaimNotice(w, r, layout)
 }
 
 func fpcHTMLUnsafe(html string, r *http.Request) bool {

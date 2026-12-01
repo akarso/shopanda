@@ -2,7 +2,9 @@ package theme_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/slots"
 	themeapp "github.com/akarso/shopanda/internal/application/theme"
 	"github.com/akarso/shopanda/internal/domain/theme"
+	"golang.org/x/net/html"
 )
 
 func defaultThemeDir(t *testing.T) string {
@@ -216,25 +219,59 @@ func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Render flagged: %v", err)
 	}
-	html := flagged.String()
-	for _, want := range []string{
-		`data-assignment-child="prod-1"`,
-		`name="assignment_deferred" value="true"`,
-		`name="assignment_parent_unit_id"`,
-		`/api/v1/account/assignment-parents?child_product_id=`,
-		`nonce="nonce-1"`,
-		`value="defer" checked`,
-	} {
-		if !strings.Contains(html, want) {
-			t.Fatalf("flagged PDP missing %s\n%s", want, html)
-		}
+	guest := parseCartForm(t, flagged.String())
+	if guest.byName["assignment_deferred"] == nil || !guest.byName["assignment_deferred"].disabled {
+		t.Fatalf("guest deferred control = %+v, want disabled", guest.byName["assignment_deferred"])
 	}
-	if strings.Contains(html, "assignment_parent_product_id") {
-		t.Fatalf("flagged PDP must not post a catalog parent product id:\n%s", html)
+	if guest.byName["assignment_parent_unit_id"] != nil {
+		t.Fatalf("guest form must not offer a named parent: %+v", guest.byName["assignment_parent_unit_id"])
 	}
-	if !strings.Contains(html, "disabled") {
-		t.Fatalf("owned-card select must start disabled so defer is the only stamp:\n%s", html)
+	if guest.submit == nil || !guest.submit.disabled {
+		t.Fatalf("guest submit = %+v, want disabled until a choice", guest.submit)
 	}
+	if strings.Contains(flagged.String(), "/api/v1/account/assignment-parents") {
+		t.Fatalf("guest HTML must not request owned cards:\n%s", flagged.String())
+	}
+	if strings.Contains(flagged.String(), "assignment_parent_product_id") {
+		t.Fatalf("flagged PDP must not post a catalog parent product id:\n%s", flagged.String())
+	}
+	assertNoSuccessfulAssignment(t, guest)
+
+	signedIn := map[string]interface{}{}
+	for k, v := range layout {
+		signedIn[k] = v
+	}
+	signedIn["AccountSignedIn"] = true
+	var signed bytes.Buffer
+	if err := engine.Render(&signed, "product", map[string]interface{}{
+		"Layout": signedIn,
+		"Product": map[string]interface{}{
+			"ID": "prod-1", "Name": "Ticket", "Slug": "ticket", "Status": "active",
+			"RequiresLinkedParent": true,
+		},
+		"Blocks":   []interface{}{},
+		"CartForm": cart,
+	}); err != nil {
+		t.Fatalf("Render signed-in: %v", err)
+	}
+	signedForm := parseCartForm(t, signed.String())
+	unit := signedForm.byName["assignment_parent_unit_id"]
+	if unit == nil || unit.tag != "select" || !unit.disabled {
+		t.Fatalf("signed-in select = %+v, want a disabled named-parent control", unit)
+	}
+	if signedForm.byName["assignment_deferred"] == nil || !signedForm.byName["assignment_deferred"].disabled {
+		t.Fatalf("signed-in deferred = %+v, want disabled", signedForm.byName["assignment_deferred"])
+	}
+	if signedForm.submit == nil || !signedForm.submit.disabled {
+		t.Fatalf("signed-in submit = %+v, want disabled", signedForm.submit)
+	}
+	if !strings.Contains(signed.String(), `/api/v1/account/assignment-parents?child_product_id=`) || !strings.Contains(signed.String(), "limit=20") {
+		t.Fatalf("signed-in script must cap the owned-card request:\n%s", signed.String())
+	}
+	if !strings.Contains(signed.String(), `nonce="nonce-1"`) {
+		t.Fatalf("script missing CSP nonce:\n%s", signed.String())
+	}
+	assertNoSuccessfulAssignment(t, signedForm)
 
 	var plain bytes.Buffer
 	if err := engine.Render(&plain, "product", map[string]interface{}{
@@ -247,8 +284,376 @@ func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Render plain: %v", err)
 	}
-	if strings.Contains(plain.String(), "assignment_deferred") {
-		t.Fatalf("plain PDP stamped an assignment:\n%s", plain.String())
+	plainForm := parseCartForm(t, plain.String())
+	if plainForm.byName["assignment_deferred"] != nil || plainForm.byName["assignment_parent_unit_id"] != nil {
+		t.Fatalf("plain form posted an assignment: %+v", plainForm.byName)
+	}
+	if plainForm.submit == nil || plainForm.submit.disabled {
+		t.Fatalf("plain submit = %+v, want enabled", plainForm.submit)
+	}
+}
+
+type cartControl struct {
+	tag      string
+	disabled bool
+	checked  bool
+}
+
+type cartForm struct {
+	byName map[string]*cartControl
+	submit *cartControl
+}
+
+func parseCartForm(t *testing.T, page string) cartForm {
+	t.Helper()
+	doc, err := html.Parse(strings.NewReader(page))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	var form *html.Node
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.Data == "form" {
+			for _, a := range n.Attr {
+				if a.Key == "action" && a.Val == "/cart/add" {
+					form = n
+					return
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	if form == nil {
+		t.Fatal("product page has no cart form")
+	}
+	out := cartForm{byName: map[string]*cartControl{}}
+	var controls func(*html.Node)
+	controls = func(n *html.Node) {
+		if n.Type == html.ElementNode && (n.Data == "input" || n.Data == "select" || n.Data == "button") {
+			ctrl := &cartControl{tag: n.Data}
+			name := ""
+			for _, a := range n.Attr {
+				switch a.Key {
+				case "name":
+					name = a.Val
+				case "disabled":
+					ctrl.disabled = true
+				case "checked":
+					ctrl.checked = true
+				}
+			}
+			if n.Data == "button" {
+				out.submit = ctrl
+			}
+			if name != "" {
+				out.byName[name] = ctrl
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			controls(c)
+		}
+	}
+	controls(form)
+	return out
+}
+
+func TestDefaultTheme_LinkedParentCartScriptChoices(t *testing.T) {
+	engine, err := themeapp.Load(defaultThemeDir(t), theme.WithSlotSource(nil))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	layout := map[string]interface{}{
+		"SiteName": "Shopanda", "Nav": []interface{}{},
+		"Assets": map[string]interface{}{}, "AccountSignedIn": true,
+	}
+	var page bytes.Buffer
+	if err := engine.Render(&page, "product", map[string]interface{}{
+		"Layout": layout,
+		"Product": map[string]interface{}{
+			"ID": "prod-1", "Name": "Ticket", "Slug": "ticket", "Status": "active",
+			"RequiresLinkedParent": true,
+		},
+		"Blocks": []interface{}{},
+		"CartForm": map[string]interface{}{
+			"Action": "/cart/add", "VariantID": "var-1", "Quantity": 1, "RedirectTo": "/products/ticket",
+		},
+	}); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	html := page.String()
+	if !strings.Contains(html, `name="shopanda_assignment_choice-prod-1"`) {
+		t.Fatal("assignment radios must be scoped to the product")
+	}
+	script := extractInlineScript(t, html)
+	if strings.Contains(script, "product-cart-status") {
+		t.Fatal("owned-card script must not write the cart status line")
+	}
+	dir := t.TempDir()
+	scriptPath := filepath.Join(dir, "assignment.js")
+	if err := os.WriteFile(scriptPath, []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.js")
+	if err := os.WriteFile(runner, []byte(linkedParentScriptRunner), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner, scriptPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	var got struct {
+		Defer        map[string]bool `json:"defer"`
+		UnitEmpty    map[string]bool `json:"unitEmpty"`
+		UnitSet      map[string]bool `json:"unitSet"`
+		FailedOption string          `json:"failedOption"`
+		EmptyBudget  struct {
+			Calls int    `json:"calls"`
+			Note  string `json:"note"`
+		} `json:"emptyBudget"`
+		LaterFailure struct {
+			Kept  bool   `json:"kept"`
+			Note  string `json:"note"`
+			Calls int    `json:"calls"`
+		} `json:"laterFailure"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("decode %s: %v", out, err)
+	}
+	if got.Defer["deferred"] || !got.Defer["select"] || got.Defer["button"] {
+		t.Fatalf("assign later controls = %+v, want only deferred enabled", got.Defer)
+	}
+	if !got.UnitEmpty["deferred"] || got.UnitEmpty["select"] || !got.UnitEmpty["button"] {
+		t.Fatalf("empty card controls = %+v, want select enabled and add disabled", got.UnitEmpty)
+	}
+	if !got.UnitSet["deferred"] || got.UnitSet["select"] || got.UnitSet["button"] {
+		t.Fatalf("chosen card controls = %+v, want only the unit select enabled", got.UnitSet)
+	}
+	if got.FailedOption != "u-1" {
+		t.Fatalf("failed add left the select without the owned card: %q", got.FailedOption)
+	}
+	if got.EmptyBudget.Calls != 5 || !strings.Contains(got.EmptyBudget.Note, "No owned cards are available") {
+		t.Fatalf("empty budget = %+v, want 5 pages and the no-cards note", got.EmptyBudget)
+	}
+	if !got.LaterFailure.Kept || got.LaterFailure.Calls != 2 || !strings.Contains(got.LaterFailure.Note, "The rest of the list could not be loaded") {
+		t.Fatalf("later page failure = %+v", got.LaterFailure)
+	}
+}
+
+func extractInlineScript(t *testing.T, page string) string {
+	t.Helper()
+	start := strings.Index(page, "<script")
+	if start < 0 {
+		t.Fatal("missing script")
+	}
+	open := strings.Index(page[start:], ">")
+	end := strings.Index(page[start+open:], "</script>")
+	if open < 0 || end < 0 {
+		t.Fatal("script tag is not closed")
+	}
+	return page[start+open+1 : start+open+end]
+}
+
+const linkedParentScriptRunner = `
+const fs = require("fs");
+const script = fs.readFileSync(process.argv[2], "utf8");
+function el(attrs) {
+  return {
+    attrs: Object.assign({}, attrs),
+    children: [],
+    listeners: {},
+    disabled: !!(attrs && attrs.disabled),
+    required: false,
+    value: (attrs && attrs.value) || "",
+    checked: false,
+    textContent: "",
+    options: [],
+    getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null; },
+    setAttribute(name, value) { this.attrs[name] = String(value); },
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+    dispatch(type) { if (this.listeners[type]) this.listeners[type](); },
+    appendChild(child) { this.children.push(child); this.options.push(child); },
+    closest() { return this.form || null; },
+    removeAttribute(name) { delete this.attrs[name]; },
+    querySelector(sel) { return find(this, sel); },
+  };
+}
+function matches(node, sel) {
+  if (sel === "[data-assignment-deferred]") return Object.prototype.hasOwnProperty.call(node.attrs, "data-assignment-deferred");
+  if (sel === "[data-assignment-unit]") return Object.prototype.hasOwnProperty.call(node.attrs, "data-assignment-unit");
+  if (sel === "[data-assignment-list-status]") return Object.prototype.hasOwnProperty.call(node.attrs, "data-assignment-list-status");
+  if (sel === "[data-assignment-choice]:checked") return Object.prototype.hasOwnProperty.call(node.attrs, "data-assignment-choice") && node.checked;
+  if (sel === 'button[type="submit"]') return node.attrs && node.attrs.type === "submit";
+  return false;
+}
+function find(node, sel) {
+  if (matches(node, sel)) return node;
+  for (const child of node.children) {
+    const found = find(child, sel);
+    if (found) return found;
+  }
+  return null;
+}
+function mount() {
+  const form = el({});
+  const root = el({"data-assignment-child": "prod-1", "data-assignment-signed-in": "1"});
+  const defer = el({"data-assignment-choice": "", value: "defer"});
+  const unit = el({"data-assignment-choice": "", value: "unit"});
+  const deferred = el({"data-assignment-deferred": "", disabled: true});
+  const select = el({"data-assignment-unit": "", disabled: true});
+  select.options.push(el({value: ""}));
+  const status = el({"data-assignment-list-status": ""});
+  const button = el({type: "submit", disabled: true});
+  root.children.push(defer, unit, deferred, select, status);
+  form.children.push(root, button);
+  root.form = form;
+  form.form = form;
+  return { form: form, root: root, defer: defer, unit: unit, deferred: deferred, select: select, status: status, button: button };
+}
+let activeRoot = null;
+const document = {
+  querySelectorAll(sel) {
+    if (sel === "[data-assignment-child]" && activeRoot) return [activeRoot];
+    return [];
+  },
+  getElementById() { return el({}); },
+  createElement() { return el({}); },
+};
+global.document = document;
+const first = mount();
+activeRoot = first.root;
+global.fetch = function () {
+  return Promise.resolve({ ok: true, json: function () { return Promise.resolve({ parents: [], has_more: false }); } });
+};
+eval(script);
+function flags(box) {
+  return { deferred: box.deferred.disabled, select: box.select.disabled, button: box.button.disabled };
+}
+const second = mount();
+let resolveFetch = null;
+function runFailure() {
+  activeRoot = second.root;
+  global.fetch = function () {
+    return new Promise(function (resolve) { resolveFetch = resolve; });
+  };
+  eval(script);
+  if (typeof second.form.shopandaFinishAssignmentAdd !== "function") {
+    throw new Error("missing finish hook");
+  }
+  second.form.setAttribute("data-assignment-submitted", "1");
+  second.form.shopandaFinishAssignmentAdd(422);
+  if (second.form.getAttribute("data-assignment-added") === "1") {
+    throw new Error("failed add locked the card list");
+  }
+  resolveFetch({
+    ok: true,
+    json: function () { return Promise.resolve({ parents: [{ unit_id: "u-1", name: "Card", order_id: "ord-1" }], has_more: false }); },
+  });
+  return Promise.resolve().then(function () {
+    return Promise.resolve();
+  }).then(function () {
+    for (const opt of second.select.options) {
+      if (opt.value === "u-1") return "u-1";
+    }
+    return "";
+  });
+}
+function drain(n) {
+  let p = Promise.resolve();
+  for (let i = 0; i < n; i++) p = p.then(function () {});
+  return p;
+}
+function runEmptyBudget() {
+  const box = mount();
+  activeRoot = box.root;
+  let calls = 0;
+  global.fetch = function () {
+    calls += 1;
+    const n = calls;
+    return Promise.resolve({
+      ok: true,
+      json: function () {
+        return Promise.resolve({ parents: [], has_more: true, next_before: "t" + n, next_before_id: "id" + n });
+      },
+    });
+  };
+  eval(script);
+  return drain(40).then(function () {
+    return { calls: calls, note: box.status.textContent };
+  });
+}
+function runLaterPageFailure() {
+  const box = mount();
+  activeRoot = box.root;
+  let calls = 0;
+  global.fetch = function () {
+    calls += 1;
+    if (calls === 1) {
+      return Promise.resolve({
+        ok: true,
+        json: function () {
+          return Promise.resolve({
+            parents: [{ unit_id: "u-2", name: "Card", order_id: "ord-2" }],
+            has_more: true,
+            next_before: "t",
+            next_before_id: "id",
+          });
+        },
+      });
+    }
+    return Promise.resolve({ ok: false, json: function () { return Promise.resolve({}); } });
+  };
+  eval(script);
+  return drain(40).then(function () {
+    let kept = false;
+    for (const opt of box.select.options) {
+      if (opt.value === "u-2") kept = true;
+    }
+    return { kept: kept, note: box.status.textContent, calls: calls };
+  });
+}
+Promise.resolve().then(function () {
+  first.defer.checked = true;
+  first.unit.checked = false;
+  first.root.dispatch("change");
+  const deferFlags = flags(first);
+  first.defer.checked = false;
+  first.unit.checked = true;
+  first.select.value = "";
+  first.root.dispatch("change");
+  const unitEmpty = flags(first);
+  first.select.value = "ord-1/card";
+  first.select.dispatch("change");
+  const unitSet = flags(first);
+  return runFailure().then(function (failedOption) {
+    return runEmptyBudget().then(function (emptyBudget) {
+      return runLaterPageFailure().then(function (laterFailure) {
+        process.stdout.write(JSON.stringify({
+          defer: deferFlags,
+          unitEmpty: unitEmpty,
+          unitSet: unitSet,
+          failedOption: failedOption,
+          emptyBudget: emptyBudget,
+          laterFailure: laterFailure,
+        }));
+      });
+    });
+  });
+}).catch(function (err) {
+  console.error(err);
+  process.exit(1);
+});
+`
+
+func assertNoSuccessfulAssignment(t *testing.T, form cartForm) {
+	t.Helper()
+	for _, name := range []string{"assignment_deferred", "assignment_parent_unit_id", "assignment_parent_product_id"} {
+		ctrl := form.byName[name]
+		if ctrl != nil && !ctrl.disabled {
+			t.Fatalf("%s is a successful control", name)
+		}
 	}
 }
 

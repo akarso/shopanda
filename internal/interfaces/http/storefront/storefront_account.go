@@ -64,6 +64,7 @@ type StorefrontAccountOrdersPageData struct {
 	AccountNav   StorefrontAccountNavData
 	Orders       []StorefrontAccountOrderRow
 	EmptyMessage string
+	ClaimNotice  string
 }
 
 type StorefrontAccountOrderItem struct {
@@ -168,7 +169,7 @@ func (h *StorefrontHandler) Login() http.HandlerFunc {
 		}
 
 		page := StorefrontAccountLoginPageData{
-			Layout:     h.layoutDataBestEffort(r),
+			Layout:     h.layoutDataBestEffort(w, r),
 			Theme:      h.themeMeta(),
 			CSRFToken:  httpshared.CSRFToken(r),
 			RedirectTo: "/account/orders",
@@ -221,7 +222,7 @@ func (h *StorefrontHandler) Register() http.HandlerFunc {
 		}
 
 		page := StorefrontAccountRegisterPageData{
-			Layout:     h.layoutDataBestEffort(r),
+			Layout:     h.layoutDataBestEffort(w, r),
 			Theme:      h.themeMeta(),
 			CSRFToken:  httpshared.CSRFToken(r),
 			RedirectTo: "/account/orders",
@@ -340,8 +341,12 @@ func (h *StorefrontHandler) syncStorefrontGuestCart(w http.ResponseWriter, r *ht
 	if !ok {
 		return nil
 	}
-	if _, err := h.carts.ClaimGuestCart(r.Context(), strings.TrimSpace(cartID), customerID); err != nil {
+	claimed, err := h.carts.ClaimGuestCartResult(r.Context(), strings.TrimSpace(cartID), customerID)
+	if err != nil {
 		return err
+	}
+	if claimed != nil {
+		h.setClaimDroppedCookie(w, r, claimed.DroppedNames)
 	}
 	// Clear stale or foreign cart cookies even when ClaimGuestCart becomes a no-op.
 	h.storefrontClearCartCookie(w, r)
@@ -398,12 +403,14 @@ func (h *StorefrontHandler) AccountOrders() http.HandlerFunc {
 		for i := range orders {
 			rows = append(rows, storefrontAccountOrderRow(&orders[i]))
 		}
+		layout := h.layoutDataBestEffort(w, r)
 		h.renderPage(w, "account_orders", StorefrontAccountOrdersPageData{
-			Layout:       h.layoutDataBestEffort(r),
+			Layout:       layout,
 			Theme:        h.themeMeta(),
 			AccountNav:   storefrontAccountNav("orders"),
 			Orders:       rows,
 			EmptyMessage: "You have not placed any orders yet.",
+			ClaimNotice:  layout.ClaimNotice,
 		})
 	}
 }
@@ -428,7 +435,7 @@ func (h *StorefrontHandler) AccountOrderDetail() http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		page, err := h.buildAccountOrderDetailPage(r, o, customerID)
+		page, err := h.buildAccountOrderDetailPage(w, r, o, customerID)
 		if err != nil {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
@@ -455,7 +462,7 @@ func (h *StorefrontHandler) AccountProfile() http.HandlerFunc {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
-		page := storefrontAccountProfilePage(h, r, profile)
+		page := storefrontAccountProfilePage(h, w, r, profile)
 		if r.Method == http.MethodGet {
 			if r.URL.Query().Get("updated") == "1" {
 				page.SuccessMessage = "Profile updated."
@@ -501,7 +508,7 @@ func (h *StorefrontHandler) AccountSecurity() http.HandlerFunc {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
-		page := storefrontAccountSecurityPage(h, r, profile)
+		page := storefrontAccountSecurityPage(h, w, r, profile)
 		if r.URL.Query().Get("email_change") == "sent" {
 			page.EmailChangeMessage = "Check your new email address for a link to confirm the change. Your current email stays active until you confirm."
 		}
@@ -534,7 +541,7 @@ func (h *StorefrontHandler) AccountPassword() http.HandlerFunc {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
-		page := storefrontAccountSecurityPage(h, r, profile)
+		page := storefrontAccountSecurityPage(h, w, r, profile)
 		err = h.auth.ChangePassword(r.Context(), appAuth.ChangePasswordInput{
 			CustomerID:      customerID,
 			CurrentPassword: r.FormValue("current_password"),
@@ -576,7 +583,7 @@ func (h *StorefrontHandler) AccountDelete() http.HandlerFunc {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
-		page := storefrontAccountSecurityPage(h, r, profile)
+		page := storefrontAccountSecurityPage(h, w, r, profile)
 		if !strings.EqualFold(strings.TrimSpace(r.FormValue("confirm_delete")), "delete") {
 			page.DeleteErrorMessage = "Type DELETE to confirm account removal."
 			h.renderPageStatus(w, "account_security", page, http.StatusUnprocessableEntity)
@@ -649,9 +656,9 @@ func storefrontAccountNav(current string) StorefrontAccountNavData {
 	}
 }
 
-func storefrontAccountProfilePage(h *StorefrontHandler, r *http.Request, profile *customer.Customer) StorefrontAccountProfilePageData {
+func storefrontAccountProfilePage(h *StorefrontHandler, w http.ResponseWriter, r *http.Request, profile *customer.Customer) StorefrontAccountProfilePageData {
 	return StorefrontAccountProfilePageData{
-		Layout:     h.layoutDataBestEffort(r),
+		Layout:     h.layoutDataBestEffort(w, r),
 		Theme:      h.themeMeta(),
 		AccountNav: storefrontAccountNav("profile"),
 		CSRFToken:  httpshared.CSRFToken(r),
@@ -661,9 +668,9 @@ func storefrontAccountProfilePage(h *StorefrontHandler, r *http.Request, profile
 	}
 }
 
-func storefrontAccountSecurityPage(h *StorefrontHandler, r *http.Request, profile *customer.Customer) StorefrontAccountSecurityPageData {
+func storefrontAccountSecurityPage(h *StorefrontHandler, w http.ResponseWriter, r *http.Request, profile *customer.Customer) StorefrontAccountSecurityPageData {
 	return StorefrontAccountSecurityPageData{
-		Layout:     h.layoutDataBestEffort(r),
+		Layout:     h.layoutDataBestEffort(w, r),
 		Theme:      h.themeMeta(),
 		AccountNav: storefrontAccountNav("security"),
 		CSRFToken:  httpshared.CSRFToken(r),

@@ -105,7 +105,6 @@ func (r *storefrontCartRepoStub) DeleteEmptyGuestIfUnchanged(_ context.Context, 
 	return true, nil
 }
 
-
 func (r *storefrontCartRepoStub) FindRecoveryCandidates(_ context.Context, _ time.Time, _ int) ([]*domainCart.Cart, error) {
 	return nil, nil
 }
@@ -113,7 +112,9 @@ func (r *storefrontCartRepoStub) FindRecoveryCandidates(_ context.Context, _ tim
 func (r *storefrontCartRepoStub) MarkRecoveryEmailSent(_ context.Context, _ string, _ time.Time) (bool, error) {
 	return false, nil
 }
-func (r *storefrontCartRepoStub) ClearRecoveryEmailSent(context.Context, string, time.Time) error { return nil }
+func (r *storefrontCartRepoStub) ClearRecoveryEmailSent(context.Context, string, time.Time) error {
+	return nil
+}
 
 type storefrontPriceRepoStub struct {
 	prices map[string]*pricing.Price
@@ -296,6 +297,101 @@ func TestStorefrontHandler_CartAdd_IgnoresPostedPluginOnlyField(t *testing.T) {
 	}
 	if !sawGift || sawDesign {
 		t.Fatalf("stored = %+v, want gift message only", stored)
+	}
+}
+
+func TestStorefrontHandler_CartAdd_LinkedParentSecondModeConflicts(t *testing.T) {
+	engine := createTestTheme(t)
+	cartSvc, carts, prices := newStorefrontCartService()
+	prices.set("var-1", "EUR", 1500)
+	h := storefront.NewStorefrontHandler(engine, &mockStorefrontRepo{}, newStorefrontCategoryMock(), composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), newStorefrontSearchMock()).
+		WithCart(nil, cartSvc)
+
+	first := url.Values{"variant_id": {"var-1"}, "quantity": {"1"}, "assignment_deferred": {"true"}}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/cart/add", strings.NewReader(first.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	newStorefrontRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("first status = %d body %s", rec.Code, rec.Body.String())
+	}
+	var cartCookie *http.Cookie
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == "shopanda_storefront_cart" {
+			cartCookie = cookie
+		}
+	}
+	if cartCookie == nil {
+		t.Fatal("expected storefront cart cookie")
+	}
+	second := url.Values{"variant_id": {"var-1"}, "quantity": {"1"}, "assignment_parent_unit_id": {"ord-1/card-var"}}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/cart/add", strings.NewReader(second.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cartCookie)
+	newStorefrontRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Remove the line and add it again") {
+		t.Fatalf("second status = %d body %s", rec.Code, rec.Body.String())
+	}
+	cart, err := carts.FindByID(context.Background(), cartCookie.Value)
+	if err != nil || cart == nil || len(cart.Items) != 1 || !cart.Items[0].AssignmentDeferred || cart.Items[0].AssignmentParentUnitID != "" {
+		t.Fatalf("cart = %+v err=%v", cart, err)
+	}
+	again := url.Values{"variant_id": {"var-1"}, "quantity": {"1"}, "assignment_deferred": {"true"}}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/cart/add", strings.NewReader(again.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cartCookie)
+	newStorefrontRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "assign later binds one ticket") {
+		t.Fatalf("deferred again status = %d body %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestStorefrontHandler_CartPage_ShowsClaimDropNotice(t *testing.T) {
+	engine := createTestTheme(t)
+	cartSvc, _, prices := newStorefrontCartService()
+	prices.set("var-1", "EUR", 1500)
+	h := storefront.NewStorefrontHandler(engine, &mockStorefrontRepo{}, newStorefrontCategoryMock(), composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), newStorefrontSearchMock()).
+		WithCart(nil, cartSvc)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/cart", nil)
+	req.AddCookie(&http.Cookie{Name: "shopanda_claim_dropped", Value: url.QueryEscape(`["Festival ticket"]`)})
+	newStorefrontRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Some items from your guest cart were not kept: Festival ticket.") {
+		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
+	}
+	cleared := false
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == "shopanda_claim_dropped" && cookie.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatal("claim notice cookie was not cleared")
+	}
+}
+
+func TestStorefrontHandler_HomeAndListing_ShowClaimDropNotice(t *testing.T) {
+	engine := createTestTheme(t)
+	h := storefront.NewStorefrontHandler(engine, &mockStorefrontRepo{}, newStorefrontCategoryMock(), composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), newStorefrontSearchMock())
+	for _, path := range []string{"/", "/products"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.AddCookie(&http.Cookie{Name: "shopanda_claim_dropped", Value: url.QueryEscape(`["Festival ticket"]`)})
+		newStorefrontRouter(h).ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Some items from your guest cart were not kept: Festival ticket.") {
+			t.Fatalf("%s status = %d body %s", path, rec.Code, rec.Body.String())
+		}
+		cleared := false
+		for _, cookie := range rec.Result().Cookies() {
+			if cookie.Name == "shopanda_claim_dropped" && cookie.MaxAge < 0 {
+				cleared = true
+			}
+		}
+		if !cleared {
+			t.Fatalf("%s left the claim notice cookie", path)
+		}
 	}
 }
 

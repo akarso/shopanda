@@ -226,6 +226,61 @@ func TestOrderRepo_FindByCustomerID(t *testing.T) {
 	}
 }
 
+func TestOrderRepo_FindCustomerOrderPage_SameCreatedAt(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	t.Cleanup(func() {
+		db.Exec("DELETE FROM order_items")
+		db.Exec("DELETE FROM orders")
+	})
+	repo, err := postgres.NewOrderRepo(db)
+	if err != nil {
+		t.Fatalf("NewOrderRepo: %v", err)
+	}
+	ctx := context.Background()
+	custID := "cust-" + id.New()[:8]
+	o1 := mustNewOrder(t, custID, "EUR")
+	o2 := mustNewOrder(t, custID, "EUR")
+	if err := repo.Save(ctx, &o1); err != nil {
+		t.Fatalf("Save o1: %v", err)
+	}
+	if err := repo.Save(ctx, &o2); err != nil {
+		t.Fatalf("Save o2: %v", err)
+	}
+	same := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	if _, err := db.ExecContext(ctx, `UPDATE orders SET created_at = $1 WHERE id IN ($2, $3)`, same, o1.ID, o2.ID); err != nil {
+		t.Fatalf("align created_at: %v", err)
+	}
+	first, err := repo.FindCustomerOrderPage(ctx, custID, 1, time.Time{}, "")
+	if err != nil {
+		t.Fatalf("first page: %v", err)
+	}
+	if len(first) != 1 {
+		t.Fatalf("first page len = %d", len(first))
+	}
+	second, err := repo.FindCustomerOrderPage(ctx, custID, 1, first[0].CreatedAt, first[0].ID)
+	if err != nil {
+		t.Fatalf("second page: %v", err)
+	}
+	if len(second) != 1 || second[0].ID == first[0].ID {
+		t.Fatalf("second page = %+v", second)
+	}
+	seen := map[string]struct{}{first[0].ID: {}, second[0].ID: {}}
+	if _, ok := seen[o1.ID]; !ok {
+		t.Fatalf("missing %s", o1.ID)
+	}
+	if _, ok := seen[o2.ID]; !ok {
+		t.Fatalf("missing %s", o2.ID)
+	}
+	third, err := repo.FindCustomerOrderPage(ctx, custID, 1, second[0].CreatedAt, second[0].ID)
+	if err != nil {
+		t.Fatalf("third page: %v", err)
+	}
+	if len(third) != 0 {
+		t.Fatalf("third page = %+v", third)
+	}
+}
+
 func TestOrderRepo_FindByCustomerID_Empty(t *testing.T) {
 	db := testDB(t)
 	ensureProductsTable(t, db)
