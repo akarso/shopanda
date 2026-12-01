@@ -215,7 +215,7 @@ type Attachment struct {
 
 ## 6. Non-Goals (v0)
 
-Superseded by Phase 15: the template editor. **Content → Email Templates** writes the DB override, with preview and test send. Resolution stays DB → file → builtin. Deleting the override restores the file template.
+Superseded by Phase 15: the template editor. **Content → Email Templates** writes the default store’s DB override for `order_confirmed`, `order_shipped`, `invoice_created`, and `cart_recovery`. Password reset, claim, and voucher stay file or builtin. Resolution is locale row, then empty-locale row, then file. A render error on a DB body fails the send.
 
 Still out of scope:
 

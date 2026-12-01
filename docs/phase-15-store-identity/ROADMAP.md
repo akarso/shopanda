@@ -33,7 +33,7 @@ Recommended order: **A (1200–1202)** first — everything else reads identity 
 
 ## Target outcome
 
-When Phase 15 ships, a merchant **without shell access** should be able to:
+A merchant **without shell access** can:
 
 - Fill **Store Information**: legal name, phone, hours, general/sales/support emails
 - Maintain **four structured addresses** (general, invoice, shipping origin, returns)

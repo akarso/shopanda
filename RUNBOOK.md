@@ -246,14 +246,16 @@ Product docs: [docs/README.md](docs/README.md). Phase roadmaps and PR specs stay
 ## Theme activation
 
 - Catalog root is `frontend.themes_dir` (`SHOPANDA_FRONTEND_THEMES_DIR`, default `themes`). A theme is a child directory with `theme.yaml`.
-- `frontend.theme_path` (`SHOPANDA_FRONTEND_THEME_PATH`, default `themes/default`) is the fallback when the store has no activation.
-- Admin activate stores the theme code for that store. The process that handles the request reloads templates only when the store is that process’s default store. Other replicas, and a non-default store, keep the previous theme until a rolling restart. Full-page cache keys include the theme token, so an old replica does not refill pages for the new theme. See [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md) (Frontend).
+- `frontend.theme_path` (`SHOPANDA_FRONTEND_THEME_PATH`, default `themes/default`) is the fallback when the default store has no activation. Boot resolves a theme only for `FindDefault`.
+- The Themes confirm dialog says this process reloads the storefront unless another store is the default. This process reloads only when the activated store is its default store. Other replicas that use that same default store pick the theme up on restart. A non-default store’s code is stored and is not what this process renders after restart. Full-page cache keys include the theme token, so an old replica does not refill pages for the new theme. See [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md) (Frontend).
 
 ## Email template overrides
 
-- **Content → Email Templates** writes a store-scoped DB row. Render order is DB → file (`templates/emails/`) → builtin.
-- Delete the override to restore the file. A bad save is rejected before it replaces the previous override.
-- Delivery still needs SMTP and a running `worker`. A test send from the editor uses the same mailer.
+- Save, delete, preview, and test send always target the default store, including when the header switcher shows another store.
+- Writable names are `order_confirmed`, `order_shipped`, `invoice_created`, and `cart_recovery`. `password_reset`, `order_claim`, and `voucher_issued` stay on the file or builtin.
+- A request for locale `pl` uses the `pl` row, then the empty-locale row, then the file. A blank locale save writes the empty-locale row, so it replaces the file for every locale that has no row of its own.
+- A render error on a DB body fails the send. Resolution does not continue to the file. Delete that row to restore the file. The sample check before save does not cover a real order.
+- Customer mail still needs SMTP and a running `worker`. Test send calls SMTP in the web process, skips the worker, and omits the invoice PDF.
 
 ## Legal page seed (`shopanda seed`)
 
