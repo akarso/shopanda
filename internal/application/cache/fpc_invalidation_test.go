@@ -317,23 +317,36 @@ func TestFPCInvalidation_FooterChromeFollowsLinkChanges(t *testing.T) {
 		}
 	})
 
-	t.Run("delete of page url purges shell", func(t *testing.T) {
+	t.Run("delete of page url keeps shell", func(t *testing.T) {
 		backend := newTagMemCache()
 		key := shell(backend)
-		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{url: "/pages/about/"})
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{url: "/pages/about"})
 		if err := sub.HandlePageDeleted(ctx, event.New(cms.EventPageDeleted, "test", cms.PageDeletedData{PageID: "page-about", Slug: "about"})); err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := backend.entries[key]; ok {
-			t.Fatal("deleting a page whose footer URL is /pages/{slug} must purge the shell")
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("a footer URL is copied into the href, so deleting the page must leave the shell")
+		}
+	})
+
+	t.Run("inactive footer item keeps shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{pageID: linked, inactive: true})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, OldSlug: "about"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("a slug change of a page that is only on an inactive item must leave the shell")
 		}
 	})
 }
 
 type footerLinkMenus struct {
-	pageID string
-	url    string
-	err    error
+	pageID   string
+	url      string
+	inactive bool
+	err      error
 }
 
 func (footerLinkMenus) List(context.Context) ([]*cms.Menu, error) { return nil, nil }
@@ -350,10 +363,8 @@ func (m footerLinkMenus) FindByCode(_ context.Context, code string) (*cms.MenuWi
 	menu := cms.NewMenuFromDB("menu-footer", "footer", "Footer", true, time.Now().UTC(), time.Now().UTC())
 	var items []*cms.MenuItem
 	if m.pageID != "" {
-		item, err := cms.NewMenuItem("item-page", menu.ID(), "", "About", cms.LinkTypePage, m.pageID, 0)
-		if err != nil {
-			return nil, err
-		}
+		now := time.Now().UTC()
+		item := cms.NewMenuItemFromDB("item-page", menu.ID(), "", "About", cms.LinkTypePage, m.pageID, 0, !m.inactive, now, now)
 		items = append(items, item)
 	}
 	if m.url != "" {
@@ -441,13 +452,26 @@ func TestDeleteTagRetry_DetachesAndRetries(t *testing.T) {
 	if flaky.errAtCall != nil {
 		t.Fatal("retry must run on a detached context")
 	}
-	if !flaky.hadDeadline {
-		t.Fatal("purge context must have a deadline")
+	if len(flaky.ctxs) != 2 || flaky.ctxs[0] == flaky.ctxs[1] {
+		t.Fatal("each attempt must have its own context")
+	}
+	for _, attempt := range flaky.ctxs {
+		if _, ok := attempt.Deadline(); !ok {
+			t.Fatal("each attempt must have a deadline")
+		}
 	}
 
 	always := &flakyTagCache{inner: newTagMemCache(), fail: 2}
 	if _, err := cacheApp.DeleteTagRetry(context.Background(), always, cacheApp.FooterMenuTag()); err == nil {
 		t.Fatal("two failures must surface")
+	}
+
+	timedOut := &flakyTagCache{inner: newTagMemCache(), fail: 1, failErr: context.DeadlineExceeded}
+	if _, err := cacheApp.DeleteTagRetry(context.Background(), timedOut, cacheApp.FooterMenuTag()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("deadline error = %v", err)
+	}
+	if timedOut.calls != 1 {
+		t.Fatalf("deadline calls %d, want 1", timedOut.calls)
 	}
 }
 
@@ -475,12 +499,12 @@ func TestMenuSaveTag_HeaderLeavesFooter(t *testing.T) {
 }
 
 type flakyTagCache struct {
-	inner       *tagMemCache
-	fail        int
-	calls       int
-	last        context.Context
-	errAtCall   error
-	hadDeadline bool
+	inner     *tagMemCache
+	fail      int
+	failErr   error
+	calls     int
+	ctxs      []context.Context
+	errAtCall error
 }
 
 func (f *flakyTagCache) Get(key string, dest any) (bool, error) { return f.inner.Get(key, dest) }
@@ -495,10 +519,12 @@ func (f *flakyTagCache) SetWithTags(ctx context.Context, key string, value any, 
 func (f *flakyTagCache) Delete(key string) error { return f.inner.Delete(key) }
 func (f *flakyTagCache) DeleteByTag(ctx context.Context, tag string) (int64, error) {
 	f.calls++
-	f.last = ctx
+	f.ctxs = append(f.ctxs, ctx)
 	f.errAtCall = ctx.Err()
-	_, f.hadDeadline = ctx.Deadline()
 	if f.calls <= f.fail {
+		if f.failErr != nil {
+			return 0, f.failErr
+		}
 		return 0, errors.New("purge blip")
 	}
 	if ctx.Err() != nil {

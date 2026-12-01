@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"sort"
 	"strings"
@@ -232,25 +233,32 @@ func MenuSaveTag(code string) string {
 	return ""
 }
 
-// purgeTagTimeout bounds both delete attempts. WithoutCancel drops the
-// request deadline; this puts one back so a lock on cache_tags cannot
-// hold the admin request across two unbounded calls.
+// purgeTagTimeout is the deadline for one delete attempt. WithoutCancel
+// drops the request deadline; each attempt gets its own cap so a lock
+// that consumes the first window still has a second try. A deadline on
+// the first call is not retried.
 const purgeTagTimeout = 2 * time.Second
 
-// DeleteTagRetry removes tag and tries once more when the first delete fails.
-// The context is detached so a disconnected admin request cannot abort the purge,
-// then capped by purgeTagTimeout. An empty tag or a nil backend is a no-op.
+// DeleteTagRetry removes tag and tries once more when the first delete fails
+// for a reason other than its own deadline. The context is detached so a
+// disconnected admin request cannot abort the purge. An empty tag or a nil
+// backend is a no-op.
 func DeleteTagRetry(ctx context.Context, backend domaincache.Cache, tag string) (int64, error) {
 	tag = domaincache.NormalizeTag(tag)
 	if tag == "" || backend == nil {
 		return 0, nil
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), purgeTagTimeout)
-	defer cancel()
-	n, err := backend.DeleteByTag(ctx, tag)
-	if err == nil {
-		return n, nil
+	parent := context.WithoutCancel(ctx)
+	n, err := deleteTagOnce(parent, backend, tag)
+	if err == nil || errors.Is(err, context.DeadlineExceeded) {
+		return n, err
 	}
+	return deleteTagOnce(parent, backend, tag)
+}
+
+func deleteTagOnce(parent context.Context, backend domaincache.Cache, tag string) (int64, error) {
+	ctx, cancel := context.WithTimeout(parent, purgeTagTimeout)
+	defer cancel()
 	return backend.DeleteByTag(ctx, tag)
 }
 
