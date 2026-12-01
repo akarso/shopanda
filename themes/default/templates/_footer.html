@@ -9,9 +9,24 @@
         <a href="/categories">Categories</a>
         <a href="{{ .Layout.AccountURL }}">Account</a>
     </div>
+    {{ if .Layout.Footer }}
+    <nav class="site-footer__menu" aria-label="Footer">
+        <ul>
+            {{ template "footer-items" .Layout.Footer }}
+        </ul>
+    </nav>
+    {{ end }}
+    {{ if or .Layout.LegalName .Layout.StoreAddress .Layout.StorePhone .Layout.TaxIDLine .Layout.EmailGeneral .Layout.StoreHours }}
+    <div class="site-footer__identity">
+        {{ if .Layout.LegalName }}<span>{{ .Layout.LegalName }}</span>{{ end }}
+        {{ if .Layout.StoreAddress }}<span>{{ .Layout.StoreAddress }}</span>{{ end }}
+        {{ if .Layout.StorePhone }}<span>{{ .Layout.StorePhone }}</span>{{ end }}
+        {{ if .Layout.TaxIDLine }}<span>{{ .Layout.TaxIDLine }}</span>{{ end }}
+        {{ if .Layout.EmailGeneral }}<a href="mailto:{{ .Layout.EmailGeneral }}">{{ .Layout.EmailGeneral }}</a>{{ end }}
+        {{ if .Layout.StoreHours }}<span>{{ .Layout.StoreHours }}</span>{{ end }}
+    </div>
+    {{ end }}
     <div>
-        <span>Legal</span>
-        <span>Privacy</span>
         {{ if .Layout.WeeeFooterEnabled }}
         <span class="weee-footer">WEEE producer reg.: {{ .Layout.WeeeProducerReg }}</span>
         {{ end }}
@@ -19,3 +34,16 @@
     </div>
 </footer>
 {{/slot_container}}
+
+{{ define "footer-items" }}
+{{ range . }}
+<li>
+    <a href="{{ .URL }}">{{ .Label }}</a>
+    {{ if .Children }}
+    <ul>
+        {{ template "footer-items" .Children }}
+    </ul>
+    {{ end }}
+</li>
+{{ end }}
+{{ end }}

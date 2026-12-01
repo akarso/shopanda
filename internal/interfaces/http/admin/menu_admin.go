@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -15,8 +16,9 @@ import (
 
 // MenuAdminHandler serves menu write endpoints.
 type MenuAdminHandler struct {
-	menus   cms.MenuRepository
-	auditor *admin.Auditor
+	menus     cms.MenuRepository
+	auditor   *admin.Auditor
+	afterSave func(ctx context.Context, code string)
 }
 
 // NewMenuAdminHandler creates a MenuAdminHandler.
@@ -28,6 +30,15 @@ func NewMenuAdminHandler(menus cms.MenuRepository, auditor *admin.Auditor) *Menu
 		panic("MenuAdminHandler: auditor must not be nil")
 	}
 	return &MenuAdminHandler{menus: menus, auditor: auditor}
+}
+
+// WithAfterSave runs after a successful menu replace. code is the menu code
+// (header or footer). Used to purge storefront pages that rendered that menu.
+func (h *MenuAdminHandler) WithAfterSave(fn func(ctx context.Context, code string)) *MenuAdminHandler {
+	if h != nil {
+		h.afterSave = fn
+	}
+	return h
 }
 
 type adminMenuSummaryResponse struct {
@@ -260,6 +271,9 @@ func (h *MenuAdminHandler) Update() http.HandlerFunc {
 			"code":        menu.Code(),
 			"items_count": len(saved.Items),
 		}, nil)
+		if h.afterSave != nil {
+			h.afterSave(r.Context(), menu.Code())
+		}
 		httpshared.JSON(w, http.StatusOK, toAdminMenuDetail(saved))
 	}
 }

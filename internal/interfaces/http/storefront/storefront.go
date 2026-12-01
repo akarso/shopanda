@@ -129,36 +129,36 @@ type StorefrontCategorySummary struct {
 }
 
 type StorefrontLayoutData struct {
-	SiteName           string
-	Tagline            string // Site Identity (PR-1223); omit in theme when empty
-	LogoURL            string // Site Identity logo; theme falls back to "S" mark
-	FaviconURL         string // Site Identity favicon; omit link when empty
-	FaviconType        string // optional MIME for <link type=…> (e.g. image/svg+xml)
-	SearchAction       string
-	SearchQuery        string
-	CartURL            string
-	CartLabel          string
-	StyleCSSURL        string
-	CustomCSSURL       string
-	HtmxJSURL          string
-	EnableCart         bool
-	CSRFToken          string
-	UseFragments       bool // PR-1045: cacheable chrome holes (csrf/greeting/cart)
-	AccountURL         string
-	AccountLabel       string
-	AccountName        string
-	AccountLoginURL    string
-	AccountOrdersURL   string
-	AccountProfileURL  string
-	AccountSecurityURL string
-	AccountLogoutURL   string
-	AccountSignedIn    bool
-	CurrentYear        int
-	Nav                []StorefrontNavLink
-	Categories         []StorefrontCategoryNavItem
-	WeeeFooterEnabled  bool
-	WeeeProducerReg    string
-	// Store identity imprint fields (PR-1205). Theme footer render is PR-1231.
+	SiteName            string
+	Tagline             string // Site Identity (PR-1223); omit in theme when empty
+	LogoURL             string // Site Identity logo; theme falls back to "S" mark
+	FaviconURL          string // Site Identity favicon; omit link when empty
+	FaviconType         string // optional MIME for <link type=…> (e.g. image/svg+xml)
+	SearchAction        string
+	SearchQuery         string
+	CartURL             string
+	CartLabel           string
+	StyleCSSURL         string
+	CustomCSSURL        string
+	HtmxJSURL           string
+	EnableCart          bool
+	CSRFToken           string
+	UseFragments        bool // PR-1045: cacheable chrome holes (csrf/greeting/cart)
+	AccountURL          string
+	AccountLabel        string
+	AccountName         string
+	AccountLoginURL     string
+	AccountOrdersURL    string
+	AccountProfileURL   string
+	AccountSecurityURL  string
+	AccountLogoutURL    string
+	AccountSignedIn     bool
+	CurrentYear         int
+	Nav                 []StorefrontNavLink
+	Categories          []StorefrontCategoryNavItem
+	WeeeFooterEnabled   bool
+	WeeeProducerReg     string
+	Footer              []StorefrontNavLink // DB footer menu; empty omits the legal column
 	LegalName           string
 	StoreAddress        string
 	StorePhone          string
@@ -418,8 +418,7 @@ func (h *StorefrontHandler) WithLegalConfig(cfg legal.ConfigGetter) *StorefrontH
 	return h
 }
 
-// WithStoreIdentity fills layout imprint fields from store identity (PR-1205).
-// Theme footer markup that renders them is Track D (PR-1231).
+// WithStoreIdentity fills layout imprint fields from store identity.
 func (h *StorefrontHandler) WithStoreIdentity(svc *storeidentity.Service) *StorefrontHandler {
 	h.storeIdentity = svc
 	return h
@@ -1101,9 +1100,8 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 			}
 		}
 	}
-	// LegalName / StoreAddress / TaxIDLine / … stay on the layout struct for
-	// PR-1231. Do not call LayoutFields here until the footer template exists —
-	// every SSR hit would otherwise pay for identity + address + tax queries.
+	imprint := h.layoutIdentity(r, storeID)
+	footer := h.buildFooterNav(r, accountURL)
 	return StorefrontLayoutData{
 		SiteName:            siteName,
 		Tagline:             tagline,
@@ -1134,6 +1132,13 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 		Categories:          storefrontCategoryTree(categories),
 		WeeeFooterEnabled:   weeeFooterEnabled,
 		WeeeProducerReg:     weeeProducerReg,
+		Footer:              footer,
+		LegalName:           imprint.LegalName,
+		StoreAddress:        imprint.StoreAddress,
+		StorePhone:          imprint.StorePhone,
+		TaxIDLine:           imprint.TaxIDLine,
+		EmailGeneral:        imprint.EmailGeneral,
+		StoreHours:          imprint.Hours,
 		EnableSearchSuggest: h.search != nil,
 		Assets:              h.resolveStorefrontAssets(r),
 		CSPEnabled:          h.cspEnabled && cspNonce != "",
@@ -1191,6 +1196,56 @@ func storefrontSubstituteAccountURL(url, accountURL string) string {
 		return accountURL
 	}
 	return url
+}
+
+func (h *StorefrontHandler) layoutIdentity(r *http.Request, storeID string) storeidentity.LayoutIdentityFields {
+	if h.storeIdentity == nil || storeID == "" {
+		return storeidentity.LayoutIdentityFields{}
+	}
+	fields, err := h.storeIdentity.LayoutFields(r.Context(), storeID)
+	if err != nil {
+		h.log.Warn("storefront.identity.load_failed", map[string]interface{}{
+			"store_id": storeID,
+			"path":     r.URL.Path,
+			"error":    err.Error(),
+		})
+		cacheapp.SkipStore(r.Context())
+		return storeidentity.LayoutIdentityFields{}
+	}
+	cacheapp.AddPageTags(r.Context(), cacheapp.IdentityTag(storeID))
+	return fields
+}
+
+func (h *StorefrontHandler) buildFooterNav(r *http.Request, accountURL string) []StorefrontNavLink {
+	if h.menus == nil || h.menuResolver == nil {
+		return nil
+	}
+	data, err := h.menus.FindByCode(r.Context(), "footer")
+	if err != nil {
+		h.log.Warn("storefront.footer_menu.load_failed", map[string]interface{}{
+			"path":  r.URL.Path,
+			"error": err.Error(),
+		})
+		cacheapp.SkipStore(r.Context())
+		return nil
+	}
+	cacheapp.AddPageTags(r.Context(), cacheapp.FooterMenuTag())
+	if data == nil || data.Menu == nil || !data.Menu.IsActive() || len(data.Items) == 0 {
+		return nil
+	}
+	tree, resolveErr := h.menuResolver.ResolveTree(r.Context(), data.Items)
+	if resolveErr != nil {
+		h.log.Warn("storefront.footer_menu.load_failed", map[string]interface{}{
+			"path":  r.URL.Path,
+			"error": resolveErr.Error(),
+		})
+		cacheapp.SkipStore(r.Context())
+		return nil
+	}
+	if len(tree) == 0 {
+		return nil
+	}
+	return storefrontNavFromResolved(tree, accountURL)
 }
 
 func (h *StorefrontHandler) weeeFooterData(r *http.Request, storeID string) (enabled bool, producerReg string) {

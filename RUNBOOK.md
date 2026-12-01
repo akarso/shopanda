@@ -116,10 +116,11 @@ Cached shells ship an empty `csrf_token` until htmx loads `GET /fragments/csrf` 
 
 **Check:**
 - Confirm FPC is enabled (`cache.full_page.enabled` / `SHOPANDA_CACHE_FULL_PAGE_ENABLED`). If off, the stale page is not FPC.
-- Confirm the change path publishes an event the FPC subscriber listens to: product create/update, price upsert, stock update, category create/update/delete, CMS page create/update/delete. Content-block-only edits have **no** domain event today — tag purge will not fire for those.
-- Logs: look for `cache.fpc_invalidation.done` (or `.error`) with the expected `product:` / `category:` / `page:` / `fpc:listing` / `fpc:navigation` tag around the save time. Missing log ⇒ event not published or subscriber not registered. Product/category create also purges the shared listing/navigation shells so new entities are not stuck behind an old PLP/nav HIT until TTL.
+- Confirm the change path publishes an event the FPC subscriber listens to: product create/update, price upsert, stock update, category create/update/delete, CMS page create/update/delete. A CMS page save also purges `fpc:footer`, because the footer resolves page links and a publish or unpublish changes which links render. Content-block-only edits have **no** domain event today — tag purge will not fire for those.
+- Store identity writes (legal name, any address role, tax id) purge `identity:<store_id>` directly and log `store_identity.fpc_purged` (failure: `store_identity.fpc_purged.failed`). Saving the **footer** menu purges `fpc:footer` and logs `menu.footer.fpc_purged`. A header-menu save does not. These two paths do not go through the FPC event subscriber.
+- Logs: look for `cache.fpc_invalidation.done` (or `.error`) with the expected `product:` / `category:` / `page:` / `fpc:listing` / `fpc:navigation` / `fpc:footer` tag around the save time. Missing log ⇒ event not published or subscriber not registered. Product/category create also purges the shared listing/navigation shells so new entities are not stuck behind an old PLP/nav HIT until TTL.
 - Immediate remediation while investigating:
-  - Prefer tag clear for “everything that rendered this entity”: `POST /api/v1/admin/cache/clear` `{"tag":"product:<id>"}` / `category:` / `page:` / `fpc:listing` / `fpc:navigation` (`cache.write`).
+  - Prefer tag clear for “everything that rendered this entity”: `POST /api/v1/admin/cache/clear` `{"tag":"product:<id>"}` / `category:` / `page:` / `identity:<store_id>` / `fpc:listing` / `fpc:navigation` / `fpc:footer` (`cache.write`).
   - `purge-url` deletes the **exact** path (+ filtered query) × store × language × guest/auth keys (store defaults, `?lang=` if present, and `en`). Bare `/products` does **not** clear `?page=2`, `?sort=…`, or other listing variants — pass the full query (including `attr_*` codes that were on the allowlist when cached), or use tag/prefix clear. Accept-Language-only variants still need an explicit `?lang=` on the purge path. API: `POST /api/v1/admin/cache/purge-url` `{"path":"/products/the-slug"}` (`cache.purge_url`); CLI: `app cache:purge-url /products/the-slug`.
   - Nuclear: `{"prefix":"fpc:"}` or `{"all": true}`.
 
@@ -162,6 +163,7 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 - Deny prefixes (`/cart`, `/checkout`, `/account`, `/fragments`, …) win even if someone adds the template.
 - FPC enabled? `cache.full_page.enabled`.
 - Response actually storable (200 HTML, under size cap, no CSRF/PII holes, CSP nonce storable)?
+- A store-identity or footer-menu load failure skips the cache on purpose (`storefront.identity.load_failed`, `storefront.footer_menu.load_failed`). The page still returns 200 with those blocks empty.
 
 **Fix:** add the template only if it is safe to share; otherwise keep it uncached. Do not lower safety checks to force a HIT.
 
@@ -170,7 +172,7 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 **Symptom:** same as “Cache appears stale…” but logs show `cache.fpc_invalidation.done` and/or `shopanda_fpc_purge_total{trigger="tag_invalidation"}` is rising on **serve and/or worker** scrapes (keys deleted — not soft-TTL).
 
 **Check:**
-- Did the **entity's tag** attach when the page was stored? A render that omits `product:` / `category:` / `page:` / `fpc:listing` / `fpc:navigation` leaves a page that purge-by-tag cannot find — confirm tags on write (storefront `AddPageTags`).
+- Did the **entity's tag** attach when the page was stored? A render that omits `product:` / `category:` / `page:` / `fpc:listing` / `fpc:navigation` / `fpc:footer` / `identity:` leaves a page that purge-by-tag cannot find — confirm tags on write (storefront `AddPageTags`). Identity and footer tags are written only after those loads succeed.
 - Search lag: event-time purge can refill from a still-stale index before reindex finishes; post-index purge (`AfterProductsIndexed`) should clear again — check reindex job completion.
 - Wrong vary key still serving (other language/auth) — purge-url language expand or tag clear.
 - Serve admin “Keys purged (tag)” can stay near zero while the worker scrape shows healthy tag deletes — always check both processes.

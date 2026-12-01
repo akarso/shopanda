@@ -154,8 +154,15 @@ SSR fills `StorefrontLayoutData` from Appearance → Site Identity. Child themes
 | `.Layout.LogoURL` | Logo `<img src>`; keep an “S” (or similar) mark when empty. Root-relative `/media/...` is valid |
 | `.Layout.FaviconURL` | `<link rel="icon" href>` when set |
 | `.Layout.FaviconType` | Optional MIME for the favicon link (`image/svg+xml`, …) |
+| `.Layout.Footer` | Resolved footer menu (`Label`, `URL`, `Children`). Omit the legal column when empty. Inactive page targets are already dropped |
+| `.Layout.LegalName` | Store identity legal name. Omit when empty |
+| `.Layout.StoreAddress` | General address, one line (`line1, line2, region, postcode city, country`) |
+| `.Layout.StorePhone` | Store phone |
+| `.Layout.TaxIDLine` | Imprint-public tax IDs (`NIP: …`). Other types stay off the footer |
+| `.Layout.EmailGeneral` | General contact email |
+| `.Layout.StoreHours` | Opening hours |
 
-Do not hardcode marketing taglines. Logo `alt` should be empty when `SiteName` is already visible text in the same link.
+Do not hardcode marketing taglines or fake Legal/Privacy labels. Logo `alt` should be empty when `SiteName` is already visible text in the same link. The default `_footer.html` keeps the WEEE producer line next to the copyright.
 
 ---
 

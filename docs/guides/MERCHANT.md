@@ -311,7 +311,7 @@ Open **Marketing → Abandoned Cart** at `/admin/marketing/abandoned-cart` to en
 ### Pages, navigation, and blocks
 
 - **Pages** (`/admin/content/pages`): CMS pages for legal text, landing pages, etc.
-- **Navigation** (`/admin/content/navigation`): edit header/footer menus and link items to categories or pages.
+- **Navigation** (`/admin/content/navigation`): edit header/footer menus and link items to categories or pages. The storefront footer renders the **footer** menu as links, plus the legal name, general address, phone, and imprint tax IDs from **Settings → Store Information**. An empty footer menu omits that column. A page link stays hidden until the page is published.
 - **Blocks** (`/admin/content/blocks`): reusable content sections; use **Home page blocks** from the blocks grid to manage homepage placements.
 - **Media** (`/admin/media`): shared asset library.
 

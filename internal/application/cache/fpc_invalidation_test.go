@@ -184,6 +184,19 @@ func TestFPCInvalidation_CategoryAndPageAndStock(t *testing.T) {
 	if _, ok := backend.entries[pageKey]; ok {
 		t.Fatal("CMS page must be purged")
 	}
+	home := cacheApp.Key(cacheApp.RouteHome, "/", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
+	_ = backend.SetWithTags(ctx, home, cacheApp.PageEntry{HTML: "home"}, time.Minute, cacheApp.FooterMenuTag())
+	other := cacheApp.Key(cacheApp.RoutePDP, "/products/keep", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
+	_ = backend.SetWithTags(ctx, other, cacheApp.PageEntry{HTML: "keep"}, time.Minute, cacheApp.ProductTag("keep"))
+	if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: "page-2"})); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := backend.entries[home]; ok {
+		t.Fatal("page update must purge the footer menu shell")
+	}
+	if _, ok := backend.entries[other]; !ok {
+		t.Fatal("unrelated product page must stay")
+	}
 	pdp := cacheApp.Key(cacheApp.RoutePDP, "/products/x", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
 	_ = backend.SetWithTags(ctx, pdp, cacheApp.PageEntry{HTML: "pdp"}, time.Minute, cacheApp.ProductTag("p9"))
 	listing := cacheApp.Key(cacheApp.RoutePLP, "/products", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})

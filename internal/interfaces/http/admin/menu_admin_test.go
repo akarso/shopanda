@@ -99,6 +99,39 @@ func TestMenuAdminHandlerUpdate(t *testing.T) {
 	}
 }
 
+func TestMenuAdminHandlerUpdate_AfterSave(t *testing.T) {
+	now := time.Now().UTC()
+	menu := cms.NewMenuFromDB("menu-footer", "footer", "Footer", true, now, now)
+	repo := &mockMenuRepo{
+		findByIDFn: func(_ context.Context, id string) (*cms.MenuWithItems, error) {
+			if id != menu.ID() {
+				return nil, nil
+			}
+			return &cms.MenuWithItems{Menu: menu}, nil
+		},
+		saveFn: func(context.Context, *cms.MenuWithItems) error { return nil },
+	}
+	var got string
+	h := admin.NewMenuAdminHandler(repo, adminapp.NewAuditor(logger.New("error"))).
+		WithAfterSave(func(_ context.Context, code string) { got = code })
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/v1/admin/menus/{id}", h.Update())
+	raw, _ := json.Marshal(map[string]interface{}{
+		"title":     "Footer",
+		"is_active": true,
+		"items":     []map[string]interface{}{},
+	})
+	req := httptest.NewRequest("PUT", "/api/v1/admin/menus/"+menu.ID(), bytes.NewReader(raw))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got != "footer" {
+		t.Fatalf("after save code %q", got)
+	}
+}
+
 func TestMenuAdminHandlerUpdateNotFound(t *testing.T) {
 	repo := &mockMenuRepo{
 		findByIDFn: func(context.Context, string) (*cms.MenuWithItems, error) {

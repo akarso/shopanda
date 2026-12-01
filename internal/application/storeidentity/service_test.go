@@ -435,6 +435,24 @@ func TestService_InvoiceSellerAndLayoutFields(t *testing.T) {
 	if strings.Contains(layout.TaxIDLine, "EIN") || strings.Contains(layout.TaxIDLine, "12-3456789") {
 		t.Fatalf("layout must filter imprint-public only: %q", layout.TaxIDLine)
 	}
+
+	var changed string
+	svc.WithAfterChange(func(_ context.Context, storeID string) { changed = storeID })
+	if _, err := svc.PatchIdentity(context.Background(), st.ID, storeidentity.IdentityPatch{
+		LegalName: opt("New Legal"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if changed != st.ID {
+		t.Fatalf("after change store %q", changed)
+	}
+	layout, err = svc.LayoutFields(context.Background(), st.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if layout.LegalName != "New Legal" {
+		t.Fatalf("cached layout kept %q", layout.LegalName)
+	}
 }
 
 type brandingOK struct{}

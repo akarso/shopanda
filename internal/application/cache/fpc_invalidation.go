@@ -224,7 +224,10 @@ func (s *FPCInvalidationSubscriber) HandlePageCreated(ctx context.Context, evt e
 	if !ok {
 		return fmt.Errorf("cache.fpc_invalidation: unexpected event data type %T", evt.Data)
 	}
-	return s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID)
+	if err := s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID); err != nil {
+		return err
+	}
+	return s.deleteTag(ctx, FooterMenuTag(), "tag", FooterMenuTag())
 }
 
 func (s *FPCInvalidationSubscriber) HandlePageUpdated(ctx context.Context, evt event.Event) error {
@@ -232,7 +235,10 @@ func (s *FPCInvalidationSubscriber) HandlePageUpdated(ctx context.Context, evt e
 	if !ok {
 		return fmt.Errorf("cache.fpc_invalidation: unexpected event data type %T", evt.Data)
 	}
-	return s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID)
+	if err := s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID); err != nil {
+		return err
+	}
+	return s.deleteTag(ctx, FooterMenuTag(), "tag", FooterMenuTag())
 }
 
 func (s *FPCInvalidationSubscriber) HandlePageDeleted(ctx context.Context, evt event.Event) error {
@@ -240,7 +246,10 @@ func (s *FPCInvalidationSubscriber) HandlePageDeleted(ctx context.Context, evt e
 	if !ok {
 		return fmt.Errorf("cache.fpc_invalidation: unexpected event data type %T", evt.Data)
 	}
-	return s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID)
+	if err := s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID); err != nil {
+		return err
+	}
+	return s.deleteTag(ctx, FooterMenuTag(), "tag", FooterMenuTag())
 }
 
 func (s *FPCInvalidationSubscriber) deleteTag(ctx context.Context, tag, idKey, id string) error {

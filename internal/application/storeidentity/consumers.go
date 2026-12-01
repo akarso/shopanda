@@ -89,14 +89,23 @@ type LayoutIdentityFields struct {
 	Hours        string
 }
 
-// LayoutFields builds footer/header identity fields without loading the invoice
-// address (unused by layout). Prefer caching at the call site once PR-1231
-// renders these fields.
+// LayoutFields builds footer identity fields without loading the invoice
+// address (unused by layout). Results are memoized per store (~45s);
+// identity, address, and tax writes drop that entry.
 func (s *Service) LayoutFields(ctx context.Context, storeID string) (LayoutIdentityFields, error) {
 	storeID, err := s.requireStore(ctx, storeID)
 	if err != nil {
 		return LayoutIdentityFields{}, err
 	}
+	if s.layoutCache == nil {
+		return s.layoutFieldsUncached(ctx, storeID)
+	}
+	return s.layoutCache.GetOrLoad(storeID, func() (LayoutIdentityFields, error) {
+		return s.layoutFieldsUncached(ctx, storeID)
+	})
+}
+
+func (s *Service) layoutFieldsUncached(ctx context.Context, storeID string) (LayoutIdentityFields, error) {
 	id, err := s.identity.GetIdentity(ctx, storeID)
 	if err != nil {
 		return LayoutIdentityFields{}, err
