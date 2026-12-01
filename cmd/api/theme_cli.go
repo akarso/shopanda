@@ -36,13 +36,15 @@ func runThemeInit(cfg *config.Config, log logger.Logger, args []string) error {
 	if len(args) < 1 || strings.TrimSpace(args[0]) == "" || args[0] == "-h" || args[0] == "--help" {
 		fmt.Println(`Usage: shopanda theme:init <name>
 
-Create a child theme under the themes directory next to frontend.theme_path
+Create a child theme next to frontend.theme_path
 (or ./themes/<name> when theme_path is unset). The child inherits ../default.
 
 Name must match [a-z0-9][a-z0-9_-]*.
 
-Then set frontend.theme_path (or SHOPANDA_FRONTEND_THEME_PATH) to that directory
-and enable the storefront.`)
+Place that directory under frontend.themes_dir (default: themes) if it is not
+already there, then activate it for the default store in Appearance.
+frontend.theme_path is only the fallback when the default store has no activation.
+After an activation, changing theme_path does not change the live engine.`)
 		return nil
 	}
 	name := strings.TrimSpace(args[0])
@@ -84,6 +86,6 @@ and enable the storefront.`)
 			"name": name,
 		})
 	}
-	fmt.Printf("Created %s (parent: ../default)\nSet frontend.theme_path: %s\n", dest, dest)
+	fmt.Printf("Created %s (parent: ../default)\nPlace this directory under frontend.themes_dir if it is not already there, then activate it for the default store.\nfrontend.theme_path is only the fallback when the default store has no activation.\n", dest)
 	return nil
 }
