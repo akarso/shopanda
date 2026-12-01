@@ -469,10 +469,10 @@ If customers report missing emails:
 
 1. confirm a consumer is running: `serve`’s embedded consumer, or the `worker` service. A site that is up on `serve` already has the embedded consumer
 2. verify SMTP settings in **Settings → General**
-3. a test email from **Settings → General** only proves SMTP from the web process. It does not enter the worker
+3. a test email from **Settings → General** only proves SMTP from the web process. It does not enter the queue, so neither `serve`’s consumer nor the `worker` service sees it
 4. confirm the sender address and mail credentials are still valid
 
-A template test send is the same kind of check: SMTP in the web process, no worker, and no invoice PDF.
+A template test send is the same kind of check: SMTP in the web process. It never enters the queue, and it omits the invoice PDF.
 
 ## Current Release Notes
 

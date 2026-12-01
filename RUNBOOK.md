@@ -255,7 +255,7 @@ Product docs: [docs/README.md](docs/README.md). Phase roadmaps and PR specs stay
 - Writable names are `order_confirmed`, `order_shipped`, `invoice_created`, and `cart_recovery`. `password_reset`, `order_claim`, and `voucher_issued` stay on the file or builtin.
 - A request for locale `pl` uses the `pl` row, then the empty-locale row, then the file. A blank locale save writes the empty-locale row, so it replaces the file for every locale that has no row of its own.
 - A render error on a DB body fails the send. Resolution does not continue to the file. Delete that row to restore the file. The sample check before save does not cover a real order.
-- Customer mail still needs SMTP and a running `worker`. Test send calls SMTP in the web process, skips the worker, and omits the invoice PDF.
+- Customer mail is a queued job sent by `serve`’s embedded consumer or the `worker` service. A dedicated `worker` is extra capacity. SMTP is still required. A Settings test and a template test send call SMTP in the web process and never enter that queue. The template test send omits the invoice PDF.
 
 ## Legal page seed (`shopanda seed`)
 

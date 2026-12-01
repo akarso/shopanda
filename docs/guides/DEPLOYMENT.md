@@ -444,7 +444,7 @@ Before relying on the store in production:
 
 1. Postgres migrated (`docker compose run --rm app migrate` or init job).
 2. `app` (HTTP) reachable behind TLS termination.
-3. `worker` running continuously (order emails, password reset, async jobs).
+3. Customer mail is a queued job sent by `serve`’s embedded consumer or the `worker` service. A dedicated `worker` is extra capacity. A Settings test and a template test send never enter that queue.
 4. `scheduler` running continuously (cache cleanup and recurring tasks).
 5. SMTP configured in `.env`. A test from `/admin/settings` only proves SMTP from the web process. Customer mail is the queued job, sent by `serve`’s embedded consumer or the `worker` service.
 6. `SHOPANDA_SERVER_PUBLIC_BASE_URL` set to the public storefront URL.
