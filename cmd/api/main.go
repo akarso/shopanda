@@ -785,6 +785,7 @@ Flags:
 func registerDefaultSeeders(reg *seed.Registry) {
 	reg.Register(&seed.ConfigSeeder{})
 	reg.Register(&seed.StoreSeeder{})
+	reg.Register(&seed.LegalPagesSeeder{})
 	reg.Register(&seed.TaxSeeder{})
 	reg.Register(&seed.AdminSeeder{})
 	reg.Register(&seed.CatalogSeeder{})
