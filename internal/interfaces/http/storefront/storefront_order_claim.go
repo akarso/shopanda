@@ -244,7 +244,7 @@ func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 		}
 
 		page := StorefrontAccountOrdersClaimPageData{
-			Layout:     h.layoutDataBestEffort(r),
+			Layout:     h.layoutDataBestEffort(w, r),
 			Theme:      h.themeMeta(),
 			CSRFToken:  httpshared.CSRFToken(r),
 			ClaimToken: claimToken,

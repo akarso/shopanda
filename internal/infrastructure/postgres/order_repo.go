@@ -187,13 +187,44 @@ func (r *OrderRepo) FindByIDs(ctx context.Context, ids []string) (map[string]*or
 
 // FindByCustomerID returns all orders for a customer, newest first.
 func (r *OrderRepo) FindByCustomerID(ctx context.Context, customerID string) ([]order.Order, error) {
+	return r.findByCustomerID(ctx, customerID, 0, time.Time{}, "")
+}
+
+// FindRecentByCustomerID returns the newest limit orders for a customer.
+func (r *OrderRepo) FindRecentByCustomerID(ctx context.Context, customerID string, limit int) ([]order.Order, error) {
+	if limit < 1 {
+		return nil, fmt.Errorf("order_repo: find recent by customer: limit must be positive")
+	}
+	return r.findByCustomerID(ctx, customerID, limit, time.Time{}, "")
+}
+
+// FindCustomerOrderPage returns up to limit orders older than the cursor,
+// newest first. A zero before starts at the newest order. created_at ties
+// break on id so two orders with the same timestamp stay in one order.
+func (r *OrderRepo) FindCustomerOrderPage(ctx context.Context, customerID string, limit int, before time.Time, beforeID string) ([]order.Order, error) {
+	if limit < 1 {
+		return nil, fmt.Errorf("order_repo: find customer order page: limit must be positive")
+	}
+	return r.findByCustomerID(ctx, customerID, limit, before, beforeID)
+}
+
+func (r *OrderRepo) findByCustomerID(ctx context.Context, customerID string, limit int, before time.Time, beforeID string) ([]order.Order, error) {
 	if customerID == "" {
 		return nil, fmt.Errorf("order_repo: find by customer: empty customer id")
 	}
-	const q = `SELECT ` + orderSelectColumns + `
-		FROM orders WHERE customer_id = $1
-		ORDER BY created_at DESC`
-	rows, err := r.db.QueryContext(ctx, q, customerID)
+	q := `SELECT ` + orderSelectColumns + `
+		FROM orders WHERE customer_id = $1`
+	args := []any{customerID}
+	if !before.IsZero() || beforeID != "" {
+		q += ` AND (created_at, id) < ($2::timestamptz, $3::uuid)`
+		args = append(args, before.UTC(), beforeID)
+	}
+	q += ` ORDER BY created_at DESC, id DESC`
+	if limit > 0 {
+		args = append(args, limit)
+		q += fmt.Sprintf(` LIMIT $%d`, len(args))
+	}
+	rows, err := r.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("order_repo: find by customer: %w", err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	app "github.com/akarso/shopanda/internal/application/assignment"
 	"github.com/akarso/shopanda/internal/domain/assignment"
@@ -29,11 +30,13 @@ func (s *stubEligibility) IsEligible(_ context.Context, childID, parentID string
 }
 
 type stubOrders struct {
-	byID       map[string]*order.Order
-	byCustomer map[string][]order.Order
-	calls      int
-	batchCalls int
-	err        error
+	byID          map[string]*order.Order
+	byCustomer    map[string][]order.Order
+	calls         int
+	batchCalls    int
+	customerCalls int
+	pageCalls     int
+	err           error
 }
 
 func (s *stubOrders) FindByID(_ context.Context, id string) (*order.Order, error) {
@@ -51,10 +54,36 @@ func (s *stubOrders) FindByID(_ context.Context, id string) (*order.Order, error
 }
 
 func (s *stubOrders) FindByCustomerID(_ context.Context, customerID string) ([]order.Order, error) {
+	s.customerCalls++
 	if s.byCustomer == nil {
 		return nil, nil
 	}
 	return s.byCustomer[customerID], nil
+}
+
+func (s *stubOrders) FindCustomerOrderPage(_ context.Context, customerID string, limit int, before time.Time, beforeID string) ([]order.Order, error) {
+	s.pageCalls++
+	all := s.byCustomer[customerID]
+	start := 0
+	if beforeID != "" || !before.IsZero() {
+		start = len(all)
+		for i := range all {
+			if all[i].ID == beforeID && all[i].CreatedAt.Equal(before) {
+				start = i + 1
+				break
+			}
+		}
+	}
+	if start >= len(all) || limit < 1 {
+		return nil, nil
+	}
+	end := start + limit
+	if end > len(all) {
+		end = len(all)
+	}
+	out := make([]order.Order, end-start)
+	copy(out, all[start:end])
+	return out, nil
 }
 
 func (s *stubOrders) FindByIDs(_ context.Context, ids []string) (map[string]*order.Order, error) {
@@ -441,6 +470,117 @@ func TestFlow_ListOwnedParents_FiltersIneligibleAndCancelled(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].UnitID != assignment.UnitID(okOrder.ID, "card-var") {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+type stubOpenReturns struct {
+	blocked map[string]struct{}
+}
+
+func (s stubOpenReturns) AssertNotOnOpenReturn(context.Context, string) error { return nil }
+
+func (s stubOpenReturns) UnitsOnBlockingReturn(_ context.Context, unitIDs []string) (map[string]struct{}, error) {
+	out := map[string]struct{}{}
+	for _, id := range unitIDs {
+		if _, ok := s.blocked[id]; ok {
+			out[id] = struct{}{}
+		}
+	}
+	return out, nil
+}
+
+func TestFlow_ListOwnedParentsPage_SkipsNewerIneligibleWindow(t *testing.T) {
+	orders := make([]order.Order, 0, 22)
+	base := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < 21; i++ {
+		o := mustOrder(t, "cust-1", "card-var")
+		o.CreatedAt = base.Add(-time.Duration(i) * time.Minute)
+		if err := o.SetStatusFromDB(string(order.OrderStatusCancelled)); err != nil {
+			t.Fatal(err)
+		}
+		orders = append(orders, *o)
+	}
+	kept := mustOrder(t, "cust-1", "card-var")
+	kept.CreatedAt = base.Add(-22 * time.Minute)
+	orders = append(orders, *kept)
+	stub := &stubOrders{byCustomer: map[string][]order.Order{"cust-1": orders}}
+	flow := newFlow(t, nil, &stubEligibility{ok: map[string]bool{"ticket|card-prod": true}}, stub, &stubVariants{byID: map[string]*catalog.Variant{
+		"card-var": {ID: "card-var", ProductID: "card-prod"},
+	}})
+	page, err := flow.ListOwnedParentsPage(context.Background(), "cust-1", "ticket", 20, time.Time{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Parents) != 0 || !page.HasMore || page.NextBeforeID == "" {
+		t.Fatalf("first page = %+v, want a cursor and no card yet", page)
+	}
+	next, err := flow.ListOwnedParentsPage(context.Background(), "cust-1", "ticket", 20, page.NextBefore, page.NextBeforeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(next.Parents) != 1 || next.Parents[0].UnitID != assignment.UnitID(kept.ID, "card-var") || next.HasMore {
+		t.Fatalf("next page = %+v", next)
+	}
+	if stub.pageCalls < 2 || stub.customerCalls != 0 {
+		t.Fatalf("pageCalls=%d customerCalls=%d", stub.pageCalls, stub.customerCalls)
+	}
+}
+
+func TestFlow_ListOwnedParentsPage_FullWindowIsNotHasMore(t *testing.T) {
+	orders := make([]order.Order, 0, 20)
+	base := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < 20; i++ {
+		o := mustOrder(t, "cust-1", "card-var")
+		o.CreatedAt = base.Add(-time.Duration(i) * time.Minute)
+		orders = append(orders, *o)
+	}
+	flow := newFlow(t, nil, &stubEligibility{ok: map[string]bool{"ticket|card-prod": true}}, &stubOrders{
+		byCustomer: map[string][]order.Order{"cust-1": orders},
+	}, &stubVariants{byID: map[string]*catalog.Variant{
+		"card-var": {ID: "card-var", ProductID: "card-prod"},
+	}})
+	page, err := flow.ListOwnedParentsPage(context.Background(), "cust-1", "ticket", 20, time.Time{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.HasMore || page.NextBeforeID != "" || len(page.Parents) != 20 {
+		t.Fatalf("page has_more=%v parents=%d cursor=%q", page.HasMore, len(page.Parents), page.NextBeforeID)
+	}
+}
+
+func TestFlow_ListOwnedParentsPage_SkipsReturnedWindow(t *testing.T) {
+	orders := make([]order.Order, 0, 21)
+	blocked := map[string]struct{}{}
+	base := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < 20; i++ {
+		o := mustOrder(t, "cust-1", "card-var")
+		o.CreatedAt = base.Add(-time.Duration(i) * time.Minute)
+		orders = append(orders, *o)
+		blocked[assignment.UnitID(o.ID, "card-var")] = struct{}{}
+	}
+	kept := mustOrder(t, "cust-1", "card-var")
+	kept.CreatedAt = base.Add(-21 * time.Minute)
+	orders = append(orders, *kept)
+	stub := &stubOrders{byCustomer: map[string][]order.Order{"cust-1": orders}}
+	flow := newFlow(t, nil, &stubEligibility{ok: map[string]bool{"ticket|card-prod": true}}, stub, &stubVariants{byID: map[string]*catalog.Variant{
+		"card-var": {ID: "card-var", ProductID: "card-prod"},
+	}}).WithOpenReturnChecker(stubOpenReturns{blocked: blocked})
+	page, err := flow.ListOwnedParentsPage(context.Background(), "cust-1", "ticket", 20, time.Time{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Parents) != 0 || !page.HasMore {
+		t.Fatalf("first page = %+v, want a cursor past the returned cards", page)
+	}
+	next, err := flow.ListOwnedParentsPage(context.Background(), "cust-1", "ticket", 20, page.NextBefore, page.NextBeforeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(next.Parents) != 1 || next.Parents[0].UnitID != assignment.UnitID(kept.ID, "card-var") || next.HasMore {
+		t.Fatalf("next page = %+v", next)
+	}
+	if stub.pageCalls < 2 || stub.customerCalls != 0 {
+		t.Fatalf("pageCalls=%d customerCalls=%d", stub.pageCalls, stub.customerCalls)
 	}
 }
 

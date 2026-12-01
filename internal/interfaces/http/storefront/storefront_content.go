@@ -75,7 +75,7 @@ func (h *StorefrontHandler) CMSPage() http.HandlerFunc {
 		cacheapp.AddPageTags(r.Context(), cacheapp.PageTag(page.ID()))
 		cacheapp.AddPageTags(r.Context(), tags...)
 		data := StorefrontCMSPageData{
-			Layout:  h.layoutForCacheablePage(r, nil),
+			Layout:  h.layoutForCacheablePage(w, r, nil),
 			Theme:   h.themeMeta(),
 			Title:   page.Title(),
 			Content: cms.SanitizeHTML(page.Content()),

@@ -169,6 +169,7 @@ type StorefrontLayoutData struct {
 	Assets              StorefrontAssets
 	CSPEnabled          bool
 	CSPNonce            string
+	ClaimNotice         string
 }
 
 type StorefrontHomePageData struct {
@@ -619,7 +620,7 @@ func (h *StorefrontHandler) Home() http.HandlerFunc {
 		}
 
 		page := StorefrontHomePageData{
-			Layout: h.layoutForCacheablePage(r, nil),
+			Layout: h.layoutForCacheablePage(w, r, nil),
 			Theme:  h.themeMeta(),
 		}
 		blocks, tags, err := h.loadStorefrontBlocks(r.Context(), cms.TargetTypeLayout, "home")
@@ -709,9 +710,10 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		}
 
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
+		layout := h.layoutForCacheablePage(w, r, nil)
 		page := StorefrontProductPageData{
 			ProductContext: ctx,
-			Layout:         h.layoutForCacheablePage(r, nil),
+			Layout:         layout,
 			Theme:          h.themeMeta(),
 			CartForm:       h.resolveCartForm(r, product.ID),
 		}
@@ -834,7 +836,7 @@ func (h *StorefrontHandler) renderListing(searchMode bool) http.HandlerFunc {
 		}
 
 		h.addSearchResultTags(r.Context(), result)
-		h.renderPage(w, "product_list", h.buildListingPageData(r, h.layoutForCacheablePage(r, allCategories), ctx, result, params, searchMode, allCategories, nil, layeredNavAttrs, advancedSearchAttrs))
+		h.renderPage(w, "product_list", h.buildListingPageData(r, h.layoutForCacheablePage(w, r, allCategories), ctx, result, params, searchMode, allCategories, nil, layeredNavAttrs, advancedSearchAttrs))
 	}
 }
 
@@ -915,7 +917,7 @@ func (h *StorefrontHandler) renderCategory(root bool) http.HandlerFunc {
 			return
 		}
 
-		layout := h.layoutForCacheablePage(r, allCategories)
+		layout := h.layoutForCacheablePage(w, r, allCategories)
 		if category != nil {
 			cacheapp.AddPageTags(r.Context(), cacheapp.CategoryTag(category.ID))
 		}
@@ -992,7 +994,12 @@ func (h *StorefrontHandler) layoutData(r *http.Request, categories []catalog.Cat
 	return h.buildLayoutData(r, categories, false), nil
 }
 
-func (h *StorefrontHandler) layoutDataBestEffort(r *http.Request) StorefrontLayoutData {
+func (h *StorefrontHandler) layoutDataBestEffort(w http.ResponseWriter, r *http.Request) StorefrontLayoutData {
+	layout := h.layoutWithoutClaimNotice(r)
+	return h.applyClaimNotice(w, r, layout)
+}
+
+func (h *StorefrontHandler) layoutWithoutClaimNotice(r *http.Request) StorefrontLayoutData {
 	layout, err := h.layoutData(r, nil)
 	if err == nil {
 		return layout
@@ -1002,6 +1009,14 @@ func (h *StorefrontHandler) layoutDataBestEffort(r *http.Request) StorefrontLayo
 		"error": err.Error(),
 	})
 	return h.buildLayoutData(r, nil, false)
+}
+
+func (h *StorefrontHandler) applyClaimNotice(w http.ResponseWriter, r *http.Request, layout StorefrontLayoutData) StorefrontLayoutData {
+	if w == nil || r == nil || layout.ClaimNotice != "" {
+		return layout
+	}
+	layout.ClaimNotice = h.takeClaimNotice(w, r)
+	return layout
 }
 
 func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalog.Category, cacheable bool) StorefrontLayoutData {
