@@ -581,6 +581,69 @@ func TestLegalPagesSeeder_LeavesUnrelatedStalePageLink(t *testing.T) {
 	}
 }
 
+func TestLegalPagesSeeder_LiftsChildrenOfDeadNonReservedLink(t *testing.T) {
+	iso := harness.OpenIsolated(t, harness.IsolatedOptions{})
+	ctx := context.Background()
+	deps := Deps{DB: iso.DB, Logger: &silentSeedLogger{}}
+	if err := (&StoreSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("store seed: %v", err)
+	}
+	const (
+		pageID    = "00000000-0000-4000-8000-000000000781"
+		columnID  = "00000000-0000-4000-8000-000000000782"
+		deadID    = "00000000-0000-4000-8000-000000000783"
+		childID   = "00000000-0000-4000-8000-000000000784"
+		saleID    = "00000000-0000-4000-8000-000000000785"
+		saleChild = "00000000-0000-4000-8000-000000000786"
+		salePage  = "00000000-0000-4000-8000-000000000787"
+	)
+	if _, err := iso.DB.ExecContext(ctx, `
+		INSERT INTO pages (id, slug, title, content, language, is_active, created_at, updated_at)
+		VALUES ($1, 'about', 'O nas', '<p>Nasza.</p>', 'pl', true, now(), now())
+	`, pageID); err != nil {
+		t.Fatalf("insert page: %v", err)
+	}
+	if _, err := iso.DB.ExecContext(ctx, `
+		INSERT INTO menu_items (id, menu_id, parent_id, label, link_type, link_target, position, is_active)
+		VALUES
+			($1, $6, NULL, 'Column', 'url', 'https://example.com/column', 0, true),
+			($2, $6, $1, 'O nas', 'page', $7, 1, true),
+			($3, $6, $2, 'Sub', 'url', 'https://example.com/sub', 0, true),
+			($4, $6, NULL, 'Sale', 'page', $8, 2, true),
+			($5, $6, $4, 'Sale child', 'url', 'https://example.com/sale', 0, true)
+	`, columnID, deadID, childID, saleID, saleChild, footerMenuID, pageID, salePage); err != nil {
+		t.Fatalf("insert menu: %v", err)
+	}
+	if _, err := iso.DB.ExecContext(ctx, `DELETE FROM pages WHERE id = $1`, pageID); err != nil {
+		t.Fatalf("delete page: %v", err)
+	}
+	if err := (&LegalPagesSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	dead := loadMenuItem(t, ctx, iso.DB, deadID)
+	if dead.label != "O nas" || !strings.EqualFold(dead.linkTarget, pageID) || dead.parentID != columnID {
+		t.Fatalf("dead about link changed: %+v", dead)
+	}
+	child := loadMenuItem(t, ctx, iso.DB, childID)
+	if child.parentID != columnID || child.label != "Sub" {
+		t.Fatalf("submenu stayed under the dead item: %+v", child)
+	}
+	sale := loadMenuItem(t, ctx, iso.DB, saleID)
+	if sale.label != "Sale" || !strings.EqualFold(sale.linkTarget, salePage) {
+		t.Fatalf("sale target changed: %+v", sale)
+	}
+	saleRow := loadMenuItem(t, ctx, iso.DB, saleChild)
+	if saleRow.parentID != "" || saleRow.label != "Sale child" {
+		t.Fatalf("sale child = %+v", saleRow)
+	}
+	reserved := loadMenuItem(t, ctx, iso.DB, legalSpec(t, "about").menuItemID)
+	if reserved.parentID != "" || strings.EqualFold(reserved.linkTarget, pageID) {
+		t.Fatalf("reserved about row = %+v", reserved)
+	}
+	assertNoParentCycle(t, ctx, iso.DB)
+}
+
 func TestLegalPagesSeeder_DropDoesNotCycleWhenReplacementIsNested(t *testing.T) {
 	iso := harness.OpenIsolated(t, harness.IsolatedOptions{})
 	ctx := context.Background()

@@ -175,6 +175,16 @@ func seedLegalPage(ctx context.Context, tx *sql.Tx, deps Deps, menuID string, sp
 	if err != nil {
 		return err
 	}
+	lifted, err := liftChildrenOfDeadPageLinks(ctx, tx, menuID)
+	if err != nil {
+		return err
+	}
+	if lifted > 0 {
+		logLegal(deps, "seed.legal.menu.lift", map[string]interface{}{
+			"slug":  spec.slug,
+			"count": lifted,
+		})
+	}
 	label := spec.title
 	if !created {
 		if title := strings.TrimSpace(page.Title()); title != "" {
@@ -446,6 +456,103 @@ func menuItemUnder(ctx context.Context, tx *sql.Tx, rootID, nodeID string) (bool
 		current = parent.String
 	}
 	return false, nil
+}
+
+func liftChildrenOfDeadPageLinks(ctx context.Context, tx *sql.Tx, menuID string) (int, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id::text, parent_id::text, link_type, link_target
+		FROM menu_items
+		WHERE menu_id = $1`, menuID)
+	if err != nil {
+		return 0, fmt.Errorf("legal pages: dead page links: %w", err)
+	}
+	type menuNode struct {
+		id, parent, linkType, target string
+	}
+	var nodes []menuNode
+	for rows.Next() {
+		var item menuNode
+		var parent sql.NullString
+		if err := rows.Scan(&item.id, &parent, &item.linkType, &item.target); err != nil {
+			_ = rows.Close()
+			return 0, fmt.Errorf("legal pages: dead page links: %w", err)
+		}
+		item.parent = parent.String
+		nodes = append(nodes, item)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, fmt.Errorf("legal pages: dead page links: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return 0, fmt.Errorf("legal pages: dead page links: %w", err)
+	}
+
+	reserved := map[string]struct{}{}
+	for _, spec := range legalPageSpecs() {
+		reserved[spec.menuItemID] = struct{}{}
+	}
+	dead := map[string]string{}
+	for _, item := range nodes {
+		if item.linkType != string(cms.LinkTypePage) {
+			continue
+		}
+		if _, ok := reserved[item.id]; ok || !id.IsUUID(item.target) {
+			continue
+		}
+		page, err := findPageByID(ctx, tx, item.target)
+		if err != nil {
+			return 0, err
+		}
+		if page == nil {
+			dead[item.id] = item.parent
+		}
+	}
+	if len(dead) == 0 {
+		return 0, nil
+	}
+
+	lifted := 0
+	for _, item := range nodes {
+		if _, ok := dead[item.parent]; !ok || item.id == item.parent {
+			continue
+		}
+		next := anchorAboveDead(dead, item.parent)
+		if next == item.id {
+			continue
+		}
+		var parentArg any
+		if next != "" {
+			parentArg = next
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE menu_items
+			SET parent_id = $2, updated_at = now()
+			WHERE id = $1 AND menu_id = $3`, item.id, parentArg, menuID); err != nil {
+			return lifted, fmt.Errorf("legal pages: lift %s: %w", item.id, err)
+		}
+		lifted++
+	}
+	return lifted, nil
+}
+
+func anchorAboveDead(dead map[string]string, parent string) string {
+	current := parent
+	seen := map[string]struct{}{}
+	for {
+		if current == "" {
+			return ""
+		}
+		if _, ok := seen[current]; ok {
+			return ""
+		}
+		seen[current] = struct{}{}
+		next, isDead := dead[current]
+		if !isDead {
+			return current
+		}
+		current = next
+	}
 }
 
 func footerInsertID(ctx context.Context, tx *sql.Tx, reservedID string) (string, error) {

@@ -249,7 +249,8 @@ A later seed does not change an existing page, and it does not change an existin
 
 - recreate a missing legal slug
 - recreate a missing footer row, including a link the merchant deleted, with `is_active = true` and the current page title as the label
-- when the reserved footer row's page was deleted, point that same row at the replacement page (`link_target` only)
+- when the reserved footer row's page was deleted and no other footer page link points at the replacement, point that same row at the replacement page (`link_target` only). If another footer page link already uses the replacement, the reserved row is removed instead
+- leave a non-reserved link to a deleted page in place beside the new row. Children of that dead item move up to its parent (the submenu is not left under an item the storefront will not render). The dead item's `link_target` stays unchanged
 
 A slug rename stays as the merchant left it. The footer row keeps pointing at that page, and the old slug is not created again. A footer row whose link type was changed does not grow a new placeholder page. If the reserved footer menu id is already used by a menu whose code is not `footer`, seed logs `seed.legal.footer.skip` and setup continues with the tax, admin, and catalog seeders. A database with stores but no default store logs `seed.legal.store.skip` and also continues.
 
