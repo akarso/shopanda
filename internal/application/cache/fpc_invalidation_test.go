@@ -340,7 +340,86 @@ func TestFPCInvalidation_FooterChromeFollowsLinkChanges(t *testing.T) {
 			t.Fatal("a slug change of a page that is only on an inactive item must leave the shell")
 		}
 	})
+
+	t.Run("child of inactive parent keeps shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		now := time.Now().UTC()
+		parent := cms.NewMenuItemFromDB("parent", "menu-footer", "", "Parent", cms.LinkTypeURL, "/", 0, false, now, now)
+		child := cms.NewMenuItemFromDB("child", "menu-footer", "parent", "About", cms.LinkTypePage, linked, 1, true, now, now)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(fixedFooterMenu{active: true, items: []*cms.MenuItem{parent, child}})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, OldSlug: "about"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("a slug change of a hidden child must leave the shell")
+		}
+	})
+
+	t.Run("child of inactive grandparent keeps shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		now := time.Now().UTC()
+		grand := cms.NewMenuItemFromDB("grand", "menu-footer", "", "Grand", cms.LinkTypeURL, "/", 0, false, now, now)
+		parent := cms.NewMenuItemFromDB("parent", "menu-footer", "grand", "Parent", cms.LinkTypeURL, "/parent", 1, true, now, now)
+		child := cms.NewMenuItemFromDB("child", "menu-footer", "parent", "About", cms.LinkTypePage, linked, 2, true, now, now)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(fixedFooterMenu{active: true, items: []*cms.MenuItem{grand, parent, child}})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, ActiveChanged: true})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("a change of a child under an inactive ancestor must leave the shell")
+		}
+	})
+
+	t.Run("child of active parent purges shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		now := time.Now().UTC()
+		parent := cms.NewMenuItemFromDB("parent", "menu-footer", "", "Parent", cms.LinkTypeURL, "/", 0, true, now, now)
+		child := cms.NewMenuItemFromDB("child", "menu-footer", "parent", "About", cms.LinkTypePage, linked, 1, true, now, now)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(fixedFooterMenu{active: true, items: []*cms.MenuItem{parent, child}})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, OldSlug: "about"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; ok {
+			t.Fatal("a slug change of a visible child must purge the footer shell")
+		}
+	})
+
+	t.Run("inactive menu keeps shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		now := time.Now().UTC()
+		item := cms.NewMenuItemFromDB("item-page", "menu-footer", "", "About", cms.LinkTypePage, linked, 0, true, now, now)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(fixedFooterMenu{active: false, items: []*cms.MenuItem{item}})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, OldSlug: "about"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("an inactive footer menu must leave the shell")
+		}
+	})
 }
+
+type fixedFooterMenu struct {
+	active bool
+	items  []*cms.MenuItem
+}
+
+func (fixedFooterMenu) List(context.Context) ([]*cms.Menu, error) { return nil, nil }
+func (fixedFooterMenu) FindByID(context.Context, string) (*cms.MenuWithItems, error) {
+	return nil, nil
+}
+func (m fixedFooterMenu) FindByCode(_ context.Context, code string) (*cms.MenuWithItems, error) {
+	if code != "footer" {
+		return nil, nil
+	}
+	now := time.Now().UTC()
+	menu := cms.NewMenuFromDB("menu-footer", "footer", "Footer", m.active, now, now)
+	return &cms.MenuWithItems{Menu: menu, Items: m.items}, nil
+}
+func (fixedFooterMenu) Save(context.Context, *cms.MenuWithItems) error { return nil }
 
 type footerLinkMenus struct {
 	pageID   string

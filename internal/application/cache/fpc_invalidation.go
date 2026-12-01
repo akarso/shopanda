@@ -264,10 +264,11 @@ func (s *FPCInvalidationSubscriber) HandlePageDeleted(ctx context.Context, evt e
 }
 
 // purgeFooterChrome clears fpc:footer when an active footer item of type
-// page points at this page. A body-only edit, a slug or active change of
-// an unlinked page, and a URL item stay off this tag: a URL is copied
-// into the href, so dropping the shell would rebuild the same link.
-// A menu lookup error purges the shell and returns the error.
+// page points at this page and every ancestor is active on an active menu.
+// A hidden child, an inactive menu, a body-only edit, and a URL item stay
+// off this tag: the rebuilt footer would omit the same link. Turning the
+// menu on purges through the menu save. A menu lookup error purges the
+// shell and returns the error.
 func (s *FPCInvalidationSubscriber) purgeFooterChrome(ctx context.Context, pageID string, slugChanged, activeChanged, lifecycle bool) error {
 	if !slugChanged && !activeChanged && !lifecycle {
 		return nil
@@ -293,9 +294,18 @@ func (s *FPCInvalidationSubscriber) footerLinksPage(ctx context.Context, pageID 
 	if err != nil || data == nil {
 		return false, err
 	}
+	if data.Menu == nil || !data.Menu.IsActive() {
+		return false, nil
+	}
+	byID := make(map[string]*cms.MenuItem, len(data.Items))
+	for _, item := range data.Items {
+		if item != nil && item.ID() != "" {
+			byID[item.ID()] = item
+		}
+	}
 	pageID = strings.TrimSpace(pageID)
 	for _, item := range data.Items {
-		if item == nil || !item.IsActive() || item.LinkType() != cms.LinkTypePage {
+		if !footerItemShown(item, byID) || item.LinkType() != cms.LinkTypePage {
 			continue
 		}
 		if strings.EqualFold(strings.TrimSpace(item.LinkTarget()), pageID) {
@@ -303,6 +313,28 @@ func (s *FPCInvalidationSubscriber) footerLinksPage(ctx context.Context, pageID 
 		}
 	}
 	return false, nil
+}
+
+// footerItemShown reports whether the renderer can place item in the tree.
+// An item is omitted when it or any ancestor is inactive or missing.
+func footerItemShown(item *cms.MenuItem, byID map[string]*cms.MenuItem) bool {
+	if item == nil || !item.IsActive() {
+		return false
+	}
+	seen := map[string]struct{}{item.ID(): {}}
+	parentID := strings.TrimSpace(item.ParentID())
+	for parentID != "" {
+		if _, ok := seen[parentID]; ok {
+			return false
+		}
+		seen[parentID] = struct{}{}
+		parent := byID[parentID]
+		if parent == nil || !parent.IsActive() {
+			return false
+		}
+		parentID = strings.TrimSpace(parent.ParentID())
+	}
+	return true
 }
 
 func (s *FPCInvalidationSubscriber) deleteTag(ctx context.Context, tag, idKey, id string) error {
