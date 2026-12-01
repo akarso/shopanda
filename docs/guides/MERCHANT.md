@@ -467,12 +467,12 @@ Order confirmation, shipment, invoice, and cart recovery can be edited under **C
 
 If customers report missing emails:
 
-1. confirm the worker process is running
+1. confirm the worker is running and consuming the queue
 2. verify SMTP settings in **Settings → General**
-3. send a test email from **Settings → General**
+3. a test email from **Settings → General** only proves SMTP from the web process. It does not enter the worker
 4. confirm the sender address and mail credentials are still valid
 
-A template test send does not check this path. It sends SMTP from the web process, skips the worker, and omits the invoice PDF.
+A template test send is the same kind of check: SMTP in the web process, no worker, and no invoice PDF.
 
 ## Current Release Notes
 

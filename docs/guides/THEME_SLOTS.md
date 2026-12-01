@@ -32,7 +32,7 @@ When you customize markup:
 
 ## Theme layout
 
-Appearance activates a child of `frontend.themes_dir` (default `themes`) for the default store. `frontend.theme_path` (default `themes/default`) is the fallback when that store has no activation. Boot and this process render that default store only; a code saved for another store is not the live engine.
+Appearance activates a child of `frontend.themes_dir` (default `themes`) for the default store. `frontend.theme_path` (default `themes/default`) is the fallback when that store has no activation. The process serves whichever store the host resolves, and the templates are always the default store’s theme. A code saved for another store is not the live engine.
 
 Create a child theme without copying templates:
 
