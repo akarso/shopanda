@@ -148,7 +148,7 @@ See [Developer Guide](docs/guides/DEVELOPER.md) for how to enable core plugins a
 
 **Not yet supported:** `.so` dynamic loading, plugin marketplace, plugin hot reload. Theme templates reload in `SHOPANDA_DEV_MODE`.
 
-Phases 1–12 and 14 are shipped (Phase 12 still has VAT / configurable / assignment-CSV / linked-parent storefront caveats). Phase 13 (plugin-owned schema + on-demand jobs) remains the **site-ready gate** before a real merchant site. Working notes live on the `dev` branch under `docs/phase-*` — see [docs/README.md](docs/README.md).
+Phases 1–12, 14, and 15 are shipped (Phase 12 still has VAT / configurable / assignment-CSV / linked-parent storefront caveats). Phase 15 is store identity, appearance, and the email-template editor. Phase 13 (plugin-owned schema + on-demand jobs) remains the **site-ready gate** before a real merchant site. Working notes live on the `dev` branch under `docs/phase-*` — see [docs/README.md](docs/README.md).
 
 ## Default stack
 
@@ -172,7 +172,7 @@ Enable optional backends via YAML or environment variables — see [Deployment G
 
 ## Project status
 
-Shopanda has shipped **11 completed development phases**. Phase 12 (catalog types and composition) is **Engineering complete (with caveats)** — PR list closed through PR-1083; VAT sign-off for PR-1076 still open; configurable storefront/admin incomplete; assignment/grant settings have no CSV; default storefront cannot sell `requires_linked_parent`. Phase 14 (storefront authoring) is shipped. Phase 13 (plugin-owned schema + on-demand jobs) remains the planned **site-ready gate** before a real merchant site. The commerce core, merchant admin, EU compliance, a three-tier plugin/extension platform, an integrator platform (REST + GraphQL + webhooks + import/export hooks), merchant discovery (navigation, advanced search), and operator surfaces for jobs, search, and cache are all built and in use. Phase 10 was a dedicated hardening pass — CI, security defaults, ops safety net, and an architecture cleanup — run against an external tech audit rather than added by the team building the features.
+Shopanda has shipped **11 completed development phases**, plus Phase 14 (storefront authoring) and Phase 15 (store identity, appearance, and transactional email templates). Phase 12 (catalog types and composition) is **Engineering complete (with caveats)** — PR list closed through PR-1083; VAT sign-off for PR-1076 still open; configurable storefront/admin incomplete; assignment/grant settings have no CSV; default storefront cannot sell `requires_linked_parent`. Phase 13 (plugin-owned schema + on-demand jobs) remains the planned **site-ready gate** before a real merchant site. The commerce core, merchant admin, EU compliance, a three-tier plugin/extension platform, an integrator platform (REST + GraphQL + webhooks + import/export hooks), merchant discovery (navigation, advanced search), and operator surfaces for jobs, search, and cache are all built and in use. Phase 10 was a dedicated hardening pass — CI, security defaults, ops safety net, and an architecture cleanup — run against an external tech audit rather than added by the team building the features.
 
 | Phase | Focus | Status |
 | --- | --- | --- |
@@ -189,6 +189,8 @@ Shopanda has shipped **11 completed development phases**. Phase 12 (catalog type
 | 11 | Jobs, search & cache admin reachability + full-page cache | Shipped |
 | 12 | Product types & composition | **Engineering complete (with caveats)** — PR list closed (PR-1048–1083); VAT sign-off open; configurable/CSV/default-theme assignment gaps remain |
 | 13 | Plugin runtime (owned schema + on-demand sync jobs) | Planned — **site-ready gate** before a real site |
+| 14 | Storefront authoring | Shipped |
+| 15 | Store identity, appearance, and email templates | Shipped |
 
 Full breakdown with PR-level detail: [Development history](#development-history).
 

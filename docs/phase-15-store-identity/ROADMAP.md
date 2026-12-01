@@ -107,7 +107,7 @@ See [`specs/APPEARANCE.md`](specs/APPEARANCE.md).
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1240 | Spec + operator docs | Supersede THEME_SYSTEM / EMAIL_TEMPLATES non-goals; C4 components; MERCHANT.md, RUNBOOK.md, `config.example.yaml`, PLUGINS.md registry note. |
+| PR-1240 | Spec + operator docs | Supersede THEME_SYSTEM / EMAIL_TEMPLATES non-goals; C4 components; MERCHANT.md, RUNBOOK.md, `config.example.yaml`, PLUGINS.md registry note. — **done** |
 
 ## Out of scope (phase)
 

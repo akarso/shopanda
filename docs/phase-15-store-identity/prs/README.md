@@ -19,7 +19,7 @@
 | PR-1223 | C | done | [Default theme consume](PR-1223.md) |
 | PR-1230 | D | done | [Seed legal pages + footer menu](PR-1230.md) |
 | PR-1231 | D | done | [Footer identity + CMS links](PR-1231.md) |
-| PR-1240 | E | planned | [Spec + operator docs](PR-1240.md) |
+| PR-1240 | E | done | [Spec + operator docs](PR-1240.md) |
 
 Roadmap: [`../ROADMAP.md`](../ROADMAP.md)
 

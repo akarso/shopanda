@@ -39,9 +39,10 @@ This means:
 
 Shipped later (see [THEME_SLOTS.md](../../../guides/THEME_SLOTS.md)): slots, child-theme inheritance, `layout.yaml` block order, fragments.
 
+Superseded by Phase 15: multi-theme switching. Appearance → Themes activates a store-scoped theme from `frontend.themes_dir`. `frontend.theme_path` stays the fallback when nothing is activated. A live preview iframe is still out of scope.
+
 Still out of scope:
 
-* no multi-theme switching / preview
 * no SCSS/JS asset pipeline (plain files under `static/`)
 * no Magento-style layout XML
 * no official React storefront

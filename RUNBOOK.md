@@ -243,6 +243,18 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 
 Product docs: [docs/README.md](docs/README.md). Phase roadmaps and PR specs stay on the `dev` branch under `docs/phase-*`.
 
+## Theme activation
+
+- Catalog root is `frontend.themes_dir` (`SHOPANDA_FRONTEND_THEMES_DIR`, default `themes`). A theme is a child directory with `theme.yaml`.
+- `frontend.theme_path` (`SHOPANDA_FRONTEND_THEME_PATH`, default `themes/default`) is the fallback when the store has no activation.
+- Admin activate stores the theme code for that store. The process that handles the request reloads templates only when the store is that process’s default store. Other replicas, and a non-default store, keep the previous theme until a rolling restart. Full-page cache keys include the theme token, so an old replica does not refill pages for the new theme. See [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md) (Frontend).
+
+## Email template overrides
+
+- **Content → Email Templates** writes a store-scoped DB row. Render order is DB → file (`templates/emails/`) → builtin.
+- Delete the override to restore the file. A bad save is rejected before it replaces the previous override.
+- Delivery still needs SMTP and a running `worker`. A test send from the editor uses the same mailer.
+
 ## Legal page seed (`shopanda seed`)
 
 `shopanda seed` and `shopanda setup` insert four CMS pages (`about`, `privacy`, `terms`, `imprint`) and four footer menu rows with reserved ids. New pages are **inactive**. The title and body are the English placeholder `<p>Replace this with your legal text.</p>`. The `language` column is the default store language. `/pages/{slug}`, `GET /api/v1/pages/{slug}`, and `sitemap.xml` omit them until an admin activates the page.
