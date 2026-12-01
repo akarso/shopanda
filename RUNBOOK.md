@@ -253,7 +253,7 @@ A later seed does not change an existing page, and it does not change an existin
 
 A slug rename stays as the merchant left it. The footer row keeps pointing at that page, and the old slug is not created again. A footer row whose link type was changed does not grow a new placeholder page. If the reserved footer menu id is already used by a menu whose code is not `footer`, seed logs `seed.legal.footer.skip` and setup continues with the tax, admin, and catalog seeders. A database with stores but no default store logs `seed.legal.store.skip` and also continues.
 
-Migration `121` collapses duplicate page links in one menu (the target is compared case-insensitively). Children of a removed row are reparented onto the surviving link, or onto that row's parent when the survivor sat underneath it. Each removed label is logged as `menu page-link duplicate removed`.
+Migration `121` collapses duplicate page links in one menu (the target is compared case-insensitively). Children of a removed row are reparented onto the surviving link, or onto the first ancestor that is not itself a duplicate. Each removed label is written to the Postgres log at WARNING: `menu page-link duplicate removed`.
 
 ## Plugin extension (operators & integrators)
 

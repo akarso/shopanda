@@ -441,6 +441,38 @@ func legalSnapshot(t *testing.T, ctx context.Context, db *sql.DB) string {
 	return out
 }
 
+func assertNoParentCycle(t *testing.T, ctx context.Context, db *sql.DB) {
+	t.Helper()
+	rows, err := db.QueryContext(ctx, `SELECT id::text, parent_id::text FROM menu_items`)
+	if err != nil {
+		t.Fatalf("parents: %v", err)
+	}
+	defer rows.Close()
+	parentOf := map[string]string{}
+	for rows.Next() {
+		var id string
+		var parent sql.NullString
+		if err := rows.Scan(&id, &parent); err != nil {
+			t.Fatalf("scan parent: %v", err)
+		}
+		parentOf[id] = parent.String
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("parents: %v", err)
+	}
+	for start := range parentOf {
+		seen := map[string]struct{}{}
+		current := start
+		for current != "" {
+			if _, ok := seen[current]; ok {
+				t.Fatalf("parent cycle at %s", current)
+			}
+			seen[current] = struct{}{}
+			current = parentOf[current]
+		}
+	}
+}
+
 func countQuery(t *testing.T, ctx context.Context, db *sql.DB, query string, args ...any) int {
 	t.Helper()
 	var n int
@@ -502,20 +534,101 @@ func TestLegalPagesSeeder_PreexistingPageLinkSurvivesDelete(t *testing.T) {
 	if err := seeder.Seed(ctx, deps); err != nil {
 		t.Fatalf("seed after delete: %v", err)
 	}
-	if got := countQuery(t, ctx, iso.DB, `SELECT count(*) FROM menu_items WHERE id = $1`, aboutReserved); got != 0 {
-		t.Fatalf("reserved row inserted beside the dangling link: %d", got)
+	if got := countQuery(t, ctx, iso.DB, `SELECT count(*) FROM menu_items WHERE id = $1`, aboutReserved); got != 1 {
+		t.Fatalf("reserved about row = %d", got)
 	}
-	if got := countQuery(t, ctx, iso.DB, `
-		SELECT count(*) FROM menu_items WHERE menu_id = $1 AND link_type = 'page' AND lower(link_target) = (
-			SELECT lower(id::text) FROM pages WHERE slug = 'about'
-		)`, footerMenuID); got != 1 {
-		t.Fatalf("about page links = %d", got)
+	stale := loadMenuItem(t, ctx, iso.DB, itemID)
+	if stale.label != "O nas" || !strings.EqualFold(stale.linkTarget, pageID) {
+		t.Fatalf("stale about link changed: %+v", stale)
 	}
-	got := loadMenuItem(t, ctx, iso.DB, itemID)
-	if got.label != "O nas" || got.linkTarget == pageID {
-		t.Fatalf("dangling link was not retargeted: %+v", got)
+	reserved := loadMenuItem(t, ctx, iso.DB, aboutReserved)
+	if reserved.linkTarget == "" || strings.EqualFold(reserved.linkTarget, pageID) {
+		t.Fatalf("reserved about row = %+v", reserved)
 	}
 	assertPage(t, ctx, iso.DB, "about", "About", legalPagePlaceholder, "pl", false)
+}
+
+func TestLegalPagesSeeder_LeavesUnrelatedStalePageLink(t *testing.T) {
+	iso := harness.OpenIsolated(t, harness.IsolatedOptions{})
+	ctx := context.Background()
+	deps := Deps{DB: iso.DB, Logger: &silentSeedLogger{}}
+	if err := (&StoreSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("store seed: %v", err)
+	}
+	const saleID = "00000000-0000-4000-8000-000000000761"
+	const deadPage = "00000000-0000-4000-8000-000000000762"
+	if _, err := iso.DB.ExecContext(ctx, `
+		INSERT INTO menu_items (id, menu_id, parent_id, label, link_type, link_target, position, is_active)
+		VALUES ($1, $2, NULL, 'Sale', 'page', $3, 0, true)
+	`, saleID, footerMenuID, deadPage); err != nil {
+		t.Fatalf("insert sale: %v", err)
+	}
+	if err := (&LegalPagesSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	sale := loadMenuItem(t, ctx, iso.DB, saleID)
+	if sale.label != "Sale" || !strings.EqualFold(sale.linkTarget, deadPage) {
+		t.Fatalf("sale link changed: %+v", sale)
+	}
+	aboutID := legalSpec(t, "about").menuItemID
+	about := loadMenuItem(t, ctx, iso.DB, aboutID)
+	var aboutPage string
+	if err := iso.DB.QueryRowContext(ctx, `SELECT id::text FROM pages WHERE slug = 'about'`).Scan(&aboutPage); err != nil {
+		t.Fatalf("about page: %v", err)
+	}
+	if !strings.EqualFold(about.linkTarget, aboutPage) || about.label != "About" {
+		t.Fatalf("about row = %+v, page %s", about, aboutPage)
+	}
+}
+
+func TestLegalPagesSeeder_DropDoesNotCycleWhenReplacementIsNested(t *testing.T) {
+	iso := harness.OpenIsolated(t, harness.IsolatedOptions{})
+	ctx := context.Background()
+	deps := Deps{DB: iso.DB, Logger: &silentSeedLogger{}}
+	if err := (&StoreSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("store seed: %v", err)
+	}
+	if err := (&LegalPagesSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	reserved := legalSpec(t, "about").menuItemID
+	if _, err := iso.DB.ExecContext(ctx, `DELETE FROM pages WHERE slug = 'about'`); err != nil {
+		t.Fatalf("delete about: %v", err)
+	}
+	const (
+		pageID  = "00000000-0000-4000-8000-000000000771"
+		childID = "00000000-0000-4000-8000-000000000772"
+		otherID = "00000000-0000-4000-8000-000000000773"
+	)
+	if _, err := iso.DB.ExecContext(ctx, `
+		INSERT INTO pages (id, slug, title, content, language, is_active, created_at, updated_at)
+		VALUES ($1, 'about', 'Kept', '<p>Kept.</p>', 'pl', true, now(), now())
+	`, pageID); err != nil {
+		t.Fatalf("insert replacement: %v", err)
+	}
+	if _, err := iso.DB.ExecContext(ctx, `
+		INSERT INTO menu_items (id, menu_id, parent_id, label, link_type, link_target, position, is_active)
+		VALUES
+			($1, $4, $5, 'Child', 'url', 'https://example.com/child', 0, true),
+			($2, $4, $1, 'Nested about', 'page', $3, 1, true)
+	`, childID, otherID, pageID, footerMenuID, reserved); err != nil {
+		t.Fatalf("insert subtree: %v", err)
+	}
+	if err := (&LegalPagesSeeder{}).Seed(ctx, deps); err != nil {
+		t.Fatalf("reseed: %v", err)
+	}
+	if got := countQuery(t, ctx, iso.DB, `SELECT count(*) FROM menu_items WHERE id = $1`, reserved); got != 0 {
+		t.Fatalf("reserved row remained: %d", got)
+	}
+	child := loadMenuItem(t, ctx, iso.DB, childID)
+	other := loadMenuItem(t, ctx, iso.DB, otherID)
+	if child.parentID != "" || child.label != "Child" {
+		t.Fatalf("child = %+v", child)
+	}
+	if other.parentID != childID || !strings.EqualFold(other.linkTarget, pageID) {
+		t.Fatalf("nested replacement = %+v", other)
+	}
+	assertNoParentCycle(t, ctx, iso.DB)
 }
 
 func TestLegalPagesSeeder_ReservedRowYieldsToExistingReplacement(t *testing.T) {

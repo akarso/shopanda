@@ -39,10 +39,11 @@ func legalPageSpecs() []legalPageSpec {
 // menu row each. The menu row id is stable. Re-seed does not change an existing
 // page or an existing row's label, position, parent, link type, or active flag.
 // A slug rename is left in place: the footer row still points at that page, and
-// the old slug is not created again. A deleted page is replaced and that footer
+// the old slug is not created again. A deleted page is replaced and that reserved
 // row's link_target is updated when no other page link already uses the new id.
-// A reserved id that lives on another menu is ignored. A row whose link type is
-// no longer page does not grow a new slug. A deleted menu row is inserted again.
+// Other stale page links are left alone. A reserved id that lives on another
+// menu is ignored. A row whose link type is no longer page does not grow a new
+// slug. A deleted menu row is inserted again.
 type LegalPagesSeeder struct{}
 
 func (s *LegalPagesSeeder) Name() string { return "legal-pages" }
@@ -169,13 +170,8 @@ func seedLegalPage(ctx context.Context, tx *sql.Tx, deps Deps, menuID string, sp
 		})
 		return nil
 	}
-	if danglingID, ok, err := danglingFooterPageLink(ctx, tx, menuID); err != nil {
-		return err
-	} else if ok {
-		return retargetFooterPageLink(ctx, tx, deps, menuID, danglingID, page.ID(), spec.slug, false)
-	}
 
-	insertID, err := footerInsertID(ctx, tx, menuID, spec.menuItemID)
+	insertID, err := footerInsertID(ctx, tx, spec.menuItemID)
 	if err != nil {
 		return err
 	}
@@ -211,7 +207,19 @@ func retargetFooterPageLink(ctx context.Context, tx *sql.Tx, deps Deps, menuID, 
 	}
 	if blocked {
 		if dropIfBlocked {
-			if _, err := tx.ExecContext(ctx, `
+			under, err := menuItemUnder(ctx, tx, itemID, otherID)
+			if err != nil {
+				return err
+			}
+			if under {
+				if _, err := tx.ExecContext(ctx, `
+					UPDATE menu_items
+					SET parent_id = (SELECT parent_id FROM menu_items WHERE id = $1),
+					    updated_at = now()
+					WHERE parent_id = $1 AND menu_id = $2`, itemID, menuID); err != nil {
+					return fmt.Errorf("legal pages: reparent %s: %w", slug, err)
+				}
+			} else if _, err := tx.ExecContext(ctx, `
 				UPDATE menu_items AS child
 				SET parent_id = CASE
 				        WHEN child.id = $2 THEN (SELECT parent_id FROM menu_items WHERE id = $1)
@@ -416,39 +424,38 @@ func footerPageLinkByTarget(ctx context.Context, tx *sql.Tx, menuID, pageID, exc
 	return itemID, true, nil
 }
 
-func danglingFooterPageLink(ctx context.Context, tx *sql.Tx, menuID string) (string, bool, error) {
-	var itemID string
-	err := tx.QueryRowContext(ctx, `
-		SELECT mi.id::text
-		FROM menu_items mi
-		WHERE mi.menu_id = $1
-		  AND mi.link_type = 'page'
-		  AND mi.link_target ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-		  AND NOT EXISTS (
-		    SELECT 1 FROM pages p WHERE lower(p.id::text) = lower(mi.link_target)
-		  )
-		ORDER BY mi.position ASC, mi.created_at ASC, mi.id ASC
-		LIMIT 1`, menuID).Scan(&itemID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
+func menuItemUnder(ctx context.Context, tx *sql.Tx, rootID, nodeID string) (bool, error) {
+	current := nodeID
+	seen := map[string]struct{}{}
+	for current != "" {
+		if _, ok := seen[current]; ok {
+			return false, nil
+		}
+		seen[current] = struct{}{}
+		if current == rootID {
+			return true, nil
+		}
+		var parent sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT parent_id::text FROM menu_items WHERE id = $1`, current).Scan(&parent)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("legal pages: parent of %s: %w", current, err)
+		}
+		current = parent.String
 	}
-	if err != nil {
-		return "", false, fmt.Errorf("legal pages: dangling links: %w", err)
-	}
-	return itemID, true, nil
+	return false, nil
 }
 
-func footerInsertID(ctx context.Context, tx *sql.Tx, menuID, reservedID string) (string, error) {
-	var owner string
-	err := tx.QueryRowContext(ctx, `SELECT menu_id::text FROM menu_items WHERE id = $1`, reservedID).Scan(&owner)
+func footerInsertID(ctx context.Context, tx *sql.Tx, reservedID string) (string, error) {
+	var exists bool
+	err := tx.QueryRowContext(ctx, `SELECT true FROM menu_items WHERE id = $1`, reservedID).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {
 		return reservedID, nil
 	}
 	if err != nil {
 		return "", fmt.Errorf("legal pages: reserved item %s: %w", reservedID, err)
-	}
-	if owner == menuID {
-		return reservedID, nil
 	}
 	return id.New(), nil
 }
