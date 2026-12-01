@@ -232,15 +232,21 @@ func MenuSaveTag(code string) string {
 	return ""
 }
 
+// purgeTagTimeout bounds both delete attempts. WithoutCancel drops the
+// request deadline; this puts one back so a lock on cache_tags cannot
+// hold the admin request across two unbounded calls.
+const purgeTagTimeout = 2 * time.Second
+
 // DeleteTagRetry removes tag and tries once more when the first delete fails.
-// The context is detached so a disconnected admin request cannot abort the purge.
-// An empty tag or a nil backend is a no-op.
+// The context is detached so a disconnected admin request cannot abort the purge,
+// then capped by purgeTagTimeout. An empty tag or a nil backend is a no-op.
 func DeleteTagRetry(ctx context.Context, backend domaincache.Cache, tag string) (int64, error) {
 	tag = domaincache.NormalizeTag(tag)
 	if tag == "" || backend == nil {
 		return 0, nil
 	}
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), purgeTagTimeout)
+	defer cancel()
 	n, err := backend.DeleteByTag(ctx, tag)
 	if err == nil {
 		return n, nil
