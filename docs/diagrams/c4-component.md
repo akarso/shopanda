@@ -147,7 +147,7 @@ C4Component
             Component(adminSeeder, "AdminSeeder", "Go", "Seeds default admin user (admin@example.com)")
             Component(configSeeder, "ConfigSeeder", "Go", "Seeds store config (default currency EUR)")
             Component(catalogSeeder, "CatalogSeeder", "Go", "Seeds categories, products, variants, prices, stock")
-            Component(legalPagesSeeder, "LegalPagesSeeder", "Go", "PR-1230: seeds About, Privacy, Terms, Imprint plus footer page links; leaves existing slugs and links unchanged")
+            Component(legalPagesSeeder, "LegalPagesSeeder", "Go", "PR-1230: seeds inactive About, Privacy, Terms, Imprint and stable footer page links; does not republish or retitle existing rows")
         }
 
         Boundary(corePlugins, "Core Plugins (plugins/core/, config-gated)") {

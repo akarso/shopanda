@@ -91,6 +91,8 @@ If you prefer explicit CLI commands instead of `setup`:
 ./shopanda seed
 ```
 
+`seed` also inserts inactive legal pages and footer links. See [RUNBOOK.md](../../RUNBOOK.md#legal-page-seed-shopanda-seed).
+
 Run `migrate` (or `setup`) **before** `serve` / `worker` / `scheduler` so plugin-owned tables exist before processes boot. `InitAll` still applies the same `Migrator` FS idempotently before `Init` if migrate was skipped.
 
 ### 5. Start the application

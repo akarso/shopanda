@@ -241,6 +241,18 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 
 Product docs: [docs/README.md](docs/README.md). Phase roadmaps and PR specs stay on the `dev` branch under `docs/phase-*`.
 
+## Legal page seed (`shopanda seed`)
+
+`shopanda seed` and `shopanda setup` insert four CMS pages (`about`, `privacy`, `terms`, `imprint`) and four footer menu rows with reserved ids. New pages are **inactive**. The title and body are the English placeholder `<p>Replace this with your legal text.</p>`. The `language` column is the default store language. `/pages/{slug}`, `GET /api/v1/pages/{slug}`, and `sitemap.xml` omit them until an admin activates the page.
+
+A later seed does not change an existing page, and it does not change an existing footer row's label, position, parent, link type, or active flag. It does:
+
+- recreate a missing legal slug
+- recreate a missing footer row, including a link the merchant deleted, with `is_active = true` and the current page title as the label
+- when the reserved footer row's page was deleted, point that same row at the replacement page (`link_target` only)
+
+A slug rename stays as the merchant left it. The footer row keeps pointing at that page, and the old slug is not created again. If the reserved footer menu id is already used by a menu whose code is not `footer`, seed logs `seed.legal.footer.skip` and setup continues with the tax, admin, and catalog seeders.
+
 ## Plugin extension (operators & integrators)
 
 Shopanda plugins are **compile-time registered** — there is no `.so` drop-in loader.

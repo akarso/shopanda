@@ -15,7 +15,7 @@ Phase 6 shipped a working admin. Phase 14 finished theme packaging (`theme:init`
 | Invoice PDF seller block | Missing | PDF has invoice # and customer id only |
 | Transactional email templates | Files + DB overrides + admin API + SPA editor (PR-1210–1214) | Track B complete |
 | Theme switch + Site Identity | Catalog/activate + Themes SPA + Site Identity + default theme consume (PR-1220–1223) | Track C complete |
-| Logo / tagline | Default theme reads Site Identity (title, tagline, logo, favicon). Legal pages and footer menu rows are seeded (PR-1230) | Default footer still hardcodes Legal/Privacy until PR-1231 |
+| Logo / tagline | Default theme reads Site Identity (title, tagline, logo, favicon). Legal pages and footer menu rows are seeded inactive (PR-1230) | Default footer still hardcodes Legal/Privacy until PR-1231 |
 
 This phase closes that merchant-presence gap. It does **not** add Magento layout XML, a WordPress customizer iframe, or a country-specific plugin pack.
 
