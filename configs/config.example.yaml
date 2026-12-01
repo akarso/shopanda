@@ -323,7 +323,7 @@ frontend:
   enabled: false
   # ssr mounts HTML when enabled. headless skips HTML even if enabled is true.
   mode: "ssr"
-  # Filesystem path used when no store-scoped theme activation exists (fallback).
+  # Fallback theme when the default store has no activation.
   theme_path: "themes/default"
   # Catalog root scanned for */theme.yaml (admin Themes + activate API).
   # Env: SHOPANDA_FRONTEND_THEMES_DIR

@@ -55,6 +55,7 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Marketing | Vouchers | `/admin/marketing/vouchers` | Issued codes (PDF / staff redeem) |
 | Marketing | Abandoned Cart | `/admin/marketing/abandoned-cart` | Recovery email settings (PR-641) |
 | Content | Pages | `/admin/content/pages` | CMS pages |
+| Content | Email Templates | `/admin/content/email-templates` | Default-store override for order confirmation, shipment, invoice, and cart recovery. Password reset, claim, and voucher stay view-only |
 | Content | Navigation | `/admin/content/navigation` | Menu builder (PR-600) |
 | Content | Blocks | `/admin/content/blocks` | Reusable blocks (PR-601) |
 | Content | Home Blocks | `/admin/content/home-blocks` | Homepage placements (PR-602) — linked from Blocks grid |
@@ -66,11 +67,15 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Operations | Schedules | `/admin/operations/schedules` | Recurring task list, trigger/enable/disable (PR-1031) |
 | Operations | Search | `/admin/operations/search` | Trigger/track search reindexing, run history (PR-1038) |
 | Operations | Cache | `/admin/operations/cache` | Cache stats, FPC hit rates, and clear (prefix/tag/key/all) (PR-1043, PR-1047) |
-| Settings | General | `/admin/settings` | Store info, email, media |
+| Settings | General | `/admin/settings` | Store code, SMTP, media |
+| Settings | Store Information | `/admin/settings/store-information` | Legal name, phone, hours, contact emails, tax IDs |
+| Settings | Store Addresses | `/admin/settings/store-addresses` | General, invoice, shipping origin, returns |
 | Settings | Localization | `/admin/settings/localization` | Currency + store languages |
 | Settings | Users & Roles | `/admin/settings/users` | Admin users (PR-520) |
 | Settings | Audit Log | `/admin/settings/audit` | Admin action history |
 | Settings | Extension Fields | `/admin/settings/extension-fields` | Custom field definitions (PR-866); variant values on product edit (PR-867) |
+| Appearance | Themes | `/admin/appearance/themes` | Activate a theme for the header store. This process reloads only when that store is the default |
+| Appearance | Site Identity | `/admin/appearance/site-identity` | Title, tagline, logo, favicon. An empty title keeps the store name |
 | Store | Stores | `/admin/store` | Multi-store entities |
 | Store | Domains | `/admin/store/domains` | Hostname mapping |
 | Store | Languages | `/admin/store/languages` | Store language config |
@@ -310,8 +315,9 @@ Open **Marketing → Abandoned Cart** at `/admin/marketing/abandoned-cart` to en
 
 ### Pages, navigation, and blocks
 
-- **Pages** (`/admin/content/pages`): CMS pages for legal text, landing pages, etc.
-- **Navigation** (`/admin/content/navigation`): edit header/footer menus and link items to categories or pages. The storefront footer renders the **footer** menu as links, plus the legal name, general address, phone, and imprint tax IDs from **Settings → Store Information**. An empty footer menu omits that column. A page link stays hidden until the page is published.
+- **Pages** (`/admin/content/pages`): CMS pages for legal text, landing pages, etc. `shopanda seed` can insert About, Privacy, Terms, and Imprint inactive, plus matching footer links. Mark the page **Active** before its footer link appears.
+- **Email Templates** (`/admin/content/email-templates`): save, delete, preview, and test send always use the **default** store, including when the header switcher shows another store. The screen says so. Writable templates are order confirmation, order shipped, invoice created, and cart recovery. Password reset, claim, and voucher stay on the file or builtin. A blank locale replaces the file for every locale that has no row of its own. A locale row is used only for that locale. If a saved body fails while a real email is rendered, that send fails until the row is deleted. Test send is SMTP from the web process: it does not use the worker, and the invoice test omits the PDF.
+- **Navigation** (`/admin/content/navigation`): edit header/footer menus and link items to categories or pages. The storefront footer renders the **footer** menu as links, plus the legal name, general address, phone, and imprint tax IDs from **Settings → Store Information**. An empty footer menu omits that column. Mark the linked page **Active** before the link appears. An inactive menu item, and a child of an inactive item, stay off the footer.
 - **Blocks** (`/admin/content/blocks`): reusable content sections; use **Home page blocks** from the blocks grid to manage homepage placements.
 - **Media** (`/admin/media`): shared asset library.
 
@@ -379,9 +385,16 @@ This screen requires `cache.read` to open. The SPA shows or hides Cache (and Cle
 
 Open **Settings → General** at `/admin/settings` for:
 
-- **Store Info** — code, name, domain, country, language, currency, address, logo
-- **Email** — SMTP host, port, credentials, sender; send a test email after changes
+- **Store Info** — code, name, domain, country, language, currency
+- **Email** — SMTP host, port, credentials, sender. A test email from this page only proves SMTP from the web process. Customer mail is the queued job.
 - **Media** — storage backend settings (local or S3, depending on deployment)
+
+Legal name, phone, opening hours, sales/support/general emails, and tax IDs are **Settings → Store Information** (`/admin/settings/store-information`). The four structured addresses (general, invoice, shipping origin, returns) are **Settings → Store Addresses** (`/admin/settings/store-addresses`). Invoice seller details and the storefront footer read these, not the old free-text address.
+
+### Appearance
+
+- **Themes** (`/admin/appearance/themes`): the confirm dialog says this process reloads the storefront unless another store is the default. This process reloads only when the activated store is its default store. Other replicas that use that same default store pick the theme up on restart. A non-default store’s code is stored and is not what this process renders after restart.
+- **Site Identity** (`/admin/appearance/site-identity`): title, tagline, logo, and favicon. An empty title keeps the store name. Logo and favicon come from the media library. A missing logo leaves the “S” mark.
 
 ### Localization
 
@@ -448,14 +461,18 @@ Shopanda supports operational emails such as:
 - invoice email with PDF attachment
 - abandoned cart recovery (when enabled under Marketing)
 
-**Order emails are sent asynchronously.** Checkout completes in the web server, but delivery depends on a background **worker** process and valid SMTP settings. In Docker Compose deployments, the default stack includes a `worker` service; on bare metal, run `shopanda worker` as a separate service (see the [Deployment Guide](DEPLOYMENT.md)).
+**Order emails are queued.** Checkout finishes in the web process. `serve` starts an embedded consumer that sends them, and the Compose `worker` service is another consumer of the same queue. A stopped `worker` does not stop that mail while `serve` is up. See the [Deployment Guide](DEPLOYMENT.md).
+
+Order confirmation, shipment, invoice, and cart recovery can be edited under **Content → Email Templates**. Password reset, claim, and voucher cannot. Those four saves always write the default store. A blank locale replaces the file for every locale that has no row of its own.
 
 If customers report missing emails:
 
-1. confirm the worker process is running
+1. confirm a consumer is running: `serve`’s embedded consumer, or the `worker` service. A site that is up on `serve` already has the embedded consumer
 2. verify SMTP settings in **Settings → General**
-3. send a test email
+3. a test email from **Settings → General** only proves SMTP from the web process. It does not enter the queue, so neither `serve`’s consumer nor the `worker` service sees it
 4. confirm the sender address and mail credentials are still valid
+
+A template test send is the same kind of check: SMTP in the web process. It never enters the queue, and it omits the invoice PDF.
 
 ## Current Release Notes
 

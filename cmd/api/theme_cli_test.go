@@ -36,10 +36,30 @@ func TestRunThemeInit_WritesYAMLAndRejectsBadNames(t *testing.T) {
 		}
 	}
 
-	if err := runThemeInit(cfg, log, []string{"my-store"}); err != nil {
-		t.Fatalf("runThemeInit: %v", err)
+	oldStdout := os.Stdout
+	r, w, pipeErr := os.Pipe()
+	if pipeErr != nil {
+		t.Fatal(pipeErr)
+	}
+	os.Stdout = w
+	initErr := runThemeInit(cfg, log, []string{"my-store"})
+	if closeErr := w.Close(); closeErr != nil {
+		os.Stdout = oldStdout
+		t.Fatal(closeErr)
+	}
+	os.Stdout = oldStdout
+	out, readErr := io.ReadAll(r)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if initErr != nil {
+		t.Fatalf("runThemeInit: %v", initErr)
 	}
 	dest := filepath.Join(root, "my-store")
+	want := "Created " + dest + " (parent: ../default)\nPlace this directory under frontend.themes_dir if it is not already there, then activate it for the default store.\nfrontend.theme_path is only the fallback when the default store has no activation.\n"
+	if string(out) != want {
+		t.Fatalf("stdout = %q", out)
+	}
 	raw, err := os.ReadFile(filepath.Join(dest, "theme.yaml"))
 	if err != nil {
 		t.Fatal(err)

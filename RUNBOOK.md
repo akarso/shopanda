@@ -243,6 +243,20 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 
 Product docs: [docs/README.md](docs/README.md). Phase roadmaps and PR specs stay on the `dev` branch under `docs/phase-*`.
 
+## Theme activation
+
+- Catalog root is `frontend.themes_dir` (`SHOPANDA_FRONTEND_THEMES_DIR`, default `themes`). A theme is a child directory with `theme.yaml`.
+- `frontend.theme_path` (`SHOPANDA_FRONTEND_THEME_PATH`, default `themes/default`) is the fallback when the default store has no activation. Boot resolves a theme only for `FindDefault`.
+- The Themes confirm dialog says this process reloads the storefront unless another store is the default. This process reloads only when the activated store is its default store. Other replicas that use that same default store pick the theme up on restart. A non-default store’s code is stored and is not what this process renders after restart. Full-page cache keys include the theme token, so an old replica does not refill pages for the new theme. See [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md) (Frontend).
+
+## Email template overrides
+
+- Save, delete, preview, and test send always target the default store, including when the header switcher shows another store.
+- Writable names are `order_confirmed`, `order_shipped`, `invoice_created`, and `cart_recovery`. `password_reset`, `order_claim`, and `voucher_issued` stay on the file or builtin.
+- A request for locale `pl` uses the `pl` row, then the empty-locale row, then the file. A blank locale save writes the empty-locale row, so it replaces the file for every locale that has no row of its own.
+- A render error on a DB body fails the send. Resolution does not continue to the file. Delete that row to restore the file. The sample check before save does not cover a real order.
+- Customer mail is a queued job sent by `serve`’s embedded consumer or the `worker` service. A dedicated `worker` is extra capacity. SMTP is still required. A Settings test and a template test send call SMTP in the web process and never enter that queue. The template test send omits the invoice PDF.
+
 ## Legal page seed (`shopanda seed`)
 
 `shopanda seed` and `shopanda setup` insert four CMS pages (`about`, `privacy`, `terms`, `imprint`) and four footer menu rows with reserved ids. New pages are **inactive**. The title and body are the English placeholder `<p>Replace this with your legal text.</p>`. The `language` column is the default store language. `/pages/{slug}`, `GET /api/v1/pages/{slug}`, and `sitemap.xml` omit them until an admin activates the page.

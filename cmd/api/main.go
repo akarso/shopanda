@@ -849,7 +849,7 @@ Commands:
   plugins report       Print registered extension points and ports ([--json])
   extension-field retire <code>
                        Soft-delete a plugin-only field; purge values with [--purge-values --confirm-idle]
-  theme:init <name>    Create a child theme under themes/<name>
+  theme:init <name>    Create a child theme directory; does not activate it
   help                 Show this help message
 `))
 }
