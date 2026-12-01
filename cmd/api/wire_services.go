@@ -248,6 +248,29 @@ type serveRuntime struct {
 	checkoutHandler                *storefront.CheckoutHandler
 }
 
+func purgeStorefrontTag(ctx context.Context, backend cache.Cache, obs *cacheApp.FPCObserver, log logger.Logger, tag, event string, fields map[string]interface{}) error {
+	n, err := cacheApp.DeleteTagRetry(ctx, backend, tag)
+	if tag == "" || backend == nil {
+		return nil
+	}
+	if fields == nil {
+		fields = map[string]interface{}{}
+	}
+	fields["tag"] = tag
+	if err != nil {
+		log.Error(event+".failed", err, fields)
+		return err
+	}
+	if n > 0 {
+		if obs != nil {
+			obs.Purge(metrics.FPCPurgeTagInvalidation, n)
+		}
+		fields["deleted"] = n
+		log.Info(event, fields)
+	}
+	return nil
+}
+
 func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos *serveRepos, metricsRecorder metrics.Recorder, initCtx context.Context) (rt *serveRuntime, err error) {
 	if metricsRecorder == nil {
 		metricsRecorder = metrics.Noop()
@@ -675,7 +698,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	fpcInvalidation := cacheApp.NewFPCInvalidationSubscriber(appCache, log).
 		WithObserver(fpcObs).
 		WithVisibilityListingPurge(cfg.Catalog.Visibility.Enforce).
-		WithBundleParents(repos.bundleComponentRepo) // PR-1080: leaf → parent kit PDP purge
+		WithBundleParents(repos.bundleComponentRepo). // PR-1080: leaf → parent kit PDP purge
+		WithMenus(repos.menuRepo)
 	fpcInvalidation.Register(bus)
 
 	// Wire product/price/stock/category-assignment/variant changes → search index
@@ -1230,6 +1254,11 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		}
 	})
 	storeIdentitySvc.WithBranding(siteidentity.BrandingAdapter{Svc: siteIdentitySvc})
+	storeIdentitySvc.WithAfterChange(func(ctx context.Context, storeID string) error {
+		return purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.IdentityTag(storeID), "store_identity.fpc_purged", map[string]interface{}{
+			"store_id": storeID,
+		})
+	})
 	notifSvc.SetSiteLogo(siteIdentitySvc)
 	siteIdentityAdmin := admin.NewSiteIdentityAdminHandlerWithAuditor(siteIdentitySvc, sharedAuditor)
 
@@ -1251,7 +1280,12 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	pageHandler := storefront.NewPageHandler(repos.pageRepo, contentTranslator)
 	pageAdmin := admin.NewPageAdminHandlerWithAuditor(repos.pageRepo, bus, sharedAuditor)
 	menuHandler := storefront.NewMenuHandler(repos.menuRepo, menuResolver)
-	menuAdmin := admin.NewMenuAdminHandler(repos.menuRepo, sharedAuditor)
+	menuAdmin := admin.NewMenuAdminHandler(repos.menuRepo, sharedAuditor).
+		WithAfterSave(func(ctx context.Context, code string) error {
+			return purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.MenuSaveTag(code), "menu.footer.fpc_purged", map[string]interface{}{
+				"code": code,
+			})
+		})
 	contentBlockHandler := storefront.NewContentBlockHandler(repos.contentBlockRepo, repos.pageRepo, blockResolver)
 	contentBlockAdmin := admin.NewContentBlockAdminHandler(repos.contentBlockRepo, sharedAuditor)
 	couponAdmin := admin.NewCouponAdminHandlerWithAuditor(repos.couponRepo, repos.promotionRepo, sharedAuditor)

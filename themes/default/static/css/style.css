@@ -997,14 +997,30 @@ input {
 }
 
 .site-footer {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
     padding: 0 0 2.5rem;
     font-size: 0.95rem;
 }
 
-.site-footer > div {
+.site-footer > div,
+.site-footer__menu ul {
     display: grid;
     gap: 0.35rem;
+}
+
+.site-footer__menu,
+.site-footer__menu ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.site-footer__menu ul ul {
+    padding-left: 0.75rem;
+}
+
+.site-footer__hours {
+    white-space: pre-line;
 }
 
 .site-footer a,

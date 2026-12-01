@@ -1308,6 +1308,11 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 	if bundleParentsForWorker != nil {
 		fpcSub = fpcSub.WithBundleParents(bundleParentsForWorker) // PR-1080: leaf → parent kit PDP purge
 	}
+	if menuRepo, menuErr := postgres.NewMenuRepo(conn); menuErr != nil {
+		log.Warn("worker.footer_menu_unavailable", map[string]interface{}{"error": menuErr.Error()})
+	} else {
+		fpcSub = fpcSub.WithMenus(menuRepo)
+	}
 	fpcSub.Register(bus)
 	if reindexService, err := newWorkerReindexService(conn, cfg, log, jobQueue); err != nil {
 		log.Warn("worker.stock_sync_reindex_unavailable", map[string]interface{}{"error": err.Error()})

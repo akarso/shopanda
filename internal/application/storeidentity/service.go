@@ -17,11 +17,12 @@ type warnFn func(msg string, fields map[string]interface{})
 
 // Service orchestrates store identity, addresses, and tax identifier values.
 type Service struct {
-	identity store.IdentityRepository
-	stores   store.StoreRepository
-	types    *store.TaxIdentifierTypeRegistry
-	branding BrandingSource // optional Site Identity (PR-1222)
-	warn     warnFn
+	identity    store.IdentityRepository
+	stores      store.StoreRepository
+	types       *store.TaxIdentifierTypeRegistry
+	branding    BrandingSource // optional Site Identity (PR-1222)
+	warn        warnFn
+	afterChange func(ctx context.Context, storeID string) error
 }
 
 // NewService constructs a store-identity application service.
@@ -40,6 +41,27 @@ func NewService(
 		panic("storeidentity.NewService: nil tax identifier type registry")
 	}
 	return &Service{identity: identity, stores: stores, types: types}
+}
+
+// WithAfterChange runs after a successful identity, address, or tax-id write.
+// The row is already committed. A non-nil error from fn fails the call so the
+// admin response is not a clean success while the previous imprint is still cached.
+func (s *Service) WithAfterChange(fn func(ctx context.Context, storeID string) error) *Service {
+	if s != nil {
+		s.afterChange = fn
+	}
+	return s
+}
+
+func (s *Service) notifyChange(ctx context.Context, storeID string) error {
+	if s == nil || s.afterChange == nil {
+		return nil
+	}
+	storeID = strings.TrimSpace(storeID)
+	if storeID == "" {
+		return nil
+	}
+	return s.afterChange(ctx, storeID)
 }
 
 // WithBranding attaches Appearance Site Identity for public GET enrichment.
@@ -198,7 +220,7 @@ func (s *Service) PatchIdentity(ctx context.Context, storeID string, patch Ident
 		return IdentityView{}, err
 	}
 	updated := id.UpdatedAt
-	return IdentityView{
+	view := IdentityView{
 		StoreID:      id.StoreID,
 		LegalName:    id.LegalName,
 		Phone:        id.Phone,
@@ -208,7 +230,11 @@ func (s *Service) PatchIdentity(ctx context.Context, storeID string, patch Ident
 		EmailSupport: id.EmailSupport,
 		UpdatedAt:    &updated,
 		Persisted:    true,
-	}, nil
+	}
+	if err := s.notifyChange(ctx, storeID); err != nil {
+		return view, err
+	}
+	return view, nil
 }
 
 // AddressRecord is one admin address row (persisted or placeholder).
@@ -405,6 +431,9 @@ func (s *Service) PatchAddress(ctx context.Context, storeID string, role store.A
 	if err != nil {
 		return AddressRecord{}, err
 	}
+	if err := s.notifyChange(ctx, st.ID); err != nil {
+		return addressRecord(addr, true), err
+	}
 	return addressRecord(addr, true), nil
 }
 
@@ -433,6 +462,9 @@ func (s *Service) UpsertTaxIdentifier(ctx context.Context, storeID, typ, value s
 	if err := s.identity.UpsertTaxIdentifier(ctx, ti); err != nil {
 		return store.TaxIdentifier{}, err
 	}
+	if err := s.notifyChange(ctx, storeID); err != nil {
+		return ti, err
+	}
 	return ti, nil
 }
 
@@ -452,7 +484,10 @@ func (s *Service) DeleteTaxIdentifier(ctx context.Context, storeID, typ string) 
 	if !taxTypeTokenOK(typ) {
 		return apperror.Validation("type must be a snake token (e.g. pl_nip)")
 	}
-	return s.identity.DeleteTaxIdentifier(ctx, storeID, typ)
+	if err := s.identity.DeleteTaxIdentifier(ctx, storeID, typ); err != nil {
+		return err
+	}
+	return s.notifyChange(ctx, storeID)
 }
 
 func taxTypeTokenOK(typ string) bool {

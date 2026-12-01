@@ -82,6 +82,17 @@ func toAdminPageResponse(p *cms.Page) adminPageResponse {
 	}
 }
 
+// publishPageEvent runs sync handlers first. A rewrite failure aborts
+// Publish before async handlers, so the same event is handed to
+// PublishAsync and the footer purge still runs. The page write already
+// succeeded; the rewrite error is audited and the HTTP response stays success.
+func (h *PageAdminHandler) publishPageEvent(r *http.Request, action admin.AuditAction, resourceID string, evt event.Event) {
+	if err := h.bus.Publish(r.Context(), evt); err != nil {
+		h.bus.PublishAsync(r.Context(), evt)
+		h.audit(r, action, resourceID, map[string]interface{}{"event": evt.Name}, err)
+	}
+}
+
 func (h *PageAdminHandler) audit(r *http.Request, action admin.AuditAction, resourceID string, details map[string]interface{}, err error) {
 	merged := mergeAuditDetails(details, fullAdminScopeDetailsFromRequest(r))
 	result := "success"
@@ -159,7 +170,7 @@ func (h *PageAdminHandler) Create() http.HandlerFunc {
 
 		h.audit(r, admin.AuditPageCreate, page.ID(), map[string]interface{}{"slug": page.Slug(), "page_language": page.Language()}, nil)
 
-		_ = h.bus.Publish(r.Context(), event.New(cms.EventPageCreated, "page.admin", cms.PageCreatedData{
+		h.publishPageEvent(r, admin.AuditPageCreate, page.ID(), event.New(cms.EventPageCreated, "page.admin", cms.PageCreatedData{
 			PageID: page.ID(),
 			Slug:   page.Slug(),
 			Title:  page.Title(),
@@ -205,6 +216,7 @@ func (h *PageAdminHandler) Update() http.HandlerFunc {
 		}
 
 		oldSlug := page.Slug()
+		wasActive := page.IsActive()
 
 		if req.Slug != nil {
 			if err := page.SetSlug(*req.Slug); err != nil {
@@ -245,12 +257,13 @@ func (h *PageAdminHandler) Update() http.HandlerFunc {
 			publishedOldSlug = oldSlug
 		}
 
-		_ = h.bus.Publish(r.Context(), event.New(cms.EventPageUpdated, "page.admin", cms.PageUpdatedData{
-			PageID:  page.ID(),
-			Slug:    page.Slug(),
-			OldSlug: publishedOldSlug,
-			Title:   page.Title(),
-			Active:  page.IsActive(),
+		h.publishPageEvent(r, admin.AuditPageUpdate, page.ID(), event.New(cms.EventPageUpdated, "page.admin", cms.PageUpdatedData{
+			PageID:        page.ID(),
+			Slug:          page.Slug(),
+			OldSlug:       publishedOldSlug,
+			Title:         page.Title(),
+			Active:        page.IsActive(),
+			ActiveChanged: wasActive != page.IsActive(),
 		}))
 
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
@@ -291,7 +304,7 @@ func (h *PageAdminHandler) Delete() http.HandlerFunc {
 
 		h.audit(r, admin.AuditPageDelete, pid, map[string]interface{}{"slug": page.Slug()}, nil)
 
-		_ = h.bus.Publish(r.Context(), event.New(cms.EventPageDeleted, "page.admin", cms.PageDeletedData{
+		h.publishPageEvent(r, admin.AuditPageDelete, page.ID(), event.New(cms.EventPageDeleted, "page.admin", cms.PageDeletedData{
 			PageID: page.ID(),
 			Slug:   page.Slug(),
 		}))

@@ -3,6 +3,7 @@ package cache
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/akarso/shopanda/internal/domain/cache"
 	"github.com/akarso/shopanda/internal/domain/catalog"
@@ -32,6 +33,7 @@ type FPCInvalidationSubscriber struct {
 	// bundleParents, when set, also purges parent kit PDP tags when a leaf
 	// product/price/stock changes (PR-1080).
 	bundleParents catalog.BundleParentLookup
+	menus         cms.MenuRepository
 }
 
 // NewFPCInvalidationSubscriber creates an FPCInvalidationSubscriber.
@@ -68,6 +70,15 @@ func (s *FPCInvalidationSubscriber) WithVisibilityListingPurge(enabled bool) *FP
 func (s *FPCInvalidationSubscriber) WithBundleParents(lookup catalog.BundleParentLookup) *FPCInvalidationSubscriber {
 	if s != nil {
 		s.bundleParents = lookup
+	}
+	return s
+}
+
+// WithMenus lets page events see whether the page is a footer link.
+// Nil means those events do not purge the footer shell.
+func (s *FPCInvalidationSubscriber) WithMenus(menus cms.MenuRepository) *FPCInvalidationSubscriber {
+	if s != nil {
+		s.menus = menus
 	}
 	return s
 }
@@ -224,7 +235,10 @@ func (s *FPCInvalidationSubscriber) HandlePageCreated(ctx context.Context, evt e
 	if !ok {
 		return fmt.Errorf("cache.fpc_invalidation: unexpected event data type %T", evt.Data)
 	}
-	return s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID)
+	if err := s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID); err != nil {
+		return err
+	}
+	return s.purgeFooterChrome(ctx, data.PageID, false, false, true)
 }
 
 func (s *FPCInvalidationSubscriber) HandlePageUpdated(ctx context.Context, evt event.Event) error {
@@ -232,7 +246,10 @@ func (s *FPCInvalidationSubscriber) HandlePageUpdated(ctx context.Context, evt e
 	if !ok {
 		return fmt.Errorf("cache.fpc_invalidation: unexpected event data type %T", evt.Data)
 	}
-	return s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID)
+	if err := s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID); err != nil {
+		return err
+	}
+	return s.purgeFooterChrome(ctx, data.PageID, data.OldSlug != "", data.ActiveChanged, false)
 }
 
 func (s *FPCInvalidationSubscriber) HandlePageDeleted(ctx context.Context, evt event.Event) error {
@@ -240,7 +257,84 @@ func (s *FPCInvalidationSubscriber) HandlePageDeleted(ctx context.Context, evt e
 	if !ok {
 		return fmt.Errorf("cache.fpc_invalidation: unexpected event data type %T", evt.Data)
 	}
-	return s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID)
+	if err := s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID); err != nil {
+		return err
+	}
+	return s.purgeFooterChrome(ctx, data.PageID, false, false, true)
+}
+
+// purgeFooterChrome clears fpc:footer when an active footer item of type
+// page points at this page and every ancestor is active on an active menu.
+// A hidden child, an inactive menu, a body-only edit, and a URL item stay
+// off this tag: the rebuilt footer would omit the same link. Turning the
+// menu on purges through the menu save. A menu lookup error purges the
+// shell and returns the error.
+func (s *FPCInvalidationSubscriber) purgeFooterChrome(ctx context.Context, pageID string, slugChanged, activeChanged, lifecycle bool) error {
+	if !slugChanged && !activeChanged && !lifecycle {
+		return nil
+	}
+	linked, err := s.footerLinksPage(ctx, pageID)
+	if err != nil {
+		if delErr := s.deleteTag(ctx, FooterMenuTag(), "tag", FooterMenuTag()); delErr != nil {
+			return delErr
+		}
+		return err
+	}
+	if !linked {
+		return nil
+	}
+	return s.deleteTag(ctx, FooterMenuTag(), "tag", FooterMenuTag())
+}
+
+func (s *FPCInvalidationSubscriber) footerLinksPage(ctx context.Context, pageID string) (bool, error) {
+	if s == nil || s.menus == nil || strings.TrimSpace(pageID) == "" {
+		return false, nil
+	}
+	data, err := s.menus.FindByCode(ctx, "footer")
+	if err != nil || data == nil {
+		return false, err
+	}
+	if data.Menu == nil || !data.Menu.IsActive() {
+		return false, nil
+	}
+	byID := make(map[string]*cms.MenuItem, len(data.Items))
+	for _, item := range data.Items {
+		if item != nil && item.ID() != "" {
+			byID[item.ID()] = item
+		}
+	}
+	pageID = strings.TrimSpace(pageID)
+	for _, item := range data.Items {
+		if !footerItemShown(item, byID) || item.LinkType() != cms.LinkTypePage {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(item.LinkTarget()), pageID) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// footerItemShown reports whether the renderer can place item in the tree.
+// An item is omitted when it or any ancestor is inactive or missing.
+func footerItemShown(item *cms.MenuItem, byID map[string]*cms.MenuItem) bool {
+	if item == nil || !item.IsActive() {
+		return false
+	}
+	seen := map[string]struct{}{item.ID(): {}}
+	parentID := strings.TrimSpace(item.ParentID())
+	for parentID != "" {
+		if _, ok := seen[parentID]; ok {
+			return false
+		}
+		seen[parentID] = struct{}{}
+		parent := byID[parentID]
+		if parent == nil || !parent.IsActive() {
+			return false
+		}
+		parentID = strings.TrimSpace(parent.ParentID())
+	}
+	return true
 }
 
 func (s *FPCInvalidationSubscriber) deleteTag(ctx context.Context, tag, idKey, id string) error {

@@ -235,7 +235,7 @@ func TestAdminClear_KeyMissPropagatesDeleteError(t *testing.T) {
 }
 
 func TestIsFPCTag(t *testing.T) {
-	for _, tag := range []string{cacheApp.ListingTag(), cacheApp.ProductTag("p1"), cacheApp.CategoryTag("c1"), cacheApp.PageTag("pg")} {
+	for _, tag := range []string{cacheApp.ListingTag(), cacheApp.ProductTag("p1"), cacheApp.CategoryTag("c1"), cacheApp.PageTag("pg"), cacheApp.IdentityTag("s1"), cacheApp.FooterMenuTag()} {
 		if !cacheApp.IsFPCTag(tag) {
 			t.Fatalf("%q should be FPC tag", tag)
 		}
