@@ -436,22 +436,53 @@ func TestService_InvoiceSellerAndLayoutFields(t *testing.T) {
 		t.Fatalf("layout must filter imprint-public only: %q", layout.TaxIDLine)
 	}
 
-	var changed string
-	svc.WithAfterChange(func(_ context.Context, storeID string) { changed = storeID })
+	var changed []string
+	svc.WithAfterChange(func(_ context.Context, storeID string) error {
+		changed = append(changed, storeID)
+		return nil
+	})
 	if _, err := svc.PatchIdentity(context.Background(), st.ID, storeidentity.IdentityPatch{
 		LegalName: opt("New Legal"),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if changed != st.ID {
-		t.Fatalf("after change store %q", changed)
+	if len(changed) != 1 || changed[0] != st.ID {
+		t.Fatalf("after change %#v", changed)
 	}
 	layout, err = svc.LayoutFields(context.Background(), st.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if layout.LegalName != "New Legal" {
-		t.Fatalf("cached layout kept %q", layout.LegalName)
+		t.Fatalf("layout kept %q", layout.LegalName)
+	}
+
+	addrPatch := storeidentity.AddressPatch{Line1: opt("New Street")}
+	if _, err := svc.PatchAddress(context.Background(), st.ID, store.AddressRoleGeneral, addrPatch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpsertTaxIdentifier(context.Background(), st.ID, "eu_vat", "DE123456789"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteTaxIdentifier(context.Background(), st.ID, "pl_nip"); err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 4 {
+		t.Fatalf("address and tax writes must notify, got %d", len(changed))
+	}
+	layout, err = svc.LayoutFields(context.Background(), st.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(layout.StoreAddress, "New Street") || !strings.Contains(layout.TaxIDLine, "DE123456789") || strings.Contains(layout.TaxIDLine, "NIP") {
+		t.Fatalf("layout after address/tax %#v", layout)
+	}
+
+	svc.WithAfterChange(func(context.Context, string) error {
+		return errors.New("purge down")
+	})
+	if _, err := svc.PatchIdentity(context.Background(), st.ID, storeidentity.IdentityPatch{Phone: opt("+48222")}); err == nil {
+		t.Fatal("purge failure must not be a clean success")
 	}
 }
 
@@ -543,5 +574,32 @@ func TestService_PublicIdentityKeepsTitleWhenLogoEmpty(t *testing.T) {
 	}
 	if view.Title != "Custom Title" || view.Tagline != "Custom Tag" || view.LogoURL != "" {
 		t.Fatalf("%+v", view)
+	}
+}
+
+func TestLayoutFields_SecondProcessDoesNotKeepOldImprint(t *testing.T) {
+	st := testStore()
+	mem := newMemIdentity()
+	idty, _ := store.NewIdentity(st.ID, "Old Legal", "", "", "", "", "")
+	if err := mem.SaveIdentity(context.Background(), idty); err != nil {
+		t.Fatal(err)
+	}
+	stores := &memStoreRepo{byID: map[string]*store.Store{st.ID: st}}
+	reg := store.DefaultTaxIdentifierTypeRegistry()
+	first := storeidentity.NewService(mem, stores, reg)
+	second := storeidentity.NewService(mem, stores, reg)
+	got, err := first.LayoutFields(context.Background(), st.ID)
+	if err != nil || got.LegalName != "Old Legal" {
+		t.Fatalf("first read %#v %v", got, err)
+	}
+	next, _ := store.NewIdentity(st.ID, "New Legal", "", "", "", "", "")
+	if err := mem.SaveIdentity(context.Background(), next); err != nil {
+		t.Fatal(err)
+	}
+	for name, svc := range map[string]*storeidentity.Service{"writer": first, "other": second} {
+		got, err = svc.LayoutFields(context.Background(), st.ID)
+		if err != nil || got.LegalName != "New Legal" {
+			t.Fatalf("%s kept %q (%v)", name, got.LegalName, err)
+		}
 	}
 }

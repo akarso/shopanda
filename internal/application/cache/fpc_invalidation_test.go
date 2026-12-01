@@ -184,19 +184,6 @@ func TestFPCInvalidation_CategoryAndPageAndStock(t *testing.T) {
 	if _, ok := backend.entries[pageKey]; ok {
 		t.Fatal("CMS page must be purged")
 	}
-	home := cacheApp.Key(cacheApp.RouteHome, "/", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
-	_ = backend.SetWithTags(ctx, home, cacheApp.PageEntry{HTML: "home"}, time.Minute, cacheApp.FooterMenuTag())
-	other := cacheApp.Key(cacheApp.RoutePDP, "/products/keep", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
-	_ = backend.SetWithTags(ctx, other, cacheApp.PageEntry{HTML: "keep"}, time.Minute, cacheApp.ProductTag("keep"))
-	if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: "page-2"})); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := backend.entries[home]; ok {
-		t.Fatal("page update must purge the footer menu shell")
-	}
-	if _, ok := backend.entries[other]; !ok {
-		t.Fatal("unrelated product page must stay")
-	}
 	pdp := cacheApp.Key(cacheApp.RoutePDP, "/products/x", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
 	_ = backend.SetWithTags(ctx, pdp, cacheApp.PageEntry{HTML: "pdp"}, time.Minute, cacheApp.ProductTag("p9"))
 	listing := cacheApp.Key(cacheApp.RoutePLP, "/products", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
@@ -212,6 +199,190 @@ func TestFPCInvalidation_CategoryAndPageAndStock(t *testing.T) {
 		t.Fatal("stock update must purge listing shell when enforce on")
 	}
 }
+
+func TestFPCInvalidation_FooterChromeFollowsLinkChanges(t *testing.T) {
+	ctx := context.Background()
+	const linked = "page-linked"
+	shell := func(backend *tagMemCache) string {
+		t.Helper()
+		key := cacheApp.Key(cacheApp.RoutePDP, "/products/widget", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
+		if err := backend.SetWithTags(ctx, key, cacheApp.PageEntry{HTML: "pdp"}, time.Minute,
+			cacheApp.ProductTag("widget"), cacheApp.FooterMenuTag(), cacheApp.IdentityTag("store-1")); err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+
+	t.Run("body edit keeps footer shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{pageID: linked})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, Slug: "about", Active: true})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("body-only edit of a footer target must leave the storefront shell")
+		}
+	})
+
+	t.Run("active change purges footer shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: "page-2", ActiveChanged: true})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; ok {
+			t.Fatal("active change must purge pages tagged the way buildLayoutData tags them")
+		}
+	})
+
+	t.Run("slug change purges footer shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: "page-2", OldSlug: "about"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; ok {
+			t.Fatal("slug change must purge the footer shell")
+		}
+	})
+
+	t.Run("delete of footer target purges shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{pageID: linked})
+		if err := sub.HandlePageDeleted(ctx, event.New(cms.EventPageDeleted, "test", cms.PageDeletedData{PageID: linked})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; ok {
+			t.Fatal("deleting a footer target must purge the footer shell")
+		}
+	})
+
+	t.Run("delete of unrelated page keeps shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{pageID: linked})
+		if err := sub.HandlePageDeleted(ctx, event.New(cms.EventPageDeleted, "test", cms.PageDeletedData{PageID: "page-other"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("unrelated page delete must leave the footer shell")
+		}
+	})
+}
+
+type footerLinkMenus struct {
+	pageID string
+}
+
+func (footerLinkMenus) List(context.Context) ([]*cms.Menu, error) { return nil, nil }
+func (footerLinkMenus) FindByID(context.Context, string) (*cms.MenuWithItems, error) {
+	return nil, nil
+}
+func (m footerLinkMenus) FindByCode(_ context.Context, code string) (*cms.MenuWithItems, error) {
+	if code != "footer" || m.pageID == "" {
+		return nil, nil
+	}
+	menu := cms.NewMenuFromDB("menu-footer", "footer", "Footer", true, time.Now().UTC(), time.Now().UTC())
+	item, err := cms.NewMenuItem("item-1", menu.ID(), "", "About", cms.LinkTypePage, m.pageID, 0)
+	if err != nil {
+		return nil, err
+	}
+	return &cms.MenuWithItems{Menu: menu, Items: []*cms.MenuItem{item}}, nil
+}
+func (footerLinkMenus) Save(context.Context, *cms.MenuWithItems) error { return nil }
+
+func TestDeleteTagRetry_DetachesAndRetries(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	backend := newTagMemCache()
+	key := cacheApp.Key(cacheApp.RouteHome, "/", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
+	if err := backend.SetWithTags(context.Background(), key, cacheApp.PageEntry{HTML: "old"}, time.Minute, cacheApp.IdentityTag("s1")); err != nil {
+		t.Fatal(err)
+	}
+	flaky := &flakyTagCache{inner: backend, fail: 1}
+	n, err := cacheApp.DeleteTagRetry(ctx, flaky, cacheApp.IdentityTag("s1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("deleted %d", n)
+	}
+	if _, ok := backend.entries[key]; ok {
+		t.Fatal("identity tag must be gone after the retry")
+	}
+	if flaky.calls != 2 {
+		t.Fatalf("calls %d", flaky.calls)
+	}
+	if flaky.last.Err() != nil {
+		t.Fatal("retry must run on a detached context")
+	}
+
+	always := &flakyTagCache{inner: newTagMemCache(), fail: 2}
+	if _, err := cacheApp.DeleteTagRetry(context.Background(), always, cacheApp.FooterMenuTag()); err == nil {
+		t.Fatal("two failures must surface")
+	}
+}
+
+func TestMenuSaveTag_HeaderLeavesFooter(t *testing.T) {
+	backend := newTagMemCache()
+	ctx := context.Background()
+	key := cacheApp.Key(cacheApp.RouteHome, "/", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
+	if err := backend.SetWithTags(ctx, key, cacheApp.PageEntry{HTML: "home"}, time.Minute, cacheApp.FooterMenuTag()); err != nil {
+		t.Fatal(err)
+	}
+	if tag := cacheApp.MenuSaveTag("header"); tag != "" {
+		if _, err := backend.DeleteByTag(ctx, tag); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := backend.entries[key]; !ok {
+		t.Fatal("header save must leave fpc:footer")
+	}
+	if _, err := backend.DeleteByTag(ctx, cacheApp.MenuSaveTag("footer")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := backend.entries[key]; ok {
+		t.Fatal("footer save must drop fpc:footer")
+	}
+}
+
+type flakyTagCache struct {
+	inner *tagMemCache
+	fail  int
+	calls int
+	last  context.Context
+}
+
+func (f *flakyTagCache) Get(key string, dest any) (bool, error) { return f.inner.Get(key, dest) }
+func (f *flakyTagCache) Set(key string, value any, ttl time.Duration) error {
+	return f.inner.Set(key, value, ttl)
+}
+func (f *flakyTagCache) Incr(string, int64, time.Duration) (int64, error) { return 0, nil }
+func (f *flakyTagCache) CompareAndSubtract(string, int64) (int64, error)  { return 0, nil }
+func (f *flakyTagCache) SetWithTags(ctx context.Context, key string, value any, ttl time.Duration, tags ...string) error {
+	return f.inner.SetWithTags(ctx, key, value, ttl, tags...)
+}
+func (f *flakyTagCache) Delete(key string) error { return f.inner.Delete(key) }
+func (f *flakyTagCache) DeleteByTag(ctx context.Context, tag string) (int64, error) {
+	f.calls++
+	f.last = ctx
+	if f.calls <= f.fail {
+		return 0, errors.New("purge blip")
+	}
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	return f.inner.DeleteByTag(ctx, tag)
+}
+func (f *flakyTagCache) Stats(ctx context.Context) (cache.Stats, error) {
+	return f.inner.Stats(ctx)
+}
+func (f *flakyTagCache) FlushAll(ctx context.Context) (int64, error)           { return f.inner.FlushAll(ctx) }
+func (f *flakyTagCache) DeleteByPrefix(context.Context, string) error { return nil }
 
 // decodeErrCache returns a Get error for configured keys while still
 // storing them so Delete can clear corrupt entries.

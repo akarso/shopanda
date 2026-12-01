@@ -1019,6 +1019,10 @@ input {
     padding-left: 0.75rem;
 }
 
+.site-footer__hours {
+    white-space: pre-line;
+}
+
 .site-footer a,
 .site-footer span {
     text-decoration: none;

@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +56,7 @@ func TestStorefrontHandler_Home_RendersFooterMenuAndIdentity(t *testing.T) {
 		about.ID():   about,
 		privacy.ID(): privacy,
 	}})
-	idty, _ := store.NewIdentity(st.ID, "Acme Sp. z o.o.", "+48111222", "9-17", "hello@acme.test", "", "")
+	idty, _ := store.NewIdentity(st.ID, "Acme Sp. z o.o.", "+48111222", "Mon–Fri\n9–17", "hello@acme.test", "", "")
 	addr, _ := store.NewAddress(st.ID, store.AddressRoleGeneral, "Ul. Test 1", "", "Warszawa", "", "00-001", "PL", "")
 	nip, _ := store.NewTaxIdentifier(st.ID, "pl_nip", "5252344022")
 	ein, _ := store.NewTaxIdentifier(st.ID, "us_ein", "12-3456789")
@@ -91,7 +93,8 @@ func TestStorefrontHandler_Home_RendersFooterMenuAndIdentity(t *testing.T) {
 		`48111222`,
 		`NIP: 5252344022`,
 		`mailto:hello@acme.test`,
-		`9-17`,
+		`class="site-footer__hours"`,
+		"Mon–Fri\n9–17",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q in:\n%s", want, body)
@@ -102,6 +105,13 @@ func TestStorefrontHandler_Home_RendersFooterMenuAndIdentity(t *testing.T) {
 	}
 	if strings.Contains(body, ">Legal<") || strings.Contains(body, "12-3456789") {
 		t.Fatalf("hardcoded legal label or non-imprint tax leaked:\n%s", body)
+	}
+	css, err := os.ReadFile(filepath.Join(repoThemesRoot(t), "default", "static", "css", "style.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(css), ".site-footer__hours") || !strings.Contains(string(css), "white-space: pre-line") {
+		t.Fatal("hours must keep newlines")
 	}
 }
 
@@ -181,5 +191,58 @@ func TestStorefrontHandler_Home_StarterInheritsFooterMenu(t *testing.T) {
 	body := rec.Body.String()
 	if !strings.Contains(body, `href="/pages/imprint"`) || !strings.Contains(body, "Imprint") {
 		t.Fatalf("starter did not inherit the footer menu:\n%s", body)
+	}
+}
+
+func TestStorefrontHandler_Home_DropsChildOfUnresolvedParent(t *testing.T) {
+	st := testStore(t)
+	now := time.Now().UTC()
+	parentPage, err := cms.NewPage("page-parent", "privacy", "Privacy", "<p>p</p>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parentPage.SetActive(false)
+	childPage, err := cms.NewPage("page-child", "cookies", "Cookies", "<p>c</p>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	menu := cms.NewMenuFromDB("menu-footer", "footer", "Footer", true, now, now)
+	parent, err := cms.NewMenuItem("item-parent", menu.ID(), "", "Privacy", cms.LinkTypePage, parentPage.ID(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := cms.NewMenuItem("item-child", menu.ID(), parent.ID(), "Cookies", cms.LinkTypePage, childPage.ID(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &mockMenuRepo{
+		findByCodeFn: func(_ context.Context, code string) (*cms.MenuWithItems, error) {
+			if code != "footer" {
+				return nil, nil
+			}
+			return &cms.MenuWithItems{Menu: menu, Items: []*cms.MenuItem{parent, child}}, nil
+		},
+	}
+	h := storefront.NewStorefrontHandler(
+		loadDefaultTheme(t),
+		&mockStorefrontRepo{},
+		newStorefrontCategoryMock(),
+		composition.NewPipeline[composition.ProductContext](),
+		composition.NewPipeline[composition.ListingContext](),
+		newStorefrontSearchMock(),
+	).WithMenus(repo, cmsApp.NewMenuResolver(nil, menuTestPageRepo{byID: map[string]*cms.Page{
+		parentPage.ID(): parentPage,
+		childPage.ID():  childPage,
+	}}))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req = req.WithContext(store.WithStore(req.Context(), &st))
+	rec := httptest.NewRecorder()
+	newStorefrontRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "/pages/cookies") || strings.Contains(body, "Cookies") || strings.Contains(body, "site-footer__menu") {
+		t.Fatalf("published child under an unpublished parent must stay off the footer:\n%s", body)
 	}
 }

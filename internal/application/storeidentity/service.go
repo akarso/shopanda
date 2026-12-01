@@ -9,15 +9,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/akarso/shopanda/internal/domain/store"
-	"github.com/akarso/shopanda/internal/infrastructure/localcache"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
-
-// layoutCacheTTL matches Site Identity branding freshness (45s). Apply-style
-// writes delete the entry immediately; other replicas wait out the TTL.
-const layoutCacheTTL = 45 * time.Second
-
-const layoutCacheMaxEntries = 64
 
 // warnFn is optional structured logging (avoid forcing a logger dependency).
 type warnFn func(msg string, fields map[string]interface{})
@@ -29,8 +22,7 @@ type Service struct {
 	types       *store.TaxIdentifierTypeRegistry
 	branding    BrandingSource // optional Site Identity (PR-1222)
 	warn        warnFn
-	layoutCache *localcache.Store[LayoutIdentityFields]
-	afterChange func(ctx context.Context, storeID string)
+	afterChange func(ctx context.Context, storeID string) error
 }
 
 // NewService constructs a store-identity application service.
@@ -48,38 +40,28 @@ func NewService(
 	if types == nil {
 		panic("storeidentity.NewService: nil tax identifier type registry")
 	}
-	return &Service{
-		identity:    identity,
-		stores:      stores,
-		types:       types,
-		layoutCache: localcache.New[LayoutIdentityFields](layoutCacheMaxEntries, layoutCacheTTL),
-	}
+	return &Service{identity: identity, stores: stores, types: types}
 }
 
-// WithAfterChange runs after a successful identity, address, or tax-id write
-// (for example a storefront full-page-cache purge). The write still succeeds
-// when fn returns nothing; fn must not fail the save.
-func (s *Service) WithAfterChange(fn func(ctx context.Context, storeID string)) *Service {
+// WithAfterChange runs after a successful identity, address, or tax-id write.
+// The row is already committed. A non-nil error from fn fails the call so the
+// admin response is not a clean success while the previous imprint is still cached.
+func (s *Service) WithAfterChange(fn func(ctx context.Context, storeID string) error) *Service {
 	if s != nil {
 		s.afterChange = fn
 	}
 	return s
 }
 
-func (s *Service) notifyChange(ctx context.Context, storeID string) {
-	if s == nil {
-		return
+func (s *Service) notifyChange(ctx context.Context, storeID string) error {
+	if s == nil || s.afterChange == nil {
+		return nil
 	}
 	storeID = strings.TrimSpace(storeID)
 	if storeID == "" {
-		return
+		return nil
 	}
-	if s.layoutCache != nil {
-		s.layoutCache.Delete(storeID)
-	}
-	if s.afterChange != nil {
-		s.afterChange(ctx, storeID)
-	}
+	return s.afterChange(ctx, storeID)
 }
 
 // WithBranding attaches Appearance Site Identity for public GET enrichment.
@@ -249,7 +231,9 @@ func (s *Service) PatchIdentity(ctx context.Context, storeID string, patch Ident
 		UpdatedAt:    &updated,
 		Persisted:    true,
 	}
-	s.notifyChange(ctx, storeID)
+	if err := s.notifyChange(ctx, storeID); err != nil {
+		return view, err
+	}
 	return view, nil
 }
 
@@ -447,7 +431,9 @@ func (s *Service) PatchAddress(ctx context.Context, storeID string, role store.A
 	if err != nil {
 		return AddressRecord{}, err
 	}
-	s.notifyChange(ctx, st.ID)
+	if err := s.notifyChange(ctx, st.ID); err != nil {
+		return addressRecord(addr, true), err
+	}
 	return addressRecord(addr, true), nil
 }
 
@@ -476,7 +462,9 @@ func (s *Service) UpsertTaxIdentifier(ctx context.Context, storeID, typ, value s
 	if err := s.identity.UpsertTaxIdentifier(ctx, ti); err != nil {
 		return store.TaxIdentifier{}, err
 	}
-	s.notifyChange(ctx, storeID)
+	if err := s.notifyChange(ctx, storeID); err != nil {
+		return ti, err
+	}
 	return ti, nil
 }
 
@@ -499,8 +487,7 @@ func (s *Service) DeleteTaxIdentifier(ctx context.Context, storeID, typ string) 
 	if err := s.identity.DeleteTaxIdentifier(ctx, storeID, typ); err != nil {
 		return err
 	}
-	s.notifyChange(ctx, storeID)
-	return nil
+	return s.notifyChange(ctx, storeID)
 }
 
 func taxTypeTokenOK(typ string) bool {

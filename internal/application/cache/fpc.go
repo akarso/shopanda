@@ -219,8 +219,34 @@ func NavigationTag() string { return "fpc:navigation" }
 func BrandingTag(storeID string) string { return tagged("branding", storeID) }
 
 // IdentityTag marks pages whose chrome rendered store identity (legal name,
-// general address, phone, tax IDs). Purge on identity, address, or tax writes.
+// general address, phone, tax IDs, general email, hours). Purge on identity,
+// address, or tax writes.
 func IdentityTag(storeID string) string { return tagged("identity", storeID) }
+
+// MenuSaveTag is the full-page tag to delete after a menu replace.
+// A header save does not touch the footer shell.
+func MenuSaveTag(code string) string {
+	if strings.TrimSpace(code) == "footer" {
+		return FooterMenuTag()
+	}
+	return ""
+}
+
+// DeleteTagRetry removes tag and tries once more when the first delete fails.
+// The context is detached so a disconnected admin request cannot abort the purge.
+// An empty tag or a nil backend is a no-op.
+func DeleteTagRetry(ctx context.Context, backend domaincache.Cache, tag string) (int64, error) {
+	tag = domaincache.NormalizeTag(tag)
+	if tag == "" || backend == nil {
+		return 0, nil
+	}
+	ctx = context.WithoutCancel(ctx)
+	n, err := backend.DeleteByTag(ctx, tag)
+	if err == nil {
+		return n, nil
+	}
+	return backend.DeleteByTag(ctx, tag)
+}
 
 // FooterMenuTag marks pages whose chrome consulted the footer menu, including
 // a render that omitted the legal column because the menu was empty.

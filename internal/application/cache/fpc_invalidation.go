@@ -3,6 +3,7 @@ package cache
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/akarso/shopanda/internal/domain/cache"
 	"github.com/akarso/shopanda/internal/domain/catalog"
@@ -32,6 +33,7 @@ type FPCInvalidationSubscriber struct {
 	// bundleParents, when set, also purges parent kit PDP tags when a leaf
 	// product/price/stock changes (PR-1080).
 	bundleParents catalog.BundleParentLookup
+	menus         cms.MenuRepository
 }
 
 // NewFPCInvalidationSubscriber creates an FPCInvalidationSubscriber.
@@ -68,6 +70,15 @@ func (s *FPCInvalidationSubscriber) WithVisibilityListingPurge(enabled bool) *FP
 func (s *FPCInvalidationSubscriber) WithBundleParents(lookup catalog.BundleParentLookup) *FPCInvalidationSubscriber {
 	if s != nil {
 		s.bundleParents = lookup
+	}
+	return s
+}
+
+// WithMenus lets page create/delete see whether the page is a footer link.
+// Nil means those events do not purge the footer shell.
+func (s *FPCInvalidationSubscriber) WithMenus(menus cms.MenuRepository) *FPCInvalidationSubscriber {
+	if s != nil {
+		s.menus = menus
 	}
 	return s
 }
@@ -227,7 +238,7 @@ func (s *FPCInvalidationSubscriber) HandlePageCreated(ctx context.Context, evt e
 	if err := s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID); err != nil {
 		return err
 	}
-	return s.deleteTag(ctx, FooterMenuTag(), "tag", FooterMenuTag())
+	return s.purgeFooterChrome(ctx, data.PageID, false, false, true)
 }
 
 func (s *FPCInvalidationSubscriber) HandlePageUpdated(ctx context.Context, evt event.Event) error {
@@ -238,7 +249,7 @@ func (s *FPCInvalidationSubscriber) HandlePageUpdated(ctx context.Context, evt e
 	if err := s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID); err != nil {
 		return err
 	}
-	return s.deleteTag(ctx, FooterMenuTag(), "tag", FooterMenuTag())
+	return s.purgeFooterChrome(ctx, data.PageID, data.OldSlug != "", data.ActiveChanged, false)
 }
 
 func (s *FPCInvalidationSubscriber) HandlePageDeleted(ctx context.Context, evt event.Event) error {
@@ -249,7 +260,49 @@ func (s *FPCInvalidationSubscriber) HandlePageDeleted(ctx context.Context, evt e
 	if err := s.deleteTag(ctx, PageTag(data.PageID), "page_id", data.PageID); err != nil {
 		return err
 	}
+	return s.purgeFooterChrome(ctx, data.PageID, false, false, true)
+}
+
+// purgeFooterChrome clears fpc:footer when the footer links can change.
+// A body-only edit stays on page:<id>: slug and active are unchanged, and
+// create/delete only matter when this page is a footer target.
+func (s *FPCInvalidationSubscriber) purgeFooterChrome(ctx context.Context, pageID string, slugChanged, activeChanged, lifecycle bool) error {
+	if slugChanged || activeChanged {
+		return s.deleteTag(ctx, FooterMenuTag(), "tag", FooterMenuTag())
+	}
+	if !lifecycle {
+		return nil
+	}
+	linked, err := s.footerLinksPage(ctx, pageID)
+	if err != nil {
+		if delErr := s.deleteTag(ctx, FooterMenuTag(), "tag", FooterMenuTag()); delErr != nil {
+			return delErr
+		}
+		return err
+	}
+	if !linked {
+		return nil
+	}
 	return s.deleteTag(ctx, FooterMenuTag(), "tag", FooterMenuTag())
+}
+
+func (s *FPCInvalidationSubscriber) footerLinksPage(ctx context.Context, pageID string) (bool, error) {
+	if s == nil || s.menus == nil || strings.TrimSpace(pageID) == "" {
+		return false, nil
+	}
+	data, err := s.menus.FindByCode(ctx, "footer")
+	if err != nil || data == nil {
+		return false, err
+	}
+	for _, item := range data.Items {
+		if item == nil || item.LinkType() != cms.LinkTypePage {
+			continue
+		}
+		if strings.EqualFold(item.LinkTarget(), pageID) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (s *FPCInvalidationSubscriber) deleteTag(ctx context.Context, tag, idKey, id string) error {

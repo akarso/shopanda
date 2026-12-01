@@ -205,6 +205,7 @@ func (h *PageAdminHandler) Update() http.HandlerFunc {
 		}
 
 		oldSlug := page.Slug()
+		wasActive := page.IsActive()
 
 		if req.Slug != nil {
 			if err := page.SetSlug(*req.Slug); err != nil {
@@ -246,11 +247,12 @@ func (h *PageAdminHandler) Update() http.HandlerFunc {
 		}
 
 		_ = h.bus.Publish(r.Context(), event.New(cms.EventPageUpdated, "page.admin", cms.PageUpdatedData{
-			PageID:  page.ID(),
-			Slug:    page.Slug(),
-			OldSlug: publishedOldSlug,
-			Title:   page.Title(),
-			Active:  page.IsActive(),
+			PageID:        page.ID(),
+			Slug:          page.Slug(),
+			OldSlug:       publishedOldSlug,
+			Title:         page.Title(),
+			Active:        page.IsActive(),
+			ActiveChanged: wasActive != page.IsActive(),
 		}))
 
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{

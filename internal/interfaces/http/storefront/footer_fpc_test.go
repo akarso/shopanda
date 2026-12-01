@@ -130,4 +130,88 @@ func TestBuildLayoutData_FooterAndIdentityTags(t *testing.T) {
 			t.Fatalf("failure recorded %q", tag)
 		}
 	}
+
+	t.Run("identity failure still renders footer and skips cache", func(t *testing.T) {
+		h := NewStorefrontHandler(nil, nil, nil, pdp, plp, nil).
+			WithStoreIdentity(storeidentity.NewService(&footerIdentityRepo{err: errors.New("db down")}, fpcStores{id: st.ID}, store.DefaultTaxIdentifierTypeRegistry())).
+			WithMenus(footerMenuRepo{data: &cms.MenuWithItems{Menu: menu, Items: []*cms.MenuItem{item}}}, cmsApp.NewMenuResolver(nil, nil))
+		ctx := cacheapp.ContextWithPageTagBag(context.Background())
+		req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(store.WithStore(ctx, &st))
+		layout := h.buildLayoutData(req, nil, true)
+		if layout.LegalName != "" || len(layout.Footer) != 1 {
+			t.Fatalf("layout=%+v", layout)
+		}
+		if !cacheapp.StoreSkipped(req.Context()) {
+			t.Fatal("identity failure must SkipStore")
+		}
+		sawFooter, sawIdentity := false, false
+		for _, tag := range cacheapp.PageTags(req.Context()) {
+			if tag == cacheapp.FooterMenuTag() {
+				sawFooter = true
+			}
+			if tag == cacheapp.IdentityTag(st.ID) {
+				sawIdentity = true
+			}
+		}
+		if !sawFooter || sawIdentity {
+			t.Fatalf("footer tag %v identity tag %v", sawFooter, sawIdentity)
+		}
+	})
+
+	t.Run("footer failure still renders imprint and skips cache", func(t *testing.T) {
+		h := NewStorefrontHandler(nil, nil, nil, pdp, plp, nil).
+			WithStoreIdentity(identity).
+			WithMenus(footerMenuRepo{err: errors.New("menu down")}, cmsApp.NewMenuResolver(nil, nil))
+		ctx := cacheapp.ContextWithPageTagBag(context.Background())
+		req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(store.WithStore(ctx, &st))
+		layout := h.buildLayoutData(req, nil, true)
+		if layout.LegalName != "Legal Co" || layout.Footer != nil {
+			t.Fatalf("layout=%+v", layout)
+		}
+		if !cacheapp.StoreSkipped(req.Context()) {
+			t.Fatal("footer failure must SkipStore")
+		}
+		sawFooter, sawIdentity := false, false
+		for _, tag := range cacheapp.PageTags(req.Context()) {
+			if tag == cacheapp.FooterMenuTag() {
+				sawFooter = true
+			}
+			if tag == cacheapp.IdentityTag(st.ID) {
+				sawIdentity = true
+			}
+		}
+		if sawFooter || !sawIdentity {
+			t.Fatalf("footer tag %v identity tag %v", sawFooter, sawIdentity)
+		}
+	})
+}
+
+func TestBuildLayoutData_RereadAfterOtherProcessWrite(t *testing.T) {
+	st, err := store.NewStore("store-1", "pl", "DBA Name", "PLN", "PL", "pl", "pl.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &footerIdentityRepo{}
+	idty, err := store.NewIdentity(st.ID, "Old Legal", "", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.id = &idty
+	pdp := composition.NewPipeline[composition.ProductContext]()
+	plp := composition.NewPipeline[composition.ListingContext]()
+	identity := storeidentity.NewService(repo, fpcStores{id: st.ID}, store.DefaultTaxIdentifierTypeRegistry())
+	h := NewStorefrontHandler(nil, nil, nil, pdp, plp, nil).WithStoreIdentity(identity)
+	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(store.WithStore(context.Background(), &st))
+	if got := h.buildLayoutData(req, nil, true).LegalName; got != "Old Legal" {
+		t.Fatalf("first render %q", got)
+	}
+	next, err := store.NewIdentity(st.ID, "New Legal", "", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.id = &next
+	req = httptest.NewRequest(http.MethodGet, "/", nil).WithContext(store.WithStore(context.Background(), &st))
+	if got := h.buildLayoutData(req, nil, true).LegalName; got != "New Legal" {
+		t.Fatalf("later render stored %q", got)
+	}
 }

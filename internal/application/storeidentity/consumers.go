@@ -78,8 +78,7 @@ func (s *Service) FormattedGeneralAddress(ctx context.Context, storeID string) (
 	return general.FormatDisplay(), nil
 }
 
-// LayoutIdentityFields are storefront layout imprint fields (PR-1205).
-// Theme HTML that renders them ships in Track D (PR-1231).
+// LayoutIdentityFields are the storefront footer imprint fields.
 type LayoutIdentityFields struct {
 	LegalName    string
 	StoreAddress string
@@ -90,19 +89,14 @@ type LayoutIdentityFields struct {
 }
 
 // LayoutFields builds footer identity fields without loading the invoice
-// address (unused by layout). Results are memoized per store (~45s);
-// identity, address, and tax writes drop that entry.
+// address. Every call reads the database. A process-local memo would let
+// another serve process store the previous imprint after a shared purge.
 func (s *Service) LayoutFields(ctx context.Context, storeID string) (LayoutIdentityFields, error) {
 	storeID, err := s.requireStore(ctx, storeID)
 	if err != nil {
 		return LayoutIdentityFields{}, err
 	}
-	if s.layoutCache == nil {
-		return s.layoutFieldsUncached(ctx, storeID)
-	}
-	return s.layoutCache.GetOrLoad(storeID, func() (LayoutIdentityFields, error) {
-		return s.layoutFieldsUncached(ctx, storeID)
-	})
+	return s.layoutFieldsUncached(ctx, storeID)
 }
 
 func (s *Service) layoutFieldsUncached(ctx context.Context, storeID string) (LayoutIdentityFields, error) {

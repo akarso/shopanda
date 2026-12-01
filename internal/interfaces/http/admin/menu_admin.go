@@ -18,7 +18,7 @@ import (
 type MenuAdminHandler struct {
 	menus     cms.MenuRepository
 	auditor   *admin.Auditor
-	afterSave func(ctx context.Context, code string)
+	afterSave func(ctx context.Context, code string) error
 }
 
 // NewMenuAdminHandler creates a MenuAdminHandler.
@@ -32,9 +32,10 @@ func NewMenuAdminHandler(menus cms.MenuRepository, auditor *admin.Auditor) *Menu
 	return &MenuAdminHandler{menus: menus, auditor: auditor}
 }
 
-// WithAfterSave runs after a successful menu replace. code is the menu code
-// (header or footer). Used to purge storefront pages that rendered that menu.
-func (h *MenuAdminHandler) WithAfterSave(fn func(ctx context.Context, code string)) *MenuAdminHandler {
+// WithAfterSave runs after Save commits and before the follow-up read.
+// A non-nil error fails the request so a committed replace is not reported
+// as success while the previous footer is still cached.
+func (h *MenuAdminHandler) WithAfterSave(fn func(ctx context.Context, code string) error) *MenuAdminHandler {
 	if h != nil {
 		h.afterSave = fn
 	}
@@ -254,6 +255,13 @@ func (h *MenuAdminHandler) Update() http.HandlerFunc {
 			httpshared.JSONError(w, err)
 			return
 		}
+		if h.afterSave != nil {
+			if err := h.afterSave(context.WithoutCancel(r.Context()), menu.Code()); err != nil {
+				h.audit(r, admin.AuditMenuUpdate, menuID, map[string]interface{}{"code": menu.Code()}, err)
+				httpshared.JSONError(w, err)
+				return
+			}
+		}
 
 		saved, err := h.menus.FindByID(r.Context(), menuID)
 		if err != nil {
@@ -271,9 +279,6 @@ func (h *MenuAdminHandler) Update() http.HandlerFunc {
 			"code":        menu.Code(),
 			"items_count": len(saved.Items),
 		}, nil)
-		if h.afterSave != nil {
-			h.afterSave(r.Context(), menu.Code())
-		}
 		httpshared.JSON(w, http.StatusOK, toAdminMenuDetail(saved))
 	}
 }
