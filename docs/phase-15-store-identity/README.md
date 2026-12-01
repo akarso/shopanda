@@ -15,7 +15,7 @@ Phase 6 shipped a working admin. Phase 14 finished theme packaging (`theme:init`
 | Invoice PDF seller block | Missing | PDF has invoice # and customer id only |
 | Transactional email templates | Files + DB overrides + admin API + SPA editor (PR-1210–1214) | Track B complete |
 | Theme switch + Site Identity | Catalog/activate + Themes SPA + Site Identity + default theme consume (PR-1220–1223) | Track C complete |
-| Logo / tagline | Default theme reads Site Identity (title, tagline, logo, favicon). Footer renders the DB footer menu and store identity (PR-1231) | Legal page seed is still PR-1230 |
+| Logo / tagline | Default theme reads Site Identity (title, tagline, logo, favicon). Legal pages and footer menu rows are seeded inactive (PR-1230). Footer renders the DB footer menu and store identity (PR-1231) | Track D complete |
 
 This phase closes that merchant-presence gap. It does **not** add Magento layout XML, a WordPress customizer iframe, or a country-specific plugin pack.
 
@@ -33,7 +33,7 @@ See [`ROADMAP.md`](ROADMAP.md), [`specs/`](specs/), and [`prs/`](prs/).
 
 ## Status
 
-**In progress** (through PR-1223 and PR-1231). Next: PR-1230 legal page seed, then PR-1240 docs. PR range **PR-1200–1240**. Independent of Phase 12 catalog work and Phase 13 plugin runtime; can run in parallel. Do not start a merchant site without Track A (identity on invoices) at minimum.
+**In progress** (through PR-1230 and PR-1231). Next: PR-1240 docs. PR range **PR-1200–1240**. Independent of Phase 12 catalog work and Phase 13 plugin runtime; can run in parallel. Do not start a merchant site without Track A (identity on invoices) at minimum.
 
 ## Relationship
 

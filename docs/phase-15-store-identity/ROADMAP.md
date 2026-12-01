@@ -98,7 +98,7 @@ See [`specs/APPEARANCE.md`](specs/APPEARANCE.md).
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1230 | Seed legal pages + footer menu | About, Privacy, Terms, Imprint (store language); footer menu items `page` type. Idempotent seed. |
+| PR-1230 | Seed legal pages + footer menu | About, Privacy, Terms, Imprint (store language); footer menu items `page` type. Idempotent seed. — **done** |
 | PR-1231 | Footer identity + CMS links | Default footer renders DB footer menu and identity (legal name, general address, tax IDs). Remove hardcoded Legal/Privacy spans. — **done** |
 
 **Out of scope for the track:** Contact form, CMS `{{identity.*}}` tokens, per-country legal copy packs, cookie consent.
