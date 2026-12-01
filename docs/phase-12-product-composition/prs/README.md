@@ -39,6 +39,7 @@
 | PR-1082 | F | done | [GraphQL read parity](PR-1082.md) |
 | PR-1083 | F | done | [RUNBOOK.md + admin GUI consolidation pass](PR-1083.md) |
 | PR-1084 | — | done | [Public catalog price and availability](PR-1084.md) |
+| PR-1085 | — | done | [Default PDP linked-parent stamp](PR-1085.md) |
 
 Roadmap: [`../ROADMAP.md`](../ROADMAP.md)
 

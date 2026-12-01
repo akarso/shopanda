@@ -189,6 +189,69 @@ func TestDefaultTheme_StandardLayoutSlotsRender(t *testing.T) {
 	})
 }
 
+func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
+	engine, err := themeapp.Load(defaultThemeDir(t), theme.WithSlotSource(nil))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	layout := map[string]interface{}{
+		"SiteName": "Shopanda", "Nav": []interface{}{},
+		"Assets":     map[string]interface{}{},
+		"CSPEnabled": true,
+		"CSPNonce":   "nonce-1",
+	}
+	cart := map[string]interface{}{
+		"Action": "/cart/add", "VariantID": "var-1", "Quantity": 1, "RedirectTo": "/products/ticket",
+	}
+
+	var flagged bytes.Buffer
+	if err := engine.Render(&flagged, "product", map[string]interface{}{
+		"Layout": layout,
+		"Product": map[string]interface{}{
+			"ID": "prod-1", "Name": "Ticket", "Slug": "ticket", "Status": "active",
+			"RequiresLinkedParent": true,
+		},
+		"Blocks":   []interface{}{},
+		"CartForm": cart,
+	}); err != nil {
+		t.Fatalf("Render flagged: %v", err)
+	}
+	html := flagged.String()
+	for _, want := range []string{
+		`data-assignment-child="prod-1"`,
+		`name="assignment_deferred" value="true"`,
+		`name="assignment_parent_unit_id"`,
+		`/api/v1/account/assignment-parents?child_product_id=`,
+		`nonce="nonce-1"`,
+		`value="defer" checked`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("flagged PDP missing %s\n%s", want, html)
+		}
+	}
+	if strings.Contains(html, "assignment_parent_product_id") {
+		t.Fatalf("flagged PDP must not post a catalog parent product id:\n%s", html)
+	}
+	if !strings.Contains(html, "disabled") {
+		t.Fatalf("owned-card select must start disabled so defer is the only stamp:\n%s", html)
+	}
+
+	var plain bytes.Buffer
+	if err := engine.Render(&plain, "product", map[string]interface{}{
+		"Layout": layout,
+		"Product": map[string]interface{}{
+			"ID": "prod-2", "Name": "Hat", "Slug": "hat", "Status": "active",
+		},
+		"Blocks":   []interface{}{},
+		"CartForm": cart,
+	}); err != nil {
+		t.Fatalf("Render plain: %v", err)
+	}
+	if strings.Contains(plain.String(), "assignment_deferred") {
+		t.Fatalf("plain PDP stamped an assignment:\n%s", plain.String())
+	}
+}
+
 func assertSlotMarkers(t *testing.T, html string, anchors []string) {
 	t.Helper()
 	for _, anchor := range anchors {

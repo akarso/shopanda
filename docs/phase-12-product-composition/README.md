@@ -25,12 +25,12 @@ See [`ROADMAP.md`](ROADMAP.md) for the full track breakdown, sequencing, and PR 
 
 ## Status
 
-**PR-1083 closed the original list** (PR-1048–1083). **PR-1084** is a follow-up: public catalog offers for price and on-hand availability. Do **not** read the closeout as Track F’s original “search / CSV / GraphQL / GUI closeout” goal fully met without caveats: VAT sign-off for digital VAT (PR-1076) remains open; configurable storefront/admin is incomplete; assignment/grant settings have no CSV; the default storefront cannot sell `requires_linked_parent` (no assignment stamp on the default PDP). Next: those gaps and/or [Phase 13](../phase-13-plugin-runtime/README.md) (site-ready gate).
+**PR-1083 closed the original list** (PR-1048–1083). **PR-1084** is a follow-up: public catalog offers for price and on-hand availability. **PR-1085** lets the default product page sell `requires_linked_parent`: Assign later posts `assignment_deferred`, and a signed-in shopper can pick an owned card from `GET /api/v1/account/assignment-parents`. The page HTML does not list those cards. Remaining caveats: VAT sign-off for digital VAT (PR-1076) is still open; configurable storefront/admin is incomplete; assignment/grant settings have no CSV.
 
 ## Relationship
 
 | Phase | Focus | Status |
 | --- | --- | --- |
 | Phase 11 | Jobs, search & cache — admin reachability + full-page cache | Shipped (PR-1027–1049 under `docs/phase-11-jobs-search-cache/prs/` — different work from Phase 12’s PR-1048/1049) |
-| **Phase 12** | Product types & composition — type model, visibility, bundle/grouped, linked products & assignment, downloadable | **Engineering complete (with caveats)** — PR list closed; VAT / configurable / assignment CSV / default-theme linked-parent gaps; ids collide with Phase 11 — use phase folder |
-| Phase 13 | Plugin-owned migrations + on-demand sync jobs | Planned — [phase-13-plugin-runtime](../phase-13-plugin-runtime/README.md); **site-ready gate** before a real merchant site (Phase 14 already shipped) |
+| **Phase 12** | Product types & composition — type model, visibility, bundle/grouped, linked products & assignment, downloadable | **Engineering complete (with caveats)** — PR-1085 stamps a linked parent on the default PDP; VAT / configurable / assignment CSV gaps remain; ids collide with Phase 11 — use phase folder |
+| Phase 13 | Plugin-owned migrations + on-demand sync jobs | Done — [phase-13-plugin-runtime](../phase-13-plugin-runtime/README.md) |

@@ -115,6 +115,62 @@
                     {{ end }}
                 </label>
                 {{ end }}
+                {{ if .Product.RequiresLinkedParent }}
+                <fieldset class="product-detail-card__assignment" data-assignment-child="{{ .Product.ID }}">
+                    <legend>Linked card</legend>
+                    <label>
+                        <input type="radio" name="assignment_mode" value="defer" checked>
+                        Assign later
+                    </label>
+                    <label data-assignment-unit-label hidden>
+                        <input type="radio" name="assignment_mode" value="unit">
+                        Assign to a card I own
+                    </label>
+                    <select name="assignment_parent_unit_id" data-assignment-unit disabled hidden>
+                        <option value="">Choose a card</option>
+                    </select>
+                    <input type="hidden" name="assignment_deferred" value="true" data-assignment-deferred>
+                </fieldset>
+                <script{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }}>
+                (function () {
+                    var root = document.querySelector("[data-assignment-child]");
+                    if (!root) { return; }
+                    var child = root.getAttribute("data-assignment-child");
+                    var deferred = root.querySelector("[data-assignment-deferred]");
+                    var select = root.querySelector("[data-assignment-unit]");
+                    var unitLabel = root.querySelector("[data-assignment-unit-label]");
+                    function apply() {
+                        var mode = root.querySelector('input[name="assignment_mode"]:checked');
+                        var unit = mode && mode.value === "unit";
+                        deferred.disabled = !!unit;
+                        select.disabled = !unit;
+                        select.hidden = !unit;
+                        select.required = !!unit;
+                    }
+                    root.addEventListener("change", apply);
+                    fetch("/api/v1/account/assignment-parents?child_product_id=" + encodeURIComponent(child), {
+                        credentials: "same-origin",
+                        headers: { "Accept": "application/json" }
+                    }).then(function (res) {
+                        if (!res.ok) { throw new Error("no parents"); }
+                        return res.json();
+                    }).then(function (body) {
+                        var parents = (body && body.parents) || [];
+                        parents.forEach(function (p) {
+                            if (!p || !p.unit_id) { return; }
+                            var opt = document.createElement("option");
+                            opt.value = p.unit_id;
+                            opt.textContent = p.name || p.unit_id;
+                            select.appendChild(opt);
+                        });
+                        if (select.options.length > 1) {
+                            unitLabel.hidden = false;
+                        }
+                    }).catch(function () {});
+                    apply();
+                })();
+                </script>
+                {{ end }}
                 <button type="submit">Add to cart</button>
                 <span id="product-cart-status" class="muted-note product-detail-card__cart-status" role="status" aria-live="polite"></span>
             </form>

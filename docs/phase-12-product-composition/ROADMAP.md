@@ -235,8 +235,11 @@ Each PR is tagged **`[oss]`** unless noted.
 | 1082 | F | done |
 | 1083 | F | done |
 | 1084 | — | done |
+| 1085 | — | done |
 
 PR-1084 is a follow-up after the closeout: public catalog offers. Spec: [`prs/PR-1084.md`](prs/PR-1084.md).
+
+PR-1085 stamps a linked parent on the default product page. Spec: [`prs/PR-1085.md`](prs/PR-1085.md).
 
 PR specs: [`prs/`](prs/).
 
@@ -248,4 +251,4 @@ PR specs: [`prs/`](prs/).
 | --- | --- | --- |
 | Phase 10 | Platform excellence (quality / security / ops / architecture) | Shipped (PR-1000–1026; PR-1003 the only open item, unrelated to this phase) |
 | Phase 11 | Jobs, search & cache — admin reachability + full-page cache | Shipped (PR-1027–1049 under phase-11 docs — not the same as Phase 12 PR-1048/1049) |
-| **Phase 12** | Product types & composition | **Engineering complete (with caveats)** — PR-1083 docs done; PR list closed; Track F original goal not fully met without gaps (VAT sign-off, configurable storefront/admin, assignment/grant settings CSV, default theme cannot sell `requires_linked_parent`); numbering collides with Phase 11 — disambiguate by phase folder |
+| **Phase 12** | Product types & composition | **Engineering complete (with caveats)** — PR-1085 stamps a linked parent on the default PDP; VAT sign-off, configurable storefront/admin, and assignment/grant settings CSV remain; numbering collides with Phase 11 — disambiguate by phase folder |
