@@ -446,7 +446,7 @@ Before relying on the store in production:
 2. `app` (HTTP) reachable behind TLS termination.
 3. `worker` running continuously (order emails, password reset, async jobs).
 4. `scheduler` running continuously (cache cleanup and recurring tasks).
-5. SMTP configured in `.env` and verified (send a test email from `/admin/settings`).
+5. SMTP configured in `.env`. A test from `/admin/settings` only proves SMTP from the web process. Customer mail is the queued job, sent by `serve`’s embedded consumer or the `worker` service.
 6. `SHOPANDA_SERVER_PUBLIC_BASE_URL` set to the public storefront URL.
 7. Stripe keys + webhook secret if card payments are enabled.
 
@@ -488,7 +488,7 @@ The `serve` command starts an embedded worker goroutine in the same process as H
 
 Scale `app` horizontally for HTTP capacity; each replica also runs an embedded worker, so background job load grows with web replicas. Scale the `worker` service independently when email or async throughput needs more capacity. Keep a single `scheduler` replica.
 
-**Emails require job workers and SMTP.** Orders complete in `app`, but confirmation and password-reset emails are enqueued and delivered by job workers (`app`'s embedded worker and/or the dedicated `worker` service). Configure SMTP in `.env` and verify delivery from `/admin/settings`.
+**Emails require a queue consumer and SMTP.** Orders complete in `app`, but confirmation and password-reset emails are queued jobs. `serve`’s embedded consumer or the `worker` service sends them. A test from `/admin/settings` only proves SMTP from the web process.
 
 For bare-metal or custom orchestration without Compose, run the same three commands as separate processes — see [Example systemd units](#example-systemd-units).
 

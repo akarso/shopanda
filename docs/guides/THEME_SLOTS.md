@@ -42,7 +42,7 @@ Create a child theme without copying templates:
 # name must match [a-z0-9][a-z0-9_-]*
 ```
 
-`theme:init` does not read `frontend.themes_dir`. The new directory shows in Appearance only when it is a child of that catalog root.
+`theme:init` writes next to `frontend.theme_path` and does not read `frontend.themes_dir`. If that directory is not a child of the catalog root, move it there, then activate it for the default store. After an activation, changing `theme_path` does not change the live engine.
 
 Or copy [`themes/_starter`](../../themes/_starter).
 
@@ -343,8 +343,8 @@ Response includes the standard catalog plus registered handlers per anchor.
 
 ## Checklist for a new child theme
 
-1. Run `./shopanda theme:init my-store` (or create `themes/my-store/theme.yaml` with `parent: ../default`).
-2. Put the directory under `frontend.themes_dir` and activate it in Appearance for the default store, or set `frontend.theme_path: themes/my-store` as the fallback when that store has no activation. Parent `static/` is inherited; override `static/css/custom.css` for CSS.
+1. Run `./shopanda theme:init my-store` (or create `themes/my-store/theme.yaml` with `parent: ../default`). The command writes next to `frontend.theme_path`.
+2. If that directory is not under `frontend.themes_dir`, move it there. Activate it for the default store. `frontend.theme_path` is the fallback only when that store has no activation. Parent `static/` is inherited; override `static/css/custom.css` for CSS.
 3. Override only the templates/partials you need (`_footer.html`, `product.html`, …).
 4. In every overridden file, **keep or intentionally replace** slot markers from the parent.
 5. Run the API in dev mode and enable a reference plugin (`plugins.slotsdemo.enabled: true`) to confirm DOM injection.

@@ -187,7 +187,7 @@ Shopanda has shipped phases 1–11, 14, and 15. Phase 14 is storefront authoring
 | 9 | Integrator backlog cleanup + merchant discovery (navigation, advanced search) | Shipped |
 | 10 | Platform excellence (CI, security hardening, ops, architecture refactor) | Shipped — one integration-test item open, gated on CI running against real Postgres |
 | 11 | Jobs, search & cache admin reachability + full-page cache | Shipped |
-| 12 | Product types & composition | **Engineering complete (with caveats)** — PR list closed (PR-1048–1083); VAT sign-off open; configurable/CSV/default-theme assignment gaps remain |
+| 12 | Product types & composition | **Engineering complete (with caveats)** — VAT sign-off for PR-1076 still open, configurable storefront and admin incomplete, assignment and grant settings have no CSV, the default storefront cannot sell `requires_linked_parent` |
 | 13 | Plugin runtime (owned schema + on-demand sync jobs) | Planned — **site-ready gate** before a real site |
 | 14 | Storefront authoring | Shipped |
 | 15 | Store identity, appearance, and email templates | Shipped |

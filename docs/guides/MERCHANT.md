@@ -386,7 +386,7 @@ This screen requires `cache.read` to open. The SPA shows or hides Cache (and Cle
 Open **Settings → General** at `/admin/settings` for:
 
 - **Store Info** — code, name, domain, country, language, currency
-- **Email** — SMTP host, port, credentials, sender; send a test email after changes
+- **Email** — SMTP host, port, credentials, sender. A test email from this page only proves SMTP from the web process. Customer mail is the queued job.
 - **Media** — storage backend settings (local or S3, depending on deployment)
 
 Legal name, phone, opening hours, sales/support/general emails, and tax IDs are **Settings → Store Information** (`/admin/settings/store-information`). The four structured addresses (general, invoice, shipping origin, returns) are **Settings → Store Addresses** (`/admin/settings/store-addresses`). Invoice seller details and the storefront footer read these, not the old free-text address.
@@ -461,13 +461,13 @@ Shopanda supports operational emails such as:
 - invoice email with PDF attachment
 - abandoned cart recovery (when enabled under Marketing)
 
-**Order emails are sent asynchronously.** Checkout completes in the web server, but delivery depends on a background **worker** process and valid SMTP settings. In Docker Compose deployments, the default stack includes a `worker` service; on bare metal, run `shopanda worker` as a separate service (see the [Deployment Guide](DEPLOYMENT.md)).
+**Order emails are queued.** Checkout finishes in the web process. `serve` starts an embedded consumer that sends them, and the Compose `worker` service is another consumer of the same queue. A stopped `worker` does not stop that mail while `serve` is up. See the [Deployment Guide](DEPLOYMENT.md).
 
 Order confirmation, shipment, invoice, and cart recovery can be edited under **Content → Email Templates**. Password reset, claim, and voucher cannot. Those four saves always write the default store. A blank locale replaces the file for every locale that has no row of its own.
 
 If customers report missing emails:
 
-1. confirm the worker is running and consuming the queue
+1. confirm a consumer is running: `serve`’s embedded consumer, or the `worker` service. A site that is up on `serve` already has the embedded consumer
 2. verify SMTP settings in **Settings → General**
 3. a test email from **Settings → General** only proves SMTP from the web process. It does not enter the worker
 4. confirm the sender address and mail credentials are still valid
