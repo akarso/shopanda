@@ -1268,7 +1268,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	})
 	notifSvc.SetSiteLogo(siteIdentitySvc)
 	siteIdentityAdmin := admin.NewSiteIdentityAdminHandlerWithAuditor(siteIdentitySvc, sharedAuditor)
-	taxRateAdmin := admin.NewTaxRateAdminHandlerWithAuditor(taxapp.NewService(repos.taxRateRepo), sharedAuditor)
+	taxRateAdmin := admin.NewTaxRateAdminHandlerWithAuditor(taxapp.NewService(repos.taxRateRepo, repos.storeRepo), sharedAuditor)
 
 	configAdmin := admin.NewConfigAdminHandler(repos.configRepo, cfg, func(ctx context.Context, smtpCfg admin.SMTPTestConfig, to string) error {
 		mailer := smtpmail.New(smtpmail.Config{

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -12,6 +13,8 @@ import (
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/logger"
 )
+
+const maxTaxRateBodyBytes int64 = 1 << 16
 
 // TaxRateAdminHandler serves Settings → Tax (settings.read / settings.write).
 type TaxRateAdminHandler struct {
@@ -43,8 +46,16 @@ type taxRateDTO struct {
 	Rate    int    `json:"rate"`
 }
 
+type taxRateNoticeDTO struct {
+	Country string `json:"country"`
+	StoreID string `json:"store_id"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
 type taxRateListResponse struct {
-	Rates []taxRateDTO `json:"rates"`
+	Rates   []taxRateDTO       `json:"rates"`
+	Notices []taxRateNoticeDTO `json:"notices"`
 }
 
 type saveTaxRateRequest struct {
@@ -80,7 +91,7 @@ func (h *TaxRateAdminHandler) audit(r *http.Request, action adminapp.AuditAction
 // List handles GET /api/v1/admin/tax-rates.
 func (h *TaxRateAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rows, err := h.svc.List(r.Context())
+		rows, notices, err := h.svc.List(r.Context())
 		if err != nil {
 			h.audit(r, adminapp.AuditTaxRateList, "", nil, err)
 			httpshared.JSONError(w, err)
@@ -90,29 +101,37 @@ func (h *TaxRateAdminHandler) List() http.HandlerFunc {
 		for _, row := range rows {
 			out = append(out, taxRateToDTO(row))
 		}
+		noteOut := make([]taxRateNoticeDTO, 0, len(notices))
+		for _, note := range notices {
+			noteOut = append(noteOut, taxRateNoticeDTO{
+				Country: note.Country,
+				StoreID: note.StoreID,
+				Code:    note.Code,
+				Message: note.Message,
+			})
+		}
 		h.audit(r, adminapp.AuditTaxRateList, "", map[string]interface{}{"count": len(out)}, nil)
-		httpshared.JSON(w, http.StatusOK, taxRateListResponse{Rates: out})
+		httpshared.JSON(w, http.StatusOK, taxRateListResponse{Rates: out, Notices: noteOut})
 	}
 }
 
 // Save handles PUT /api/v1/admin/tax-rates.
 func (h *TaxRateAdminHandler) Save() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req saveTaxRateRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			err = apperror.Validation("invalid tax rate body")
+		req, err := decodeTaxRateSave(w, r)
+		if err != nil {
 			h.audit(r, adminapp.AuditTaxRateSave, "", nil, err)
 			httpshared.JSONError(w, err)
 			return
 		}
 		if req.Rate == nil {
-			err := apperror.Validation("tax rate is required")
+			err = apperror.Validation("tax rate is required")
 			h.audit(r, adminapp.AuditTaxRateSave, "", nil, err)
 			httpshared.JSONError(w, err)
 			return
 		}
 		row, err := h.svc.Save(r.Context(), req.Country, req.Class, req.StoreID, *req.Rate)
-		resourceID := strings.ToUpper(strings.TrimSpace(req.Country)) + "/" + strings.TrimSpace(req.Class) + "/" + strings.TrimSpace(req.StoreID)
+		resourceID := strings.ToUpper(strings.TrimSpace(req.Country)) + "/" + strings.ToLower(strings.TrimSpace(req.Class)) + "/" + strings.TrimSpace(req.StoreID)
 		if err != nil {
 			h.audit(r, adminapp.AuditTaxRateSave, resourceID, map[string]interface{}{"rate": *req.Rate}, err)
 			httpshared.JSONError(w, err)
@@ -126,4 +145,33 @@ func (h *TaxRateAdminHandler) Save() http.HandlerFunc {
 		}, nil)
 		httpshared.JSON(w, http.StatusOK, taxRateToDTO(row))
 	}
+}
+
+// Delete handles DELETE /api/v1/admin/tax-rates/{id}.
+// Removing a standard row leaves the digital row.
+func (h *TaxRateAdminHandler) Delete() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rateID := strings.TrimSpace(r.PathValue("id"))
+		if err := h.svc.Delete(r.Context(), rateID); err != nil {
+			h.audit(r, adminapp.AuditTaxRateDelete, rateID, nil, err)
+			httpshared.JSONError(w, err)
+			return
+		}
+		h.audit(r, adminapp.AuditTaxRateDelete, rateID, nil, nil)
+		httpshared.JSON(w, http.StatusOK, map[string]string{"id": rateID})
+	}
+}
+
+func decodeTaxRateSave(w http.ResponseWriter, r *http.Request) (saveTaxRateRequest, error) {
+	var req saveTaxRateRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTaxRateBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return req, apperror.Validation("tax rate body is too large")
+		}
+		return req, apperror.Validation("invalid tax rate body")
+	}
+	return req, nil
 }

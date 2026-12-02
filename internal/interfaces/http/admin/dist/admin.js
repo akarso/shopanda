@@ -10550,10 +10550,7 @@
             : "<h2>Tax</h2><p role=\"alert\">Tax settings UI failed to load.</p>";
         container.innerHTML = shell;
         var canWrite = userHasPermission("settings.write");
-        var formHost = document.getElementById("tax-rates-form");
-        if (formHost && taxRatesUI && taxRatesUI.formHTML) {
-            formHost.innerHTML = taxRatesUI.formHTML(canWrite);
-        }
+        var shownRates = [];
         function setTaxMessage(text, isError) {
             var el = document.getElementById("tax-rates-msg");
             if (!el) {
@@ -10561,61 +10558,143 @@
             }
             el.innerHTML = text ? "<p" + (isError ? " role=\"alert\"" : "") + ">" + esc(text) + "</p>" : "";
         }
-        function paintRates(rates) {
+        function paintRates(rates, notices) {
+            shownRates = Array.isArray(rates) ? rates.slice() : [];
             var host = document.getElementById("tax-rates-table");
             if (!host || !taxRatesUI || !taxRatesUI.tableHTML) {
                 return;
             }
-            host.innerHTML = taxRatesUI.tableHTML(rates);
+            var notes = taxRatesUI.noticesHTML ? taxRatesUI.noticesHTML(notices) : "";
+            host.innerHTML = notes + taxRatesUI.tableHTML(shownRates, canWrite);
         }
-        api("/admin/tax-rates").then(function (response) {
+        function showTaxOutcome(outcome) {
+            if (!outcome) {
+                return;
+            }
+            setTaxMessage(outcome.message, outcome.isError);
+            if (Array.isArray(outcome.rates)) {
+                paintRates(outcome.rates, outcome.notices);
+            }
+        }
+        function refreshTaxList(decide) {
+            function attempt() {
+                return api("/admin/tax-rates").then(function (list) {
+                    return decide({ response: list, rates: shownRates });
+                }, function () {
+                    return decide({ failed: true, rates: shownRates });
+                });
+            }
+            return attempt().then(function (outcome) {
+                if (!outcome || !outcome.saved || !outcome.isError) {
+                    return outcome;
+                }
+                return api("/admin/tax-rates").then(function (list) {
+                    var retried = decide({ response: list, rates: shownRates });
+                    if (retried && !retried.isError) {
+                        return retried;
+                    }
+                    return outcome;
+                }, function () {
+                    return outcome;
+                });
+            });
+        }
+        function paintForm(stores, storesReady) {
+            var formHost = document.getElementById("tax-rates-form");
+            if (!formHost || !taxRatesUI || !taxRatesUI.formHTML) {
+                return;
+            }
+            formHost.innerHTML = taxRatesUI.formHTML(canWrite, stores, storesReady);
+            var form = document.getElementById("tax-rates-save");
+            if (!form || !taxRatesUI.buildSaveBody) {
+                return;
+            }
+            form.addEventListener("submit", function (event) {
+                event.preventDefault();
+                var built = taxRatesUI.buildSaveBody({
+                    country: form.elements.country.value,
+                    class: form.elements.class.value,
+                    store_id: form.elements.store_id.value,
+                    rate: form.elements.rate.value
+                });
+                if (built.error) {
+                    setTaxMessage(built.error, true);
+                    return;
+                }
+                api("/admin/tax-rates", { method: "PUT", body: JSON.stringify(built.body) }).then(function (response) {
+                    if (response && response.error) {
+                        setTaxMessage(extractErrorMessage(response, taxRatesUI.afterSave(response, null).message), true);
+                        return;
+                    }
+                    return refreshTaxList(function (listResult) {
+                        return taxRatesUI.afterSave(response, listResult);
+                    }).then(showTaxOutcome);
+                }).catch(function (err) {
+                    setTaxMessage(extractErrorMessage(err, "Failed to save tax rate."), true);
+                });
+            });
+        }
+        var tableHost = document.getElementById("tax-rates-table");
+        if (tableHost) {
+            tableHost.addEventListener("click", function (event) {
+                var btn = event.target && event.target.closest ? event.target.closest("[data-tax-rate-delete]") : null;
+                if (!btn || !taxRatesUI || !taxRatesUI.afterDelete) {
+                    return;
+                }
+                var rateID = btn.getAttribute("data-tax-rate-delete");
+                if (!rateID) {
+                    return;
+                }
+                if (btn.disabled) {
+                    return;
+                }
+                if (!window.confirm("Remove this tax rate? Deleting a standard rate leaves its digital row.")) {
+                    return;
+                }
+                btn.disabled = true;
+                api("/admin/tax-rates/" + encodeURIComponent(rateID), { method: "DELETE" }).then(function (response) {
+                    if (response && response.error) {
+                        btn.disabled = false;
+                        setTaxMessage(extractErrorMessage(response, taxRatesUI.afterDelete(response, null).message), true);
+                        return;
+                    }
+                    return refreshTaxList(function (listResult) {
+                        return taxRatesUI.afterDelete(response, listResult);
+                    }).then(showTaxOutcome);
+                }).catch(function (err) {
+                    if (btn.isConnected) {
+                        btn.disabled = false;
+                    }
+                    setTaxMessage(extractErrorMessage(err, "Failed to remove tax rate."), true);
+                });
+            });
+        }
+        Promise.all([
+            api("/admin/tax-rates"),
+            api("/admin/stores").then(function (storesResponse) {
+                return storesResponse;
+            }, function () {
+                return { error: { code: "unavailable" } };
+            })
+        ]).then(function (parts) {
+            var response = parts[0];
+            var storesResponse = parts[1];
             if (response && response.error && response.error.code === "forbidden") {
                 container.innerHTML = "<h2>Tax</h2><p role=\"alert\">Your account does not have settings access.</p>";
                 return;
             }
+            var storesReady = !(storesResponse && storesResponse.error);
+            var stores = storesReady && storesResponse.data ? storesResponse.data.stores : [];
             var rates = response && response.data && response.data.rates;
             if (!Array.isArray(rates)) {
                 setTaxMessage(extractErrorMessage(response, "Failed to load tax rates."), true);
+                paintForm(stores, storesReady);
                 return;
             }
-            paintRates(rates);
+            paintRates(rates, response.data.notices);
+            paintForm(stores, storesReady);
         }).catch(function (err) {
             setTaxMessage(extractErrorMessage(err, "Failed to load tax rates."), true);
-        });
-        var form = document.getElementById("tax-rates-save");
-        if (!form || !taxRatesUI || !taxRatesUI.buildSaveBody) {
-            return;
-        }
-        form.addEventListener("submit", function (event) {
-            event.preventDefault();
-            var built = taxRatesUI.buildSaveBody({
-                country: form.elements.country.value,
-                class: form.elements.class.value,
-                store_id: form.elements.store_id.value,
-                rate: form.elements.rate.value
-            });
-            if (built.error) {
-                setTaxMessage(built.error, true);
-                return;
-            }
-            api("/admin/tax-rates", { method: "PUT", body: JSON.stringify(built.body) }).then(function (response) {
-                if (response && response.error) {
-                    setTaxMessage(extractErrorMessage(response, "Failed to save tax rate."), true);
-                    return;
-                }
-                setTaxMessage("Saved. A non-zero standard rate also creates a missing digital row and leaves an existing digital rate unchanged.", false);
-                return api("/admin/tax-rates");
-            }).then(function (response) {
-                if (!response) {
-                    return;
-                }
-                var rates = response.data && response.data.rates;
-                if (Array.isArray(rates)) {
-                    paintRates(rates);
-                }
-            }).catch(function (err) {
-                setTaxMessage(extractErrorMessage(err, "Failed to save tax rate."), true);
-            });
         });
     }
 

@@ -95,8 +95,9 @@ const (
 	AuditSettingsChange AuditAction = "settings.change"
 
 	// Tax rate settings (Phase 12 PR-1091).
-	AuditTaxRateList AuditAction = "tax_rate.list"
-	AuditTaxRateSave AuditAction = "tax_rate.save"
+	AuditTaxRateList   AuditAction = "tax_rate.list"
+	AuditTaxRateSave   AuditAction = "tax_rate.save"
+	AuditTaxRateDelete AuditAction = "tax_rate.delete"
 
 	// Coupon operations
 	AuditCouponRead   AuditAction = "coupon.read"
