@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -15,8 +16,9 @@ import (
 
 // MenuAdminHandler serves menu write endpoints.
 type MenuAdminHandler struct {
-	menus   cms.MenuRepository
-	auditor *admin.Auditor
+	menus     cms.MenuRepository
+	auditor   *admin.Auditor
+	afterSave func(ctx context.Context, code string) error
 }
 
 // NewMenuAdminHandler creates a MenuAdminHandler.
@@ -28,6 +30,16 @@ func NewMenuAdminHandler(menus cms.MenuRepository, auditor *admin.Auditor) *Menu
 		panic("MenuAdminHandler: auditor must not be nil")
 	}
 	return &MenuAdminHandler{menus: menus, auditor: auditor}
+}
+
+// WithAfterSave runs after Save commits and before the follow-up read.
+// A non-nil error fails the request so a committed replace is not reported
+// as success while the previous footer is still cached.
+func (h *MenuAdminHandler) WithAfterSave(fn func(ctx context.Context, code string) error) *MenuAdminHandler {
+	if h != nil {
+		h.afterSave = fn
+	}
+	return h
 }
 
 type adminMenuSummaryResponse struct {
@@ -242,6 +254,13 @@ func (h *MenuAdminHandler) Update() http.HandlerFunc {
 			h.audit(r, admin.AuditMenuUpdate, menuID, map[string]interface{}{"code": menu.Code()}, err)
 			httpshared.JSONError(w, err)
 			return
+		}
+		if h.afterSave != nil {
+			if err := h.afterSave(context.WithoutCancel(r.Context()), menu.Code()); err != nil {
+				h.audit(r, admin.AuditMenuUpdate, menuID, map[string]interface{}{"code": menu.Code()}, err)
+				httpshared.JSONError(w, err)
+				return
+			}
 		}
 
 		saved, err := h.menus.FindByID(r.Context(), menuID)

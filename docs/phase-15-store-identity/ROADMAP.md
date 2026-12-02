@@ -33,7 +33,7 @@ Recommended order: **A (1200–1202)** first — everything else reads identity 
 
 ## Target outcome
 
-When Phase 15 ships, a merchant **without shell access** should be able to:
+A merchant **without shell access** can:
 
 - Fill **Store Information**: legal name, phone, hours, general/sales/support emails
 - Maintain **four structured addresses** (general, invoice, shipping origin, returns)
@@ -99,7 +99,7 @@ See [`specs/APPEARANCE.md`](specs/APPEARANCE.md).
 | PR | Title | Short description |
 | --- | --- | --- |
 | PR-1230 | Seed legal pages + footer menu | About, Privacy, Terms, Imprint (store language); footer menu items `page` type. Idempotent seed. — **done** |
-| PR-1231 | Footer identity + CMS links | Default footer renders DB footer menu and identity (legal name, general address, tax IDs). Remove hardcoded Legal/Privacy spans. |
+| PR-1231 | Footer identity + CMS links | Default footer renders DB footer menu and identity (legal name, general address, tax IDs). Remove hardcoded Legal/Privacy spans. — **done** |
 
 **Out of scope for the track:** Contact form, CMS `{{identity.*}}` tokens, per-country legal copy packs, cookie consent.
 
@@ -107,7 +107,7 @@ See [`specs/APPEARANCE.md`](specs/APPEARANCE.md).
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1240 | Spec + operator docs | Supersede THEME_SYSTEM / EMAIL_TEMPLATES non-goals; C4 components; MERCHANT.md, RUNBOOK.md, `config.example.yaml`, PLUGINS.md registry note. |
+| PR-1240 | Spec + operator docs | Supersede THEME_SYSTEM / EMAIL_TEMPLATES non-goals; C4 components; MERCHANT.md, RUNBOOK.md, `config.example.yaml`, PLUGINS.md registry note. — **done** |
 
 ## Out of scope (phase)
 

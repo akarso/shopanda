@@ -29,7 +29,7 @@ Resolution:
 
 ```text
 1. Store active theme code → {themes_dir}/{code}
-2. Else frontend.theme_path (current deploy default: themes/default)
+2. Else frontend.theme_path when the default store has no activation (deploy default: themes/default)
 ```
 
 Config additions (closeout writes the example):
@@ -37,7 +37,7 @@ Config additions (closeout writes the example):
 | Key | Meaning |
 | --- | --- |
 | `frontend.themes_dir` | Catalog root (default `themes`) |
-| `frontend.theme_path` | Fallback path when no store activation exists |
+| `frontend.theme_path` | Fallback path when the default store has no activation |
 
 Admin API:
 

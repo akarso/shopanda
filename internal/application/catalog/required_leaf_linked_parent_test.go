@@ -10,6 +10,20 @@ import (
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
+func TestRejectMultiLeafParentUnit(t *testing.T) {
+	ids := []string{"ticket-1", "ticket-2"}
+	err := catalogApp.RejectMultiLeafParentUnit(ids, catalog.AssignmentContext{ParentUnitID: "ord-1/card"})
+	if !apperror.Is(err, apperror.CodeValidation) || !strings.Contains(err.Error(), catalogApp.MultiLeafParentUnitMessage) {
+		t.Fatalf("err = %v, want multi-leaf parent unit", err)
+	}
+	if err := catalogApp.RejectMultiLeafParentUnit(ids, catalog.AssignmentContext{Deferred: true}); err != nil {
+		t.Fatalf("deferred: %v", err)
+	}
+	if err := catalogApp.RejectMultiLeafParentUnit([]string{"ticket-1"}, catalog.AssignmentContext{ParentUnitID: "ord-1/card"}); err != nil {
+		t.Fatalf("one leaf: %v", err)
+	}
+}
+
 func TestRejectRequiredLinkedParentLeaves(t *testing.T) {
 	products := &stubProductRepo{byID: map[string]*catalog.Product{
 		"child-1": {ID: "child-1", Status: catalog.StatusActive, Type: catalog.TypeSimple, RequiresLinkedParent: true},

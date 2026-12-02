@@ -2,6 +2,7 @@ package storefront
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -98,6 +99,7 @@ type StorefrontCartPageData struct {
 	Items        []StorefrontCartItem
 	Summary      StorefrontCartSummary
 	EmptyMessage string
+	ClaimNotice  string
 }
 
 type storefrontMiniCartData struct {
@@ -113,7 +115,7 @@ func (h *StorefrontHandler) Cart() http.HandlerFunc {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
-		page, err := h.buildCartPageResponse(r)
+		page, err := h.buildCartPageResponse(w, r)
 		if err != nil {
 			h.logStorefrontCartError("storefront.cart.page.build_failed", err, r, nil)
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
@@ -132,7 +134,7 @@ func (h *StorefrontHandler) CartCountFragment() http.HandlerFunc {
 
 func (h *StorefrontHandler) MiniCartFragment() http.HandlerFunc {
 	return withFragmentCacheControl(func(w http.ResponseWriter, r *http.Request) {
-		page, err := h.buildCartPageResponse(r)
+		page, err := h.buildCartPageResponse(nil, r)
 		if err != nil {
 			h.log.Error("storefront.mini_cart.build_failed", err, map[string]interface{}{"path": r.URL.Path})
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
@@ -301,7 +303,7 @@ func (h *StorefrontHandler) writeCartMutationResponse(w http.ResponseWriter, r *
 		w.Header().Set("HX-Trigger", "cart-updated")
 	}
 	if storefrontIsHTMX(r) && renderCartPage {
-		page, err := h.buildCartPageResponse(r)
+		page, err := h.buildCartPageResponse(w, r)
 		if err != nil {
 			h.logStorefrontCartError("storefront.cart.mutation_response.build_failed", err, r, nil)
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
@@ -322,13 +324,18 @@ func (h *StorefrontHandler) writeCartMutationResponse(w http.ResponseWriter, r *
 	http.Redirect(w, r, redirectTo, http.StatusSeeOther)
 }
 
-func (h *StorefrontHandler) buildCartPageResponse(r *http.Request) (StorefrontCartPageData, error) {
-	layout := h.layoutDataBestEffort(r)
+func (h *StorefrontHandler) buildCartPageResponse(w http.ResponseWriter, r *http.Request) (StorefrontCartPageData, error) {
+	layout := h.layoutDataBestEffort(w, r)
 	currentCart, err := h.currentCart(r)
 	if err != nil {
 		return StorefrontCartPageData{}, err
 	}
-	return h.buildCartPageData(r, layout, currentCart)
+	page, err := h.buildCartPageData(r, layout, currentCart)
+	if err != nil {
+		return StorefrontCartPageData{}, err
+	}
+	page.ClaimNotice = layout.ClaimNotice
+	return page, nil
 }
 
 func (h *StorefrontHandler) buildCartPageData(r *http.Request, layout StorefrontLayoutData, currentCart *cart.Cart) (StorefrontCartPageData, error) {
@@ -634,6 +641,80 @@ func (h *StorefrontHandler) storefrontSetCartCookie(w http.ResponseWriter, r *ht
 
 func (h *StorefrontHandler) storefrontClearCartCookie(w http.ResponseWriter, r *http.Request) {
 	storefrontsession.ClearCartCookieSecure(w, httpshared.IsRequestSecure(r, h.trustedProxies))
+}
+
+const storefrontClaimDroppedCookie = "shopanda_claim_dropped"
+
+func storefrontHasClaimNotice(r *http.Request) bool {
+	cookie, err := r.Cookie(storefrontClaimDroppedCookie)
+	return err == nil && strings.TrimSpace(cookie.Value) != ""
+}
+
+func (h *StorefrontHandler) setClaimDroppedCookie(w http.ResponseWriter, r *http.Request, names []string) {
+	if len(names) == 0 {
+		return
+	}
+	kept := append([]string(nil), names...)
+	var payload string
+	for len(kept) > 0 {
+		encoded, err := json.Marshal(kept)
+		if err != nil {
+			return
+		}
+		escaped := url.QueryEscape(string(encoded))
+		if len(escaped) <= 800 {
+			payload = escaped
+			break
+		}
+		kept = kept[:len(kept)-1]
+	}
+	if payload == "" {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     storefrontClaimDroppedCookie,
+		Value:    payload,
+		Path:     "/",
+		MaxAge:   600,
+		HttpOnly: true,
+		Secure:   httpshared.IsRequestSecure(r, h.trustedProxies),
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (h *StorefrontHandler) takeClaimNotice(w http.ResponseWriter, r *http.Request) string {
+	cookie, err := r.Cookie(storefrontClaimDroppedCookie)
+	if err != nil || strings.TrimSpace(cookie.Value) == "" {
+		return ""
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     storefrontClaimDroppedCookie,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   httpshared.IsRequestSecure(r, h.trustedProxies),
+		SameSite: http.SameSiteLaxMode,
+	})
+	raw := cookie.Value
+	if unescaped, err := url.QueryUnescape(cookie.Value); err == nil {
+		raw = unescaped
+	}
+	var names []string
+	if err := json.Unmarshal([]byte(raw), &names); err != nil {
+		names = []string{strings.TrimSpace(raw)}
+	}
+	kept := make([]string, 0, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name != "" {
+			kept = append(kept, name)
+		}
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	return "Some items from your guest cart were not kept: " + strings.Join(kept, ", ") + "."
 }
 
 func (h *StorefrontHandler) addLineToStorefrontCart(r *http.Request, currentCart *cart.Cart, customerID, variantID string, quantity int, exts []domainext.ValueInput) (*cart.Cart, error) {

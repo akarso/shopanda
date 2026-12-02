@@ -132,7 +132,7 @@ func (h *StorefrontHandler) CheckoutAddress() http.HandlerFunc {
 			http.Redirect(w, r, "/cart", http.StatusSeeOther)
 			return
 		}
-		page, err := h.buildCheckoutPageData(r, currentCart, "address")
+		page, err := h.buildCheckoutPageData(w, r, currentCart, "address")
 		if err != nil {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
@@ -387,7 +387,7 @@ func (h *StorefrontHandler) CheckoutPaymentReturn() http.HandlerFunc {
 			return
 		}
 		orderID := strings.TrimSpace(r.URL.Query().Get("order_id"))
-		page := h.emptyCheckoutConfirmPage(r)
+		page := h.emptyCheckoutConfirmPage(w, r)
 		page.Confirmation = &StorefrontCheckoutConfirmation{
 			OrderID:     orderID,
 			ContinueURL: "/products",
@@ -506,9 +506,9 @@ func (h *StorefrontHandler) clearConfirmFlash(w http.ResponseWriter, r *http.Req
 	})
 }
 
-func (h *StorefrontHandler) emptyCheckoutConfirmPage(r *http.Request) StorefrontCheckoutPageData {
+func (h *StorefrontHandler) emptyCheckoutConfirmPage(w http.ResponseWriter, r *http.Request) StorefrontCheckoutPageData {
 	return StorefrontCheckoutPageData{
-		Layout:         h.layoutDataBestEffort(r),
+		Layout:         h.layoutDataBestEffort(w, r),
 		Theme:          h.themeMeta(),
 		Progress:       storefrontCheckoutProgress("confirm", false),
 		CSRFToken:      httpshared.CSRFToken(r),
@@ -527,7 +527,7 @@ func (h *StorefrontHandler) serveCheckoutConfirmGet(w http.ResponseWriter, r *ht
 		http.Redirect(w, r, "/checkout/address", http.StatusSeeOther)
 		return
 	}
-	page := h.emptyCheckoutConfirmPage(r)
+	page := h.emptyCheckoutConfirmPage(w, r)
 	page.Progress = storefrontCheckoutProgress("confirm", flash.NeedsShipping)
 	page.Confirmation = &StorefrontCheckoutConfirmation{
 		OrderID:      flash.OrderID,
@@ -672,7 +672,7 @@ func (h *StorefrontHandler) checkoutAddressPageFromPost(w http.ResponseWriter, r
 		http.Redirect(w, r, "/cart", http.StatusSeeOther)
 		return nil, StorefrontCheckoutPageData{}, false
 	}
-	page, err := h.buildCheckoutPageData(r, currentCart, "address")
+	page, err := h.buildCheckoutPageData(w, r, currentCart, "address")
 	if err != nil {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return nil, StorefrontCheckoutPageData{}, false
@@ -881,8 +881,8 @@ func (h *StorefrontHandler) renderCheckoutResume(w http.ResponseWriter, r *http.
 	}
 }
 
-func (h *StorefrontHandler) buildCheckoutPageData(r *http.Request, currentCart *cart.Cart, step string) (StorefrontCheckoutPageData, error) {
-	layout := h.layoutDataBestEffort(r)
+func (h *StorefrontHandler) buildCheckoutPageData(w http.ResponseWriter, r *http.Request, currentCart *cart.Cart, step string) (StorefrontCheckoutPageData, error) {
+	layout := h.layoutDataBestEffort(w, r)
 	cartPage, err := h.buildCartPageData(r, layout, currentCart)
 	if err != nil {
 		return StorefrontCheckoutPageData{}, err

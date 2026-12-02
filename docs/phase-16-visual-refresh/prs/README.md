@@ -23,4 +23,4 @@ Roadmap: [`../ROADMAP.md`](../ROADMAP.md)
 
 **Ordering rule:** Track A (1300 → 1301) before anything else. Tracks B and C are independent after 1301; foundation PR (1310 / 1320) first in each. Phase 15 PR-1223 and PR-1231 land before PR-1321. Track D last.
 
-Continues after Phase 15 (planned range PR-1200–1240).
+Continues after Phase 15 (shipped, PR-1200–1240).

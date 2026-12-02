@@ -540,7 +540,7 @@ func (h *StorefrontHandler) AccountVerifyEmail() http.HandlerFunc {
 			return
 		}
 		page := StorefrontAccountEmailVerificationPageData{
-			Layout:      h.layoutDataBestEffort(r),
+			Layout:      h.layoutDataBestEffort(w, r),
 			Theme:       h.themeMeta(),
 			ContinueURL: storefrontSafeRedirectPath(r.URL.Query().Get("redirect_to"), storefrontEmailVerificationDefaultRedirect),
 		}
@@ -614,7 +614,7 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 			return
 		}
 		page := StorefrontAccountSecurityVerifyPageData{
-			Layout:     h.layoutDataBestEffort(r),
+			Layout:     h.layoutDataBestEffort(w, r),
 			Theme:      h.themeMeta(),
 			CSRFToken:  httpshared.CSRFToken(r),
 			RedirectTo: storefrontSafeRedirectPath(r.URL.Query().Get("redirect_to"), "/account/security"),

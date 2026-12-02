@@ -4,17 +4,26 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	downloadapp "github.com/akarso/shopanda/internal/application/download"
+	"github.com/akarso/shopanda/internal/application/importer"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/download"
 	"github.com/akarso/shopanda/internal/domain/media"
 	"github.com/akarso/shopanda/internal/infrastructure/postgres"
+	adminhttp "github.com/akarso/shopanda/internal/interfaces/http/admin"
 	"github.com/akarso/shopanda/internal/platform/apperror"
+	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/id"
+	"github.com/akarso/shopanda/internal/platform/logger"
 	"github.com/akarso/shopanda/internal/platform/migrate"
 )
 
@@ -415,6 +424,418 @@ func TestDownloadableGrantSettingsRepo_UpsertFindRemove(t *testing.T) {
 	got, err = settingsRepo.FindByProductID(ctx, p.ID)
 	if err != nil || got != nil {
 		t.Fatalf("after remove = %+v %v", got, err)
+	}
+}
+
+func TestDownloadableGrantSettingsRepo_ListDownloadable(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	ensureDownloadGrantsTable(t, db)
+	productRepo, err := postgres.NewProductRepo(db)
+	if err != nil {
+		t.Fatalf("NewProductRepo: %v", err)
+	}
+	settingsRepo, err := postgres.NewDownloadableGrantSettingsRepo(db)
+	if err != nil {
+		t.Fatalf("NewDownloadableGrantSettingsRepo: %v", err)
+	}
+	ctx := catalog.WithOperatorProductReadScope(context.Background())
+	active := mustNewProduct(t, "Active Book", "grant-list-active")
+	active.Type = catalog.TypeDownloadable
+	active.Status = catalog.StatusActive
+	draft := mustNewProduct(t, "Draft Book", "grant-list-draft")
+	draft.Type = catalog.TypeDownloadable
+	plain := mustNewProduct(t, "Card", "grant-list-card")
+	plain.Type = catalog.TypeSimple
+	plain.Status = catalog.StatusActive
+	none := mustNewProduct(t, "Bare Book", "grant-list-bare")
+	none.Type = catalog.TypeDownloadable
+	none.Status = catalog.StatusActive
+	for _, p := range []*catalog.Product{&active, &draft, &plain, &none} {
+		if err := productRepo.Create(ctx, p); err != nil {
+			t.Fatalf("Create %s: %v", p.Slug, err)
+		}
+	}
+	days := 3
+	if err := settingsRepo.Upsert(ctx, &download.GrantSettings{ProductID: active.ID, ExpiryDays: &days}); err != nil {
+		t.Fatalf("Upsert active: %v", err)
+	}
+	if err := settingsRepo.Upsert(ctx, &download.GrantSettings{ProductID: draft.ID, DownloadLimit: &days}); err != nil {
+		t.Fatalf("Upsert draft: %v", err)
+	}
+	if err := settingsRepo.Upsert(ctx, &download.GrantSettings{ProductID: plain.ID, ExpiryDays: &days}); err != nil {
+		t.Fatalf("Upsert simple: %v", err)
+	}
+	public, err := settingsRepo.ListDownloadable(context.Background())
+	if err != nil {
+		t.Fatalf("public list: %v", err)
+	}
+	if len(public) != 1 || public[0].Slug != "grant-list-active" || public[0].ExpiryDays == nil || *public[0].ExpiryDays != 3 {
+		t.Fatalf("public = %#v", public)
+	}
+	all, err := settingsRepo.ListDownloadable(ctx)
+	if err != nil {
+		t.Fatalf("operator list: %v", err)
+	}
+	got := map[string]download.GrantSettingsRow{}
+	for _, row := range all {
+		got[row.Slug] = row
+	}
+	if _, ok := got["grant-list-bare"]; ok {
+		t.Fatalf("product with no settings row was exported: %#v", got)
+	}
+	if _, ok := got["grant-list-card"]; ok {
+		t.Fatalf("non-downloadable settings row was exported: %#v", got)
+	}
+	if _, ok := got["grant-list-active"]; !ok {
+		t.Fatalf("active downloadable missing: %#v", got)
+	}
+	if _, ok := got["grant-list-draft"]; !ok {
+		t.Fatalf("draft downloadable missing: %#v", got)
+	}
+}
+
+func TestGrantSettingsImport_TypeChangeWhileLockedRollsBack(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	ensureDownloadGrantsTable(t, db)
+	productRepo, err := postgres.NewProductRepo(db)
+	if err != nil {
+		t.Fatalf("NewProductRepo: %v", err)
+	}
+	settingsRepo, err := postgres.NewDownloadableGrantSettingsRepo(db)
+	if err != nil {
+		t.Fatalf("NewDownloadableGrantSettingsRepo: %v", err)
+	}
+	ctx := catalog.WithOperatorProductReadScope(context.Background())
+	p := mustNewProduct(t, "Race Book", "grant-lock-race")
+	p.Type = catalog.TypeDownloadable
+	p.Status = catalog.StatusActive
+	if err := productRepo.Create(ctx, &p); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	hold, err := db.Begin()
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	t.Cleanup(func() { _ = hold.Rollback() })
+	var typ string
+	if err := hold.QueryRow(`SELECT type FROM products WHERE id = $1 FOR UPDATE`, p.ID).Scan(&typ); err != nil {
+		t.Fatalf("lock: %v", err)
+	}
+	if _, err := hold.Exec(`UPDATE products SET type = 'simple' WHERE id = $1`, p.ID); err != nil {
+		t.Fatalf("update type: %v", err)
+	}
+
+	done := make(chan struct{})
+	var result *importer.GrantSettingsImportResult
+	var importErr error
+	go func() {
+		defer close(done)
+		result, importErr = importer.NewDownloadableGrantSettingsImporter(productRepo, settingsRepo).
+			WithTxStarter(db).
+			Import(context.Background(), strings.NewReader("product_slug,expiry_days,download_limit\ngrant-lock-race,30,3\n"))
+	}()
+	waitForLock(t, db)
+	if err := hold.Commit(); err != nil {
+		t.Fatalf("commit type change: %v", err)
+	}
+	select {
+	case <-done:
+	case <-time.After(8 * time.Second):
+		t.Fatal("import did not finish after the type change committed")
+	}
+	if importErr != nil {
+		t.Fatalf("import: %v", importErr)
+	}
+	if result == nil || result.Added != 0 || result.Updated != 0 || len(result.Applied) != 0 || result.Skipped == 0 {
+		t.Fatalf("result = %#v", result)
+	}
+	got, err := settingsRepo.FindByProductID(ctx, p.ID)
+	if err != nil {
+		t.Fatalf("find settings: %v", err)
+	}
+	if got != nil {
+		t.Fatalf("settings row survived the rolled-back import: %#v", got)
+	}
+}
+
+func TestGrantSettingsImport_UpsertErrorRollsBackFirstRow(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	ensureDownloadGrantsTable(t, db)
+	productRepo, err := postgres.NewProductRepo(db)
+	if err != nil {
+		t.Fatalf("NewProductRepo: %v", err)
+	}
+	settingsRepo, err := postgres.NewDownloadableGrantSettingsRepo(db)
+	if err != nil {
+		t.Fatalf("NewDownloadableGrantSettingsRepo: %v", err)
+	}
+	ctx := catalog.WithOperatorProductReadScope(context.Background())
+	first := mustNewProduct(t, "First Book", "grant-upsert-first")
+	first.Type = catalog.TypeDownloadable
+	first.Status = catalog.StatusActive
+	second := mustNewProduct(t, "Second Book", "grant-upsert-second")
+	second.Type = catalog.TypeDownloadable
+	second.Status = catalog.StatusActive
+	if err := productRepo.Create(ctx, &first); err != nil {
+		t.Fatalf("Create first: %v", err)
+	}
+	if err := productRepo.Create(ctx, &second); err != nil {
+		t.Fatalf("Create second: %v", err)
+	}
+	calls := 0
+	wrapped := &failSecondGrantSettings{inner: settingsRepo, calls: &calls, failAt: 2}
+	result, err := importer.NewDownloadableGrantSettingsImporter(productRepo, wrapped).
+		WithTxStarter(db).
+		Import(context.Background(), strings.NewReader("product_slug,expiry_days,download_limit\ngrant-upsert-first,30,3\ngrant-upsert-second,4,4\n"))
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if result == nil || len(result.Applied) != 0 || result.Added != 0 || result.Updated != 0 || result.Skipped != 1 {
+		t.Fatalf("result = %#v", result)
+	}
+	for _, id := range []string{first.ID, second.ID} {
+		got, err := settingsRepo.FindByProductID(ctx, id)
+		if err != nil {
+			t.Fatalf("find %s: %v", id, err)
+		}
+		if got != nil {
+			t.Fatalf("row %s survived the rolled-back upsert: %#v", id, got)
+		}
+	}
+}
+
+func TestUpsertSettings_TypeChangeWhileLockedDoesNotInsert(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	ensureDownloadGrantsTable(t, db)
+	productRepo, err := postgres.NewProductRepo(db)
+	if err != nil {
+		t.Fatalf("NewProductRepo: %v", err)
+	}
+	settingsRepo, err := postgres.NewDownloadableGrantSettingsRepo(db)
+	if err != nil {
+		t.Fatalf("NewDownloadableGrantSettingsRepo: %v", err)
+	}
+	grantRepo, err := postgres.NewDownloadGrantRepo(db)
+	if err != nil {
+		t.Fatalf("NewDownloadGrantRepo: %v", err)
+	}
+	ctx := catalog.WithOperatorProductReadScope(context.Background())
+	p := mustNewProduct(t, "Put Race", "grant-put-lock")
+	p.Type = catalog.TypeDownloadable
+	p.Status = catalog.StatusActive
+	if err := productRepo.Create(ctx, &p); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	hold, err := db.Begin()
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	t.Cleanup(func() { _ = hold.Rollback() })
+	var typ string
+	if err := hold.QueryRow(`SELECT type FROM products WHERE id = $1 FOR UPDATE`, p.ID).Scan(&typ); err != nil {
+		t.Fatalf("lock: %v", err)
+	}
+	if _, err := hold.Exec(`UPDATE products SET type = 'simple' WHERE id = $1`, p.ID); err != nil {
+		t.Fatalf("update type: %v", err)
+	}
+	svc := downloadapp.NewService(grantRepo, nil).
+		WithSettings(settingsRepo).
+		WithSettingsProduct(productRepo).
+		WithTxStarter(db)
+	days := 14
+	done := make(chan error, 1)
+	go func() {
+		done <- svc.UpsertSettings(context.Background(), &download.GrantSettings{ProductID: p.ID, ExpiryDays: &days})
+	}()
+	waitForLock(t, db)
+	if err := hold.Commit(); err != nil {
+		t.Fatalf("commit type change: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err == nil || !apperror.Is(err, apperror.CodeValidation) {
+			t.Fatalf("upsert = %v, want validation", err)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("upsert did not finish after the type change committed")
+	}
+	got, err := settingsRepo.FindByProductID(ctx, p.ID)
+	if err != nil {
+		t.Fatalf("find settings: %v", err)
+	}
+	if got != nil {
+		t.Fatalf("settings row landed on the simple product: %#v", got)
+	}
+}
+
+func TestMigration123_DeletesNonDownloadableGrantSettings(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	ensureDownloadGrantsTable(t, db)
+	productRepo, err := postgres.NewProductRepo(db)
+	if err != nil {
+		t.Fatalf("NewProductRepo: %v", err)
+	}
+	settingsRepo, err := postgres.NewDownloadableGrantSettingsRepo(db)
+	if err != nil {
+		t.Fatalf("NewDownloadableGrantSettingsRepo: %v", err)
+	}
+	ctx := catalog.WithOperatorProductReadScope(context.Background())
+	simple := mustNewProduct(t, "Simple Card", "grant-mig-simple")
+	dl := mustNewProduct(t, "Download Card", "grant-mig-dl")
+	dl.Type = catalog.TypeDownloadable
+	if err := productRepo.Create(ctx, &simple); err != nil {
+		t.Fatalf("Create simple: %v", err)
+	}
+	if err := productRepo.Create(ctx, &dl); err != nil {
+		t.Fatalf("Create downloadable: %v", err)
+	}
+	days := 7
+	if err := settingsRepo.Upsert(ctx, &download.GrantSettings{ProductID: simple.ID, ExpiryDays: &days}); err != nil {
+		t.Fatalf("Upsert simple: %v", err)
+	}
+	if err := settingsRepo.Upsert(ctx, &download.GrantSettings{ProductID: dl.ID, ExpiryDays: &days}); err != nil {
+		t.Fatalf("Upsert downloadable: %v", err)
+	}
+	stmt, err := os.ReadFile("../../../migrations/123_delete_nondownloadable_grant_settings.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	if _, err := db.Exec(string(stmt)); err != nil {
+		t.Fatalf("run migration: %v", err)
+	}
+	gone, err := settingsRepo.FindByProductID(ctx, simple.ID)
+	if err != nil {
+		t.Fatalf("find simple: %v", err)
+	}
+	if gone != nil {
+		t.Fatalf("simple override remained: %#v", gone)
+	}
+	kept, err := settingsRepo.FindByProductID(ctx, dl.ID)
+	if err != nil {
+		t.Fatalf("find downloadable: %v", err)
+	}
+	if kept == nil || kept.ExpiryDays == nil || *kept.ExpiryDays != 7 {
+		t.Fatalf("downloadable override = %#v", kept)
+	}
+}
+
+type failSecondGrantSettings struct {
+	inner  download.SettingsRepository
+	calls  *int
+	failAt int
+}
+
+func (f *failSecondGrantSettings) FindByProductID(ctx context.Context, productID string) (*download.GrantSettings, error) {
+	return f.inner.FindByProductID(ctx, productID)
+}
+
+func (f *failSecondGrantSettings) Upsert(ctx context.Context, row *download.GrantSettings) error {
+	*f.calls++
+	if *f.calls >= f.failAt {
+		return errors.New("forced upsert failure")
+	}
+	return f.inner.Upsert(ctx, row)
+}
+
+func (f *failSecondGrantSettings) Remove(ctx context.Context, productID string) error {
+	return f.inner.Remove(ctx, productID)
+}
+
+func (f *failSecondGrantSettings) ListDownloadable(ctx context.Context) ([]download.GrantSettingsRow, error) {
+	return f.inner.ListDownloadable(ctx)
+}
+
+func (f *failSecondGrantSettings) WithTx(tx *sql.Tx) download.SettingsRepository {
+	binder := f.inner.(interface {
+		WithTx(tx *sql.Tx) download.SettingsRepository
+	})
+	return &failSecondGrantSettings{inner: binder.WithTx(tx), calls: f.calls, failAt: f.failAt}
+}
+
+func TestProductUpdate_EnterDownloadableDropsOrphanGrantSettings(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	ensureDownloadGrantsTable(t, db)
+	productRepo, err := postgres.NewProductRepo(db)
+	if err != nil {
+		t.Fatalf("NewProductRepo: %v", err)
+	}
+	settingsRepo, err := postgres.NewDownloadableGrantSettingsRepo(db)
+	if err != nil {
+		t.Fatalf("NewDownloadableGrantSettingsRepo: %v", err)
+	}
+	bundleRepo, err := postgres.NewBundleComponentRepo(db)
+	if err != nil {
+		t.Fatalf("NewBundleComponentRepo: %v", err)
+	}
+	groupedRepo, err := postgres.NewGroupedMemberRepo(db)
+	if err != nil {
+		t.Fatalf("NewGroupedMemberRepo: %v", err)
+	}
+	fileRepo, err := postgres.NewDownloadableFileRepo(db)
+	if err != nil {
+		t.Fatalf("NewDownloadableFileRepo: %v", err)
+	}
+	ctx := catalog.WithOperatorProductReadScope(context.Background())
+	p := mustNewProduct(t, "Orphan Card", "grant-orphan-card")
+	p.Status = catalog.StatusDraft
+	if err := productRepo.Create(ctx, &p); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	days := 9
+	if err := settingsRepo.Upsert(ctx, &download.GrantSettings{ProductID: p.ID, ExpiryDays: &days}); err != nil {
+		t.Fatalf("Upsert orphan: %v", err)
+	}
+	h := adminhttp.NewProductAdminHandler(productRepo, event.NewBus(logger.New("error"))).
+		WithBundleComponents(bundleRepo).
+		WithGroupedMembers(groupedRepo).
+		WithDownloadableFiles(fileRepo).
+		WithGrantSettings(settingsRepo).
+		WithConfigurableOptions(mustConfigurableOptionRepo(t, db)).
+		WithTxStarter(db)
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/products/"+p.ID, strings.NewReader(`{"type":"downloadable"}`))
+	req.SetPathValue("id", p.ID)
+	req = req.WithContext(catalog.WithOperatorProductReadScope(req.Context()))
+	rec := httptest.NewRecorder()
+	h.Update().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	got, err := settingsRepo.FindByProductID(ctx, p.ID)
+	if err != nil {
+		t.Fatalf("find settings: %v", err)
+	}
+	if got != nil {
+		t.Fatalf("orphan override became active: %#v", got)
+	}
+	stored, err := productRepo.FindByID(ctx, p.ID)
+	if err != nil || stored == nil || stored.Type != catalog.TypeDownloadable {
+		t.Fatalf("product = %#v err=%v", stored, err)
+	}
+}
+
+func waitForLock(t *testing.T, db *sql.DB) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		var n int
+		err := db.QueryRow(`SELECT count(*) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock'`).Scan(&n)
+		if err != nil {
+			t.Fatalf("pg_stat_activity: %v", err)
+		}
+		if n > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("import did not wait on the product row lock")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

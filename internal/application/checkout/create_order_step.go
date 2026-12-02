@@ -532,6 +532,18 @@ func (s *CreateOrderStep) assignmentLines(ctx context.Context, cctx *Context, o 
 			continue
 		}
 		ac := catalog.ResolvePurchaseAssignment(ctx, lineAssignment(ci))
+		// ValidateCartStep is the normal gate. A line stamped when the kit
+		// had one leaf, or a caller that skips validate, still reaches here.
+		// Refuse one parent unit before explode expands it onto every leaf.
+		if product.Type == catalog.TypeBundle {
+			leafIDs, err := catalogapp.RequiredFlaggedLeafIDs(ctx, s.products, s.components, product)
+			if err != nil {
+				return nil, err
+			}
+			if err := catalogapp.RejectMultiLeafParentUnit(leafIDs, ac); err != nil {
+				return nil, err
+			}
+		}
 		if product.Type == catalog.TypeBundle && product.ExplodeOrderLines {
 			leaves, err := catalogapp.RequiredLeafVariants(linePurchaseContext(ctx, ci), s.products, s.variants, s.components, product.ID)
 			if err != nil {

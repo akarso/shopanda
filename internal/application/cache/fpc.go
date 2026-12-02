@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"sort"
 	"strings"
@@ -218,6 +219,53 @@ func NavigationTag() string { return "fpc:navigation" }
 // tagline, logo, favicon). Purge on Site Identity save (PR-1223).
 func BrandingTag(storeID string) string { return tagged("branding", storeID) }
 
+// IdentityTag marks pages whose chrome rendered store identity (legal name,
+// general address, phone, tax IDs, general email, hours). Purge on identity,
+// address, or tax writes.
+func IdentityTag(storeID string) string { return tagged("identity", storeID) }
+
+// MenuSaveTag is the full-page tag to delete after a menu replace.
+// A header save does not touch the footer shell.
+func MenuSaveTag(code string) string {
+	if strings.TrimSpace(code) == "footer" {
+		return FooterMenuTag()
+	}
+	return ""
+}
+
+// purgeTagTimeout is the deadline for one delete attempt. WithoutCancel
+// drops the request deadline; each attempt gets its own cap so a lock
+// that consumes the first window still has a second try. A deadline on
+// the first call is not retried.
+const purgeTagTimeout = 2 * time.Second
+
+// DeleteTagRetry removes tag and tries once more when the first delete fails
+// for a reason other than its own deadline. The context is detached so a
+// disconnected admin request cannot abort the purge. An empty tag or a nil
+// backend is a no-op.
+func DeleteTagRetry(ctx context.Context, backend domaincache.Cache, tag string) (int64, error) {
+	tag = domaincache.NormalizeTag(tag)
+	if tag == "" || backend == nil {
+		return 0, nil
+	}
+	parent := context.WithoutCancel(ctx)
+	n, err := deleteTagOnce(parent, backend, tag)
+	if err == nil || errors.Is(err, context.DeadlineExceeded) {
+		return n, err
+	}
+	return deleteTagOnce(parent, backend, tag)
+}
+
+func deleteTagOnce(parent context.Context, backend domaincache.Cache, tag string) (int64, error) {
+	ctx, cancel := context.WithTimeout(parent, purgeTagTimeout)
+	defer cancel()
+	return backend.DeleteByTag(ctx, tag)
+}
+
+// FooterMenuTag marks pages whose chrome consulted the footer menu, including
+// a render that omitted the legal column because the menu was empty.
+func FooterMenuTag() string { return "fpc:footer" }
+
 // IsFPCTag reports whether tag is one the storefront FPC writes (or the
 // shared listing/navigation shells). Used so admin Clear-by-tag does not
 // treat unrelated L2 consumers as FPC purges.
@@ -229,7 +277,7 @@ func IsFPCTag(tag string) bool {
 	if tag == ListingTag() || tag == NavigationTag() {
 		return true
 	}
-	for _, prefix := range []string{"product:", "category:", "page:", "cms:", "fpc:", "branding:"} {
+	for _, prefix := range []string{"product:", "category:", "page:", "cms:", "fpc:", "branding:", "identity:"} {
 		if strings.HasPrefix(tag, prefix) {
 			return true
 		}

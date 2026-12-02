@@ -191,6 +191,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/products/{id}/grouped-members", requireProductsRead(rt.productCompositionAdmin.ListGroupedMembers()))
 	router.Handle("POST /api/v1/admin/products/{id}/grouped-members", requireProductsWrite(rt.productCompositionAdmin.AddGroupedMember()))
 	router.Handle("DELETE /api/v1/admin/products/{id}/grouped-members/{memberId}", requireProductsWrite(rt.productCompositionAdmin.RemoveGroupedMember()))
+	router.Handle("GET /api/v1/admin/products/{id}/configurable-options", requireProductsRead(rt.productCompositionAdmin.ListConfigurableOptions()))
+	router.Handle("PUT /api/v1/admin/products/{id}/configurable-options", requireProductsWrite(rt.productCompositionAdmin.ReplaceConfigurableOptions()))
 	router.Handle("GET /api/v1/admin/products/{id}/linked-eligible-parents", requireProductsRead(rt.linkedEligibilityAdmin.ListParents()))
 	router.Handle("POST /api/v1/admin/products/{id}/linked-eligible-parents", requireProductsWrite(rt.linkedEligibilityAdmin.AddParent()))
 	router.Handle("DELETE /api/v1/admin/products/{id}/linked-eligible-parents/{parentId}", requireProductsWrite(rt.linkedEligibilityAdmin.RemoveParent()))
@@ -493,6 +495,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithMenus(rt.repos.menuRepo, rt.menuResolver).
 			WithContentBlocks(rt.repos.contentBlockRepo, rt.blockResolver, rt.repos.pageRepo).
 			WithCart(rt.repos.variantRepo, rt.cartService).
+			WithBundleComponents(rt.repos.bundleComponentRepo).
 			WithExtensions(extensionApp.AsValueAPI(rt.extensionValueService)).
 			WithOrderLineHooks(rt.hookRegistry).
 			WithCheckout(rt.shippingReg.Providers(), rt.payRegistry, rt.checkoutService).
@@ -700,7 +703,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	}
 
 	if sfHandler == nil {
-		sfHandler = attachStorefrontClaimAPI(storefront.NewStorefrontHandler(nil, rt.repos.productRepo, rt.repos.categoryRepo, rt.pdp, rt.plp, rt.searchEngine), rt, cfg)
+		sfHandler = attachStorefrontClaimAPI(storefront.NewStorefrontHandler(nil, rt.repos.productRepo, rt.repos.categoryRepo, rt.pdp, rt.plp, rt.searchEngine).
+			WithBundleComponents(rt.repos.bundleComponentRepo), rt, cfg)
 	}
 	// Guest order claim routes (public, no auth required). Available with or without SSR.
 	router.HandleFunc("POST /api/v1/orders/claim-search", sfHandler.ClaimOrderSearch())

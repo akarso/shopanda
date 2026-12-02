@@ -20,6 +20,7 @@ import (
 	appAuth "github.com/akarso/shopanda/internal/application/auth"
 	cacheapp "github.com/akarso/shopanda/internal/application/cache"
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
+	catalogapp "github.com/akarso/shopanda/internal/application/catalog"
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
 	cmsApp "github.com/akarso/shopanda/internal/application/cms"
 	"github.com/akarso/shopanda/internal/application/composition"
@@ -57,6 +58,7 @@ type StorefrontHandler struct {
 	plp                  *composition.Pipeline[composition.ListingContext]
 	search               search.SearchEngine
 	variants             catalog.VariantRepository
+	bundleComponents     catalog.BundleComponentRepository
 	carts                *cartApp.Service
 	extensions           extensionApp.ValueAPI
 	orderLineHooks       *hooks.Registry
@@ -129,36 +131,36 @@ type StorefrontCategorySummary struct {
 }
 
 type StorefrontLayoutData struct {
-	SiteName           string
-	Tagline            string // Site Identity (PR-1223); omit in theme when empty
-	LogoURL            string // Site Identity logo; theme falls back to "S" mark
-	FaviconURL         string // Site Identity favicon; omit link when empty
-	FaviconType        string // optional MIME for <link type=…> (e.g. image/svg+xml)
-	SearchAction       string
-	SearchQuery        string
-	CartURL            string
-	CartLabel          string
-	StyleCSSURL        string
-	CustomCSSURL       string
-	HtmxJSURL          string
-	EnableCart         bool
-	CSRFToken          string
-	UseFragments       bool // PR-1045: cacheable chrome holes (csrf/greeting/cart)
-	AccountURL         string
-	AccountLabel       string
-	AccountName        string
-	AccountLoginURL    string
-	AccountOrdersURL   string
-	AccountProfileURL  string
-	AccountSecurityURL string
-	AccountLogoutURL   string
-	AccountSignedIn    bool
-	CurrentYear        int
-	Nav                []StorefrontNavLink
-	Categories         []StorefrontCategoryNavItem
-	WeeeFooterEnabled  bool
-	WeeeProducerReg    string
-	// Store identity imprint fields (PR-1205). Theme footer render is PR-1231.
+	SiteName            string
+	Tagline             string // Site Identity (PR-1223); omit in theme when empty
+	LogoURL             string // Site Identity logo; theme falls back to "S" mark
+	FaviconURL          string // Site Identity favicon; omit link when empty
+	FaviconType         string // optional MIME for <link type=…> (e.g. image/svg+xml)
+	SearchAction        string
+	SearchQuery         string
+	CartURL             string
+	CartLabel           string
+	StyleCSSURL         string
+	CustomCSSURL        string
+	HtmxJSURL           string
+	EnableCart          bool
+	CSRFToken           string
+	UseFragments        bool // PR-1045: cacheable chrome holes (csrf/greeting/cart)
+	AccountURL          string
+	AccountLabel        string
+	AccountName         string
+	AccountLoginURL     string
+	AccountOrdersURL    string
+	AccountProfileURL   string
+	AccountSecurityURL  string
+	AccountLogoutURL    string
+	AccountSignedIn     bool
+	CurrentYear         int
+	Nav                 []StorefrontNavLink
+	Categories          []StorefrontCategoryNavItem
+	WeeeFooterEnabled   bool
+	WeeeProducerReg     string
+	Footer              []StorefrontNavLink // DB footer menu; empty omits the legal column
 	LegalName           string
 	StoreAddress        string
 	StorePhone          string
@@ -169,6 +171,7 @@ type StorefrontLayoutData struct {
 	Assets              StorefrontAssets
 	CSPEnabled          bool
 	CSPNonce            string
+	ClaimNotice         string
 }
 
 type StorefrontHomePageData struct {
@@ -179,9 +182,11 @@ type StorefrontHomePageData struct {
 
 type StorefrontProductPageData struct {
 	*composition.ProductContext
-	Layout   StorefrontLayoutData
-	Theme    theme.Theme
-	CartForm *StorefrontCartFormData
+	Layout                    StorefrontLayoutData
+	Theme                     theme.Theme
+	CartForm                  *StorefrontCartFormData
+	NeedsAssignmentStamp      bool
+	AssignmentAssignLaterOnly bool
 }
 
 type StorefrontProductCard struct {
@@ -400,6 +405,34 @@ func (h *StorefrontHandler) WithCart(variants catalog.VariantRepository, carts *
 	return h
 }
 
+// WithBundleComponents lets the product page see a required leaf that needs
+// a linked-parent stamp. The bundle product itself stays unflagged.
+func (h *StorefrontHandler) WithBundleComponents(components catalog.BundleComponentRepository) *StorefrontHandler {
+	h.bundleComponents = components
+	return h
+}
+
+// leafAssignmentStamp reports whether an unflagged bundle must show the
+// linked-card choice, and whether that choice is Assign later only.
+// Assign later only applies when two or more required leaves have the
+// flag, including a bundle that is itself flagged. One flagged leaf may
+// still name an owned card. A missing component repository leaves both
+// flags off.
+func (h *StorefrontHandler) leafAssignmentStamp(ctx context.Context, product *catalog.Product) (needs bool, laterOnly bool, err error) {
+	if h == nil || product == nil || product.Type != catalog.TypeBundle || h.bundleComponents == nil {
+		return false, false, nil
+	}
+	ids, err := catalogapp.RequiredFlaggedLeafIDs(ctx, h.repo, h.bundleComponents, product)
+	if err != nil {
+		return false, false, err
+	}
+	laterOnly = len(ids) > 1
+	if product.RequiresLinkedParent {
+		return false, laterOnly, nil
+	}
+	return len(ids) > 0, laterOnly, nil
+}
+
 // WithExtensions enables cart line extension capture and storefront display.
 func (h *StorefrontHandler) WithExtensions(extensions extensionApp.ValueAPI) *StorefrontHandler {
 	h.extensions = extensions
@@ -418,8 +451,7 @@ func (h *StorefrontHandler) WithLegalConfig(cfg legal.ConfigGetter) *StorefrontH
 	return h
 }
 
-// WithStoreIdentity fills layout imprint fields from store identity (PR-1205).
-// Theme footer markup that renders them is Track D (PR-1231).
+// WithStoreIdentity fills layout imprint fields from store identity.
 func (h *StorefrontHandler) WithStoreIdentity(svc *storeidentity.Service) *StorefrontHandler {
 	h.storeIdentity = svc
 	return h
@@ -620,7 +652,7 @@ func (h *StorefrontHandler) Home() http.HandlerFunc {
 		}
 
 		page := StorefrontHomePageData{
-			Layout: h.layoutForCacheablePage(r, nil),
+			Layout: h.layoutForCacheablePage(w, r, nil),
 			Theme:  h.themeMeta(),
 		}
 		blocks, tags, err := h.loadStorefrontBlocks(r.Context(), cms.TargetTypeLayout, "home")
@@ -709,12 +741,20 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			return
 		}
 
+		needsStamp, assignLaterOnly, err := h.leafAssignmentStamp(r.Context(), product)
+		if err != nil {
+			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+			return
+		}
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
+		layout := h.layoutForCacheablePage(w, r, nil)
 		page := StorefrontProductPageData{
-			ProductContext: ctx,
-			Layout:         h.layoutForCacheablePage(r, nil),
-			Theme:          h.themeMeta(),
-			CartForm:       h.resolveCartForm(r, product.ID),
+			ProductContext:            ctx,
+			Layout:                    layout,
+			Theme:                     h.themeMeta(),
+			CartForm:                  h.resolveCartForm(r, product.ID),
+			NeedsAssignmentStamp:      needsStamp,
+			AssignmentAssignLaterOnly: assignLaterOnly,
 		}
 		cacheapp.AddPageTags(r.Context(), cacheapp.ProductTag(product.ID))
 		h.addProductCategoryTags(r.Context(), product.ID)
@@ -835,7 +875,7 @@ func (h *StorefrontHandler) renderListing(searchMode bool) http.HandlerFunc {
 		}
 
 		h.addSearchResultTags(r.Context(), result)
-		h.renderPage(w, "product_list", h.buildListingPageData(r, h.layoutForCacheablePage(r, allCategories), ctx, result, params, searchMode, allCategories, nil, layeredNavAttrs, advancedSearchAttrs))
+		h.renderPage(w, "product_list", h.buildListingPageData(r, h.layoutForCacheablePage(w, r, allCategories), ctx, result, params, searchMode, allCategories, nil, layeredNavAttrs, advancedSearchAttrs))
 	}
 }
 
@@ -916,7 +956,7 @@ func (h *StorefrontHandler) renderCategory(root bool) http.HandlerFunc {
 			return
 		}
 
-		layout := h.layoutForCacheablePage(r, allCategories)
+		layout := h.layoutForCacheablePage(w, r, allCategories)
 		if category != nil {
 			cacheapp.AddPageTags(r.Context(), cacheapp.CategoryTag(category.ID))
 		}
@@ -993,7 +1033,12 @@ func (h *StorefrontHandler) layoutData(r *http.Request, categories []catalog.Cat
 	return h.buildLayoutData(r, categories, false), nil
 }
 
-func (h *StorefrontHandler) layoutDataBestEffort(r *http.Request) StorefrontLayoutData {
+func (h *StorefrontHandler) layoutDataBestEffort(w http.ResponseWriter, r *http.Request) StorefrontLayoutData {
+	layout := h.layoutWithoutClaimNotice(r)
+	return h.applyClaimNotice(w, r, layout)
+}
+
+func (h *StorefrontHandler) layoutWithoutClaimNotice(r *http.Request) StorefrontLayoutData {
 	layout, err := h.layoutData(r, nil)
 	if err == nil {
 		return layout
@@ -1003,6 +1048,14 @@ func (h *StorefrontHandler) layoutDataBestEffort(r *http.Request) StorefrontLayo
 		"error": err.Error(),
 	})
 	return h.buildLayoutData(r, nil, false)
+}
+
+func (h *StorefrontHandler) applyClaimNotice(w http.ResponseWriter, r *http.Request, layout StorefrontLayoutData) StorefrontLayoutData {
+	if w == nil || r == nil || layout.ClaimNotice != "" {
+		return layout
+	}
+	layout.ClaimNotice = h.takeClaimNotice(w, r)
+	return layout
 }
 
 func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalog.Category, cacheable bool) StorefrontLayoutData {
@@ -1101,9 +1154,8 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 			}
 		}
 	}
-	// LegalName / StoreAddress / TaxIDLine / … stay on the layout struct for
-	// PR-1231. Do not call LayoutFields here until the footer template exists —
-	// every SSR hit would otherwise pay for identity + address + tax queries.
+	imprint := h.layoutIdentity(r, storeID)
+	footer := h.buildFooterNav(r, accountURL)
 	return StorefrontLayoutData{
 		SiteName:            siteName,
 		Tagline:             tagline,
@@ -1134,6 +1186,13 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 		Categories:          storefrontCategoryTree(categories),
 		WeeeFooterEnabled:   weeeFooterEnabled,
 		WeeeProducerReg:     weeeProducerReg,
+		Footer:              footer,
+		LegalName:           imprint.LegalName,
+		StoreAddress:        imprint.StoreAddress,
+		StorePhone:          imprint.StorePhone,
+		TaxIDLine:           imprint.TaxIDLine,
+		EmailGeneral:        imprint.EmailGeneral,
+		StoreHours:          imprint.Hours,
 		EnableSearchSuggest: h.search != nil,
 		Assets:              h.resolveStorefrontAssets(r),
 		CSPEnabled:          h.cspEnabled && cspNonce != "",
@@ -1191,6 +1250,56 @@ func storefrontSubstituteAccountURL(url, accountURL string) string {
 		return accountURL
 	}
 	return url
+}
+
+func (h *StorefrontHandler) layoutIdentity(r *http.Request, storeID string) storeidentity.LayoutIdentityFields {
+	if h.storeIdentity == nil || storeID == "" {
+		return storeidentity.LayoutIdentityFields{}
+	}
+	fields, err := h.storeIdentity.LayoutFields(r.Context(), storeID)
+	if err != nil {
+		h.log.Warn("storefront.identity.load_failed", map[string]interface{}{
+			"store_id": storeID,
+			"path":     r.URL.Path,
+			"error":    err.Error(),
+		})
+		cacheapp.SkipStore(r.Context())
+		return storeidentity.LayoutIdentityFields{}
+	}
+	cacheapp.AddPageTags(r.Context(), cacheapp.IdentityTag(storeID))
+	return fields
+}
+
+func (h *StorefrontHandler) buildFooterNav(r *http.Request, accountURL string) []StorefrontNavLink {
+	if h.menus == nil || h.menuResolver == nil {
+		return nil
+	}
+	data, err := h.menus.FindByCode(r.Context(), "footer")
+	if err != nil {
+		h.log.Warn("storefront.footer_menu.load_failed", map[string]interface{}{
+			"path":  r.URL.Path,
+			"error": err.Error(),
+		})
+		cacheapp.SkipStore(r.Context())
+		return nil
+	}
+	cacheapp.AddPageTags(r.Context(), cacheapp.FooterMenuTag())
+	if data == nil || data.Menu == nil || !data.Menu.IsActive() || len(data.Items) == 0 {
+		return nil
+	}
+	tree, resolveErr := h.menuResolver.ResolveTree(r.Context(), data.Items)
+	if resolveErr != nil {
+		h.log.Warn("storefront.footer_menu.load_failed", map[string]interface{}{
+			"path":  r.URL.Path,
+			"error": resolveErr.Error(),
+		})
+		cacheapp.SkipStore(r.Context())
+		return nil
+	}
+	if len(tree) == 0 {
+		return nil
+	}
+	return storefrontNavFromResolved(tree, accountURL)
 }
 
 func (h *StorefrontHandler) weeeFooterData(r *http.Request, storeID string) (enabled bool, producerReg string) {

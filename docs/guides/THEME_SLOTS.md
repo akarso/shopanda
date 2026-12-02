@@ -32,15 +32,17 @@ When you customize markup:
 
 ## Theme layout
 
-A theme is a directory pointed to by `frontend.theme_path` (default: `themes/default`).
+Appearance activates a child of `frontend.themes_dir` (default `themes`) for the default store. `frontend.theme_path` (default `themes/default`) is the fallback when that store has no activation. The process serves whichever store the host resolves, and the templates are always the default store’s theme. A code saved for another store is not the live engine.
 
 Create a child theme without copying templates:
 
 ```bash
 ./shopanda theme:init my-store
-# writes <themes-root>/my-store (name must match [a-z0-9][a-z0-9_-]*)
-# themes-root is the parent of frontend.theme_path, or ./themes
+# writes next to frontend.theme_path, or ./themes/<name> when theme_path is unset
+# name must match [a-z0-9][a-z0-9_-]*
 ```
+
+`theme:init` writes next to `frontend.theme_path` and does not read `frontend.themes_dir`. It creates the directory and does not activate it. If that directory is not a child of the catalog root, move it there and keep `parent` pointed at the real default theme, then activate it for the default store. `../default` names a sibling of the theme directory. After an activation, changing `theme_path` does not change the live engine.
 
 Or copy [`themes/_starter`](../../themes/_starter).
 
@@ -154,8 +156,15 @@ SSR fills `StorefrontLayoutData` from Appearance → Site Identity. Child themes
 | `.Layout.LogoURL` | Logo `<img src>`; keep an “S” (or similar) mark when empty. Root-relative `/media/...` is valid |
 | `.Layout.FaviconURL` | `<link rel="icon" href>` when set |
 | `.Layout.FaviconType` | Optional MIME for the favicon link (`image/svg+xml`, …) |
+| `.Layout.Footer` | Resolved footer menu (`Label`, `URL`, `Children`). Omit the legal column when empty. Inactive page targets are already dropped |
+| `.Layout.LegalName` | Store identity legal name. Omit when empty |
+| `.Layout.StoreAddress` | General address, one line (`line1, line2, region, postcode city, country`) |
+| `.Layout.StorePhone` | Store phone |
+| `.Layout.TaxIDLine` | Imprint-public tax IDs (`NIP: …`). Other types stay off the footer |
+| `.Layout.EmailGeneral` | General contact email |
+| `.Layout.StoreHours` | Opening hours |
 
-Do not hardcode marketing taglines. Logo `alt` should be empty when `SiteName` is already visible text in the same link.
+Do not hardcode marketing taglines or fake Legal/Privacy labels. Logo `alt` should be empty when `SiteName` is already visible text in the same link. The default `_footer.html` keeps the WEEE producer line next to the copyright.
 
 ---
 
@@ -334,8 +343,8 @@ Response includes the standard catalog plus registered handlers per anchor.
 
 ## Checklist for a new child theme
 
-1. Run `./shopanda theme:init my-store` (or create `themes/my-store/theme.yaml` with `parent: ../default`).
-2. Set `frontend.theme_path: themes/my-store` in config. Parent `static/` is inherited; override `static/css/custom.css` for CSS.
+1. Run `./shopanda theme:init my-store` (or create `themes/my-store/theme.yaml` with `parent: ../default`). The command writes next to `frontend.theme_path`. It creates the directory and does not activate it.
+2. If that directory is not under `frontend.themes_dir`, move it there and keep `parent` pointed at the real default theme. `../default` names a sibling of the theme directory. Activate it for the default store. `frontend.theme_path` is the fallback only when that store has no activation. Parent `static/` is inherited; override `static/css/custom.css` for CSS.
 3. Override only the templates/partials you need (`_footer.html`, `product.html`, …).
 4. In every overridden file, **keep or intentionally replace** slot markers from the parent.
 5. Run the API in dev mode and enable a reference plugin (`plugins.slotsdemo.enabled: true`) to confirm DOM injection.

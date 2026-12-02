@@ -1428,7 +1428,7 @@ func TestService_ClaimGuestCart_SaveConflictAfterCopyRestoresCustomerExtensions(
 	}
 }
 
-func TestService_ClaimGuestCart_LaterAssignmentConflict_DoesNotOverwriteExtensions(t *testing.T) {
+func TestService_ClaimGuestCart_DropsConflictingLineAndMergesTheOther(t *testing.T) {
 	reg := extensionapp.NewRegistry()
 	if err := reg.Register(domainext.FieldDef{
 		Code:        "acme.gift.message",
@@ -1474,8 +1474,6 @@ func TestService_ClaimGuestCart_LaterAssignmentConflict_DoesNotOverwriteExtensio
 	if _, err := svc.AddItem(parentA, customer.ID, "cust-1", "var-2", 1, cartApp.AddItemOptions{}); err != nil {
 		t.Fatalf("AddItem customer var-2: %v", err)
 	}
-	// Shared variant is first so a late conflict used to copy its extensions
-	// before the merge aborted and before the customer cart was saved.
 	if _, err := svc.AddItem(ctx, guest.ID, "", "var-1", 2, cartApp.AddItemOptions{
 		Extensions: []domainext.ValueInput{{FieldCode: "acme.gift.message", Value: "Overwrite"}},
 		UpdatedBy:  "guest",
@@ -1487,30 +1485,32 @@ func TestService_ClaimGuestCart_LaterAssignmentConflict_DoesNotOverwriteExtensio
 		t.Fatalf("AddItem guest var-2: %v", err)
 	}
 
-	_, err = svc.ClaimGuestCart(ctx, guest.ID, "cust-1")
-	if !apperror.Is(err, apperror.CodeValidation) || !strings.Contains(err.Error(), "different linked parent assignment") {
-		t.Fatalf("err = %v, want conflicting assignment", err)
+	claimed, err := svc.ClaimGuestCartResult(ctx, guest.ID, "cust-1")
+	if err != nil || claimed == nil || claimed.Cart == nil {
+		t.Fatalf("claim = %+v err=%v", claimed, err)
+	}
+	if len(claimed.DroppedVariantIDs) != 1 || claimed.DroppedVariantIDs[0] != "var-2" {
+		t.Fatalf("dropped = %+v", claimed.DroppedVariantIDs)
 	}
 
 	stored, err := repo.ListByTarget(ctx, domainext.CartItemTarget(customer.ID, "var-1"))
 	if err != nil {
 		t.Fatalf("ListByTarget customer: %v", err)
 	}
-	if len(stored) != 1 || stored[0].Payload.StringValue == nil || *stored[0].Payload.StringValue != "Keep me" {
-		t.Fatalf("customer extension = %+v, want Keep me", stored)
-	}
-	saved, err := carts.FindByID(ctx, customer.ID)
-	if err != nil || saved == nil {
-		t.Fatalf("customer cart: %v", err)
+	if len(stored) != 1 || stored[0].Payload.StringValue == nil || *stored[0].Payload.StringValue != "Overwrite" {
+		t.Fatalf("customer extension = %+v, want the merged guest value", stored)
 	}
 	qty := map[string]int{}
 	parent := map[string]string{}
-	for _, item := range saved.Items {
+	for _, item := range claimed.Cart.Items {
 		qty[item.VariantID] = item.Quantity
 		parent[item.VariantID] = item.AssignmentParent()
 	}
-	if qty["var-1"] != 1 || qty["var-2"] != 1 || parent["var-2"] != "card-a" {
-		t.Fatalf("customer items = %+v, want var-1 qty 1 and var-2 qty 1 parent card-a", saved.Items)
+	if qty["var-1"] != 3 || qty["var-2"] != 1 || parent["var-2"] != "card-a" {
+		t.Fatalf("customer items = %+v, want var-1 qty 3 and var-2 qty 1 parent card-a", claimed.Cart.Items)
+	}
+	if guestCart, findErr := carts.FindByID(ctx, guest.ID); findErr != nil || guestCart != nil {
+		t.Fatalf("guest cart = %+v err=%v", guestCart, findErr)
 	}
 }
 

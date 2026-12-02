@@ -110,6 +110,7 @@ func TestProductAdminHandler_Update_TypeChangeClearsExplodeOrderLines(t *testing
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
 		WithTxStarter(adminFakeTxDBConn())
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("PUT", "/api/v1/admin/products/p1", jsonBody(t, map[string]interface{}{"type": "simple"}))

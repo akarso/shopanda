@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/composition"
 	themeapp "github.com/akarso/shopanda/internal/application/theme"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/identity"
 	"github.com/akarso/shopanda/internal/domain/legal"
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/search"
@@ -27,6 +29,7 @@ import (
 	"github.com/akarso/shopanda/internal/platform/apperror"
 
 	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
+	"github.com/akarso/shopanda/internal/platform/auth"
 )
 
 type stubLegalConfig map[string]interface{}
@@ -137,7 +140,7 @@ func createTestTheme(t *testing.T) *theme.Engine {
 		t.Fatal(err)
 	}
 
-	layout := `<!DOCTYPE html><html><head><title>{{ template "title" . }}</title>{{ if .Layout.CSPEnabled }}<meta name="csp-nonce" content="{{ .Layout.CSPNonce }}">{{ end }}</head><body><nav>{{ range .Layout.Nav }}<a href="{{ .URL }}">{{ .Label }}</a>{{ end }}</nav><form action="{{ .Layout.SearchAction }}"></form><div class="account-widget"><a href="{{ .Layout.AccountURL }}">{{ .Layout.AccountLabel }}</a>{{ if .Layout.AccountSignedIn }}{{ if .Layout.UseFragments }}{{ fragment "greeting" }}{{ else }}<strong>{{ .Layout.AccountName }}</strong>{{ end }}<a href="{{ .Layout.AccountProfileURL }}">Profile</a><a href="{{ .Layout.AccountOrdersURL }}">Orders</a><a href="{{ .Layout.AccountSecurityURL }}">Security</a>{{ if .Layout.AccountLogoutURL }}<form action="{{ .Layout.AccountLogoutURL }}" method="post">{{ if .Layout.UseFragments }}{{ fragment "csrf" }}{{ else }}<input type="hidden" name="csrf_token" value="{{ .Layout.CSRFToken }}">{{ end }}<button type="submit">Log out</button></form>{{ end }}{{ else }}<span>Sign in to view orders and profile.</span>{{ end }}</div><a href="{{ .Layout.CartURL }}">{{ if .Layout.EnableCart }}<span hx-get="/fragments/cart-count" hx-trigger="cart-updated from:body" hx-swap="innerHTML">{{ .Layout.CartLabel }}</span>{{ else }}{{ .Layout.CartLabel }}{{ end }}</a>{{ if .Layout.EnableCart }}<div id="mini-cart" hx-get="/fragments/mini-cart" hx-trigger="load, cart-updated from:body"></div>{{ end }}{{ template "content" . }}</body></html>`
+	layout := `<!DOCTYPE html><html><head><title>{{ template "title" . }}</title>{{ if .Layout.CSPEnabled }}<meta name="csp-nonce" content="{{ .Layout.CSPNonce }}">{{ end }}</head><body><nav>{{ range .Layout.Nav }}<a href="{{ .URL }}">{{ .Label }}</a>{{ end }}</nav><form action="{{ .Layout.SearchAction }}"></form><div class="account-widget"><a href="{{ .Layout.AccountURL }}">{{ .Layout.AccountLabel }}</a>{{ if .Layout.AccountSignedIn }}{{ if .Layout.UseFragments }}{{ fragment "greeting" }}{{ else }}<strong>{{ .Layout.AccountName }}</strong>{{ end }}<a href="{{ .Layout.AccountProfileURL }}">Profile</a><a href="{{ .Layout.AccountOrdersURL }}">Orders</a><a href="{{ .Layout.AccountSecurityURL }}">Security</a>{{ if .Layout.AccountLogoutURL }}<form action="{{ .Layout.AccountLogoutURL }}" method="post">{{ if .Layout.UseFragments }}{{ fragment "csrf" }}{{ else }}<input type="hidden" name="csrf_token" value="{{ .Layout.CSRFToken }}">{{ end }}<button type="submit">Log out</button></form>{{ end }}{{ else }}<span>Sign in to view orders and profile.</span>{{ end }}</div><a href="{{ .Layout.CartURL }}">{{ if .Layout.EnableCart }}<span hx-get="/fragments/cart-count" hx-trigger="cart-updated from:body" hx-swap="innerHTML">{{ .Layout.CartLabel }}</span>{{ else }}{{ .Layout.CartLabel }}{{ end }}</a>{{ if .Layout.EnableCart }}<div id="mini-cart" hx-get="/fragments/mini-cart" hx-trigger="load, cart-updated from:body"></div>{{ end }}{{ if .Layout.ClaimNotice }}<p>{{ .Layout.ClaimNotice }}</p>{{ end }}{{ template "content" . }}</body></html>`
 	if err := os.WriteFile(filepath.Join(tplDir, "layout.html"), []byte(layout), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +150,7 @@ func createTestTheme(t *testing.T) *theme.Engine {
 		t.Fatal(err)
 	}
 
-	product := `{{ define "title" }}{{ .Product.Name }}{{ end }}{{ define "content" }}<h1>{{ .Product.Name }}</h1><p>{{ .Product.Description }}</p>{{ if .CartForm }}<form action="{{ .CartForm.Action }}" method="post"><input type="hidden" name="variant_id" value="{{ .CartForm.VariantID }}"><input type="hidden" name="quantity" value="{{ .CartForm.Quantity }}"><input type="hidden" name="redirect_to" value="{{ .CartForm.RedirectTo }}"><button type="submit">Add to cart</button></form>{{ end }}{{ end }}{{ template "layout.html" . }}`
+	product := `{{ define "title" }}{{ .Product.Name }}{{ end }}{{ define "content" }}<h1>{{ .Product.Name }}</h1><p>{{ .Product.Description }}</p>{{ if .NeedsAssignmentStamp }}<p>needs-stamp</p>{{ end }}{{ if .AssignmentAssignLaterOnly }}<p>assign-later-only</p>{{ end }}{{ if .CartForm }}<form action="{{ .CartForm.Action }}" method="post"><input type="hidden" name="variant_id" value="{{ .CartForm.VariantID }}"><input type="hidden" name="quantity" value="{{ .CartForm.Quantity }}"><input type="hidden" name="redirect_to" value="{{ .CartForm.RedirectTo }}"><button type="submit">Add to cart</button></form>{{ end }}{{ end }}{{ template "layout.html" . }}`
 	if err := os.WriteFile(filepath.Join(tplDir, "product.html"), []byte(product), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +170,7 @@ func createTestTheme(t *testing.T) *theme.Engine {
 		t.Fatal(err)
 	}
 
-	cart := `{{ define "title" }}Cart{{ end }}{{ define "content" }}<section id="cart-page"><h1>Shopping Cart</h1>{{ range .Items }}<article><h2>{{ .ProductName }}</h2><span>{{ .UnitPriceText }}</span><form action="/cart/update" method="post"><input type="hidden" name="variant_id" value="{{ .VariantID }}"><input type="number" name="quantity" value="{{ .Quantity }}"></form><form action="/cart/remove" method="post"><input type="hidden" name="variant_id" value="{{ .VariantID }}"><button type="submit">Remove</button></form><strong>{{ .LineTotalText }}</strong></article>{{ else }}<p>{{ .EmptyMessage }}</p>{{ end }}<div>{{ .Summary.SubtotalText }}</div></section>{{ end }}{{ template "layout.html" . }}`
+	cart := `{{ define "title" }}Cart{{ end }}{{ define "content" }}<section id="cart-page"><h1>Shopping Cart</h1>{{ if .ClaimNotice }}<p>{{ .ClaimNotice }}</p>{{ end }}{{ range .Items }}<article><h2>{{ .ProductName }}</h2><span>{{ .UnitPriceText }}</span><form action="/cart/update" method="post"><input type="hidden" name="variant_id" value="{{ .VariantID }}"><input type="number" name="quantity" value="{{ .Quantity }}"></form><form action="/cart/remove" method="post"><input type="hidden" name="variant_id" value="{{ .VariantID }}"><button type="submit">Remove</button></form><strong>{{ .LineTotalText }}</strong></article>{{ else }}<p>{{ .EmptyMessage }}</p>{{ end }}<div>{{ .Summary.SubtotalText }}</div></section>{{ end }}{{ template "layout.html" . }}`
 	if err := os.WriteFile(filepath.Join(tplDir, "cart.html"), []byte(cart), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -1269,5 +1272,110 @@ func TestStorefrontHandler_Product_RendersGpsrDisclosure(t *testing.T) {
 	}
 	if !strings.Contains(body, "Demo Apparel GmbH") {
 		t.Fatalf("body missing manufacturer name: %s", body)
+	}
+}
+
+func TestStorefrontHandler_Product_DefaultThemeBundleLeafStamp(t *testing.T) {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	dir := filepath.Join(filepath.Dir(file), "..", "..", "..", "..", "themes", "default")
+	engine, err := themeapp.Load(dir, theme.WithSlotSource(nil))
+	if err != nil {
+		t.Fatalf("load default theme: %v", err)
+	}
+	bundle := &catalog.Product{ID: "kit-1", Name: "Kit", Slug: "kit", Type: catalog.TypeBundle, Status: catalog.StatusActive}
+	ticket := &catalog.Product{ID: "ticket-1", Name: "Ticket", Type: catalog.TypeVirtual, Status: catalog.StatusActive, RequiresLinkedParent: true}
+	ticket2 := &catalog.Product{ID: "ticket-2", Name: "Second", Type: catalog.TypeVirtual, Status: catalog.StatusActive, RequiresLinkedParent: true}
+	optional := &catalog.Product{ID: "hat-1", Name: "Hat", Type: catalog.TypeSimple, Status: catalog.StatusActive, RequiresLinkedParent: true}
+	repo := &mockStorefrontRepo{
+		findBySlugFn: func(_ context.Context, slug string) (*catalog.Product, error) {
+			if slug == "kit" {
+				return bundle, nil
+			}
+			return nil, nil
+		},
+		findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
+			switch id {
+			case bundle.ID:
+				return bundle, nil
+			case ticket.ID:
+				return ticket, nil
+			case ticket2.ID:
+				return ticket2, nil
+			case optional.ID:
+				return optional, nil
+			default:
+				return nil, nil
+			}
+		},
+	}
+	variants := &mockStorefrontVariantRepo{listByProductIDFn: func(_ context.Context, productID string, _, _ int) ([]catalog.Variant, error) {
+		return []catalog.Variant{{ID: "var-kit", ProductID: productID, SKU: "KIT-1"}}, nil
+	}}
+	cartSvc, _, _ := newStorefrontCartService()
+	pdp := composition.NewPipeline[composition.ProductContext]()
+	plp := composition.NewPipeline[composition.ListingContext]()
+	get := func(components stubBundleComponents, signedIn bool) (int, string) {
+		t.Helper()
+		h := storefront.NewStorefrontHandler(engine, repo, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
+			WithCart(variants, cartSvc).
+			WithBundleComponents(components)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/products/kit", nil)
+		if signedIn {
+			id, err := identity.NewIdentity("cust-1", identity.RoleCustomer)
+			if err != nil {
+				t.Fatalf("identity: %v", err)
+			}
+			req = req.WithContext(auth.WithIdentity(req.Context(), id))
+		}
+		newStorefrontRouter(h).ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+
+	code, body := get(stubBundleComponents{rows: []catalog.BundleComponent{
+		{BundleProductID: bundle.ID, ComponentProductID: ticket.ID, Quantity: 1, Required: true},
+		{BundleProductID: bundle.ID, ComponentProductID: optional.ID, Quantity: 1, Required: false},
+	}}, false)
+	if code != http.StatusOK {
+		t.Fatalf("one leaf status=%d body=%s", code, body)
+	}
+	if !strings.Contains(body, `data-assignment-child="kit-1"`) || !strings.Contains(body, `name="assignment_deferred"`) {
+		t.Fatalf("one leaf must show the kit stamp:\n%s", body)
+	}
+	if strings.Contains(body, "assignment_parent_product_id") || strings.Contains(body, "assignment_parent_unit_id") {
+		t.Fatalf("guest kit must not offer a named parent:\n%s", body)
+	}
+	if !strings.Contains(body, "One card binds one ticket.") || strings.Contains(body, "more than one ticket") || strings.Contains(body, "assignment-parents") {
+		t.Fatalf("one leaf copy:\n%s", body)
+	}
+	if !strings.Contains(body, `<button type="submit" disabled>`) {
+		t.Fatalf("one leaf must leave Add to cart disabled until a choice:\n%s", body)
+	}
+
+	code, body = get(stubBundleComponents{rows: []catalog.BundleComponent{
+		{BundleProductID: bundle.ID, ComponentProductID: ticket.ID, Quantity: 1, Required: true},
+		{BundleProductID: bundle.ID, ComponentProductID: ticket2.ID, Quantity: 1, Required: true},
+	}}, false)
+	if code != http.StatusOK || !strings.Contains(body, "more than one ticket") || strings.Contains(body, "assignment_parent_unit_id") || strings.Contains(body, "assignment-parents") {
+		t.Fatalf("multi-leaf status=%d body=%s", code, body)
+	}
+
+	code, body = get(stubBundleComponents{rows: []catalog.BundleComponent{
+		{BundleProductID: bundle.ID, ComponentProductID: optional.ID, Quantity: 1, Required: false},
+	}}, false)
+	if code != http.StatusOK || strings.Contains(body, "data-assignment-child") || strings.Contains(body, "assignment_deferred") {
+		t.Fatalf("optional-only status=%d body=%s", code, body)
+	}
+
+	bundle.RequiresLinkedParent = true
+	code, body = get(stubBundleComponents{rows: []catalog.BundleComponent{
+		{BundleProductID: bundle.ID, ComponentProductID: ticket.ID, Quantity: 1, Required: true},
+		{BundleProductID: bundle.ID, ComponentProductID: ticket2.ID, Quantity: 1, Required: true},
+	}}, true)
+	if code != http.StatusOK || !strings.Contains(body, "more than one ticket") || strings.Contains(body, "assignment_parent_unit_id") || strings.Contains(body, "assignment-parents") {
+		t.Fatalf("flagged multi-leaf status=%d body=%s", code, body)
 	}
 }

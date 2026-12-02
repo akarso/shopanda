@@ -52,7 +52,7 @@ func (h *StorefrontHandler) AccountReturns() http.HandlerFunc {
 			rows = append(rows, storefrontAccountReturnRow(&list[i]))
 		}
 		h.renderPage(w, "account_returns", StorefrontAccountReturnsPageData{
-			Layout:       h.layoutDataBestEffort(r),
+			Layout:       h.layoutDataBestEffort(w, r),
 			Theme:        h.themeMeta(),
 			AccountNav:   storefrontAccountNav("returns"),
 			CSRFToken:    httpshared.CSRFToken(r),
@@ -171,7 +171,7 @@ func (h *StorefrontHandler) renderOrderDetailWithMessage(w http.ResponseWriter, 
 		http.NotFound(w, r)
 		return
 	}
-	page, err := h.buildAccountOrderDetailPage(r, o, customerID)
+	page, err := h.buildAccountOrderDetailPage(w, r, o, customerID)
 	if err != nil {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
@@ -181,14 +181,14 @@ func (h *StorefrontHandler) renderOrderDetailWithMessage(w http.ResponseWriter, 
 	h.renderPageStatus(w, "account_order_detail", page, http.StatusUnprocessableEntity)
 }
 
-func (h *StorefrontHandler) buildAccountOrderDetailPage(r *http.Request, o *order.Order, customerID string) (StorefrontAccountOrderDetailPageData, error) {
+func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r *http.Request, o *order.Order, customerID string) (StorefrontAccountOrderDetailPageData, error) {
 	items, err := h.storefrontOrderLineItems(r.Context(), o)
 	if err != nil {
 		return StorefrontAccountOrderDetailPageData{}, err
 	}
 
 	page := StorefrontAccountOrderDetailPageData{
-		Layout:     h.layoutDataBestEffort(r),
+		Layout:     h.layoutDataBestEffort(w, r),
 		Theme:      h.themeMeta(),
 		AccountNav: storefrontAccountNav("orders"),
 		CSRFToken:  httpshared.CSRFToken(r),

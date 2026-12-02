@@ -146,6 +146,10 @@ func run() error {
 			return runImportDownloadableFiles(cfg, log)
 		case "export:downloadable-files":
 			return runExportDownloadableFiles(cfg, log)
+		case "import:downloadable-grant-settings":
+			return runImportDownloadableGrantSettings(cfg, log)
+		case "export:downloadable-grant-settings":
+			return runExportDownloadableGrantSettings(cfg, log)
 		case "import:stock":
 			return runImportStock(cfg, log)
 		case "export:stock":
@@ -822,6 +826,8 @@ Commands:
   export:linked-eligible-categories <f>  Export linked eligibility category rules CSV
   import:downloadable-files <f>  Import downloadable file attachment metadata CSV
   export:downloadable-files <f>  Export downloadable file attachment metadata CSV
+  import:downloadable-grant-settings <f>  Import per-product download grant overrides CSV
+  export:downloadable-grant-settings <f>  Export per-product download grant overrides CSV
   import:stock <f>     Import stock from a CSV file
   export:stock <f>     Export stock to a CSV file
   import:customers <f> Import customers from a CSV file
@@ -849,7 +855,7 @@ Commands:
   plugins report       Print registered extension points and ports ([--json])
   extension-field retire <code>
                        Soft-delete a plugin-only field; purge values with [--purge-values --confirm-idle]
-  theme:init <name>    Create a child theme under themes/<name>
+  theme:init <name>    Create a child theme directory; does not activate it
   help                 Show this help message
 `))
 }
@@ -1307,6 +1313,11 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 		WithVisibilityListingPurge(cfg.Catalog.Visibility.Enforce)
 	if bundleParentsForWorker != nil {
 		fpcSub = fpcSub.WithBundleParents(bundleParentsForWorker) // PR-1080: leaf → parent kit PDP purge
+	}
+	if menuRepo, menuErr := postgres.NewMenuRepo(conn); menuErr != nil {
+		log.Warn("worker.footer_menu_unavailable", map[string]interface{}{"error": menuErr.Error()})
+	} else {
+		fpcSub = fpcSub.WithMenus(menuRepo)
 	}
 	fpcSub.Register(bus)
 	if reindexService, err := newWorkerReindexService(conn, cfg, log, jobQueue); err != nil {

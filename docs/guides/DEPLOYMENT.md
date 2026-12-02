@@ -228,13 +228,13 @@ Responses always include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DE
 | --- | --- | --- | --- |
 | `SHOPANDA_FRONTEND_ENABLED` | No | `false` | Enable the built-in SSR storefront |
 | `SHOPANDA_FRONTEND_MODE` | No | `ssr` | `ssr` mounts HTML when enabled; `headless` skips HTML even if enabled |
-| `SHOPANDA_FRONTEND_THEME_PATH` | No | `themes/default` | Fallback storefront theme path when no store activation exists |
+| `SHOPANDA_FRONTEND_THEME_PATH` | No | `themes/default` | Fallback theme path when the default store has no activation |
 | `SHOPANDA_FRONTEND_THEMES_DIR` | No | `themes` | Catalog root scanned for `*/theme.yaml` (admin activate) |
 | `SHOPANDA_FRONTEND_CLAIM_URL` | Yes, for headless claim | empty | Absolute shopper claim page (no query). Required so claim emails can include the token `claim-register` needs. SSR defaults to `{public_base_url}/account/orders/claim` |
 | `SHOPANDA_HTTP_CORS_ALLOWED_ORIGINS` | No | empty | Comma-separated browser origins for headless clients (`*` is anonymous) |
 | `SHOPANDA_HTTP_CORS_ALLOW_CREDENTIALS` | No | `false` | Cookie CORS only with an explicit allowlist; `/api/v1` is not CSRF-checked |
 
-Admin `PUT /api/v1/admin/themes/active` persists a store-scoped code. Live `ReplaceEngine` runs only on the process that handles the request, and only when the activated store is that process’s default store. Other replicas (and non-default stores) pick up the new theme on **rolling restart**. Full-page cache keys are namespaced by theme token so an old-engine replica cannot refill keys for the new theme.
+Admin `PUT /api/v1/admin/themes/active` persists a store-scoped code. This process reloads only when the activated store is its default store. Replicas that use that same default store pick the theme up on restart. A non-default store’s code is not what this process renders after restart. Full-page cache keys are namespaced by theme token so an old-engine replica cannot refill keys for the new theme.
 
 ### CDN
 
@@ -444,9 +444,9 @@ Before relying on the store in production:
 
 1. Postgres migrated (`docker compose run --rm app migrate` or init job).
 2. `app` (HTTP) reachable behind TLS termination.
-3. `worker` running continuously (order emails, password reset, async jobs).
+3. Customer mail is a queued job sent by `serve`’s embedded consumer or the `worker` service. A dedicated `worker` is extra capacity. A Settings test and a template test send never enter that queue.
 4. `scheduler` running continuously (cache cleanup and recurring tasks).
-5. SMTP configured in `.env` and verified (send a test email from `/admin/settings`).
+5. SMTP configured in `.env`. A test from `/admin/settings` only proves SMTP from the web process. Customer mail is the queued job, sent by `serve`’s embedded consumer or the `worker` service.
 6. `SHOPANDA_SERVER_PUBLIC_BASE_URL` set to the public storefront URL.
 7. Stripe keys + webhook secret if card payments are enabled.
 
@@ -488,7 +488,7 @@ The `serve` command starts an embedded worker goroutine in the same process as H
 
 Scale `app` horizontally for HTTP capacity; each replica also runs an embedded worker, so background job load grows with web replicas. Scale the `worker` service independently when email or async throughput needs more capacity. Keep a single `scheduler` replica.
 
-**Emails require job workers and SMTP.** Orders complete in `app`, but confirmation and password-reset emails are enqueued and delivered by job workers (`app`'s embedded worker and/or the dedicated `worker` service). Configure SMTP in `.env` and verify delivery from `/admin/settings`.
+**Emails require a queue consumer and SMTP.** Orders complete in `app`, but confirmation and password-reset emails are queued jobs. `serve`’s embedded consumer or the `worker` service sends them. A test from `/admin/settings` only proves SMTP from the web process.
 
 For bare-metal or custom orchestration without Compose, run the same three commands as separate processes — see [Example systemd units](#example-systemd-units).
 
@@ -892,7 +892,9 @@ When an order is paid, downloadable lines receive `DownloadGrant` rows. Global d
 | `catalog.downloadable.default_expiry` | `SHOPANDA_CATALOG_DOWNLOADABLE_DEFAULT_EXPIRY` | `720h` (30 days) |
 | `catalog.downloadable.default_download_limit` | `SHOPANDA_CATALOG_DOWNLOADABLE_DEFAULT_LIMIT` | `5` |
 
-`default_expiry` is a Go duration string. Per-product overrides are rows in `downloadable_grant_settings` (admin editor is PR-1078). Delivery HTTP is PR-1077.
+`default_expiry` is a Go duration string. Per-product overrides are rows in `downloadable_grant_settings` (admin editor is PR-1078; CSV is `import:downloadable-grant-settings` / `export:downloadable-grant-settings`). Delivery HTTP is PR-1077.
+
+Migration `123_delete_nondownloadable_grant_settings.sql` deletes an override stored on a product that is not downloadable. Run it only after every serving process rejects a non-downloadable grant-settings `PUT`. Stop the previous `serve` and `worker` processes, then run `migrate`, then start this release. A previous process still running can insert a row after that `DELETE`. A rolling restart that migrates on the first new process is too early.
 
 ## Search Index Maintenance
 

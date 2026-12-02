@@ -8,10 +8,12 @@ import (
 	"strings"
 	"time"
 
+	adminApp "github.com/akarso/shopanda/internal/application/admin"
 	catalogApp "github.com/akarso/shopanda/internal/application/catalog"
 	"github.com/akarso/shopanda/internal/application/exporter"
 	"github.com/akarso/shopanda/internal/application/importer"
 	"github.com/akarso/shopanda/internal/application/rewrite"
+	"github.com/akarso/shopanda/internal/domain/download"
 	"github.com/akarso/shopanda/internal/domain/routing"
 	"github.com/akarso/shopanda/internal/infrastructure/postgres"
 	"github.com/akarso/shopanda/internal/platform/config"
@@ -1110,4 +1112,85 @@ func runExportDownloadableFiles(cfg *config.Config, log logger.Logger) error {
 			Errors: result.Errors,
 		}, nil
 	})
+}
+
+func runImportDownloadableGrantSettings(cfg *config.Config, log logger.Logger) error {
+	path, err := requireIOPath("import:downloadable-grant-settings")
+	if err != nil {
+		return err
+	}
+	return runIOCommand(cfg, log, ioCommandOpts{
+		Kind:          ioImport,
+		Path:          path,
+		StartEvent:    "import.downloadable_grant_settings.start",
+		CompleteEvent: "import.downloadable_grant_settings.complete",
+		RowErrorEvent: "import.downloadable_grant_settings.row_error",
+	}, func(ctx context.Context, conn *sql.DB, f *os.File, _ ioRegs) (*ioOutcome, error) {
+		productRepo, err := postgres.NewProductRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("product repo: %w", err)
+		}
+		settingsRepo, err := postgres.NewDownloadableGrantSettingsRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("grant settings repo: %w", err)
+		}
+		result, err := importer.NewDownloadableGrantSettingsImporter(productRepo, settingsRepo).WithTxStarter(conn).Import(ctx, f)
+		if err != nil {
+			return nil, fmt.Errorf("import downloadable grant settings: %w", err)
+		}
+		if len(result.Errors) == 0 {
+			auditGrantSettingsUpserts(ctx, conn, log, result.Applied)
+		}
+		return &ioOutcome{
+			Fields: map[string]interface{}{
+				"added":   result.Added,
+				"updated": result.Updated,
+				"skipped": result.Skipped,
+				"errors":  len(result.Errors),
+			},
+			Errors: result.Errors,
+		}, nil
+	})
+}
+
+func runExportDownloadableGrantSettings(cfg *config.Config, log logger.Logger) error {
+	path, err := requireIOPath("export:downloadable-grant-settings")
+	if err != nil {
+		return err
+	}
+	return runIOCommand(cfg, log, ioCommandOpts{
+		Kind:          ioExport,
+		Path:          path,
+		StartEvent:    "export.downloadable_grant_settings.start",
+		CompleteEvent: "export.downloadable_grant_settings.complete",
+		RowErrorEvent: "export.downloadable_grant_settings.row_error",
+		AtomicExport:  true,
+		TempPrefix:    "downloadable-grant-settings-export-*.csv",
+	}, func(ctx context.Context, conn *sql.DB, f *os.File, _ ioRegs) (*ioOutcome, error) {
+		settingsRepo, err := postgres.NewDownloadableGrantSettingsRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("grant settings repo: %w", err)
+		}
+		result, err := exporter.NewDownloadableGrantSettingsExporter(settingsRepo).Export(ctx, f)
+		if err != nil {
+			return nil, fmt.Errorf("export downloadable grant settings: %w", err)
+		}
+		return &ioOutcome{
+			Fields: map[string]interface{}{
+				"rows":    result.Rows,
+				"skipped": result.Skipped,
+				"errors":  len(result.Errors),
+			},
+			Errors: result.Errors,
+		}, nil
+	})
+}
+
+func auditGrantSettingsUpserts(ctx context.Context, conn *sql.DB, log logger.Logger, rows []download.GrantSettings) {
+	for _, row := range rows {
+		auditCLIActionDetails(ctx, conn, log, adminApp.AuditDownloadableSettingsPut, "product", row.ProductID, map[string]interface{}{
+			"expiry_days":    row.ExpiryDays,
+			"download_limit": row.DownloadLimit,
+		}, nil)
+	}
 }

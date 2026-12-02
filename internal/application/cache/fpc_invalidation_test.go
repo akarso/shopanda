@@ -1,8 +1,13 @@
 package cache_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -14,7 +19,9 @@ import (
 	"github.com/akarso/shopanda/internal/domain/cms"
 	"github.com/akarso/shopanda/internal/domain/inventory"
 	"github.com/akarso/shopanda/internal/domain/pricing"
+	"github.com/akarso/shopanda/internal/interfaces/http/admin"
 	"github.com/akarso/shopanda/internal/platform/event"
+	"github.com/akarso/shopanda/internal/platform/logger"
 )
 
 type tagMemCache struct {
@@ -199,6 +206,416 @@ func TestFPCInvalidation_CategoryAndPageAndStock(t *testing.T) {
 		t.Fatal("stock update must purge listing shell when enforce on")
 	}
 }
+
+func TestFPCInvalidation_FooterChromeFollowsLinkChanges(t *testing.T) {
+	ctx := context.Background()
+	const linked = "page-linked"
+	shell := func(backend *tagMemCache) string {
+		t.Helper()
+		key := cacheApp.Key(cacheApp.RoutePDP, "/products/widget", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
+		if err := backend.SetWithTags(ctx, key, cacheApp.PageEntry{HTML: "pdp"}, time.Minute,
+			cacheApp.ProductTag("widget"), cacheApp.FooterMenuTag(), cacheApp.IdentityTag("store-1")); err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+
+	t.Run("body edit keeps footer shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{pageID: linked})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, Slug: "about", Active: true})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("body-only edit of a footer target must leave the storefront shell")
+		}
+	})
+
+	t.Run("active change of footer target purges shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{pageID: linked})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, ActiveChanged: true})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; ok {
+			t.Fatal("active change of a footer target must purge pages tagged the way buildLayoutData tags them")
+		}
+	})
+
+	t.Run("active change of unlinked page keeps shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{pageID: linked})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: "page-blog", ActiveChanged: true})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("active change of a page the footer does not link must leave the shell")
+		}
+	})
+
+	t.Run("slug change of footer target purges shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{pageID: linked})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, OldSlug: "about"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; ok {
+			t.Fatal("slug change of a footer target must purge the footer shell")
+		}
+	})
+
+	t.Run("slug change of unlinked page keeps shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{pageID: linked})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: "page-blog", OldSlug: "blog"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("slug change of a page the footer does not link must leave the shell")
+		}
+	})
+
+	t.Run("menu lookup error purges shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{err: errors.New("db")})
+		err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, OldSlug: "about"}))
+		if err == nil {
+			t.Fatal("lookup error must surface")
+		}
+		if _, ok := backend.entries[key]; ok {
+			t.Fatal("lookup error must still purge the footer shell")
+		}
+	})
+
+	t.Run("delete of footer target purges shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{pageID: linked})
+		if err := sub.HandlePageDeleted(ctx, event.New(cms.EventPageDeleted, "test", cms.PageDeletedData{PageID: linked})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; ok {
+			t.Fatal("deleting a footer target must purge the footer shell")
+		}
+	})
+
+	t.Run("delete of unrelated page keeps shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{pageID: linked})
+		if err := sub.HandlePageDeleted(ctx, event.New(cms.EventPageDeleted, "test", cms.PageDeletedData{PageID: "page-other", Slug: "other"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("unrelated page delete must leave the footer shell")
+		}
+	})
+
+	t.Run("delete of page url keeps shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{url: "/pages/about"})
+		if err := sub.HandlePageDeleted(ctx, event.New(cms.EventPageDeleted, "test", cms.PageDeletedData{PageID: "page-about", Slug: "about"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("a footer URL is copied into the href, so deleting the page must leave the shell")
+		}
+	})
+
+	t.Run("inactive footer item keeps shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(footerLinkMenus{pageID: linked, inactive: true})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, OldSlug: "about"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("a slug change of a page that is only on an inactive item must leave the shell")
+		}
+	})
+
+	t.Run("child of inactive parent keeps shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		now := time.Now().UTC()
+		parent := cms.NewMenuItemFromDB("parent", "menu-footer", "", "Parent", cms.LinkTypeURL, "/", 0, false, now, now)
+		child := cms.NewMenuItemFromDB("child", "menu-footer", "parent", "About", cms.LinkTypePage, linked, 1, true, now, now)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(fixedFooterMenu{active: true, items: []*cms.MenuItem{parent, child}})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, OldSlug: "about"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("a slug change of a hidden child must leave the shell")
+		}
+	})
+
+	t.Run("child of inactive grandparent keeps shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		now := time.Now().UTC()
+		grand := cms.NewMenuItemFromDB("grand", "menu-footer", "", "Grand", cms.LinkTypeURL, "/", 0, false, now, now)
+		parent := cms.NewMenuItemFromDB("parent", "menu-footer", "grand", "Parent", cms.LinkTypeURL, "/parent", 1, true, now, now)
+		child := cms.NewMenuItemFromDB("child", "menu-footer", "parent", "About", cms.LinkTypePage, linked, 2, true, now, now)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(fixedFooterMenu{active: true, items: []*cms.MenuItem{grand, parent, child}})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, ActiveChanged: true})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("a change of a child under an inactive ancestor must leave the shell")
+		}
+	})
+
+	t.Run("child of active parent purges shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		now := time.Now().UTC()
+		parent := cms.NewMenuItemFromDB("parent", "menu-footer", "", "Parent", cms.LinkTypeURL, "/", 0, true, now, now)
+		child := cms.NewMenuItemFromDB("child", "menu-footer", "parent", "About", cms.LinkTypePage, linked, 1, true, now, now)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(fixedFooterMenu{active: true, items: []*cms.MenuItem{parent, child}})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, OldSlug: "about"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; ok {
+			t.Fatal("a slug change of a visible child must purge the footer shell")
+		}
+	})
+
+	t.Run("inactive menu keeps shell", func(t *testing.T) {
+		backend := newTagMemCache()
+		key := shell(backend)
+		now := time.Now().UTC()
+		item := cms.NewMenuItemFromDB("item-page", "menu-footer", "", "About", cms.LinkTypePage, linked, 0, true, now, now)
+		sub := cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).WithMenus(fixedFooterMenu{active: false, items: []*cms.MenuItem{item}})
+		if err := sub.HandlePageUpdated(ctx, event.New(cms.EventPageUpdated, "test", cms.PageUpdatedData{PageID: linked, OldSlug: "about"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := backend.entries[key]; !ok {
+			t.Fatal("an inactive footer menu must leave the shell")
+		}
+	})
+}
+
+type fixedFooterMenu struct {
+	active bool
+	items  []*cms.MenuItem
+}
+
+func (fixedFooterMenu) List(context.Context) ([]*cms.Menu, error) { return nil, nil }
+func (fixedFooterMenu) FindByID(context.Context, string) (*cms.MenuWithItems, error) {
+	return nil, nil
+}
+func (m fixedFooterMenu) FindByCode(_ context.Context, code string) (*cms.MenuWithItems, error) {
+	if code != "footer" {
+		return nil, nil
+	}
+	now := time.Now().UTC()
+	menu := cms.NewMenuFromDB("menu-footer", "footer", "Footer", m.active, now, now)
+	return &cms.MenuWithItems{Menu: menu, Items: m.items}, nil
+}
+func (fixedFooterMenu) Save(context.Context, *cms.MenuWithItems) error { return nil }
+
+type footerLinkMenus struct {
+	pageID   string
+	url      string
+	inactive bool
+	err      error
+}
+
+func (footerLinkMenus) List(context.Context) ([]*cms.Menu, error) { return nil, nil }
+func (footerLinkMenus) FindByID(context.Context, string) (*cms.MenuWithItems, error) {
+	return nil, nil
+}
+func (m footerLinkMenus) FindByCode(_ context.Context, code string) (*cms.MenuWithItems, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	if code != "footer" || (m.pageID == "" && m.url == "") {
+		return nil, nil
+	}
+	menu := cms.NewMenuFromDB("menu-footer", "footer", "Footer", true, time.Now().UTC(), time.Now().UTC())
+	var items []*cms.MenuItem
+	if m.pageID != "" {
+		now := time.Now().UTC()
+		item := cms.NewMenuItemFromDB("item-page", menu.ID(), "", "About", cms.LinkTypePage, m.pageID, 0, !m.inactive, now, now)
+		items = append(items, item)
+	}
+	if m.url != "" {
+		item, err := cms.NewMenuItem("item-url", menu.ID(), "", "About", cms.LinkTypeURL, m.url, 1)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return &cms.MenuWithItems{Menu: menu, Items: items}, nil
+}
+func (footerLinkMenus) Save(context.Context, *cms.MenuWithItems) error { return nil }
+
+func TestPageUpdate_RewriteFailureStillPurgesFooter(t *testing.T) {
+	backend := newTagMemCache()
+	ctx := context.Background()
+	key := cacheApp.Key(cacheApp.RoutePDP, "/products/widget", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
+	if err := backend.SetWithTags(ctx, key, cacheApp.PageEntry{HTML: "pdp"}, time.Minute,
+		cacheApp.ProductTag("widget"), cacheApp.FooterMenuTag(), cacheApp.IdentityTag("store-1")); err != nil {
+		t.Fatal(err)
+	}
+
+	bus := event.NewBus(logger.NewWithWriter(io.Discard, "error"))
+	bus.On(cms.EventPageUpdated, func(context.Context, event.Event) error {
+		return errors.New("slug claimed")
+	})
+	cacheApp.NewFPCInvalidationSubscriber(backend, &mockLogger{}).
+		WithMenus(footerLinkMenus{pageID: "page-1"}).
+		Register(bus)
+
+	now := time.Now().UTC()
+	page := cms.NewPageFromDB("page-1", "about", "About", "<p>Hello</p>", "", true, now, now)
+	h := admin.NewPageAdminHandler(pageRepoStub{page: page}, bus)
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/v1/admin/pages/{id}", h.Update())
+	raw, _ := json.Marshal(map[string]string{"slug": "about-2"})
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/admin/pages/page-1", bytes.NewReader(raw)))
+	bus.Drain(2 * time.Second)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body.Bytes())
+	}
+	if _, ok := backend.entries[key]; ok {
+		t.Fatal("a failed rewrite must still remove the product page tagged fpc:footer")
+	}
+}
+
+type pageRepoStub struct {
+	page *cms.Page
+}
+
+func (s pageRepoStub) FindByID(context.Context, string) (*cms.Page, error) { return s.page, nil }
+func (pageRepoStub) FindBySlug(context.Context, string) (*cms.Page, error) { return nil, nil }
+func (pageRepoStub) FindActiveBySlug(context.Context, string) (*cms.Page, error) {
+	return nil, nil
+}
+func (pageRepoStub) List(context.Context, int, int) ([]*cms.Page, error) { return nil, nil }
+func (pageRepoStub) Create(context.Context, *cms.Page) error             { return nil }
+func (pageRepoStub) Update(context.Context, *cms.Page) error             { return nil }
+func (pageRepoStub) Delete(context.Context, string) error                { return nil }
+
+func TestDeleteTagRetry_DetachesAndRetries(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	backend := newTagMemCache()
+	key := cacheApp.Key(cacheApp.RouteHome, "/", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
+	if err := backend.SetWithTags(context.Background(), key, cacheApp.PageEntry{HTML: "old"}, time.Minute, cacheApp.IdentityTag("s1")); err != nil {
+		t.Fatal(err)
+	}
+	flaky := &flakyTagCache{inner: backend, fail: 1}
+	n, err := cacheApp.DeleteTagRetry(ctx, flaky, cacheApp.IdentityTag("s1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("deleted %d", n)
+	}
+	if _, ok := backend.entries[key]; ok {
+		t.Fatal("identity tag must be gone after the retry")
+	}
+	if flaky.calls != 2 {
+		t.Fatalf("calls %d", flaky.calls)
+	}
+	if flaky.errAtCall != nil {
+		t.Fatal("retry must run on a detached context")
+	}
+	if len(flaky.ctxs) != 2 || flaky.ctxs[0] == flaky.ctxs[1] {
+		t.Fatal("each attempt must have its own context")
+	}
+	for _, attempt := range flaky.ctxs {
+		if _, ok := attempt.Deadline(); !ok {
+			t.Fatal("each attempt must have a deadline")
+		}
+	}
+
+	always := &flakyTagCache{inner: newTagMemCache(), fail: 2}
+	if _, err := cacheApp.DeleteTagRetry(context.Background(), always, cacheApp.FooterMenuTag()); err == nil {
+		t.Fatal("two failures must surface")
+	}
+
+	timedOut := &flakyTagCache{inner: newTagMemCache(), fail: 1, failErr: context.DeadlineExceeded}
+	if _, err := cacheApp.DeleteTagRetry(context.Background(), timedOut, cacheApp.FooterMenuTag()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("deadline error = %v", err)
+	}
+	if timedOut.calls != 1 {
+		t.Fatalf("deadline calls %d, want 1", timedOut.calls)
+	}
+}
+
+func TestMenuSaveTag_HeaderLeavesFooter(t *testing.T) {
+	backend := newTagMemCache()
+	ctx := context.Background()
+	key := cacheApp.Key(cacheApp.RouteHome, "/", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
+	if err := backend.SetWithTags(ctx, key, cacheApp.PageEntry{HTML: "home"}, time.Minute, cacheApp.FooterMenuTag()); err != nil {
+		t.Fatal(err)
+	}
+	if tag := cacheApp.MenuSaveTag("header"); tag != "" {
+		if _, err := backend.DeleteByTag(ctx, tag); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := backend.entries[key]; !ok {
+		t.Fatal("header save must leave fpc:footer")
+	}
+	if _, err := backend.DeleteByTag(ctx, cacheApp.MenuSaveTag("footer")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := backend.entries[key]; ok {
+		t.Fatal("footer save must drop fpc:footer")
+	}
+}
+
+type flakyTagCache struct {
+	inner     *tagMemCache
+	fail      int
+	failErr   error
+	calls     int
+	ctxs      []context.Context
+	errAtCall error
+}
+
+func (f *flakyTagCache) Get(key string, dest any) (bool, error) { return f.inner.Get(key, dest) }
+func (f *flakyTagCache) Set(key string, value any, ttl time.Duration) error {
+	return f.inner.Set(key, value, ttl)
+}
+func (f *flakyTagCache) Incr(string, int64, time.Duration) (int64, error) { return 0, nil }
+func (f *flakyTagCache) CompareAndSubtract(string, int64) (int64, error)  { return 0, nil }
+func (f *flakyTagCache) SetWithTags(ctx context.Context, key string, value any, ttl time.Duration, tags ...string) error {
+	return f.inner.SetWithTags(ctx, key, value, ttl, tags...)
+}
+func (f *flakyTagCache) Delete(key string) error { return f.inner.Delete(key) }
+func (f *flakyTagCache) DeleteByTag(ctx context.Context, tag string) (int64, error) {
+	f.calls++
+	f.ctxs = append(f.ctxs, ctx)
+	f.errAtCall = ctx.Err()
+	if f.calls <= f.fail {
+		if f.failErr != nil {
+			return 0, f.failErr
+		}
+		return 0, errors.New("purge blip")
+	}
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	return f.inner.DeleteByTag(ctx, tag)
+}
+func (f *flakyTagCache) Stats(ctx context.Context) (cache.Stats, error) {
+	return f.inner.Stats(ctx)
+}
+func (f *flakyTagCache) FlushAll(ctx context.Context) (int64, error)  { return f.inner.FlushAll(ctx) }
+func (f *flakyTagCache) DeleteByPrefix(context.Context, string) error { return nil }
 
 // decodeErrCache returns a Get error for configured keys while still
 // storing them so Delete can clear corrupt entries.

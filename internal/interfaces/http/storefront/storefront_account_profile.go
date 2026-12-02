@@ -75,7 +75,7 @@ func (h *StorefrontHandler) AccountAddresses() http.HandlerFunc {
 		if !ok {
 			return
 		}
-		page, err := h.buildAddressesPage(r, customerID, StorefrontAccountAddressForm{}, false)
+		page, err := h.buildAddressesPage(w, r, customerID, StorefrontAccountAddressForm{}, false)
 		if err != nil {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
@@ -249,7 +249,7 @@ func (h *StorefrontHandler) AccountPreferences() http.HandlerFunc {
 			return
 		}
 		page := StorefrontAccountPreferencesPageData{
-			Layout:     h.layoutDataBestEffort(r),
+			Layout:     h.layoutDataBestEffort(w, r),
 			Theme:      h.themeMeta(),
 			AccountNav: storefrontAccountNav("preferences"),
 			CSRFToken:  httpshared.CSRFToken(r),
@@ -289,7 +289,7 @@ func (h *StorefrontHandler) AccountPreferences() http.HandlerFunc {
 	}
 }
 
-func (h *StorefrontHandler) buildAddressesPage(r *http.Request, customerID string, form StorefrontAccountAddressForm, editing bool) (StorefrontAccountAddressesPageData, error) {
+func (h *StorefrontHandler) buildAddressesPage(w http.ResponseWriter, r *http.Request, customerID string, form StorefrontAccountAddressForm, editing bool) (StorefrontAccountAddressesPageData, error) {
 	addresses, err := h.addresses.ListByCustomer(r.Context(), customerID)
 	if err != nil {
 		return StorefrontAccountAddressesPageData{}, err
@@ -299,7 +299,7 @@ func (h *StorefrontHandler) buildAddressesPage(r *http.Request, customerID strin
 		rows = append(rows, storefrontAccountAddressRow(&addresses[i]))
 	}
 	page := StorefrontAccountAddressesPageData{
-		Layout:       h.layoutDataBestEffort(r),
+		Layout:       h.layoutDataBestEffort(w, r),
 		Theme:        h.themeMeta(),
 		AccountNav:   storefrontAccountNav("addresses"),
 		CSRFToken:    httpshared.CSRFToken(r),
@@ -340,7 +340,7 @@ func (h *StorefrontHandler) applyAddressEditForm(page *StorefrontAccountAddresse
 }
 
 func (h *StorefrontHandler) renderAddressFormError(w http.ResponseWriter, r *http.Request, customerID string, form StorefrontAccountAddressForm, editing bool, cause error) {
-	page, err := h.buildAddressesPage(r, customerID, form, editing)
+	page, err := h.buildAddressesPage(w, r, customerID, form, editing)
 	if err != nil {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -96,6 +97,110 @@ func TestMenuAdminHandlerUpdate(t *testing.T) {
 	}
 	if saved == nil || len(saved.Items) != 1 || saved.Items[0].Label() != "Home" {
 		t.Fatalf("unexpected save: %+v", saved)
+	}
+}
+
+func TestMenuAdminHandlerUpdate_AfterSave(t *testing.T) {
+	now := time.Now().UTC()
+	menu := cms.NewMenuFromDB("menu-footer", "footer", "Footer", true, now, now)
+	repo := &mockMenuRepo{
+		findByIDFn: func(_ context.Context, id string) (*cms.MenuWithItems, error) {
+			if id != menu.ID() {
+				return nil, nil
+			}
+			return &cms.MenuWithItems{Menu: menu}, nil
+		},
+		saveFn: func(context.Context, *cms.MenuWithItems) error { return nil },
+	}
+	var got string
+	var purgeCtx context.Context
+	h := admin.NewMenuAdminHandler(repo, adminapp.NewAuditor(logger.New("error"))).
+		WithAfterSave(func(ctx context.Context, code string) error {
+			got = code
+			purgeCtx = ctx
+			return nil
+		})
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/v1/admin/menus/{id}", h.Update())
+	raw, _ := json.Marshal(map[string]interface{}{
+		"title":     "Footer",
+		"is_active": true,
+		"items":     []map[string]interface{}{},
+	})
+	parent, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest("PUT", "/api/v1/admin/menus/"+menu.ID(), bytes.NewReader(raw)).WithContext(parent)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got != "footer" {
+		t.Fatalf("after save code %q", got)
+	}
+	if purgeCtx == nil || purgeCtx.Err() != nil {
+		t.Fatal("purge context must be detached from the request")
+	}
+}
+
+func TestMenuAdminHandlerUpdate_PurgeBeforeFollowUpRead(t *testing.T) {
+	now := time.Now().UTC()
+	menu := cms.NewMenuFromDB("menu-footer", "footer", "Footer", true, now, now)
+	reads := 0
+	repo := &mockMenuRepo{
+		findByIDFn: func(_ context.Context, id string) (*cms.MenuWithItems, error) {
+			if id != menu.ID() {
+				return nil, nil
+			}
+			reads++
+			if reads == 1 {
+				return &cms.MenuWithItems{Menu: menu}, nil
+			}
+			return nil, errors.New("read failed")
+		},
+		saveFn: func(context.Context, *cms.MenuWithItems) error { return nil },
+	}
+	purged := false
+	h := admin.NewMenuAdminHandler(repo, adminapp.NewAuditor(logger.New("error"))).
+		WithAfterSave(func(context.Context, string) error {
+			purged = true
+			return nil
+		})
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/v1/admin/menus/{id}", h.Update())
+	raw, _ := json.Marshal(map[string]interface{}{"title": "Footer", "is_active": true, "items": []map[string]interface{}{}})
+	parent, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest("PUT", "/api/v1/admin/menus/"+menu.ID(), bytes.NewReader(raw)).WithContext(parent)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if !purged {
+		t.Fatal("purge must run after Save even when the follow-up read fails")
+	}
+	if rec.Code == http.StatusOK {
+		t.Fatal("follow-up read failure must not be success")
+	}
+}
+
+func TestMenuAdminHandlerUpdate_PurgeFailureIsNotSuccess(t *testing.T) {
+	now := time.Now().UTC()
+	menu := cms.NewMenuFromDB("menu-header", "header", "Header", true, now, now)
+	repo := &mockMenuRepo{
+		findByIDFn: func(_ context.Context, id string) (*cms.MenuWithItems, error) {
+			return &cms.MenuWithItems{Menu: menu}, nil
+		},
+		saveFn: func(context.Context, *cms.MenuWithItems) error { return nil },
+	}
+	h := admin.NewMenuAdminHandler(repo, adminapp.NewAuditor(logger.New("error"))).
+		WithAfterSave(func(context.Context, string) error { return errors.New("purge down") })
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/v1/admin/menus/{id}", h.Update())
+	raw, _ := json.Marshal(map[string]interface{}{"title": "Header", "is_active": true, "items": []map[string]interface{}{}})
+	req := httptest.NewRequest("PUT", "/api/v1/admin/menus/"+menu.ID(), bytes.NewReader(raw))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code == http.StatusOK {
+		t.Fatalf("purge failure returned %d", rec.Code)
 	}
 }
 

@@ -438,9 +438,29 @@ func (s *Service) ExtensionFieldExclusiveString(code string) bool {
 	return false
 }
 
+// GuestClaim is a finished guest-cart claim. DroppedVariantIDs are lines
+// that were not copied onto the customer cart. DroppedNames are the
+// shopper-facing labels for those lines, in the same order. The guest
+// cart is still deleted when the claim succeeds.
+type GuestClaim struct {
+	Cart              *domainCart.Cart
+	DroppedVariantIDs []string
+	DroppedNames      []string
+}
+
 // ClaimGuestCart assigns a guest cart to a customer or merges it into the
 // customer's active cart when one already exists.
 func (s *Service) ClaimGuestCart(ctx context.Context, guestCartID, customerID string) (*domainCart.Cart, error) {
+	out, err := s.ClaimGuestCartResult(ctx, guestCartID, customerID)
+	if out == nil {
+		return nil, err
+	}
+	return out.Cart, err
+}
+
+// ClaimGuestCartResult is ClaimGuestCart plus the variant ids that were
+// left out of the customer cart.
+func (s *Service) ClaimGuestCartResult(ctx context.Context, guestCartID, customerID string) (*GuestClaim, error) {
 	if guestCartID == "" {
 		return nil, nil
 	}
@@ -460,7 +480,7 @@ func (s *Service) ClaimGuestCart(ctx context.Context, guestCartID, customerID st
 			if err := s.finishAssignedGuestCleanup(ctx, guestCart); err != nil {
 				return nil, err
 			}
-			return guestCart, nil
+			return &GuestClaim{Cart: guestCart}, nil
 		}
 		return nil, nil
 	}
@@ -478,10 +498,14 @@ func (s *Service) ClaimGuestCart(ctx context.Context, guestCartID, customerID st
 		if err := s.finishMergedGuestCleanup(ctx, guestCart.ID); err != nil {
 			return nil, err
 		}
-		return customerCart, nil
+		return &GuestClaim{Cart: customerCart}, nil
 	}
 	if customerCart == nil {
-		return s.assignGuestCart(ctx, guestCart, customerID)
+		cart, ids, err := s.assignGuestCart(ctx, guestCart, customerID)
+		if err != nil || cart == nil {
+			return nil, err
+		}
+		return s.guestClaim(ctx, cart, ids), nil
 	}
 
 	if customerCart.Currency != guestCart.Currency {
@@ -489,25 +513,72 @@ func (s *Service) ClaimGuestCart(ctx context.Context, guestCartID, customerID st
 			if err := s.carts.Delete(ctx, customerCart.ID); err != nil {
 				return nil, fmt.Errorf("cart service: claim guest cart: delete empty customer cart: %w", err)
 			}
-			return s.assignGuestCart(ctx, guestCart, customerID)
+			cart, ids, err := s.assignGuestCart(ctx, guestCart, customerID)
+			if err != nil || cart == nil {
+				return nil, err
+			}
+			return s.guestClaim(ctx, cart, ids), nil
 		}
 		if guestCart.ItemCount() == 0 {
 			if err := s.carts.Delete(ctx, guestCart.ID); err != nil {
 				return nil, fmt.Errorf("cart service: claim guest cart: delete empty guest cart: %w", err)
 			}
-			return customerCart, nil
+			return &GuestClaim{Cart: customerCart}, nil
 		}
 		return nil, apperror.Validation("cannot merge carts with different currencies")
 	}
 
-	return s.mergeIntoCustomerCart(ctx, guestCart, customerCart)
+	var ids []string
+	cart, err := s.mergeIntoCustomerCart(ctx, guestCart, customerCart, &ids)
+	if err != nil || cart == nil {
+		return nil, err
+	}
+	return s.guestClaim(ctx, cart, ids), nil
+}
+
+func (s *Service) guestClaim(ctx context.Context, cart *domainCart.Cart, ids []string) *GuestClaim {
+	if cart == nil {
+		return nil
+	}
+	return &GuestClaim{
+		Cart:              cart,
+		DroppedVariantIDs: ids,
+		DroppedNames:      s.droppedLineNames(ctx, ids),
+	}
+}
+
+func (s *Service) droppedLineNames(ctx context.Context, variantIDs []string) []string {
+	if len(variantIDs) == 0 {
+		return nil
+	}
+	names := make([]string, len(variantIDs))
+	for i, variantID := range variantIDs {
+		names[i] = s.lineDisplayName(ctx, variantID)
+	}
+	return names
+}
+
+func (s *Service) lineDisplayName(ctx context.Context, variantID string) string {
+	if s == nil || s.variants == nil || s.products == nil {
+		return variantID
+	}
+	v, err := s.variants.FindByID(ctx, variantID)
+	if err != nil || v == nil || strings.TrimSpace(v.ProductID) == "" {
+		return variantID
+	}
+	p, err := s.products.FindByID(ctx, v.ProductID)
+	if err != nil || p == nil || strings.TrimSpace(p.Name) == "" {
+		return variantID
+	}
+	return strings.TrimSpace(p.Name)
 }
 
 // unclaimableGuestLines checks every guest line before any cart or extension
 // mutation. into is the customer cart when merging and nil when assigning.
-// The check uses the quantity the line would have after the claim, so a
-// merge that adds guest units onto an existing customer line is dropped
-// when that total exceeds available quantity. Lines whose variant is gone,
+// The check uses the quantity the line will have after the claim. A merge
+// that adds guest units is dropped when that total exceeds available
+// quantity. A stamp that keeps an unstamped customer line checks that
+// line's quantity, not the sum. Lines whose variant is gone,
 // whose product is no longer purchasable, or whose resulting quantity is
 // above available are returned so the claim can drop them instead of
 // failing: a failed claim leaves the guest cookie in place and every later
@@ -523,7 +594,29 @@ func (s *Service) unclaimableGuestLines(ctx context.Context, customerID string, 
 			}
 			return nil, qtyErr
 		}
-		err := s.ensureVariantPurchasable(ctx, customerID, item.VariantID, guestCart.Currency, lineQty, lineAssignment(item))
+		existing := catalog.AssignmentContext{}
+		if into != nil {
+			existing = lineAssignmentFromCart(into, item.VariantID)
+		}
+		capQty := lineQty
+		if existing.Empty() {
+			capQty = item.Quantity
+		}
+		incoming := lineAssignment(item)
+		if oneTicketQuantityBlocked(existing, incoming, capQty) {
+			dropped[item.VariantID] = struct{}{}
+			continue
+		}
+		// A stamp onto an unstamped customer line keeps that line's quantity.
+		// The summed quantity would fail a warehouse that can already hold
+		// the customer line and would drop the guest unit anyway.
+		stockQty := lineQty
+		if into != nil && existing.Empty() && bindsOneTicket(incoming) {
+			if kept := customerLineQty(into, item.VariantID); kept > 0 {
+				stockQty = kept
+			}
+		}
+		err := s.ensureVariantPurchasable(ctx, customerID, item.VariantID, guestCart.Currency, stockQty, incoming)
 		if err == nil {
 			continue
 		}
@@ -594,40 +687,41 @@ func (s *Service) finishMergedGuestCleanup(ctx context.Context, guestCartID stri
 	return nil
 }
 
-func (s *Service) assignGuestCart(ctx context.Context, guestCart *domainCart.Cart, customerID string) (*domainCart.Cart, error) {
+func (s *Service) assignGuestCart(ctx context.Context, guestCart *domainCart.Cart, customerID string) (*domainCart.Cart, []string, error) {
 	dropped, err := s.unclaimableGuestLines(ctx, customerID, guestCart, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	droppedIDs := orderedDroppedVariantIDs(guestCart, dropped)
 	// Drop lines in memory first; delete their extension rows only after Save
 	// succeeds. Extension deletes autocommit separately from cart Save — doing
 	// them earlier would leave the DB cart unchanged but wipe custom values if
 	// recalculate/Save fails (retry would then find the line without extensions).
 	for variantID := range dropped {
 		if err := guestCart.RemoveItem(variantID); err != nil {
-			return nil, apperror.Wrap(apperror.CodeValidation, "cannot drop unavailable guest cart item", err)
+			return nil, nil, apperror.Wrap(apperror.CodeValidation, "cannot drop unavailable guest cart item", err)
 		}
 	}
 	if err := guestCart.SetCustomerID(customerID); err != nil {
-		return nil, apperror.Wrap(apperror.CodeValidation, "cannot assign guest cart", err)
+		return nil, nil, apperror.Wrap(apperror.CodeValidation, "cannot assign guest cart", err)
 	}
 	if err := s.recalculate(ctx, guestCart); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := s.carts.Save(ctx, guestCart); err != nil {
-		return nil, fmt.Errorf("cart service: claim guest cart: save claimed cart: %w", err)
+		return nil, nil, fmt.Errorf("cart service: claim guest cart: save claimed cart: %w", err)
 	}
 	if err := s.finishAssignedGuestCleanup(ctx, guestCart); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	s.log.Info("cart.guest.claimed", map[string]interface{}{
 		"cart_id":     guestCart.ID,
 		"customer_id": customerID,
 	})
-	return guestCart, nil
+	return guestCart, droppedIDs, nil
 }
 
-func (s *Service) mergeIntoCustomerCart(ctx context.Context, guestCart, customerCart *domainCart.Cart) (*domainCart.Cart, error) {
+func (s *Service) mergeIntoCustomerCart(ctx context.Context, guestCart, customerCart *domainCart.Cart, droppedIDs *[]string) (*domainCart.Cart, error) {
 	// Apply any durable pre-merge backup left when a prior claim's CopyTarget
 	// committed but ReplaceTarget restore failed (possibly on another
 	// process). Must run before a new snapshot — otherwise the retry would
@@ -648,13 +742,52 @@ func (s *Service) mergeIntoCustomerCart(ctx context.Context, guestCart, customer
 		if _, skip := dropped[item.VariantID]; skip {
 			continue
 		}
-		if assignmentsConflict(lineAssignmentFromCart(customerCart, item.VariantID), lineAssignment(item)) {
-			return nil, apperror.Validation(conflictingLinkedParentAssignmentMessage)
+		existing := lineAssignmentFromCart(customerCart, item.VariantID)
+		incoming := lineAssignment(item)
+		lineQty, qtyErr := guestLineQtyForClaim(customerCart, item.VariantID, item.Quantity)
+		capQty := lineQty
+		if existing.Empty() {
+			capQty = item.Quantity
 		}
+		customerQty := 0
+		for _, line := range customerCart.Items {
+			if line.VariantID == item.VariantID {
+				customerQty = line.Quantity
+				break
+			}
+		}
+		if existing.Empty() && bindsOneTicket(incoming) && customerQty > 1 {
+			dropped[item.VariantID] = struct{}{}
+			s.log.Warn("cart.guest.claim.lines_dropped", map[string]interface{}{
+				"guest_cart_id": guestCart.ID,
+				"variant_ids":   []string{item.VariantID},
+				"reason":        "linked_parent",
+			})
+			continue
+		}
+		if qtyErr != nil || assignmentsConflict(existing, incoming) || oneTicketQuantityBlocked(existing, incoming, capQty) {
+			dropped[item.VariantID] = struct{}{}
+			s.log.Warn("cart.guest.claim.lines_dropped", map[string]interface{}{
+				"guest_cart_id": guestCart.ID,
+				"variant_ids":   []string{item.VariantID},
+				"reason":        "linked_parent",
+			})
+		}
+	}
+	if droppedIDs != nil {
+		*droppedIDs = orderedDroppedVariantIDs(guestCart, dropped)
 	}
 	var copiedVariants []string
 	for _, item := range guestCart.Items {
 		if _, skip := dropped[item.VariantID]; skip {
+			continue
+		}
+		existing := lineAssignmentFromCart(customerCart, item.VariantID)
+		incoming := lineAssignment(item)
+		lineQty, qtyErr := guestLineQtyForClaim(customerCart, item.VariantID, item.Quantity)
+		if qtyErr == nil && existing.Empty() && bindsOneTicket(incoming) && lineQty > 1 {
+			stampLineAssignment(customerCart, item.VariantID, incoming)
+			copiedVariants = append(copiedVariants, item.VariantID)
 			continue
 		}
 		if err := customerCart.AddItem(item.VariantID, item.Quantity, item.UnitPrice); err != nil {
@@ -960,11 +1093,16 @@ func (s *Service) AddItem(ctx context.Context, cartID, customerID, variantID str
 	if err != nil {
 		return nil, err
 	}
-	if err := s.ensureVariantPurchasable(ctx, customerID, variantID, c.Currency, lineQty, lineAssignmentFromCart(c, variantID)); err != nil {
+	existingAssignment := lineAssignmentFromCart(c, variantID)
+	incomingAssignment := catalog.AssignmentContextFrom(ctx)
+	if err := s.ensureVariantPurchasable(ctx, customerID, variantID, c.Currency, lineQty, existingAssignment); err != nil {
 		return nil, err
 	}
-	if assignmentsConflict(lineAssignmentFromCart(c, variantID), catalog.AssignmentContextFrom(ctx)) {
+	if assignmentsConflict(existingAssignment, incomingAssignment) {
 		return nil, apperror.Validation(conflictingLinkedParentAssignmentMessage)
+	}
+	if oneTicketQuantityBlocked(existingAssignment, incomingAssignment, lineQty) {
+		return nil, apperror.Validation(oneTicketQuantityMessage(existingAssignment, incomingAssignment))
 	}
 
 	if len(opts.Extensions) > 0 {
@@ -1149,6 +1287,9 @@ func (s *Service) UpdateItemQuantity(ctx context.Context, cartID, customerID, va
 		if err := s.ensureVariantPurchasable(ctx, customerID, variantID, c.Currency, quantity, lineAssignmentFromCart(c, variantID)); err != nil {
 			return nil, err
 		}
+	}
+	if oneTicketQuantityBlocked(lineAssignmentFromCart(c, variantID), catalog.AssignmentContext{}, quantity) {
+		return nil, apperror.Validation(oneTicketQuantityMessage(lineAssignmentFromCart(c, variantID), catalog.AssignmentContext{}))
 	}
 
 	if err := c.UpdateItemQuantity(variantID, quantity); err != nil {
@@ -1406,10 +1547,11 @@ func resultingLineQty(c *domainCart.Cart, variantID string, add int) (int, error
 	return current + add, nil
 }
 
-// guestLineQtyForClaim is the quantity ensureVariantPurchasable must see.
-// Assign (into == nil) checks the guest line alone. Merge checks the sum
-// with the customer's existing line so a claim cannot raise that line
-// above the available quantity.
+// guestLineQtyForClaim is the quantity a merge would add up to. Assign
+// (into == nil) checks the guest line alone. Merge checks the sum with the
+// customer's existing line so a claim cannot raise that line above the
+// available quantity. A stamp that keeps the customer quantity uses that
+// quantity instead; see unclaimableGuestLines.
 func guestLineQtyForClaim(into *domainCart.Cart, variantID string, guestQty int) (int, error) {
 	if into == nil {
 		if guestQty < 1 {
@@ -1420,7 +1562,54 @@ func guestLineQtyForClaim(into *domainCart.Cart, variantID string, guestQty int)
 	return resultingLineQty(into, variantID, guestQty)
 }
 
-const conflictingLinkedParentAssignmentMessage = "cart item already has a different linked parent assignment"
+const conflictingLinkedParentAssignmentMessage = "cart item already has a different linked parent assignment. Remove the line and add it again."
+
+const linkedParentUnitQuantityMessage = "a card binds one ticket. Remove the line and add each ticket on its own."
+
+const deferredQuantityMessage = "assign later binds one ticket. Remove the line and add each ticket on its own."
+
+func oneTicketQuantityMessage(existing, incoming catalog.AssignmentContext) string {
+	if strings.TrimSpace(existing.ParentUnitID) != "" || strings.TrimSpace(incoming.ParentUnitID) != "" {
+		return linkedParentUnitQuantityMessage
+	}
+	return deferredQuantityMessage
+}
+
+func customerLineQty(cart *domainCart.Cart, variantID string) int {
+	if cart == nil {
+		return 0
+	}
+	for _, line := range cart.Items {
+		if line.VariantID == variantID {
+			return line.Quantity
+		}
+	}
+	return 0
+}
+
+func bindsOneTicket(ac catalog.AssignmentContext) bool {
+	return ac.Deferred || strings.TrimSpace(ac.ParentUnitID) != ""
+}
+
+func oneTicketQuantityBlocked(existing, incoming catalog.AssignmentContext, quantity int) bool {
+	if quantity <= 1 {
+		return false
+	}
+	return bindsOneTicket(existing) || bindsOneTicket(incoming)
+}
+
+func orderedDroppedVariantIDs(guest *domainCart.Cart, dropped map[string]struct{}) []string {
+	if guest == nil || len(dropped) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(dropped))
+	for _, item := range guest.Items {
+		if _, ok := dropped[item.VariantID]; ok {
+			out = append(out, item.VariantID)
+		}
+	}
+	return out
+}
 
 func assignmentsConflict(existing, incoming catalog.AssignmentContext) bool {
 	if existing.Empty() || incoming.Empty() {
@@ -1532,6 +1721,13 @@ func (s *Service) ensureVariantPurchasable(ctx context.Context, customerID, vari
 		}
 	}
 	if p.Type == catalog.TypeBundle {
+		leafIDs, err := catalogapp.RequiredFlaggedLeafIDs(lineCtx, s.products, s.unitPrices.Components, p)
+		if err != nil {
+			return err
+		}
+		if err := catalogapp.RejectMultiLeafParentUnit(leafIDs, assignment); err != nil {
+			return err
+		}
 		if err := catalogapp.RejectRequiredLinkedParentLeaves(lineCtx, s.products, s.unitPrices.Components, p.ID, assignment); err != nil {
 			return err
 		}
