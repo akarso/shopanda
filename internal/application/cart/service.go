@@ -1721,6 +1721,13 @@ func (s *Service) ensureVariantPurchasable(ctx context.Context, customerID, vari
 		}
 	}
 	if p.Type == catalog.TypeBundle {
+		leafIDs, err := catalogapp.RequiredFlaggedLeafIDs(lineCtx, s.products, s.unitPrices.Components, p)
+		if err != nil {
+			return err
+		}
+		if err := catalogapp.RejectMultiLeafParentUnit(leafIDs, assignment); err != nil {
+			return err
+		}
 		if err := catalogapp.RejectRequiredLinkedParentLeaves(lineCtx, s.products, s.unitPrices.Components, p.ID, assignment); err != nil {
 			return err
 		}
