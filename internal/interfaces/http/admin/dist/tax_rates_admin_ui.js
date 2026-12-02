@@ -88,9 +88,13 @@
         return out;
     }
 
-    function formHTML(canWrite, stores, storesReady) {
+    function formHTML(canWrite, stores, storesReady, listReady) {
         if (!canWrite) {
             return '<p class="theme-card-meta">Read only — settings.write required</p>';
+        }
+        if (listReady === false) {
+            return '<p role="alert">The rate list did not load. Saving and removing are unavailable until the list loads.</p>' +
+                '<button type="button" id="tax-rates-reload">Reload rates</button>';
         }
         if (storesReady === false) {
             return '<p role="alert">Stores could not be loaded. Saving is unavailable until the store list loads.</p>';
@@ -270,6 +274,13 @@
             failed = !Array.isArray(data.rates);
         }
         if (failed) {
+            if (listResult && listResult.hydrated === false) {
+                return {
+                    saved: true,
+                    isError: true,
+                    message: refreshMessage + " The rate list never loaded, so the table was not updated."
+                };
+            }
             var rates = patch ? patch() : ((listResult && listResult.rates) || []);
             return {
                 saved: true,
@@ -308,6 +319,30 @@
         });
     }
 
+    function refreshAfterWrite(load, decide) {
+        function attempt() {
+            return Promise.resolve().then(load).then(function (list) {
+                return decide({ response: list });
+            }, function () {
+                return decide({ failed: true });
+            });
+        }
+        return attempt().then(function (outcome) {
+            if (!outcome || !outcome.saved || !outcome.isError) {
+                return outcome;
+            }
+            return Promise.resolve().then(load).then(function (list) {
+                var retried = decide({ response: list });
+                if (retried && !retried.isError) {
+                    return retried;
+                }
+                return outcome;
+            }, function () {
+                return outcome;
+            });
+        });
+    }
+
     function afterDelete(deleteResponse, listResult) {
         if (!deleteResponse || deleteResponse.error) {
             return { saved: false, isError: true, message: "Failed to remove tax rate." };
@@ -334,7 +369,8 @@
         patchAfterSave: patchAfterSave,
         patchAfterDelete: patchAfterDelete,
         afterSave: afterSave,
-        afterDelete: afterDelete
+        afterDelete: afterDelete,
+        refreshAfterWrite: refreshAfterWrite
     };
 
     if (typeof module !== "undefined" && module.exports) {

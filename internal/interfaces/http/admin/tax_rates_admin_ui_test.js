@@ -26,6 +26,10 @@ describe("tax rates admin ui", () => {
         assert.doesNotMatch(ui.formHTML(false, [], true), /tax-rates-save/);
         assert.match(ui.formHTML(true, [], false), /Stores could not be loaded/);
         assert.doesNotMatch(ui.formHTML(true, [], false), /tax-rates-save/);
+        const blocked = ui.formHTML(true, [], true, false);
+        assert.match(blocked, /rate list did not load/);
+        assert.match(blocked, /id="tax-rates-reload"/);
+        assert.doesNotMatch(blocked, /tax-rates-save/);
         const form = ui.formHTML(true, [{ id: "store-1", name: "Berlin", code: "ber" }], true);
         assert.match(form, /id="tax-rates-save"/);
         assert.match(form, /value="store-1"/);
@@ -127,6 +131,86 @@ describe("tax rates admin ui", () => {
         assert.equal(rejected.saved, false);
         assert.match(rejected.message, /Failed to remove/);
         assert.equal(rejected.rates, undefined);
+
+        const cold = ui.afterSave(
+            { data: { id: "row", country: "DE", class: "digital", store_id: "", rate: 2000 } },
+            { failed: true, rates: [], hydrated: false }
+        );
+        assert.match(cold.message, /Saved, but the list could not be refreshed/);
+        assert.match(cold.message, /never loaded/);
+        assert.equal(cold.rates, undefined);
+    });
+
+    it("retries the list once, then keeps the patched rows", async () => {
+        const prior = [
+            { id: "std", country: "DE", class: "standard", store_id: "", rate: 1900 },
+            { id: "dig", country: "DE", class: "digital", store_id: "", rate: 1900 }
+        ];
+        const server = { data: { rates: [{ id: "server", country: "FR", class: "digital", store_id: "", rate: 2000 }], notices: [{ message: "from-server" }] } };
+        let calls = 0;
+        const recovered = await ui.refreshAfterWrite(function () {
+            calls += 1;
+            if (calls === 1) {
+                return Promise.reject(new Error("down"));
+            }
+            return Promise.resolve(server);
+        }, function (listResult) {
+            listResult.rates = prior;
+            listResult.hydrated = true;
+            return ui.afterSave({ data: { id: "row", country: "DE", class: "digital", store_id: "", rate: 2000 } }, listResult);
+        });
+        assert.equal(calls, 2);
+        assert.equal(recovered.isError, false);
+        assert.equal(recovered.rates[0].id, "server");
+        assert.equal(recovered.notices[0].message, "from-server");
+
+        let failures = 0;
+        const both = await ui.refreshAfterWrite(function () {
+            failures += 1;
+            return Promise.reject(new Error("down"));
+        }, function (listResult) {
+            listResult.rates = prior.slice();
+            listResult.hydrated = true;
+            return ui.afterDelete({ data: { id: "std" } }, listResult);
+        });
+        assert.equal(failures, 2);
+        assert.match(both.message, /^Removed, but the list could not be refreshed/);
+        assert.doesNotMatch(both.message, /Saved/);
+        assert.deepEqual(both.rates.map((row) => row.id), ["dig"]);
+    });
+
+    it("retries when the list resolves an error body", async () => {
+        const prior = [{ id: "old", country: "DE", class: "standard", store_id: "", rate: 1900 }];
+        const saved = { id: "row", country: "FR", class: "digital", store_id: "", rate: 2000 };
+        const server = { data: { rates: [{ id: "server", country: "FR", class: "digital", store_id: "", rate: 2000 }], notices: [] } };
+        let failed = 0;
+        const stuck = await ui.refreshAfterWrite(function () {
+            failed += 1;
+            return Promise.resolve({ error: { message: "nope" } });
+        }, function (listResult) {
+            listResult.rates = prior.slice();
+            listResult.hydrated = true;
+            return ui.afterSave({ data: saved }, listResult);
+        });
+        assert.equal(failed, 2);
+        assert.match(stuck.message, /^Saved, but the list could not be refreshed/);
+        assert.equal(stuck.rates.some((row) => row.id === "row"), true);
+
+        let calls = 0;
+        const recovered = await ui.refreshAfterWrite(function () {
+            calls += 1;
+            if (calls === 1) {
+                return Promise.resolve({ error: { message: "nope" } });
+            }
+            return Promise.resolve(server);
+        }, function (listResult) {
+            listResult.rates = prior.slice();
+            listResult.hydrated = true;
+            return ui.afterSave({ data: saved }, listResult);
+        });
+        assert.equal(calls, 2);
+        assert.equal(recovered.isError, false);
+        assert.equal(recovered.rates[0].id, "server");
     });
 
     it("index.html wires Settings Tax before admin.js", () => {
