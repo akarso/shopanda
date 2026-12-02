@@ -18,22 +18,18 @@ func TestEnsureTaxClasses_FillsFromProductType(t *testing.T) {
 		{VariantID: "v-bundle", ProductType: catalog.TypeBundle, RequiredComponentTypes: []catalog.Type{}},
 		{VariantID: "v-kit", ProductType: catalog.TypeBundle, RequiredComponentTypes: []catalog.Type{catalog.TypeDownloadable}},
 		{VariantID: "v-mixed", ProductType: catalog.TypeBundle, RequiredComponentTypes: []catalog.Type{catalog.TypeDownloadable, catalog.TypeSimple}},
-		{VariantID: "v-exploded", ProductType: catalog.TypeBundle, ExplodeOrderLines: true, RequiredComponentTypes: []catalog.Type{catalog.TypeDownloadable}},
-		{VariantID: "v-exploded-mixed", ProductType: catalog.TypeBundle, ExplodeOrderLines: true, RequiredComponentTypes: []catalog.Type{catalog.TypeSimple, catalog.TypeDownloadable}},
 	})
 	if err != nil {
 		t.Fatalf("EnsureTaxClasses: %v", err)
 	}
 	classes := meta["tax_classes"].(map[string]string)
 	want := map[string]string{
-		"v-simple":         tax.TaxClassStandard,
-		"v-virtual":        tax.TaxClassStandard,
-		"v-downloadable":   tax.TaxClassDigital,
-		"v-bundle":         tax.TaxClassStandard,
-		"v-kit":            tax.TaxClassDigital,
-		"v-mixed":          tax.TaxClassStandard,
-		"v-exploded":       tax.TaxClassDigital,
-		"v-exploded-mixed": tax.TaxClassStandard,
+		"v-simple":       tax.TaxClassStandard,
+		"v-virtual":      tax.TaxClassStandard,
+		"v-downloadable": tax.TaxClassDigital,
+		"v-bundle":       tax.TaxClassStandard,
+		"v-kit":          tax.TaxClassDigital,
+		"v-mixed":        tax.TaxClassStandard,
 	}
 	for vid, class := range want {
 		if got := classes[vid]; got != class {
@@ -46,7 +42,6 @@ func TestEnsureTaxClasses_BundleWithoutComponentTypesFailsClosed(t *testing.T) {
 	meta := map[string]interface{}{}
 	err := appPricing.EnsureTaxClasses(meta, []appPricing.LineTaxClass{
 		{VariantID: "v-bundle", ProductType: catalog.TypeBundle},
-		{VariantID: "v-exploded", ProductType: catalog.TypeBundle, ExplodeOrderLines: true},
 	})
 	if err == nil {
 		t.Fatal("expected error when the required-component list was not loaded")
@@ -188,7 +183,7 @@ func TestCatalogTaxClassCode_BridgesTaxDomainConstants(t *testing.T) {
 		t.Errorf("TaxClassCode(virtual) = %q, want %q", got, tax.TaxClassStandard)
 	}
 	if got := catalog.TaxClassCode(catalog.TypeBundle); got != tax.TaxClassStandard {
-		t.Errorf("TaxClassCode(bundle) = %q, want %q (type-only; unexploded kits use BundleTaxClass)", got, tax.TaxClassStandard)
+		t.Errorf("TaxClassCode(bundle) = %q, want %q (type-only; bundles use BundleTaxClass)", got, tax.TaxClassStandard)
 	}
 	digital, err := catalog.BundleTaxClass([]catalog.Type{catalog.TypeDownloadable})
 	if err != nil || digital != tax.TaxClassDigital {

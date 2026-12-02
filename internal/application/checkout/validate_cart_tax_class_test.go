@@ -70,16 +70,18 @@ func TestValidateCartStep_SetsTaxClassesByProductType(t *testing.T) {
 
 func TestValidateCartStep_DownloadableBundleTaxClass(t *testing.T) {
 	variants := &mockVariantRepo{variants: map[string]*catalog.Variant{
-		"v-kit":      mustVariant(t, "v-kit", "kit", "SKU-K"),
-		"v-mixed":    mustVariant(t, "v-mixed", "mixed", "SKU-M"),
-		"v-exploded": mustVariant(t, "v-exploded", "exploded", "SKU-E"),
+		"v-kit":            mustVariant(t, "v-kit", "kit", "SKU-K"),
+		"v-mixed":          mustVariant(t, "v-mixed", "mixed", "SKU-M"),
+		"v-exploded":       mustVariant(t, "v-exploded", "exploded", "SKU-E"),
+		"v-exploded-mixed": mustVariant(t, "v-exploded-mixed", "exploded-mixed", "SKU-EM"),
 	}}
 	products := &mockProductRepo047{products: map[string]*catalog.Product{
-		"kit":      {ID: "kit", Status: catalog.StatusActive, Type: catalog.TypeBundle},
-		"mixed":    {ID: "mixed", Status: catalog.StatusActive, Type: catalog.TypeBundle},
-		"exploded": {ID: "exploded", Status: catalog.StatusActive, Type: catalog.TypeBundle, ExplodeOrderLines: true},
-		"file":     {ID: "file", Status: catalog.StatusActive, Type: catalog.TypeDownloadable},
-		"shirt":    {ID: "shirt", Status: catalog.StatusActive, Type: catalog.TypeSimple},
+		"kit":            {ID: "kit", Status: catalog.StatusActive, Type: catalog.TypeBundle},
+		"mixed":          {ID: "mixed", Status: catalog.StatusActive, Type: catalog.TypeBundle},
+		"exploded":       {ID: "exploded", Status: catalog.StatusActive, Type: catalog.TypeBundle, ExplodeOrderLines: true},
+		"exploded-mixed": {ID: "exploded-mixed", Status: catalog.StatusActive, Type: catalog.TypeBundle, ExplodeOrderLines: true},
+		"file":           {ID: "file", Status: catalog.StatusActive, Type: catalog.TypeDownloadable},
+		"shirt":          {ID: "shirt", Status: catalog.StatusActive, Type: catalog.TypeSimple},
 	}}
 	components := qtyComponentRepo{rows: []catalog.BundleComponent{
 		{BundleProductID: "kit", ComponentProductID: "file", Quantity: 1, Required: true},
@@ -87,20 +89,23 @@ func TestValidateCartStep_DownloadableBundleTaxClass(t *testing.T) {
 		{BundleProductID: "mixed", ComponentProductID: "file", Quantity: 1, Required: true},
 		{BundleProductID: "mixed", ComponentProductID: "shirt", Quantity: 1, Required: true},
 		{BundleProductID: "exploded", ComponentProductID: "file", Quantity: 1, Required: true},
+		{BundleProductID: "exploded-mixed", ComponentProductID: "file", Quantity: 1, Required: true},
+		{BundleProductID: "exploded-mixed", ComponentProductID: "shirt", Quantity: 1, Required: true},
 	}}
 	step := checkout.NewValidateCartStep(variants, products, components, cartApp.PermissiveStock()).
 		WithDownloadableFiles(stubCheckoutDownloadableFileCount{n: 1})
 
 	cctx := checkout.NewContext("cart-1", "cust-1", "EUR")
-	cctx.Cart = cartWithItems(t, "cust-1", "v-kit", "v-mixed", "v-exploded")
+	cctx.Cart = cartWithItems(t, "cust-1", "v-kit", "v-mixed", "v-exploded", "v-exploded-mixed")
 	if err := step.Execute(context.Background(), cctx); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 	classes := cctx.Meta["tax_classes"].(map[string]string)
 	want := map[string]string{
-		"v-kit":      tax.TaxClassDigital,
-		"v-mixed":    tax.TaxClassStandard,
-		"v-exploded": tax.TaxClassDigital,
+		"v-kit":            tax.TaxClassDigital,
+		"v-mixed":          tax.TaxClassStandard,
+		"v-exploded":       tax.TaxClassDigital,
+		"v-exploded-mixed": tax.TaxClassStandard,
 	}
 	for vid, class := range want {
 		if got := classes[vid]; got != class {
@@ -156,6 +161,29 @@ func TestValidateCartStep_MissingBundleComponentDoesNotUseStandard(t *testing.T)
 		missingNil: true,
 		products: map[string]*catalog.Product{
 			"kit": {ID: "kit", Status: catalog.StatusActive, Type: catalog.TypeBundle},
+		},
+	}
+	components := qtyComponentRepo{rows: []catalog.BundleComponent{{
+		BundleProductID: "kit", ComponentProductID: "gone", Quantity: 1, Required: true,
+	}}}
+	step := checkout.NewValidateCartStep(variants, products, components, cartApp.PermissiveStock())
+	cctx := checkout.NewContext("cart-1", "cust-1", "EUR")
+	cctx.Cart = cartWithItems(t, "cust-1", "v-kit")
+	err := step.Execute(context.Background(), cctx)
+	if !apperror.Is(err, apperror.CodeValidation) || !strings.Contains(err.Error(), "was not found") {
+		t.Fatalf("Execute = %v", err)
+	}
+	assertTaxClassNotStandard(t, cctx, "v-kit")
+}
+
+func TestValidateCartStep_ExplodedMissingBundleComponentDoesNotUseStandard(t *testing.T) {
+	variants := &mockVariantRepo{variants: map[string]*catalog.Variant{
+		"v-kit": mustVariant(t, "v-kit", "kit", "SKU-K"),
+	}}
+	products := &mockProductRepo047{
+		missingNil: true,
+		products: map[string]*catalog.Product{
+			"kit": {ID: "kit", Status: catalog.StatusActive, Type: catalog.TypeBundle, ExplodeOrderLines: true},
 		},
 	}
 	components := qtyComponentRepo{rows: []catalog.BundleComponent{{
@@ -448,6 +476,58 @@ func TestValidateThenRecalculate_AppliesDigitalRate(t *testing.T) {
 	pctx := raw.(*pricing.PricingContext)
 	if pctx.TaxTotal.Amount() != 2000 {
 		t.Errorf("TaxTotal = %d, want 2000 (20%% digital FR)", pctx.TaxTotal.Amount())
+	}
+	if got := pctx.Items[0].Adjustments[0].Code; got != "tax.FR.digital" {
+		t.Errorf("adjustment code = %q, want tax.FR.digital", got)
+	}
+}
+
+func TestValidateThenRecalculate_ExplodedDownloadableBundleUsesDigitalRate(t *testing.T) {
+	variants := &mockVariantRepo{variants: map[string]*catalog.Variant{
+		"v-exploded": mustVariant(t, "v-exploded", "exploded", "SKU-E"),
+	}}
+	products := &mockProductRepo047{products: map[string]*catalog.Product{
+		"exploded": {ID: "exploded", Status: catalog.StatusActive, Type: catalog.TypeBundle, ExplodeOrderLines: true},
+		"file":     {ID: "file", Status: catalog.StatusActive, Type: catalog.TypeDownloadable},
+	}}
+	components := qtyComponentRepo{rows: []catalog.BundleComponent{{
+		BundleProductID: "exploded", ComponentProductID: "file", Quantity: 1, Required: true,
+	}}}
+	validate := checkout.NewValidateCartStep(variants, products, components, cartApp.PermissiveStock()).
+		WithDownloadableFiles(stubCheckoutDownloadableFileCount{n: 1})
+
+	repo := &checkoutTaxRateRepo{rates: map[string]*tax.TaxRate{
+		"FR:digital:":  {ID: "r-digital", Country: "FR", Class: tax.TaxClassDigital, Rate: 2000},
+		"FR:standard:": {ID: "r-standard", Country: "FR", Class: tax.TaxClassStandard, Rate: 1900},
+	}}
+	pipeline := pricing.NewPipeline(
+		appPricing.NewTaxStep(appPricing.NewRateTableTaxCalculator(repo, "standard")),
+		pricing.NewFinalizeStep(),
+	)
+	recalc := checkout.NewRecalculatePricingStep(pipeline)
+
+	cctx := checkout.NewContext("cart-1", "cust-1", "EUR")
+	cctx.Cart = cartWithItems(t, "cust-1", "v-exploded")
+	cctx.Cart.Items[0].UnitPrice = shared.MustNewMoney(10000, "EUR")
+	cctx.SetMeta("tax_country", "FR")
+	cctx.SetMeta("tax_mode", string(tax.ModeExclusive))
+
+	if err := validate.Execute(context.Background(), cctx); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if got := cctx.Meta["tax_classes"].(map[string]string)["v-exploded"]; got != tax.TaxClassDigital {
+		t.Fatalf("tax class = %q, want digital", got)
+	}
+	if err := recalc.Execute(context.Background(), cctx); err != nil {
+		t.Fatalf("recalculate: %v", err)
+	}
+	raw, ok := cctx.GetMeta("pricing")
+	if !ok {
+		t.Fatal("expected pricing meta")
+	}
+	pctx := raw.(*pricing.PricingContext)
+	if pctx.TaxTotal.Amount() != 2000 {
+		t.Errorf("TaxTotal = %d, want 2000 (20%% digital FR, not 19%% standard)", pctx.TaxTotal.Amount())
 	}
 	if got := pctx.Items[0].Adjustments[0].Code; got != "tax.FR.digital" {
 		t.Errorf("adjustment code = %q, want tax.FR.digital", got)

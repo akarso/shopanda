@@ -12,13 +12,11 @@ import (
 type LineTaxClass struct {
 	VariantID   string
 	ProductType catalog.Type
-	// ExplodeOrderLines is true when order creation replaces this bundle
-	// parent with its leaves. The parent class still uses
-	// RequiredComponentTypes. The leaves are not taxed again.
-	ExplodeOrderLines bool
-	// RequiredComponentTypes is the type of each required component of an
+	// RequiredComponentTypes is the type of each required component of a
 	// bundle. Nil means that list was not loaded. An empty non-nil slice
 	// means there are no required components. Ignored for every non-bundle.
+	// Order creation may still replace the parent with leaf lines. That
+	// split is not a class input, and the leaves are not taxed again.
 	RequiredComponentTypes []catalog.Type
 }
 
@@ -65,7 +63,7 @@ func EnsureTaxClasses(meta map[string]interface{}, lines []LineTaxClass) error {
 		if _, ok := classes[line.VariantID]; ok {
 			continue
 		}
-		class, err := catalog.LineTaxClassCode(line.ProductType, line.ExplodeOrderLines, line.RequiredComponentTypes)
+		class, err := catalog.LineTaxClassCode(line.ProductType, line.RequiredComponentTypes)
 		if err != nil {
 			return apperror.Wrap(apperror.CodeValidation, fmt.Sprintf(
 				"tax_classes: variant %q: %s", line.VariantID, err.Error(),

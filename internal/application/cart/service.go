@@ -1463,9 +1463,10 @@ func (s *Service) recalculate(ctx context.Context, c *domainCart.Cart) error {
 }
 
 // ensureTaxClasses fills Meta["tax_classes"] (variantID → class) from product
-// type via shared appPricing.EnsureTaxClasses. An unexploded bundle uses the
-// types of its required components. Existing keys (hooks / explicit
-// overrides) are left untouched; empty/unknown overrides error.
+// type via shared appPricing.EnsureTaxClasses. A bundle, including one that
+// order creation will split, uses the types of its required components.
+// Existing keys (hooks / explicit overrides) are left untouched;
+// empty/unknown overrides error.
 //
 // Variants and products needed for fill-missing are loaded via
 // catalog.LookupVariants / LookupProducts (FindByIDs / ListByIDs when the
@@ -1527,7 +1528,7 @@ func (s *Service) ensureTaxClasses(ctx context.Context, c *domainCart.Cart, meta
 		if p == nil {
 			return apperror.NotFound(fmt.Sprintf("product for variant %q not found", item.VariantID))
 		}
-		line := appPricing.LineTaxClass{VariantID: item.VariantID, ProductType: p.Type, ExplodeOrderLines: p.ExplodeOrderLines}
+		line := appPricing.LineTaxClass{VariantID: item.VariantID, ProductType: p.Type}
 		if p.Type == catalog.TypeBundle {
 			types, ok := bundleTypes[p.ID]
 			if !ok {
