@@ -174,7 +174,7 @@ func (r *TaxRateRepo) Delete(ctx context.Context, id string) error {
 		return fmt.Errorf("tax_rate_repo: delete rows affected: %w", err)
 	}
 	if n == 0 {
-		return fmt.Errorf("tax_rate_repo: delete: rate %s not found", id)
+		return fmt.Errorf("tax_rate_repo: delete: %w", tax.ErrRateNotFound)
 	}
 	return nil
 }

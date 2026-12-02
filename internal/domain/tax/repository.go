@@ -1,6 +1,12 @@
 package tax
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrRateNotFound is returned when Delete is asked for an id that is not stored.
+var ErrRateNotFound = errors.New("tax rate not found")
 
 // RateRepository defines persistence operations for tax rates.
 type RateRepository interface {
