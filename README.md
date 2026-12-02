@@ -148,7 +148,7 @@ See [Developer Guide](docs/guides/DEVELOPER.md) for how to enable core plugins a
 
 **Not yet supported:** `.so` dynamic loading, plugin marketplace, plugin hot reload. Theme templates reload in `SHOPANDA_DEV_MODE`.
 
-Phases 1–11, 14, and 15 are shipped. Phase 12 is **engineering complete (with caveats)**: VAT sign-off for PR-1076 still open, configurable storefront and admin incomplete, assignment and grant settings have no CSV, and a required `requires_linked_parent` bundle leaf still has no stamp on the default form. Phase 13 (plugin-owned schema and on-demand jobs) is done (PR-1084–1096); the site-ready gate was met at PR-1084–1089. Phase 15 is store identity, appearance, and the email-template editor. Phase 16 (visual refresh) is planned. Phase 17 (product packaging and the public SDK) has tracks A–E done; external module publish and the fork-to-module guide remain. Phase 18 (vouchers) is done. Working notes live on the `dev` branch under `docs/phase-*` — see [docs/README.md](docs/README.md).
+Phases 1–11, 14, and 15 are shipped. Phase 12 is **engineering complete (with caveats)**: VAT sign-off for PR-1076 still open, configurable storefront and admin incomplete, assignment units stay on Sales → Assignments (order-tied; no CSV), and a required `requires_linked_parent` bundle leaf still has no stamp on the default form. Phase 13 (plugin-owned schema and on-demand jobs) is done (PR-1084–1096); the site-ready gate was met at PR-1084–1089. Phase 15 is store identity, appearance, and the email-template editor. Phase 16 (visual refresh) is planned. Phase 17 (product packaging and the public SDK) has tracks A–E done; external module publish and the fork-to-module guide remain. Phase 18 (vouchers) is done. Working notes live on the `dev` branch under `docs/phase-*` — see [docs/README.md](docs/README.md).
 
 ## Default stack
 
@@ -172,7 +172,7 @@ Enable optional backends via YAML or environment variables — see [Deployment G
 
 ## Project status
 
-Shopanda has shipped phases 1–11, 14, and 15. Phase 14 is storefront authoring. Phase 15 is store identity, appearance, and transactional email templates. Phase 12 (catalog types and composition) is **engineering complete (with caveats)**: VAT sign-off for PR-1076 still open, configurable storefront and admin incomplete, assignment and grant settings have no CSV, and a required `requires_linked_parent` bundle leaf still has no stamp on the default form. Phase 13 (plugin-owned schema and on-demand jobs) is done (PR-1084–1096); the site-ready gate was met at PR-1084–1089. Phase 16 (visual refresh) is planned. Phase 17 (product packaging and the public SDK) has tracks A–E done; external module publish and the fork-to-module guide remain. Phase 18 (vouchers) is done. The commerce core, merchant admin, EU compliance, a three-tier plugin/extension platform, an integrator platform (REST + GraphQL + webhooks + import/export hooks), merchant discovery (navigation, advanced search), and operator surfaces for jobs, search, and cache are all built and in use. Phase 10 was a dedicated hardening pass — CI, security defaults, ops safety net, and an architecture cleanup — run against an external tech audit rather than added by the team building the features.
+Shopanda has shipped phases 1–11, 14, and 15. Phase 14 is storefront authoring. Phase 15 is store identity, appearance, and transactional email templates. Phase 12 (catalog types and composition) is **engineering complete (with caveats)**: VAT sign-off for PR-1076 still open, configurable storefront and admin incomplete, assignment units stay on Sales → Assignments (order-tied; no CSV), and a required `requires_linked_parent` bundle leaf still has no stamp on the default form. Phase 13 (plugin-owned schema and on-demand jobs) is done (PR-1084–1096); the site-ready gate was met at PR-1084–1089. Phase 16 (visual refresh) is planned. Phase 17 (product packaging and the public SDK) has tracks A–E done; external module publish and the fork-to-module guide remain. Phase 18 (vouchers) is done. The commerce core, merchant admin, EU compliance, a three-tier plugin/extension platform, an integrator platform (REST + GraphQL + webhooks + import/export hooks), merchant discovery (navigation, advanced search), and operator surfaces for jobs, search, and cache are all built and in use. Phase 10 was a dedicated hardening pass — CI, security defaults, ops safety net, and an architecture cleanup — run against an external tech audit rather than added by the team building the features.
 
 | Phase | Focus | Status |
 | --- | --- | --- |
@@ -187,7 +187,7 @@ Shopanda has shipped phases 1–11, 14, and 15. Phase 14 is storefront authoring
 | 9 | Integrator backlog cleanup + merchant discovery (navigation, advanced search) | Shipped |
 | 10 | Platform excellence (CI, security hardening, ops, architecture refactor) | Shipped — one integration-test item open, gated on CI running against real Postgres |
 | 11 | Jobs, search & cache admin reachability + full-page cache | Shipped |
-| 12 | Product types & composition | **Engineering complete (with caveats)** — VAT sign-off for PR-1076 still open, configurable storefront and admin incomplete, assignment and grant settings have no CSV, and a required `requires_linked_parent` bundle leaf still has no stamp on the default form |
+| 12 | Product types & composition | **Engineering complete (with caveats)** — VAT sign-off for PR-1076 still open, configurable storefront and admin incomplete, assignment units stay on Sales → Assignments (order-tied; no CSV), and a required `requires_linked_parent` bundle leaf still has no stamp on the default form |
 | 13 | Plugin runtime (owned schema + on-demand sync jobs) | **Done** — site-ready gate met (PR-1084–1089); Track C through PR-1096 |
 | 14 | Storefront authoring | Shipped |
 | 15 | Store identity, appearance, and email templates | Shipped |
@@ -248,6 +248,8 @@ For a complete operator-focused setup, including Docker, health checks, and envi
 | `export:linked-eligible-categories <file.csv>` | Export linked eligibility category rules to CSV |
 | `import:downloadable-files <file.csv>` | Add downloadable file attachment metadata (`product_slug,asset_id,position,label`) |
 | `export:downloadable-files <file.csv>` | Export downloadable file attachment metadata to CSV |
+| `import:downloadable-grant-settings <file.csv>` | Set per-product download grant overrides (`product_slug,expiry_days,download_limit`) |
+| `export:downloadable-grant-settings <file.csv>` | Export per-product download grant overrides to CSV |
 | `import:stock <file.csv>` | Import stock quantities from CSV |
 | `export:stock <file.csv>` | Export stock quantities to CSV |
 | `import:customers <file.csv>` | Import customers from CSV |

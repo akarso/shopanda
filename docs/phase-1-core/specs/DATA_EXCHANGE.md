@@ -53,7 +53,7 @@ sku,name,price,color
 SKU1,Shirt,19.99,red
 ```
 
-Product CSV (current): required `name,slug,sku`; optional create-only `type`, `status` (`draft|active|archived`), bundle mode columns, `requires_linked_parent`, and visibility axes `visibility_catalog` / `visibility_search` / `visibility_individually` / `visibility_purchasable` (`auto|visible|hidden`). Downloadable + `active` on create is rejected — import as draft, attach files via `import:downloadable-files`, activate in admin.
+Product CSV (current): required `name,slug,sku`; optional create-only `type`, `status` (`draft|active|archived`), bundle mode columns, `requires_linked_parent`, and visibility axes `visibility_catalog` / `visibility_search` / `visibility_individually` / `visibility_purchasable` (`auto|visible|hidden`). Downloadable + `active` on create is rejected — import as draft, attach files via `import:downloadable-files`, activate in admin. Per-product grant overrides are `import:downloadable-grant-settings` / `export:downloadable-grant-settings` (`product_slug,expiry_days,download_limit`; an empty cell clears that override back to the global default; both empty still stores a row; omitted slugs are not deletes; one bad row rolls the file back).
 
 ---
 

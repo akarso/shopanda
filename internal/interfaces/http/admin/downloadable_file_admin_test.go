@@ -189,6 +189,10 @@ func (s *dlAdminSettingsRepo) Remove(_ context.Context, productID string) error 
 	delete(s.byProduct, productID)
 	return nil
 }
+func (s *dlAdminSettingsRepo) ListDownloadable(context.Context) ([]domain.GrantSettingsRow, error) {
+	return nil, nil
+}
+func (s *dlAdminSettingsRepo) WithTx(*sql.Tx) domain.SettingsRepository { return s }
 
 type dlAdminRetargetHook struct {
 	calls [][2]string
@@ -214,10 +218,13 @@ func newDownloadableAdminMux(t *testing.T) (*http.ServeMux, *catalogapp.Download
 	settings := &dlAdminSettingsRepo{byProduct: map[string]*domain.GrantSettings{}}
 	grantSvc := downloadapp.NewService(newGrantAdminMemRepo(), nil).
 		WithSettings(settings).
+		WithSettingsProduct(products).
+		WithTxStarter(dlAdminTestTxDB()).
 		WithProductExists(downloadapp.ProductExistsFunc(func(_ context.Context, productID string) (bool, error) {
 			return products.byID[productID] != nil, nil
 		}))
 	h := admin.NewDownloadableFileAdminHandler(fileSvc, grantSvc, assets, adminapp.NewAuditor(logger.New("error")))
+	h.SetProducts(products)
 	wrap := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := catalog.WithOperatorProductReadScope(r.Context())
@@ -616,10 +623,13 @@ func TestDownloadableFileAdmin_GrantSettings_NoProductUpdatedEvent(t *testing.T)
 	fileSvc := catalogapp.NewDownloadableFileService(products, files, assets, dlAdminTestTxDB())
 	grantSvc := downloadapp.NewService(newGrantAdminMemRepo(), nil).
 		WithSettings(&dlAdminSettingsRepo{byProduct: map[string]*domain.GrantSettings{}}).
+		WithSettingsProduct(products).
+		WithTxStarter(dlAdminTestTxDB()).
 		WithProductExists(downloadapp.ProductExistsFunc(func(_ context.Context, productID string) (bool, error) {
 			return products.byID[productID] != nil, nil
 		}))
 	h := admin.NewDownloadableFileAdminHandler(fileSvc, grantSvc, assets, adminapp.NewAuditor(logger.New("error")))
+	h.SetProducts(products)
 	bus := event.NewBus(logger.New("error"))
 	h.SetBus(bus)
 	published := false
@@ -640,6 +650,34 @@ func TestDownloadableFileAdmin_GrantSettings_NoProductUpdatedEvent(t *testing.T)
 	}
 	if published {
 		t.Fatal("grant-settings write must not publish ProductUpdated")
+	}
+}
+
+func TestDownloadableFileAdmin_GrantSettings_RejectsNonDownloadable(t *testing.T) {
+	products := &dlAdminProductRepo{byID: map[string]*catalog.Product{
+		"p1": {ID: "p1", Type: catalog.TypeSimple, Status: catalog.StatusActive},
+	}}
+	files := &dlAdminFileRepo{rows: map[string][]catalog.DownloadableFile{}}
+	assets := &dlAdminAssetRepo{byID: map[string]*media.Asset{}}
+	fileSvc := catalogapp.NewDownloadableFileService(products, files, assets, dlAdminTestTxDB())
+	settings := &dlAdminSettingsRepo{byProduct: map[string]*domain.GrantSettings{}}
+	grantSvc := downloadapp.NewService(newGrantAdminMemRepo(), nil).
+		WithSettings(settings).
+		WithSettingsProduct(products).
+		WithTxStarter(dlAdminTestTxDB())
+	h := admin.NewDownloadableFileAdminHandler(fileSvc, grantSvc, assets, adminapp.NewAuditor(logger.New("error")))
+	h.SetProducts(products)
+
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/products/p1/downloadable-grant-settings", bytes.NewReader([]byte(`{"expiry_days":14}`)))
+	req.SetPathValue("id", "p1")
+	req = testhelper.AuthenticatedRequest(req, "user-1", identity.RoleEditor)
+	rec := httptest.NewRecorder()
+	h.PutSettings().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if _, ok := settings.byProduct["p1"]; ok {
+		t.Fatal("PUT stored a grant override on a simple product")
 	}
 }
 

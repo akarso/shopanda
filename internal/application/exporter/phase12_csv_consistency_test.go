@@ -23,8 +23,8 @@ import (
 // import field check — not a full empty-catalog DB diff across prices/stock/
 // attributes/categories.
 //
-// Assignment units and downloadable_grant_settings have no CSV surface —
-// confirmed by absence of those CLI pipelines, not covered here.
+// Assignment units have no CSV surface. downloadable_grant_settings
+// export is covered by downloadable_grant_settings_test.go in this package (PR-1086).
 func TestPhase12_ProductCSV_ExportImportConsistency(t *testing.T) {
 	srcProducts := &mockProductRepo{
 		products: []catalog.Product{

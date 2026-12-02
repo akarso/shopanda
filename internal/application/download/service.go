@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/akarso/shopanda/internal/domain/catalog"
 	domain "github.com/akarso/shopanda/internal/domain/download"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/event"
@@ -37,12 +38,13 @@ func (f ProductExistsFunc) ProductExists(ctx context.Context, productID string) 
 // (PR-1078). Order-paid issuance lives on Issuer (HandleOrderPaid).
 // Storefront delivery HTTP is PR-1077.
 type Service struct {
-	grants    domain.Repository
-	settings  domain.SettingsRepository // optional; product override editor (PR-1078)
-	products  productExistsChecker      // optional; settings GET product 404
-	txStarter txStarter                 // optional; required for Reissue TX in production
-	bus       eventBus
-	now       func() time.Time
+	grants          domain.Repository
+	settings        domain.SettingsRepository // optional; product override editor (PR-1078)
+	products        productExistsChecker      // optional; settings GET product 404
+	settingsProduct grantSettingsProductRepo  // locks product type for settings PUT
+	txStarter       txStarter                 // optional; required for Reissue TX in production
+	bus             eventBus
+	now             func() time.Time
 }
 
 // NewService creates a DownloadGrant service. bus may be nil (no events).
@@ -64,6 +66,27 @@ func (s *Service) WithSettings(settings domain.SettingsRepository) *Service {
 		return nil
 	}
 	s.settings = settings
+	return s
+}
+
+// grantSettingsProductRepo binds a product repository to the settings upsert
+// transaction so the type lock and the override write commit together.
+type grantSettingsProductRepo interface {
+	WithTx(tx *sql.Tx) catalog.ProductRepository
+}
+
+type grantSettingsTypeLocker interface {
+	LockForUpdate(ctx context.Context, id string) (catalog.Type, error)
+}
+
+// WithSettingsProduct wires the product row lock used by UpsertSettings.
+// Production passes the postgres product repository. A nil repo fails closed
+// on upsert.
+func (s *Service) WithSettingsProduct(repo grantSettingsProductRepo) *Service {
+	if s == nil {
+		return nil
+	}
+	s.settingsProduct = repo
 	return s
 }
 
@@ -93,12 +116,13 @@ func (s *Service) withRepo(grants domain.Repository) *Service {
 		return nil
 	}
 	return &Service{
-		grants:    grants,
-		settings:  s.settings,
-		products:  s.products,
-		txStarter: s.txStarter,
-		bus:       s.bus,
-		now:       s.now,
+		grants:          grants,
+		settings:        s.settings,
+		products:        s.products,
+		settingsProduct: s.settingsProduct,
+		txStarter:       s.txStarter,
+		bus:             s.bus,
+		now:             s.now,
 	}
 }
 
@@ -577,9 +601,17 @@ func (s *Service) GetSettings(ctx context.Context, productID string) (*domain.Gr
 
 // UpsertSettings writes a per-product override. Empty overrides (both nil)
 // still persist a row so operators can clear columns intentionally later.
+// The product row is locked in the same transaction as the upsert. The write
+// is rejected when that locked type is not downloadable.
 func (s *Service) UpsertSettings(ctx context.Context, settings *domain.GrantSettings) error {
 	if s.settings == nil {
 		return apperror.Internal("download: grant settings repository is not configured")
+	}
+	if s.settingsProduct == nil {
+		return apperror.Internal("download: grant settings product repository is not configured")
+	}
+	if s.txStarter == nil {
+		return apperror.Internal("download: transaction starter is not configured")
 	}
 	if settings == nil {
 		return apperror.Validation("download grant settings must not be nil")
@@ -587,8 +619,37 @@ func (s *Service) UpsertSettings(ctx context.Context, settings *domain.GrantSett
 	if err := settings.Validate(); err != nil {
 		return apperror.Validation(err.Error())
 	}
-	if err := s.settings.Upsert(ctx, settings); err != nil {
+	settingsBinder, ok := s.settings.(interface {
+		WithTx(tx *sql.Tx) domain.SettingsRepository
+	})
+	if !ok {
+		return apperror.Internal("download: grant settings repository does not support transactions")
+	}
+	tx, err := s.txStarter.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("download: begin settings tx: %w", err)
+	}
+	defer tx.Rollback()
+	boundProduct := s.settingsProduct.WithTx(tx)
+	locker, ok := boundProduct.(grantSettingsTypeLocker)
+	if !ok {
+		return apperror.Internal("download: product repository does not support row locks")
+	}
+	typ, err := locker.LockForUpdate(ctx, settings.ProductID)
+	if err != nil {
+		if apperror.Is(err, apperror.CodeNotFound) {
+			return err
+		}
+		return fmt.Errorf("download: lock product for settings: %w", err)
+	}
+	if typ != catalog.TypeDownloadable {
+		return apperror.Validation("product is not downloadable")
+	}
+	if err := settingsBinder.WithTx(tx).Upsert(ctx, settings); err != nil {
 		return mapWriteError("upsert settings", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("download: commit settings: %w", err)
 	}
 	return nil
 }

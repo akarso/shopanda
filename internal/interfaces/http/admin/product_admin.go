@@ -13,6 +13,7 @@ import (
 
 	"github.com/akarso/shopanda/internal/application/admin"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/download"
 	"github.com/akarso/shopanda/internal/domain/identity"
 	"github.com/akarso/shopanda/internal/domain/inventory"
 	"github.com/akarso/shopanda/internal/domain/pricing"
@@ -83,6 +84,7 @@ type ProductAdminHandler struct {
 	bundleComponents  bundleComponentTypeGuard
 	groupedMembers    groupedMemberTypeGuard
 	downloadableFiles downloadableFileTypeGuard
+	grantSettings     download.SettingsRepository
 	variants          catalog.VariantRepository
 	prices            pricing.PriceRepository
 	stock             inventory.StockRepository
@@ -188,6 +190,22 @@ func (h *ProductAdminHandler) WithGroupedMembers(members groupedMemberTypeGuard)
 // Active downloadable with a nil guard fail closed.
 func (h *ProductAdminHandler) WithDownloadableFiles(files downloadableFileTypeGuard) *ProductAdminHandler {
 	h.downloadableFiles = files
+	return h
+}
+
+// txGrantSettings binds grant-override deletes to the product update transaction.
+type txGrantSettings interface {
+	WithTx(tx *sql.Tx) download.SettingsRepository
+}
+
+// WithGrantSettings wires per-product download grant overrides. Leaving
+// downloadable deletes that row in the same transaction as the type write.
+// A nil repo fails closed only on that type change.
+func (h *ProductAdminHandler) WithGrantSettings(settings download.SettingsRepository) *ProductAdminHandler {
+	if h == nil {
+		return nil
+	}
+	h.grantSettings = settings
 	return h
 }
 
@@ -1095,31 +1113,31 @@ func applyProductVisibilityAndAttributes(product *catalog.Product, req updatePro
 // explode_order_lines keeps the locked flag only while the product is still
 // allowed to explode; otherwise it is stored false. ApplyPricingMode,
 // ApplyStockMode, and ApplyExplodeOrderLines do not see the earlier FindByID.
-func (h *ProductAdminHandler) updateProductWithTypeLock(ctx context.Context, product *catalog.Product, req updateProductRequest, newType *catalog.Type) (before, after catalog.VisibilityAxes, changed bool, err error) {
+func (h *ProductAdminHandler) updateProductWithTypeLock(ctx context.Context, product *catalog.Product, req updateProductRequest, newType *catalog.Type) (before, after catalog.VisibilityAxes, changed bool, clearedGrantSettings bool, err error) {
 	if h.txStarter == nil {
-		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, apperror.Internal("product admin: transaction starter is not configured")
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, apperror.Internal("product admin: transaction starter is not configured")
 	}
 	tx, err := h.txStarter.BeginTx(ctx, nil)
 	if err != nil {
-		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, fmt.Errorf("product admin: begin tx: %w", err)
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, fmt.Errorf("product admin: begin tx: %w", err)
 	}
 	defer tx.Rollback()
 
 	txProducts, ok := h.repo.(txProductRepo)
 	if !ok {
-		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, fmt.Errorf("product admin: product repository does not support transactions")
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, fmt.Errorf("product admin: product repository does not support transactions")
 	}
 	boundProducts := txProducts.WithTx(tx)
 	locker, ok := boundProducts.(lockingProductRepo)
 	if !ok {
-		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, fmt.Errorf("product admin: product repository does not support row locks")
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, fmt.Errorf("product admin: product repository does not support row locks")
 	}
 	oldType, lockedPricing, lockedStock, lockedExplode, lockedStatus, err := locker.LockTypeAndModes(ctx, product.ID)
 	if err != nil {
 		if apperror.Is(err, apperror.CodeNotFound) {
-			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, err
+			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
 		}
-		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, fmt.Errorf("product admin: lock product: %w", err)
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, fmt.Errorf("product admin: lock product: %w", err)
 	}
 	// Omitted pricing_mode, stock_mode, explode_order_lines, and status defaults
 	// use the locked row, not the earlier FindByID.
@@ -1135,7 +1153,7 @@ func (h *ProductAdminHandler) updateProductWithTypeLock(ctx context.Context, pro
 	if h.bundleComponents != nil {
 		txComponents, ok := h.bundleComponents.(txBundleComponentRepo)
 		if !ok {
-			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, fmt.Errorf("product admin: bundle component repository does not support transactions")
+			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, fmt.Errorf("product admin: bundle component repository does not support transactions")
 		}
 		components = txComponents.WithTx(tx)
 	}
@@ -1143,7 +1161,7 @@ func (h *ProductAdminHandler) updateProductWithTypeLock(ctx context.Context, pro
 	if h.groupedMembers != nil {
 		txMembers, ok := h.groupedMembers.(txGroupedMemberRepo)
 		if !ok {
-			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, fmt.Errorf("product admin: grouped member repository does not support transactions")
+			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, fmt.Errorf("product admin: grouped member repository does not support transactions")
 		}
 		members = txMembers.WithTx(tx)
 	}
@@ -1151,37 +1169,37 @@ func (h *ProductAdminHandler) updateProductWithTypeLock(ctx context.Context, pro
 	if h.downloadableFiles != nil {
 		txFiles, ok := h.downloadableFiles.(txDownloadableFileRepo)
 		if !ok {
-			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, fmt.Errorf("product admin: downloadable file repository does not support transactions")
+			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, fmt.Errorf("product admin: downloadable file repository does not support transactions")
 		}
 		files = txFiles.WithTx(tx)
 	}
 	if newType != nil {
 		if err := h.validateProductTypeChange(ctx, components, members, files, product.ID, oldType, *newType); err != nil {
-			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, err
+			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
 		}
 		product.Type = *newType
 	}
 	if err := applyPricingModePatch(product, req); err != nil {
-		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, err
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
 	}
 	if err := applyStockModePatch(product, req); err != nil {
-		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, err
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
 	}
 	if err := applyExplodeOrderLinesPatch(product, req); err != nil {
-		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, err
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
 	}
 	// Omitted requires_linked_parent keeps the locked row, not the earlier FindByID.
 	if req.RequiresLinkedParent == nil {
 		reader, ok := boundProducts.(linkedParentLockRepo)
 		if !ok {
-			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, fmt.Errorf("product admin: product repository does not support requires_linked_parent lock read")
+			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, fmt.Errorf("product admin: product repository does not support requires_linked_parent lock read")
 		}
 		flag, err := reader.RequiresLinkedParentForUpdate(ctx, product.ID)
 		if err != nil {
 			if apperror.Is(err, apperror.CodeNotFound) {
-				return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, err
+				return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
 			}
-			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, fmt.Errorf("product admin: read requires_linked_parent: %w", err)
+			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, fmt.Errorf("product admin: read requires_linked_parent: %w", err)
 		}
 		product.RequiresLinkedParent = flag
 	}
@@ -1191,39 +1209,57 @@ func (h *ProductAdminHandler) updateProductWithTypeLock(ctx context.Context, pro
 	// because variant price repos are unwired.
 	if newType != nil || req.PricingMode != nil {
 		if err := h.rejectDynamicOwnPrices(ctx, product); err != nil {
-			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, err
+			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
 		}
 	}
 	if newType != nil || req.StockMode != nil {
 		variants, stock, err := bindVariantStock(tx, h.variants, h.stock)
 		if err != nil {
-			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, err
+			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
 		}
 		if err := h.rejectDynamicOwnStockOn(ctx, product, variants, stock); err != nil {
-			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, err
+			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
 		}
 	}
 	before, after, changed, err = applyProductVisibilityAndAttributes(product, req)
 	if err != nil {
-		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, apperror.Validation(err.Error())
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, apperror.Validation(err.Error())
 	}
 	// Scalars (name/slug/description) were applied on product before the lock
 	// in Update(); status was re-applied from the locked row when omitted.
 	// Soft-write uses locked status and oldType (not FindByID) so a concurrent
 	// Active→Draft or type change cannot skip the file check or overwrite Draft.
 	if err := h.ensureActiveDownloadableHasFile(ctx, files, product, lockedStatus, oldType); err != nil {
-		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, err
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
 	}
 	if err := product.Validate(); err != nil {
-		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, apperror.Validation(err.Error())
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, apperror.Validation(err.Error())
 	}
 	if err := locker.Update(ctx, product); err != nil {
-		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, err
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
+	}
+	leavingDownloadable := oldType == catalog.TypeDownloadable && product.Type != catalog.TypeDownloadable
+	enteringDownloadable := oldType != catalog.TypeDownloadable && product.Type == catalog.TypeDownloadable
+	if leavingDownloadable || enteringDownloadable {
+		if h.grantSettings == nil {
+			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, apperror.Internal("product admin: grant settings repository is not configured")
+		}
+		binder, ok := h.grantSettings.(txGrantSettings)
+		if !ok {
+			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, apperror.Internal("product admin: grant settings repository does not support transactions")
+		}
+		if err := binder.WithTx(tx).Remove(ctx, product.ID); err != nil {
+			if !apperror.Is(err, apperror.CodeNotFound) {
+				return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
+			}
+		} else {
+			clearedGrantSettings = true
+		}
 	}
 	if err := tx.Commit(); err != nil {
-		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, fmt.Errorf("product admin: commit: %w", err)
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, fmt.Errorf("product admin: commit: %w", err)
 	}
-	return before, after, changed, nil
+	return before, after, changed, clearedGrantSettings, nil
 }
 
 func (h *ProductAdminHandler) Update() http.HandlerFunc {
@@ -1322,12 +1358,13 @@ func (h *ProductAdminHandler) Update() http.HandlerFunc {
 
 		var modesBefore, modes catalog.VisibilityAxes
 		visibilityModesChanged := false
+		clearedGrantSettings := false
 		// Always lock before persisting. An omitted type, pricing_mode,
 		// stock_mode, and status are taken from the locked row. An omitted
 		// explode flag is cleared when the locked type and the patched modes
 		// are no longer allowed to explode. Writing the earlier FindByID
 		// snapshot would clobber a concurrent switch.
-		modesBefore, modes, visibilityModesChanged, err = h.updateProductWithTypeLock(r.Context(), product, req, newType)
+		modesBefore, modes, visibilityModesChanged, clearedGrantSettings, err = h.updateProductWithTypeLock(r.Context(), product, req, newType)
 		if err != nil {
 			h.auditor.LogAction(r.Context(), admin.AuditEntry{
 				AdminID:      adminID,
@@ -1355,6 +1392,20 @@ func (h *ProductAdminHandler) Update() http.HandlerFunc {
 			Result:       "success",
 			Details:      successDetails,
 		})
+		if clearedGrantSettings && h.auditor != nil {
+			reason := "type left downloadable"
+			if product.Type == catalog.TypeDownloadable {
+				reason = "type entered downloadable"
+			}
+			h.auditor.LogAction(r.Context(), admin.AuditEntry{
+				AdminID:      adminID,
+				Action:       admin.AuditDownloadableSettingsDel,
+				ResourceType: "product",
+				ResourceID:   pid,
+				Result:       "success",
+				Details:      map[string]interface{}{"reason": reason},
+			})
+		}
 
 		_ = h.bus.Publish(r.Context(), event.New(catalog.EventProductUpdated, "product.admin", catalog.ProductUpdatedData{
 			ProductID: product.ID,

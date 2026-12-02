@@ -892,7 +892,9 @@ When an order is paid, downloadable lines receive `DownloadGrant` rows. Global d
 | `catalog.downloadable.default_expiry` | `SHOPANDA_CATALOG_DOWNLOADABLE_DEFAULT_EXPIRY` | `720h` (30 days) |
 | `catalog.downloadable.default_download_limit` | `SHOPANDA_CATALOG_DOWNLOADABLE_DEFAULT_LIMIT` | `5` |
 
-`default_expiry` is a Go duration string. Per-product overrides are rows in `downloadable_grant_settings` (admin editor is PR-1078). Delivery HTTP is PR-1077.
+`default_expiry` is a Go duration string. Per-product overrides are rows in `downloadable_grant_settings` (admin editor is PR-1078; CSV is `import:downloadable-grant-settings` / `export:downloadable-grant-settings`). Delivery HTTP is PR-1077.
+
+Migration `123_delete_nondownloadable_grant_settings.sql` deletes an override stored on a product that is not downloadable. Run it only after every serving process rejects a non-downloadable grant-settings `PUT`. Stop the previous `serve` and `worker` processes, then run `migrate`, then start this release. A previous process still running can insert a row after that `DELETE`. A rolling restart that migrates on the first new process is too early.
 
 ## Search Index Maintenance
 
