@@ -17,15 +17,18 @@ import (
 	"github.com/akarso/shopanda/internal/platform/event"
 )
 
-// ProductCompositionAdminHandler lists and edits bundle components and grouped
-// members through BundleService and GroupedService. It does not reimplement
-// composition rules.
+// ProductCompositionAdminHandler lists and edits bundle components, grouped
+// members, and configurable options. Bundle and grouped calls go through
+// BundleService and GroupedService. Configurable options go through
+// ConfigurableOptionService. The handler does not reimplement those rules.
+// Option responses use codes, not row ids.
 type ProductCompositionAdminHandler struct {
-	products catalog.ProductRepository
-	bundles  *catalogApp.BundleService
-	grouped  *catalogApp.GroupedService
-	auditor  *admin.Auditor
-	bus      *event.Bus // optional; PR-1080 on-save search reindex
+	products     catalog.ProductRepository
+	bundles      *catalogApp.BundleService
+	grouped      *catalogApp.GroupedService
+	configurable *catalogApp.ConfigurableOptionService
+	auditor      *admin.Auditor
+	bus          *event.Bus // optional; PR-1080 on-save search reindex
 }
 
 // NewProductCompositionAdminHandler creates a handler over the existing

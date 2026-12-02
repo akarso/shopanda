@@ -73,6 +73,15 @@ type downloadableFileTypeGuard interface {
 	CountByProductID(ctx context.Context, productID string) (int, error)
 }
 
+type configurableOptionTypeGuard interface {
+	CountByProductID(ctx context.Context, productID string) (int, error)
+}
+
+// txConfigurableOptionRepo binds option counts to the product update transaction.
+type txConfigurableOptionRepo interface {
+	WithTx(tx *sql.Tx) catalog.ConfigurableOptionRepository
+}
+
 // txDownloadableFileRepo is a downloadable file repository that can bind to a transaction.
 type txDownloadableFileRepo interface {
 	WithTx(tx *sql.Tx) catalog.DownloadableFileRepository
@@ -80,18 +89,19 @@ type txDownloadableFileRepo interface {
 
 // ProductAdminHandler serves product write endpoints.
 type ProductAdminHandler struct {
-	repo              catalog.ProductRepository
-	bundleComponents  bundleComponentTypeGuard
-	groupedMembers    groupedMemberTypeGuard
-	downloadableFiles downloadableFileTypeGuard
-	grantSettings     download.SettingsRepository
-	variants          catalog.VariantRepository
-	prices            pricing.PriceRepository
-	stock             inventory.StockRepository
-	txStarter         txStarter
-	bus               *event.Bus
-	auditor           *admin.Auditor
-	log               logger.Logger
+	repo                catalog.ProductRepository
+	bundleComponents    bundleComponentTypeGuard
+	groupedMembers      groupedMemberTypeGuard
+	downloadableFiles   downloadableFileTypeGuard
+	configurableOptions configurableOptionTypeGuard
+	grantSettings       download.SettingsRepository
+	variants            catalog.VariantRepository
+	prices              pricing.PriceRepository
+	stock               inventory.StockRepository
+	txStarter           txStarter
+	bus                 *event.Bus
+	auditor             *admin.Auditor
+	log                 logger.Logger
 
 	// facts + opts + enforced back the "visibility" payload on Get. Nil facts
 	// (the default — WithVisibilityFacts not called) omits the
@@ -196,6 +206,15 @@ func (h *ProductAdminHandler) WithDownloadableFiles(files downloadableFileTypeGu
 // txGrantSettings binds grant-override deletes to the product update transaction.
 type txGrantSettings interface {
 	WithTx(tx *sql.Tx) download.SettingsRepository
+}
+
+// WithConfigurableOptions wires option counts for product type-change guards (PR-1088).
+// A nil repo fails closed on any type change. A wired repo blocks any target
+// other than configurable while option rows exist, including rows whose product
+// type is already something else. Codes are the stable identity; row ids are not.
+func (h *ProductAdminHandler) WithConfigurableOptions(options configurableOptionTypeGuard) *ProductAdminHandler {
+	h.configurableOptions = options
+	return h
 }
 
 // WithGrantSettings wires per-product download grant overrides. Leaving
@@ -341,7 +360,7 @@ func bindVariantStock(tx *sql.Tx, variants catalog.VariantRepository, stock inve
 	return variants, stock, nil
 }
 
-func (h *ProductAdminHandler) validateProductTypeChange(ctx context.Context, components bundleComponentTypeGuard, members groupedMemberTypeGuard, files downloadableFileTypeGuard, productID string, oldType, newType catalog.Type) error {
+func (h *ProductAdminHandler) validateProductTypeChange(ctx context.Context, components bundleComponentTypeGuard, members groupedMemberTypeGuard, files downloadableFileTypeGuard, options configurableOptionTypeGuard, productID string, oldType, newType catalog.Type) error {
 	if oldType == newType {
 		return nil
 	}
@@ -403,6 +422,21 @@ func (h *ProductAdminHandler) validateProductTypeChange(ctx context.Context, com
 		}
 		if n > 0 {
 			return apperror.Validation("cannot change type: product has downloadable files")
+		}
+	}
+	// Same fail-closed shape as bundle, grouped, and downloadable: a missing
+	// repo blocks every type change. Illicit option rows block any target
+	// other than configurable, even when the locked type was never configurable.
+	if options == nil {
+		return apperror.Internal("product admin: configurable option repository is not configured")
+	}
+	if newType != catalog.TypeConfigurable {
+		n, err := options.CountByProductID(ctx, productID)
+		if err != nil {
+			return fmt.Errorf("product admin: count configurable options: %w", err)
+		}
+		if n > 0 {
+			return apperror.Validation("cannot change type: product has configurable options")
 		}
 	}
 	return nil
@@ -1173,8 +1207,16 @@ func (h *ProductAdminHandler) updateProductWithTypeLock(ctx context.Context, pro
 		}
 		files = txFiles.WithTx(tx)
 	}
+	options := h.configurableOptions
+	if h.configurableOptions != nil {
+		txOptions, ok := h.configurableOptions.(txConfigurableOptionRepo)
+		if !ok {
+			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, fmt.Errorf("product admin: configurable option repository does not support transactions")
+		}
+		options = txOptions.WithTx(tx)
+	}
 	if newType != nil {
-		if err := h.validateProductTypeChange(ctx, components, members, files, product.ID, oldType, *newType); err != nil {
+		if err := h.validateProductTypeChange(ctx, components, members, files, options, product.ID, oldType, *newType); err != nil {
 			return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
 		}
 		product.Type = *newType

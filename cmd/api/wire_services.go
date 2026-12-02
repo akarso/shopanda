@@ -720,6 +720,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	// Composition pipelines (core SEO steps + plugin steps).
 	bundleService := catalogApp.NewBundleService(repos.productRepo, repos.bundleComponentRepo, conn)
 	groupedService := catalogApp.NewGroupedService(repos.productRepo, repos.groupedMemberRepo, conn)
+	configurableOptionService := catalogApp.NewConfigurableOptionService(repos.productRepo, repos.configurableOptionRepo, conn)
 	linkedEligibilityService := catalogApp.NewLinkedEligibilityService(
 		repos.productRepo, repos.categoryRepo, repos.linkedEligibilityRepo, conn,
 	)
@@ -1081,11 +1082,13 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithBundleComponents(repos.bundleComponentRepo).
 		WithGroupedMembers(repos.groupedMemberRepo).
 		WithDownloadableFiles(repos.downloadableFileRepo).
+		WithConfigurableOptions(repos.configurableOptionRepo).
 		WithGrantSettings(repos.downloadableGrantSettingsRepo).
 		WithVariantPrices(repos.variantRepo, repos.priceRepo).
 		WithVariantStock(repos.stockRepo).
 		WithTxStarter(conn)
 	productCompositionAdmin := admin.NewProductCompositionAdminHandler(repos.productRepo, bundleService, groupedService, sharedAuditor)
+	productCompositionAdmin.WithConfigurableOptions(configurableOptionService)
 	productCompositionAdmin.SetBus(bus) // PR-1080: bundle component add/remove → search reindex
 	linkedEligibilityAdmin := admin.NewLinkedEligibilityAdminHandler(repos.productRepo, repos.categoryRepo, linkedEligibilityService, sharedAuditor)
 	downloadableFileAdmin := admin.NewDownloadableFileAdminHandler(downloadableFileService, downloadGrantService, repos.assetRepo, sharedAuditor)
