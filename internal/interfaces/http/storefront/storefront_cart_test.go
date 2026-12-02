@@ -185,6 +185,14 @@ func newStorefrontCartService() (*cartApp.Service, *storefrontCartRepoStub, *sto
 	return newStorefrontCartServiceWith(nil, nil)
 }
 
+func newKitCartService(products catalog.ProductRepository, variants catalog.VariantRepository, components catalog.BundleComponentRepository) (*cartApp.Service, *storefrontCartRepoStub, *storefrontPriceRepoStub) {
+	carts := newStorefrontCartRepoStub()
+	prices := newStorefrontPriceRepoStub()
+	log := logger.NewWithWriter(io.Discard, "error")
+	pipeline := pricing.NewPipeline(appPricing.NewBasePriceStepLegacy(prices), pricing.NewFinalizeStep())
+	return cartApp.NewService(carts, prices, nil, nil, variants, products, components, cartApp.PermissiveStock(), pipeline, log, event.NewBus(log), nil, nil), carts, prices
+}
+
 func newStorefrontCartServiceWith(values *extensionapp.ValueService, hookReg *hooks.Registry) (*cartApp.Service, *storefrontCartRepoStub, *storefrontPriceRepoStub) {
 	carts := newStorefrontCartRepoStub()
 	prices := newStorefrontPriceRepoStub()
@@ -228,6 +236,223 @@ func TestStorefrontHandler_Product_RendersCartForm(t *testing.T) {
 	}
 	if !strings.Contains(body, "Add to cart") {
 		t.Fatalf("body missing add to cart button: %s", body)
+	}
+	if strings.Contains(body, "needs-stamp") {
+		t.Fatalf("plain product asked for a linked card: %s", body)
+	}
+}
+
+type stubBundleComponents struct {
+	rows []catalog.BundleComponent
+	err  error
+}
+
+func (s stubBundleComponents) ListByBundleID(context.Context, string) ([]catalog.BundleComponent, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	if s.rows == nil {
+		return []catalog.BundleComponent{}, nil
+	}
+	return s.rows, nil
+}
+func (stubBundleComponents) CountByBundleID(context.Context, string) (int, error) { return 0, nil }
+func (stubBundleComponents) CountByComponentID(context.Context, string) (int, error) {
+	return 0, nil
+}
+func (stubBundleComponents) Upsert(context.Context, *catalog.BundleComponent) error { return nil }
+func (stubBundleComponents) Remove(context.Context, string, string) error           { return nil }
+
+func TestStorefrontHandler_Product_BundleLeafNeedsAssignmentStamp(t *testing.T) {
+	bundle := &catalog.Product{ID: "kit-1", Name: "Kit", Slug: "kit", Type: catalog.TypeBundle, Status: catalog.StatusActive}
+	ticket := &catalog.Product{ID: "ticket-1", Name: "Ticket", Slug: "ticket", Type: catalog.TypeVirtual, Status: catalog.StatusActive, RequiresLinkedParent: true}
+	optional := &catalog.Product{ID: "hat-1", Name: "Hat", Type: catalog.TypeSimple, Status: catalog.StatusActive, RequiresLinkedParent: true}
+	repo := &mockStorefrontRepo{
+		findBySlugFn: func(_ context.Context, slug string) (*catalog.Product, error) {
+			if slug == "kit" {
+				return bundle, nil
+			}
+			return nil, nil
+		},
+		findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
+			switch id {
+			case bundle.ID:
+				return bundle, nil
+			case ticket.ID:
+				return ticket, nil
+			case optional.ID:
+				return optional, nil
+			default:
+				return nil, nil
+			}
+		},
+	}
+	variants := &mockStorefrontVariantRepo{listByProductIDFn: func(_ context.Context, productID string, offset, limit int) ([]catalog.Variant, error) {
+		return []catalog.Variant{{ID: "var-kit", ProductID: productID, SKU: "KIT-1"}}, nil
+	}}
+	engine := createTestTheme(t)
+	pdp := composition.NewPipeline[composition.ProductContext]()
+	plp := composition.NewPipeline[composition.ListingContext]()
+	cartSvc, _, _ := newStorefrontCartService()
+	components := stubBundleComponents{rows: []catalog.BundleComponent{
+		{BundleProductID: bundle.ID, ComponentProductID: ticket.ID, Quantity: 1, Required: true},
+		{BundleProductID: bundle.ID, ComponentProductID: optional.ID, Quantity: 1, Required: false},
+	}}
+	h := storefront.NewStorefrontHandler(engine, repo, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
+		WithCart(variants, cartSvc).
+		WithBundleComponents(components)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/products/kit", nil)
+	newStorefrontRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "needs-stamp") || strings.Contains(rec.Body.String(), "assign-later-only") {
+		t.Fatalf("one required leaf should ask for a stamp and still offer an owned card: %s", rec.Body.String())
+	}
+
+	ticket2 := &catalog.Product{ID: "ticket-2", Name: "Second", Slug: "ticket-2", Type: catalog.TypeVirtual, Status: catalog.StatusActive, RequiresLinkedParent: true}
+	repo.findByIDFn = func(_ context.Context, id string) (*catalog.Product, error) {
+		switch id {
+		case bundle.ID:
+			return bundle, nil
+		case ticket.ID:
+			return ticket, nil
+		case ticket2.ID:
+			return ticket2, nil
+		case optional.ID:
+			return optional, nil
+		default:
+			return nil, nil
+		}
+	}
+	components.rows = []catalog.BundleComponent{
+		{BundleProductID: bundle.ID, ComponentProductID: ticket.ID, Quantity: 1, Required: true},
+		{BundleProductID: bundle.ID, ComponentProductID: ticket2.ID, Quantity: 1, Required: true},
+	}
+	h = storefront.NewStorefrontHandler(engine, repo, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
+		WithCart(variants, cartSvc).
+		WithBundleComponents(components)
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/products/kit", nil)
+	newStorefrontRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "needs-stamp") || !strings.Contains(rec.Body.String(), "assign-later-only") {
+		t.Fatalf("two required leaves status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	components.rows = []catalog.BundleComponent{
+		{BundleProductID: bundle.ID, ComponentProductID: optional.ID, Quantity: 1, Required: false},
+	}
+	h = storefront.NewStorefrontHandler(engine, repo, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
+		WithCart(variants, cartSvc).
+		WithBundleComponents(components)
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/products/kit", nil)
+	newStorefrontRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "needs-stamp") {
+		t.Fatalf("optional leaf status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	components.err = fmt.Errorf("components down")
+	components.rows = nil
+	h = storefront.NewStorefrontHandler(engine, repo, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
+		WithCart(variants, cartSvc).
+		WithBundleComponents(components)
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/products/kit", nil)
+	newStorefrontRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("component read status = %d, want 500", rec.Code)
+	}
+}
+
+func TestStorefrontHandler_CartAdd_BundleLeafStamp(t *testing.T) {
+	bundle := &catalog.Product{ID: "kit-1", Name: "Kit", Slug: "kit", Type: catalog.TypeBundle, Status: catalog.StatusActive}
+	ticket := &catalog.Product{ID: "ticket-1", Name: "Ticket", Type: catalog.TypeVirtual, Status: catalog.StatusActive, RequiresLinkedParent: true}
+	ticket2 := &catalog.Product{ID: "ticket-2", Name: "Second", Type: catalog.TypeVirtual, Status: catalog.StatusActive, RequiresLinkedParent: true}
+	products := &mockStorefrontRepo{findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
+		switch id {
+		case bundle.ID:
+			return bundle, nil
+		case ticket.ID:
+			return ticket, nil
+		case ticket2.ID:
+			return ticket2, nil
+		default:
+			return nil, nil
+		}
+	}}
+	variants := &mockStorefrontVariantRepo{findByIDFn: func(_ context.Context, id string) (*catalog.Variant, error) {
+		if id == "var-kit" {
+			return &catalog.Variant{ID: id, ProductID: bundle.ID, SKU: "KIT-1"}, nil
+		}
+		return nil, nil
+	}}
+	oneLeaf := stubBundleComponents{rows: []catalog.BundleComponent{
+		{BundleProductID: bundle.ID, ComponentProductID: ticket.ID, Quantity: 1, Required: true},
+	}}
+	twoLeaves := stubBundleComponents{rows: []catalog.BundleComponent{
+		{BundleProductID: bundle.ID, ComponentProductID: ticket.ID, Quantity: 1, Required: true},
+		{BundleProductID: bundle.ID, ComponentProductID: ticket2.ID, Quantity: 1, Required: true},
+	}}
+	engine := createTestTheme(t)
+	add := func(components stubBundleComponents, fields url.Values) (int, string, *domainCart.Item) {
+		t.Helper()
+		cartSvc, carts, prices := newKitCartService(products, variants, components)
+		prices.set("var-kit", "EUR", 1500)
+		h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), newStorefrontSearchMock()).
+			WithCart(variants, cartSvc)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/cart/add", strings.NewReader(fields.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		newStorefrontRouter(h).ServeHTTP(rec, req)
+		var item *domainCart.Item
+		for _, cookie := range rec.Result().Cookies() {
+			if cookie.Name != "shopanda_storefront_cart" {
+				continue
+			}
+			cart, err := carts.FindByID(context.Background(), cookie.Value)
+			if err != nil || cart == nil {
+				t.Fatalf("cart = %+v err=%v", cart, err)
+			}
+			if len(cart.Items) == 0 {
+				continue
+			}
+			if len(cart.Items) != 1 {
+				t.Fatalf("cart = %+v", cart)
+			}
+			copied := cart.Items[0]
+			item = &copied
+		}
+		return rec.Code, rec.Body.String(), item
+	}
+
+	code, body, item := add(oneLeaf, url.Values{"variant_id": {"var-kit"}, "quantity": {"1"}})
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "product requires a linked parent") || item != nil {
+		t.Fatalf("empty stamp status=%d item=%+v body=%s", code, item, body)
+	}
+
+	code, body, item = add(oneLeaf, url.Values{"variant_id": {"var-kit"}, "quantity": {"1"}, "assignment_deferred": {"true"}})
+	if code != http.StatusSeeOther || item == nil || !item.AssignmentDeferred || item.AssignmentParentUnitID != "" {
+		t.Fatalf("deferred status=%d item=%+v body=%s", code, item, body)
+	}
+
+	// No assignment flow is wired, so CheckPurchase does not run. This 303
+	// proves the parent unit is stored on the line, not that the shopper owns it.
+	code, body, item = add(oneLeaf, url.Values{"variant_id": {"var-kit"}, "quantity": {"1"}, "assignment_parent_unit_id": {"ord-1/card-var"}})
+	if code != http.StatusSeeOther || item == nil || item.AssignmentDeferred || item.AssignmentParentUnitID != "ord-1/card-var" {
+		t.Fatalf("parent unit status=%d item=%+v body=%s", code, item, body)
+	}
+
+	code, body, item = add(twoLeaves, url.Values{"variant_id": {"var-kit"}, "quantity": {"1"}, "assignment_parent_unit_id": {"ord-1/card-var"}})
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Choose assign later") || item != nil {
+		t.Fatalf("multi-leaf unit status=%d item=%+v body=%s", code, item, body)
+	}
+
+	code, body, item = add(twoLeaves, url.Values{"variant_id": {"var-kit"}, "quantity": {"1"}, "assignment_deferred": {"true"}})
+	if code != http.StatusSeeOther || item == nil || !item.AssignmentDeferred || item.AssignmentParentUnitID != "" {
+		t.Fatalf("multi-leaf deferred status=%d item=%+v body=%s", code, item, body)
 	}
 }
 

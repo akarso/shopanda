@@ -20,6 +20,7 @@ import (
 	appAuth "github.com/akarso/shopanda/internal/application/auth"
 	cacheapp "github.com/akarso/shopanda/internal/application/cache"
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
+	catalogapp "github.com/akarso/shopanda/internal/application/catalog"
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
 	cmsApp "github.com/akarso/shopanda/internal/application/cms"
 	"github.com/akarso/shopanda/internal/application/composition"
@@ -57,6 +58,7 @@ type StorefrontHandler struct {
 	plp                  *composition.Pipeline[composition.ListingContext]
 	search               search.SearchEngine
 	variants             catalog.VariantRepository
+	bundleComponents     catalog.BundleComponentRepository
 	carts                *cartApp.Service
 	extensions           extensionApp.ValueAPI
 	orderLineHooks       *hooks.Registry
@@ -180,9 +182,11 @@ type StorefrontHomePageData struct {
 
 type StorefrontProductPageData struct {
 	*composition.ProductContext
-	Layout   StorefrontLayoutData
-	Theme    theme.Theme
-	CartForm *StorefrontCartFormData
+	Layout                    StorefrontLayoutData
+	Theme                     theme.Theme
+	CartForm                  *StorefrontCartFormData
+	NeedsAssignmentStamp      bool
+	AssignmentAssignLaterOnly bool
 }
 
 type StorefrontProductCard struct {
@@ -399,6 +403,34 @@ func (h *StorefrontHandler) WithCart(variants catalog.VariantRepository, carts *
 	h.variants = variants
 	h.carts = carts
 	return h
+}
+
+// WithBundleComponents lets the product page see a required leaf that needs
+// a linked-parent stamp. The bundle product itself stays unflagged.
+func (h *StorefrontHandler) WithBundleComponents(components catalog.BundleComponentRepository) *StorefrontHandler {
+	h.bundleComponents = components
+	return h
+}
+
+// leafAssignmentStamp reports whether an unflagged bundle must show the
+// linked-card choice, and whether that choice is Assign later only.
+// Assign later only applies when two or more required leaves have the
+// flag, including a bundle that is itself flagged. One flagged leaf may
+// still name an owned card. A missing component repository leaves both
+// flags off.
+func (h *StorefrontHandler) leafAssignmentStamp(ctx context.Context, product *catalog.Product) (needs bool, laterOnly bool, err error) {
+	if h == nil || product == nil || product.Type != catalog.TypeBundle || h.bundleComponents == nil {
+		return false, false, nil
+	}
+	ids, err := catalogapp.RequiredFlaggedLeafIDs(ctx, h.repo, h.bundleComponents, product)
+	if err != nil {
+		return false, false, err
+	}
+	laterOnly = len(ids) > 1
+	if product.RequiresLinkedParent {
+		return false, laterOnly, nil
+	}
+	return len(ids) > 0, laterOnly, nil
 }
 
 // WithExtensions enables cart line extension capture and storefront display.
@@ -709,13 +741,20 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			return
 		}
 
+		needsStamp, assignLaterOnly, err := h.leafAssignmentStamp(r.Context(), product)
+		if err != nil {
+			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+			return
+		}
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
 		layout := h.layoutForCacheablePage(w, r, nil)
 		page := StorefrontProductPageData{
-			ProductContext: ctx,
-			Layout:         layout,
-			Theme:          h.themeMeta(),
-			CartForm:       h.resolveCartForm(r, product.ID),
+			ProductContext:            ctx,
+			Layout:                    layout,
+			Theme:                     h.themeMeta(),
+			CartForm:                  h.resolveCartForm(r, product.ID),
+			NeedsAssignmentStamp:      needsStamp,
+			AssignmentAssignLaterOnly: assignLaterOnly,
 		}
 		cacheapp.AddPageTags(r.Context(), cacheapp.ProductTag(product.ID))
 		h.addProductCategoryTags(r.Context(), product.ID)

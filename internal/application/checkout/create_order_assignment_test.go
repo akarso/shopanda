@@ -270,6 +270,73 @@ func TestCreateOrderStep_AssignmentInsertFailRollsBackOrderAndCredit(t *testing.
 	}
 }
 
+func TestCreateOrderStep_ExplodedMultiLeafParentUnitRejected(t *testing.T) {
+	products, variants, components, prices := explodeBundleCatalog(t, true, catalog.PricingModeDynamic, catalog.StockModeDynamic)
+	products.products["bundle"].RequiresLinkedParent = true
+	products.products["leaf-a"].RequiresLinkedParent = true
+	products.products["leaf-b"].RequiresLinkedParent = true
+	orders := &bindableOrderRepo{}
+	assignRepo := &txAssignRepo{}
+	flow := assignmentapp.NewFlow(
+		assignmentapp.NewService(assignRepo), assignRepo, assignmentEligMap{},
+		orders, variants, assignmentPaymentStub{},
+	)
+	step := checkout.NewCreateOrderStep(orders, variants, nil, nil, products, components, prices).
+		WithAssignmentFlow(flow, assignmentTestDB())
+
+	cctx := explodeCheckout(t, "vb", 1, 1000)
+	cctx.SetMeta("reserved", true)
+	cctx.SetMeta("reservations", []string{"res-va"})
+	cctx.SetMeta(checkout.ReservedVariantQtyMeta, map[string]int{"va": 2})
+	cctx.Cart.SetItemAssignment("vb", "", "ord-1/card-var", false)
+
+	err := step.Execute(context.Background(), cctx)
+	if !apperror.Is(err, apperror.CodeValidation) || !strings.Contains(err.Error(), "Choose assign later") {
+		t.Fatalf("err = %v, want create_order to refuse one card for every exploded ticket", err)
+	}
+	if orders.saved != nil {
+		t.Fatal("order saved after a multi-leaf parent unit")
+	}
+	if len(assignRepo.inserts) != 0 {
+		t.Fatalf("inserts = %d, want no CreateAssigned", len(assignRepo.inserts))
+	}
+}
+
+func TestCreateOrderStep_ExplodedMultiLeafDeferredRecordsUnassigned(t *testing.T) {
+	products, variants, components, prices := explodeBundleCatalog(t, true, catalog.PricingModeDynamic, catalog.StockModeDynamic)
+	products.products["leaf-a"].RequiresLinkedParent = true
+	products.products["leaf-b"].RequiresLinkedParent = true
+	orders := &bindableOrderRepo{}
+	assignRepo := &txAssignRepo{}
+	flow := assignmentapp.NewFlow(
+		assignmentapp.NewService(assignRepo), assignRepo, assignmentEligMap{},
+		orders, variants, assignmentPaymentStub{},
+	)
+	step := checkout.NewCreateOrderStep(orders, variants, nil, nil, products, components, prices).
+		WithAssignmentFlow(flow, assignmentTestDB())
+
+	cctx := explodeCheckout(t, "vb", 1, 1000)
+	cctx.SetMeta("reserved", true)
+	cctx.SetMeta("reservations", []string{"res-va"})
+	cctx.SetMeta(checkout.ReservedVariantQtyMeta, map[string]int{"va": 2})
+	cctx.Cart.SetItemAssignment("vb", "", "", true)
+
+	if err := step.Execute(context.Background(), cctx); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if orders.saved == nil {
+		t.Fatal("order was not saved")
+	}
+	if len(assignRepo.inserts) != 2 {
+		t.Fatalf("inserts = %d, want one unassigned row per flagged leaf", len(assignRepo.inserts))
+	}
+	for _, row := range assignRepo.inserts {
+		if row.Status() != assignment.StatusUnassigned {
+			t.Fatalf("status = %s, want unassigned", row.Status())
+		}
+	}
+}
+
 func TestCreateOrderStep_ExplodedLinkedLeafRecordsAssignment(t *testing.T) {
 	products, variants, components, prices := explodeBundleCatalog(t, true, catalog.PricingModeDynamic, catalog.StockModeDynamic)
 	products.products["leaf-a"].RequiresLinkedParent = true

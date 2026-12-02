@@ -239,6 +239,13 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 			}
 		}
 		if p != nil && p.Type == catalog.TypeBundle {
+			leafIDs, err := catalogapp.RequiredFlaggedLeafIDs(ctx, s.products, s.components, p)
+			if err != nil {
+				return err
+			}
+			if err := catalogapp.RejectMultiLeafParentUnit(leafIDs, assignment); err != nil {
+				return err
+			}
 			if err := catalogapp.RejectRequiredLinkedParentLeaves(ctx, s.products, s.components, p.ID, assignment); err != nil {
 				return err
 			}

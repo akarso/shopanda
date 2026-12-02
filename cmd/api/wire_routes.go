@@ -493,6 +493,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithMenus(rt.repos.menuRepo, rt.menuResolver).
 			WithContentBlocks(rt.repos.contentBlockRepo, rt.blockResolver, rt.repos.pageRepo).
 			WithCart(rt.repos.variantRepo, rt.cartService).
+			WithBundleComponents(rt.repos.bundleComponentRepo).
 			WithExtensions(extensionApp.AsValueAPI(rt.extensionValueService)).
 			WithOrderLineHooks(rt.hookRegistry).
 			WithCheckout(rt.shippingReg.Providers(), rt.payRegistry, rt.checkoutService).
@@ -700,7 +701,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	}
 
 	if sfHandler == nil {
-		sfHandler = attachStorefrontClaimAPI(storefront.NewStorefrontHandler(nil, rt.repos.productRepo, rt.repos.categoryRepo, rt.pdp, rt.plp, rt.searchEngine), rt, cfg)
+		sfHandler = attachStorefrontClaimAPI(storefront.NewStorefrontHandler(nil, rt.repos.productRepo, rt.repos.categoryRepo, rt.pdp, rt.plp, rt.searchEngine).
+			WithBundleComponents(rt.repos.bundleComponentRepo), rt, cfg)
 	}
 	// Guest order claim routes (public, no auth required). Available with or without SSR.
 	router.HandleFunc("POST /api/v1/orders/claim-search", sfHandler.ClaimOrderSearch())

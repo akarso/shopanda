@@ -115,15 +115,21 @@
                     {{ end }}
                 </label>
                 {{ end }}
-                {{ if .Product.RequiresLinkedParent }}
-                <fieldset class="product-detail-card__assignment" data-assignment-child="{{ .Product.ID }}"{{ if .Layout.AccountSignedIn }} data-assignment-signed-in="1"{{ end }}>
+                {{ $needsStamp := or .Product.RequiresLinkedParent .NeedsAssignmentStamp }}
+                {{ $assignLaterOnly := .AssignmentAssignLaterOnly }}
+                {{ if $needsStamp }}
+                <fieldset class="product-detail-card__assignment" data-assignment-child="{{ .Product.ID }}"{{ if and .Layout.AccountSignedIn (not $assignLaterOnly) }} data-assignment-signed-in="1"{{ end }}>
                     <legend>Linked card</legend>
+                    {{ if $assignLaterOnly }}
+                    <p class="muted-note">This kit includes more than one ticket that needs a card. Choose Assign later. Staff bind each ticket from Sales → Assignments. One card cannot cover every ticket in this kit. This choice needs JavaScript; without it, Add to cart stays off.</p>
+                    {{ else }}
                     <p class="muted-note">Choose one option before adding. This choice needs JavaScript; without it, Add to cart stays off. The first successful add locks that choice and turns Add to cart off. Remove the line and add it again to change it. Assign later stays unbound until staff use Sales → Assignments. One card binds one ticket.</p>
+                    {{ end }}
                     <label>
                         <input type="radio" name="shopanda_assignment_choice-{{ .Product.ID }}" data-assignment-choice value="defer">
                         Assign later
                     </label>
-                    {{ if .Layout.AccountSignedIn }}
+                    {{ if and .Layout.AccountSignedIn (not $assignLaterOnly) }}
                     <label>
                         <input type="radio" name="shopanda_assignment_choice-{{ .Product.ID }}" data-assignment-choice value="unit">
                         Assign to a card I own
@@ -139,9 +145,9 @@
                     <p class="muted-note" data-assignment-list-status role="status"></p>
                 </fieldset>
                 {{ end }}
-                <button type="submit"{{ if .Product.RequiresLinkedParent }} disabled{{ end }}>Add to cart</button>
+                <button type="submit"{{ if $needsStamp }} disabled{{ end }}>Add to cart</button>
                 <span id="product-cart-status" class="muted-note product-detail-card__cart-status" role="status" aria-live="polite"></span>
-                {{ if .Product.RequiresLinkedParent }}
+                {{ if $needsStamp }}
                 <script{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }}>
                 (function () {
                     document.querySelectorAll("[data-assignment-child]").forEach(function (root) {
@@ -187,7 +193,7 @@
                         }
                         root.addEventListener("change", apply);
                         if (select) { select.addEventListener("change", apply); }
-                        {{ if .Layout.AccountSignedIn }}
+                        {{ if and .Layout.AccountSignedIn (not $assignLaterOnly) }}
                         if (root.getAttribute("data-assignment-signed-in") === "1" && select) {
                             var child = root.getAttribute("data-assignment-child");
                             var pagesLeft = 5;

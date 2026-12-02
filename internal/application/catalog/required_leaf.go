@@ -264,7 +264,19 @@ func LinkedParentChildProductIDs(
 	if p.RequiresLinkedParent {
 		return []string{p.ID}, nil
 	}
-	if p.Type != catalog.TypeBundle || products == nil || components == nil {
+	return RequiredFlaggedLeafIDs(ctx, products, components, p)
+}
+
+// RequiredFlaggedLeafIDs lists required bundle leaves that have
+// RequiresLinkedParent. It does not short-circuit when the bundle itself
+// is flagged. A non-bundle, or a missing repository, returns an empty list.
+func RequiredFlaggedLeafIDs(
+	ctx context.Context,
+	products productByID,
+	components bundleComponentsByBundle,
+	p *catalog.Product,
+) ([]string, error) {
+	if p == nil || p.Type != catalog.TypeBundle || products == nil || components == nil {
 		return nil, nil
 	}
 	rows, err := components.ListByBundleID(ctx, p.ID)
@@ -295,6 +307,31 @@ func LinkedParentChildProductIDs(
 		}
 	}
 	return out, nil
+}
+
+// MultiLeafParentUnitMessage is the refusal when one owned card would be
+// written onto every required linked ticket in a kit.
+const MultiLeafParentUnitMessage = "a card binds one ticket. Choose assign later for a kit with more than one linked ticket."
+
+// RejectMultiLeafParentUnit refuses assignment_parent_unit_id when more
+// than one required leaf needs a linked parent. Assign later stays valid.
+// A single flagged leaf may still name a parent unit.
+func RejectMultiLeafParentUnit(ids []string, assignment catalog.AssignmentContext) error {
+	if strings.TrimSpace(assignment.ParentUnitID) == "" {
+		return nil
+	}
+	seen := make(map[string]struct{})
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		seen[id] = struct{}{}
+	}
+	if len(seen) > 1 {
+		return apperror.Validation(MultiLeafParentUnitMessage)
+	}
+	return nil
 }
 
 // BundleCustomerError returns a validation error whose Message is

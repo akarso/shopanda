@@ -291,6 +291,98 @@ func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
 	if plainForm.submit == nil || plainForm.submit.disabled {
 		t.Fatalf("plain submit = %+v, want enabled", plainForm.submit)
 	}
+
+	var leaf bytes.Buffer
+	if err := engine.Render(&leaf, "product", map[string]interface{}{
+		"Layout": layout,
+		"Product": map[string]interface{}{
+			"ID": "kit-1", "Name": "Kit", "Slug": "kit", "Status": "active", "Type": "bundle",
+		},
+		"NeedsAssignmentStamp": true,
+		"Blocks":               []interface{}{},
+		"CartForm":             cart,
+	}); err != nil {
+		t.Fatalf("Render bundle leaf: %v", err)
+	}
+	leafForm := parseCartForm(t, leaf.String())
+	if leafForm.byName["assignment_deferred"] == nil || !leafForm.byName["assignment_deferred"].disabled {
+		t.Fatalf("bundle deferred = %+v, want disabled", leafForm.byName["assignment_deferred"])
+	}
+	if leafForm.byName["assignment_parent_unit_id"] != nil {
+		t.Fatalf("guest bundle form must not offer a named parent: %+v", leafForm.byName["assignment_parent_unit_id"])
+	}
+	if leafForm.submit == nil || !leafForm.submit.disabled {
+		t.Fatalf("bundle submit = %+v, want disabled until a choice", leafForm.submit)
+	}
+	if strings.Contains(leaf.String(), "assignment_parent_product_id") {
+		t.Fatalf("bundle form must not post a catalog parent product id:\n%s", leaf.String())
+	}
+	if !strings.Contains(leaf.String(), `data-assignment-child="kit-1"`) {
+		t.Fatalf("bundle form must stamp the kit id:\n%s", leaf.String())
+	}
+
+	var signedKit bytes.Buffer
+	if err := engine.Render(&signedKit, "product", map[string]interface{}{
+		"Layout": signedIn,
+		"Product": map[string]interface{}{
+			"ID": "kit-1", "Name": "Kit", "Slug": "kit", "Status": "active", "Type": "bundle",
+		},
+		"NeedsAssignmentStamp": true,
+		"Blocks":               []interface{}{},
+		"CartForm":             cart,
+	}); err != nil {
+		t.Fatalf("Render signed-in kit: %v", err)
+	}
+	signedKitForm := parseCartForm(t, signedKit.String())
+	signedUnit := signedKitForm.byName["assignment_parent_unit_id"]
+	if signedUnit == nil || signedUnit.tag != "select" || !signedUnit.disabled {
+		t.Fatalf("signed-in kit select = %+v, want a disabled named-parent control", signedUnit)
+	}
+	if signedKitForm.byName["assignment_deferred"] == nil || !signedKitForm.byName["assignment_deferred"].disabled {
+		t.Fatalf("signed-in kit deferred = %+v, want disabled", signedKitForm.byName["assignment_deferred"])
+	}
+	if signedKitForm.submit == nil || !signedKitForm.submit.disabled {
+		t.Fatalf("signed-in kit submit = %+v, want disabled", signedKitForm.submit)
+	}
+	if !strings.Contains(signedKit.String(), `data-assignment-child="kit-1"`) {
+		t.Fatalf("signed-in kit must stamp the kit id:\n%s", signedKit.String())
+	}
+	if !strings.Contains(signedKit.String(), `/api/v1/account/assignment-parents?child_product_id=`) || !strings.Contains(signedKit.String(), "limit=20") || !strings.Contains(signedKit.String(), "encodeURIComponent(child)") {
+		t.Fatalf("signed-in kit script must request parents for the kit id:\n%s", signedKit.String())
+	}
+	if strings.Contains(signedKit.String(), "assignment_parent_product_id") {
+		t.Fatalf("signed-in kit form must not post a catalog parent product id:\n%s", signedKit.String())
+	}
+
+	var laterOnly bytes.Buffer
+	if err := engine.Render(&laterOnly, "product", map[string]interface{}{
+		"Layout": signedIn,
+		"Product": map[string]interface{}{
+			"ID": "kit-1", "Name": "Kit", "Slug": "kit", "Status": "active", "Type": "bundle",
+		},
+		"NeedsAssignmentStamp":      true,
+		"AssignmentAssignLaterOnly": true,
+		"Blocks":                    []interface{}{},
+		"CartForm":                  cart,
+	}); err != nil {
+		t.Fatalf("Render assign-later kit: %v", err)
+	}
+	laterForm := parseCartForm(t, laterOnly.String())
+	if laterForm.byName["assignment_parent_unit_id"] != nil {
+		t.Fatalf("multi-leaf kit must not offer an owned card: %+v", laterForm.byName["assignment_parent_unit_id"])
+	}
+	if laterForm.byName["assignment_deferred"] == nil || !laterForm.byName["assignment_deferred"].disabled {
+		t.Fatalf("multi-leaf deferred = %+v, want disabled", laterForm.byName["assignment_deferred"])
+	}
+	if laterForm.submit == nil || !laterForm.submit.disabled {
+		t.Fatalf("multi-leaf submit = %+v, want disabled", laterForm.submit)
+	}
+	if strings.Contains(laterOnly.String(), "assignment-parents") {
+		t.Fatalf("multi-leaf kit must not request owned cards:\n%s", laterOnly.String())
+	}
+	if !strings.Contains(laterOnly.String(), "more than one ticket") {
+		t.Fatalf("multi-leaf kit must explain Assign later:\n%s", laterOnly.String())
+	}
 }
 
 type cartControl struct {

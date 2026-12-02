@@ -161,6 +161,39 @@ func TestValidateCartStep_RequiredBundleLeafRequiresLinkedParent(t *testing.T) {
 	}
 }
 
+func TestValidateCartStep_MultiLeafParentUnitRejected(t *testing.T) {
+	repo := &mockVariantRepo{variants: map[string]*catalog.Variant{
+		"v1": {ID: "v1", ProductID: "bundle-1"},
+	}}
+	products := &mockProductRepo047{products: map[string]*catalog.Product{
+		"bundle-1": {ID: "bundle-1", Status: catalog.StatusActive, Type: catalog.TypeBundle},
+		"child-1":  {ID: "child-1", Status: catalog.StatusActive, Type: catalog.TypeVirtual, RequiresLinkedParent: true},
+		"child-2":  {ID: "child-2", Status: catalog.StatusActive, Type: catalog.TypeVirtual, RequiresLinkedParent: true},
+	}}
+	first, err := catalog.NewBundleComponent("bundle-1", "child-1", 1)
+	if err != nil {
+		t.Fatalf("NewBundleComponent: %v", err)
+	}
+	second, err := catalog.NewBundleComponent("bundle-1", "child-2", 1)
+	if err != nil {
+		t.Fatalf("NewBundleComponent: %v", err)
+	}
+	step := checkout.NewValidateCartStep(repo, products, linkedParentCheckoutComponents{*first, *second}, cartApp.PermissiveStock())
+
+	cctx := linkedParentCartContext(t)
+	cctx.Cart.Items[0].AssignmentParentUnitID = "ord-1/card-var"
+	err = step.Execute(context.Background(), cctx)
+	if !apperror.Is(err, apperror.CodeValidation) || !strings.Contains(err.Error(), "Choose assign later") {
+		t.Fatalf("err = %v, want multi-leaf parent unit rejected", err)
+	}
+
+	cctx.Cart.Items[0].AssignmentParentUnitID = ""
+	cctx.Cart.Items[0].AssignmentDeferred = true
+	if err := step.Execute(context.Background(), cctx); err != nil {
+		t.Fatalf("deferred multi-leaf: %v", err)
+	}
+}
+
 func checkoutFlaggedSnap() catalog.VisibilitySnapshot {
 	snap := checkoutSellableSnap()
 	snap.RequiresLinkedParent = true
