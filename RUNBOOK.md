@@ -420,34 +420,37 @@ Long-term: keyset `(created_at, id)` or SQL-level visibility predicates (post-10
 
 ## Digital-goods tax class (PR-1076)
 
-- `downloadable` lines use tax class `digital`; `virtual` and other types (including bundle parents) use `standard`. Cart + checkout share `EnsureTaxClasses` (existing Meta keys are not overwritten).
-- **Release requirement:** run `shopanda migrate` (migration `108` creates `digital` rows from every non-zero `standard` rate, `ON CONFLICT DO NOTHING`). Optionally run seed afterward — TaxSeeder is a second idempotent backfill via `tax.RateRepository` (`ListByClass` + `CreateIfNotExists`). Fail-closed must not ship without migrate-path data.
+- `downloadable` lines use tax class `digital`. An unexploded bundle uses `digital` when every required component is downloadable and there is at least one. A required simple or virtual component keeps the bundle on `standard`. Optional components do not change a non-empty required list, so Required is a tax input: optional physical goods with required files tax the whole parent as digital, and required physical goods with optional files stay standard. A kit with no required component and an optional downloadable is refused instead of taxed as standard. A missing optional product on that kit is refused too. A missing or inactive required component fails closed. A required child bundle is not expanded and fails closed. An exploded bundle uses that same required-component rule on the parent total before the split (Phase 12 PR-1093). An all-downloadable exploded kit that previously charged under `standard` now fails checkout when that country's digital rate is missing or 0. Order creation replaces that parent with leaf lines and does not run tax again. `virtual`, grouped, and configurable stay `standard`. Cart + checkout share `EnsureTaxClasses` (existing Meta keys are not overwritten).
+- **Release requirement:** run `shopanda migrate` through migration **125**. Migration `108` is the original one-shot copy of non-zero `standard` into `digital`. Migration `125` repeats that copy and installs `tax_rates_mirror_digital`, so later non-zero standard writes keep a missing digital row. Optionally run seed afterward — TaxSeeder is a later idempotent pass via `tax.RateRepository` (`ListByClass` + `CreateIfNotExists`) and does not replace a digital row that already exists.
 - **Fail-closed:** if a line is `digital` and there is no usable `tax_rates` row for the destination country (+ store scope fallback), or the digital row has `rate = 0`, checkout recalculate / pricing returns a **validation error** — it does **not** apply 0% VAT. Intentional 0% VAT must use class `zero`, not a zero-bps `digital` row. Operators must still ensure destination coverage for every country they sell into.
-- **Zero-rate policy:** migration/seed do **not** copy zero-bps `standard` into `digital`. Application `Upsert` of a `standard` rate does **not** create a matching digital row (no Tax settings UI / RateService yet).
-- **After migrate — new destinations:** when you add a new `standard` rate for a country (or store scope) after migration `108`, you must also insert a matching `digital` row. Migrate only backfills rows that exist at migrate time; later standard-only inserts leave downloadable checkout fail-closed for that destination.
-- **Existing `digital` rows with `rate = 0`:** after this release they fail checkout. `UPDATE` the bps, `DELETE` the row (then insert a correct digital rate), or move intentional 0% VAT to class `zero` (and stop using class `digital` for that line).
+- **Zero-rate policy:** a zero-bps `standard` row does not create `digital`. A later update of that standard row to a positive rate creates the missing digital row. Intentional 0% uses class `zero`.
+- **Mirror (Phase 12 PR-1089):** inserting or updating a non-zero `standard` rate creates a `digital` row for the same country and store when that row is missing, at the same bps. That copy is a gap-fill so downloadable checkout can proceed. It is not a legal digital VAT rate (Phase 12 PR-1092). Settings → Tax is the admin screen for a deliberate rate (Phase 12 PR-1091).
+- **The mirror never overwrites digital.** An existing digital rate stays as stored when standard changes, including a digital row at `rate = 0`. Fixing standard does not heal that row; checkout keeps failing until you set the digital rate itself. Setting standard to `0`, or deleting the standard row, does not zero or delete digital, so downloadable lines keep charging the previous digital bps until you change that digital row. A raw `UPDATE` that moves a standard row's country or `store_id` creates a digital row for the new key and leaves the old digital row.
+- **Existing `digital` rows with `rate = 0`:** they fail checkout. `UPDATE` the digital bps, `DELETE` the digital row (a later non-zero standard write will then insert a twin), or move intentional 0% VAT to class `zero` (and stop using class `digital` for that line).
 - **Hook / Meta override risk:** a trusted hook that pre-sets `tax_classes` for a downloadable to a non-digital class (e.g. `standard`) skips digital fail-closed for that line — treat as trusted-VAT risk.
 - Place of supply at **checkout** is the address country (`tax_country`). Cart tax preview may use the **store** country when no destination is set — not OSS place-of-supply.
-- There is **no Tax settings admin UI** yet. Insert a digital rate with SQL, e.g.:
+- Settings → Tax (`settings.read` / `settings.write`) lists, saves, and removes one country, class, and store rate. The save is one `Upsert`. A non-zero standard save still creates a missing digital row through migration 125 and does not change an existing digital row, including a digital rate of 0. The list flags a digital rate of 0, and a standard rate above 0 with no digital row, because checkout refuses digital goods there. A digital save writes only `digital`. Class `zero` is exactly 0. Other classes are 1 to 10000 basis points. The store control lists known stores; an unknown store id is rejected. Remove deletes that one row. Removing standard does not remove digital. A saved rate whose list refresh fails is still saved. SQL remains available when you are not in the admin:
 
 ```sql
--- Insert digital for a destination (leave existing digital untouched).
+-- Deliberate digital rate (does not change an existing digital row).
 INSERT INTO tax_rates (id, country, class, store_id, rate)
 VALUES (gen_random_uuid(), 'FR', 'digital', '', 2000)
 ON CONFLICT (country, class, store_id) DO NOTHING;
 
--- Or copy non-zero bps from that country's standard rate (use after adding a new standard destination):
-INSERT INTO tax_rates (id, country, class, store_id, rate)
-SELECT gen_random_uuid(), country, 'digital', store_id, rate
-FROM tax_rates WHERE class = 'standard' AND country = 'FR' AND rate > 0
-ON CONFLICT (country, class, store_id) DO NOTHING;
+-- Heal a zero-bps digital row. Changing standard does not do this.
+UPDATE tax_rates SET rate = 2000
+WHERE country = 'FR' AND class = 'digital' AND store_id = '' AND rate = 0;
 
--- Fix a leftover zero-bps digital row (example: set to standard bps, or DELETE):
--- UPDATE tax_rates SET rate = 2000 WHERE country = 'FR' AND class = 'digital' AND store_id = '' AND rate = 0;
+-- Or remove it so the next non-zero standard write can insert a twin:
 -- DELETE FROM tax_rates WHERE country = 'FR' AND class = 'digital' AND store_id = '' AND rate = 0;
+
+-- After standard is zeroed or deleted, digital still charges the old bps.
+-- Change or remove that digital row yourself. The trigger does not.
+-- UPDATE tax_rates SET rate = 1900 WHERE country = 'FR' AND class = 'digital' AND store_id = '';
+-- DELETE FROM tax_rates WHERE country = 'FR' AND class = 'digital' AND store_id = '';
 ```
 
-- Reverse charge / VAT ID is not implemented. OSS CSV columns are unchanged (PR-534). Plugin tax calculators (e.g. `taxdemo`) ignore `tax_classes` — an operator trap if you expect class-aware rates from a flat plugin. Treat live EU digital VAT as needing tax-domain sign-off; this PR is a seam, not compliance-complete.
+- Reverse charge / VAT ID is not implemented. OSS CSV columns are unchanged (PR-534). Plugin tax calculators (e.g. `taxdemo`) ignore `tax_classes` — an operator trap if you expect class-aware rates from a flat plugin. Treat live EU digital VAT as needing tax-domain sign-off (Phase 12 PR-1092). The rate table is a seam.
 
 ## Admin vouchers (Phase 18)
 

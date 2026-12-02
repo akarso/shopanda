@@ -12,15 +12,27 @@ import (
 type LineTaxClass struct {
 	VariantID   string
 	ProductType catalog.Type
+	// RequiredComponentTypes is the type of each required component of a
+	// bundle. Nil means that list was not loaded. An empty non-nil slice
+	// means there are no required components. Ignored for every non-bundle.
+	// Order creation may still replace the parent with leaf lines. That
+	// split is not a class input, and the leaves are not taxed again.
+	RequiredComponentTypes []catalog.Type
 }
 
 // EnsureTaxClasses normalizes Meta["tax_classes"] (variantID → class) for
 // cart recalculate and checkout ValidateCartStep.
 //
 // Existing keys are preserved (hooks / explicit overrides). Missing keys are
-// filled from catalog.TaxClassCode(ProductType). Empty-string overrides and
-// unknown class codes are rejected. map[string]interface{} with string values
-// is coerced; any other type is an error.
+// filled from catalog.LineTaxClassCode. A bundle, exploded or not, uses
+// RequiredComponentTypes; a nil list is a validation error and is not
+// guessed as standard. An empty non-nil slice is standard.
+// BundleTaxClass does not see optional rows, so a kit with no required
+// component and a missing or downloadable optional product is refused by
+// the component loader before this function runs. A caller that passes an
+// empty slice skips that refuse. Empty-string overrides and unknown class
+// codes are rejected. map[string]interface{} with string values is coerced;
+// any other type is an error.
 func EnsureTaxClasses(meta map[string]interface{}, lines []LineTaxClass) error {
 	if meta == nil {
 		return apperror.Validation("tax_classes: meta must not be nil")
@@ -51,7 +63,13 @@ func EnsureTaxClasses(meta map[string]interface{}, lines []LineTaxClass) error {
 		if _, ok := classes[line.VariantID]; ok {
 			continue
 		}
-		classes[line.VariantID] = catalog.TaxClassCode(line.ProductType)
+		class, err := catalog.LineTaxClassCode(line.ProductType, line.RequiredComponentTypes)
+		if err != nil {
+			return apperror.Wrap(apperror.CodeValidation, fmt.Sprintf(
+				"tax_classes: variant %q: %s", line.VariantID, err.Error(),
+			), err)
+		}
+		classes[line.VariantID] = class
 	}
 	meta["tax_classes"] = classes
 	return nil

@@ -43,6 +43,11 @@
 | PR-1086 | — | done | [Downloadable grant settings CSV](PR-1086.md) |
 | PR-1087 | — | done | [Bundle leaf linked-parent stamp](PR-1087.md) |
 | PR-1088 | — | done | [Configurable options](PR-1088.md) |
+| PR-1089 | — | done | [Mirror a standard tax rate into digital](PR-1089.md) |
+| PR-1090 | — | done | [Tax an unexploded downloadable bundle as digital](PR-1090.md) |
+| PR-1091 | — | done | [Tax settings screen](PR-1091.md) |
+| PR-1092 | — | planned | [Tax-domain sign-off (not a code change)](PR-1092.md) |
+| PR-1093 | — | done | [Tax an exploded downloadable bundle](PR-1093.md) |
 
 Roadmap: [`../ROADMAP.md`](../ROADMAP.md)
 

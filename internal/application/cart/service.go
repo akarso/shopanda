@@ -1078,6 +1078,7 @@ func (s *Service) AddItem(ctx context.Context, cartID, customerID, variantID str
 	writeCtx := ctx
 	ctx = extensionapp.StripPluginWrite(ctx)
 	ctx = appPricing.WithUnitPriceCache(ctx)
+	ctx = withBundleComponentRows(ctx)
 	c, err := s.carts.FindByID(ctx, cartID)
 	if err != nil {
 		return nil, fmt.Errorf("cart service: add item: find: %w", err)
@@ -1284,6 +1285,7 @@ func (s *Service) UpdateItemQuantity(ctx context.Context, cartID, customerID, va
 		}
 	}
 	if quantity > currentQty {
+		ctx = withBundleComponentRows(ctx)
 		if err := s.ensureVariantPurchasable(ctx, customerID, variantID, c.Currency, quantity, lineAssignmentFromCart(c, variantID)); err != nil {
 			return nil, err
 		}
@@ -1461,8 +1463,10 @@ func (s *Service) recalculate(ctx context.Context, c *domainCart.Cart) error {
 }
 
 // ensureTaxClasses fills Meta["tax_classes"] (variantID → class) from product
-// type via shared appPricing.EnsureTaxClasses. Existing keys (hooks /
-// explicit overrides) are left untouched; empty/unknown overrides error.
+// type via shared appPricing.EnsureTaxClasses. A bundle, including one that
+// order creation will split, uses the types of its required components.
+// Existing keys (hooks / explicit overrides) are left untouched;
+// empty/unknown overrides error.
 //
 // Variants and products needed for fill-missing are loaded via
 // catalog.LookupVariants / LookupProducts (FindByIDs / ListByIDs when the
@@ -1507,6 +1511,7 @@ func (s *Service) ensureTaxClasses(ctx context.Context, c *domainCart.Cart, meta
 	}
 
 	lines := make([]appPricing.LineTaxClass, 0, len(c.Items))
+	bundleTypes := map[string][]catalog.Type{}
 	for _, item := range c.Items {
 		if overrides != nil {
 			if _, ok := overrides[item.VariantID]; ok {
@@ -1523,7 +1528,23 @@ func (s *Service) ensureTaxClasses(ctx context.Context, c *domainCart.Cart, meta
 		if p == nil {
 			return apperror.NotFound(fmt.Sprintf("product for variant %q not found", item.VariantID))
 		}
-		lines = append(lines, appPricing.LineTaxClass{VariantID: item.VariantID, ProductType: p.Type})
+		line := appPricing.LineTaxClass{VariantID: item.VariantID, ProductType: p.Type}
+		if p.Type == catalog.TypeBundle {
+			types, ok := bundleTypes[p.ID]
+			if !ok {
+				rows, err := s.listBundleComponents(ctx, p.ID)
+				if err != nil {
+					return err
+				}
+				types, err = catalogapp.RequiredComponentTypesFromRows(ctx, s.products, p.ID, rows)
+				if err != nil {
+					return err
+				}
+				bundleTypes[p.ID] = types
+			}
+			line.RequiredComponentTypes = types
+		}
+		lines = append(lines, line)
 	}
 	return appPricing.EnsureTaxClasses(meta, lines)
 }
@@ -1672,6 +1693,42 @@ func stampLineAssignment(c *domainCart.Cart, variantID string, ac catalog.Assign
 	}
 }
 
+type bundleComponentRowsKey struct{}
+
+func withBundleComponentRows(ctx context.Context) context.Context {
+	if bundleComponentRows(ctx) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, bundleComponentRowsKey{}, map[string][]catalog.BundleComponent{})
+}
+
+func bundleComponentRows(ctx context.Context) map[string][]catalog.BundleComponent {
+	rows, _ := ctx.Value(bundleComponentRowsKey{}).(map[string][]catalog.BundleComponent)
+	return rows
+}
+
+// listBundleComponents returns the bundle's component rows. A cache installed
+// by withBundleComponentRows is filled on the first read so AddItem's
+// purchase checks and the later tax pass share one ListByBundleID.
+func (s *Service) listBundleComponents(ctx context.Context, bundleID string) ([]catalog.BundleComponent, error) {
+	if cache := bundleComponentRows(ctx); cache != nil {
+		if rows, ok := cache[bundleID]; ok {
+			return rows, nil
+		}
+	}
+	if s.unitPrices.Components == nil {
+		return nil, apperror.Validation("bundle tax class requires products and components")
+	}
+	rows, err := s.unitPrices.Components.ListByBundleID(ctx, bundleID)
+	if err != nil {
+		return nil, fmt.Errorf("bundle %s components: %w", bundleID, err)
+	}
+	if cache := bundleComponentRows(ctx); cache != nil {
+		cache[bundleID] = rows
+	}
+	return rows, nil
+}
+
 func (s *Service) checkAssignmentPurchase(ctx context.Context, customerID string, p *catalog.Product, assignment catalog.AssignmentContext) error {
 	ids, err := catalogapp.LinkedParentChildProductIDs(ctx, s.products, s.unitPrices.Components, p)
 	if err != nil {
@@ -1720,18 +1777,26 @@ func (s *Service) ensureVariantPurchasable(ctx context.Context, customerID, vari
 			return err
 		}
 	}
-	if p.Type == catalog.TypeBundle {
-		leafIDs, err := catalogapp.RequiredFlaggedLeafIDs(lineCtx, s.products, s.unitPrices.Components, p)
+	if p.Type == catalog.TypeBundle && s.unitPrices.Components != nil {
+		rows, err := s.listBundleComponents(lineCtx, p.ID)
+		if err != nil {
+			return err
+		}
+		byID, err := catalogapp.BundleComponentProducts(lineCtx, s.products, rows)
+		if err != nil {
+			return err
+		}
+		leafIDs, err := catalogapp.RequiredFlaggedLeafIDsFromProducts(p, rows, byID)
 		if err != nil {
 			return err
 		}
 		if err := catalogapp.RejectMultiLeafParentUnit(leafIDs, assignment); err != nil {
 			return err
 		}
-		if err := catalogapp.RejectRequiredLinkedParentLeaves(lineCtx, s.products, s.unitPrices.Components, p.ID, assignment); err != nil {
+		if err := catalogapp.RejectRequiredLinkedParentLeavesFromProducts(rows, byID, assignment); err != nil {
 			return err
 		}
-		if err := catalogapp.RejectRequiredMissingDownloadableFileLeaves(lineCtx, s.products, s.unitPrices.Components, s.downloadableFiles, p.ID); err != nil {
+		if err := catalogapp.RejectRequiredMissingDownloadableFileLeavesFromProducts(lineCtx, s.downloadableFiles, p.ID, rows, byID); err != nil {
 			return err
 		}
 	}

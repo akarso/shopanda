@@ -118,6 +118,10 @@ func scanTaxRates(rows *sql.Rows) ([]tax.TaxRate, error) {
 }
 
 // Upsert creates or updates a rate for a country+class+store tuple.
+// This statement writes only that row. Migration 125's trigger
+// tax_rates_mirror_digital inserts a missing digital row when the written
+// row is standard and its rate is greater than 0. The trigger does not
+// update an existing digital row, including one stored at 0.
 func (r *TaxRateRepo) Upsert(ctx context.Context, tr *tax.TaxRate) error {
 	if tr == nil {
 		return fmt.Errorf("tax_rate_repo: upsert: rate must not be nil")
@@ -137,6 +141,8 @@ func (r *TaxRateRepo) Upsert(ctx context.Context, tr *tax.TaxRate) error {
 
 // CreateIfNotExists inserts a rate for a country+class+store tuple and leaves
 // existing rows untouched. It returns true when a row was inserted.
+// A non-zero standard insert can also gain a missing digital row from
+// tax_rates_mirror_digital (migration 125). This statement does not do that.
 func (r *TaxRateRepo) CreateIfNotExists(ctx context.Context, tr *tax.TaxRate) (bool, error) {
 	if tr == nil {
 		return false, fmt.Errorf("tax_rate_repo: create if not exists: rate must not be nil")
@@ -168,7 +174,7 @@ func (r *TaxRateRepo) Delete(ctx context.Context, id string) error {
 		return fmt.Errorf("tax_rate_repo: delete rows affected: %w", err)
 	}
 	if n == 0 {
-		return fmt.Errorf("tax_rate_repo: delete: rate %s not found", id)
+		return fmt.Errorf("tax_rate_repo: delete: %w", tax.ErrRateNotFound)
 	}
 	return nil
 }

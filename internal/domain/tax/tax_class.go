@@ -10,6 +10,17 @@ const (
 	TaxClassZero     = "zero"
 )
 
+// MaxSettingsBasisPoints is the highest rate Settings → Tax stores.
+// 10000 basis points is 100%. NewTaxRate still accepts any non-negative
+// rate, so SQL can record a value the screen refuses.
+const MaxSettingsBasisPoints = 10000
+
+// KnownClasses is the rate-table set Settings → Tax lists and accepts.
+// The admin select in tax_rates_admin_ui.js must offer this same set.
+func KnownClasses() []string {
+	return []string{TaxClassStandard, TaxClassReduced, TaxClassDigital, TaxClassZero}
+}
+
 // TaxClass classifies products for tax rate lookup (e.g. "standard", "reduced", "zero").
 type TaxClass struct {
 	Code string

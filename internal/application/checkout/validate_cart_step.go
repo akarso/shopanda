@@ -198,6 +198,8 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 	variants := make(map[string]*catalog.Variant, len(cctx.Cart.Items))
 	productsByID := make(map[string]*catalog.Product, len(cctx.Cart.Items))
 	productIDs := make([]string, 0, len(cctx.Cart.Items))
+	bundleRows := make(map[string][]catalog.BundleComponent)
+	bundleProducts := make(map[string]map[string]*catalog.Product)
 	for _, item := range cctx.Cart.Items {
 		v, err := s.variants.FindByID(ctx, item.VariantID)
 		if err != nil {
@@ -239,17 +241,38 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 			}
 		}
 		if p != nil && p.Type == catalog.TypeBundle {
-			leafIDs, err := catalogapp.RequiredFlaggedLeafIDs(ctx, s.products, s.components, p)
+			if s.components == nil {
+				return fmt.Errorf("validate_cart: bundle %s components: repository is not configured", p.ID)
+			}
+			rows, ok := bundleRows[p.ID]
+			if !ok {
+				var err error
+				rows, err = s.components.ListByBundleID(ctx, p.ID)
+				if err != nil {
+					return fmt.Errorf("validate_cart: bundle %s components: %w", p.ID, err)
+				}
+				bundleRows[p.ID] = rows
+			}
+			byID, ok := bundleProducts[p.ID]
+			if !ok {
+				var err error
+				byID, err = catalogapp.BundleComponentProducts(ctx, s.products, rows)
+				if err != nil {
+					return err
+				}
+				bundleProducts[p.ID] = byID
+			}
+			leafIDs, err := catalogapp.RequiredFlaggedLeafIDsFromProducts(p, rows, byID)
 			if err != nil {
 				return err
 			}
 			if err := catalogapp.RejectMultiLeafParentUnit(leafIDs, assignment); err != nil {
 				return err
 			}
-			if err := catalogapp.RejectRequiredLinkedParentLeaves(ctx, s.products, s.components, p.ID, assignment); err != nil {
+			if err := catalogapp.RejectRequiredLinkedParentLeavesFromProducts(rows, byID, assignment); err != nil {
 				return err
 			}
-			if err := catalogapp.RejectRequiredMissingDownloadableFileLeaves(ctx, s.products, s.components, s.downloadableFiles, p.ID); err != nil {
+			if err := catalogapp.RejectRequiredMissingDownloadableFileLeavesFromProducts(ctx, s.downloadableFiles, p.ID, rows, byID); err != nil {
 				return err
 			}
 		}
@@ -268,8 +291,9 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 	cctx.SetMeta(cartVariantsMetaKey, variants)
 	cctx.SetMeta(cartProductsMetaKey, productsByID)
 
-	// Derive per-variant tax class from product type (PR-1076). Shared with
-	// cart recalculate: preserve pre-set keys; reject empty/unknown overrides.
+	// Derive per-variant tax class from product type (PR-1076, PR-1090, PR-1093).
+	// A bundle, exploded or not, reuses the component rows and products loaded
+	// above. A nil required-type slice fails closed inside EnsureTaxClasses.
 	lines := make([]appPricing.LineTaxClass, 0, len(cctx.Cart.Items))
 	for _, item := range cctx.Cart.Items {
 		v := variants[item.VariantID]
@@ -277,11 +301,26 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 			// Should be unreachable: the load loop above fails closed on missing variants.
 			return fmt.Errorf("validate_cart: variant %s missing from tax-class map", item.VariantID)
 		}
-		var typ catalog.Type
+		line := appPricing.LineTaxClass{VariantID: item.VariantID}
 		if p := productsByID[v.ProductID]; p != nil {
-			typ = p.Type
+			line.ProductType = p.Type
+			if p.Type == catalog.TypeBundle {
+				rows, ok := bundleRows[p.ID]
+				if !ok {
+					return fmt.Errorf("validate_cart: bundle %s component list was not loaded", p.ID)
+				}
+				byID, ok := bundleProducts[p.ID]
+				if !ok {
+					return fmt.Errorf("validate_cart: bundle %s component products were not loaded", p.ID)
+				}
+				types, err := catalogapp.RequiredComponentTypesFromProducts(p.ID, rows, byID)
+				if err != nil {
+					return err
+				}
+				line.RequiredComponentTypes = types
+			}
 		}
-		lines = append(lines, appPricing.LineTaxClass{VariantID: item.VariantID, ProductType: typ})
+		lines = append(lines, line)
 	}
 	if err := appPricing.EnsureTaxClasses(cctx.Meta, lines); err != nil {
 		return err

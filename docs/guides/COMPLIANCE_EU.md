@@ -128,10 +128,10 @@ EU electronically supplied services / digital goods generally use the **customer
 
 **What shipped (engineering seam only):**
 
-- Product type `downloadable` → tax class `digital`; `virtual` → `standard` (ESS virtual needs a future opt-in). Other types (including bundle parents of downloadables) use `standard`.
+- Product type `downloadable` → tax class `digital`; `virtual` → `standard` (ESS virtual needs a future opt-in). Grouped and configurable parents use `standard`. An unexploded bundle uses `digital` when every required component is downloadable and there is at least one (Phase 12 PR-1090). Any other unexploded bundle stays `standard`, except a kit with no required component and an optional downloadable, or a missing optional product, which is refused. The Required flag is a tax input for that parent. An exploded bundle uses that same required-component rule on the parent total before the split (Phase 12 PR-1093). Leaf lines are not taxed again. An all-downloadable exploded kit fails checkout when that country's digital rate is missing or 0.
 - Shared `EnsureTaxClasses` fills Meta `tax_classes` on cart + checkout.
 - Missing `digital` rate for the destination **fails closed** (validation error) — never silent 0% VAT. A `digital` row with `rate = 0` is also refused; intentional 0% uses class `zero`.
-- **Operators must run `shopanda migrate`** (migration `108` inserts `digital` from every non-zero `standard` rate, idempotent). Optional seed is a second idempotent backfill — do not rely on seed alone for fail-closed coverage. Operators still need destination-country coverage for markets they sell into. No Tax settings admin UI yet — adjust via SQL (see RUNBOOK).
+- **Operators must run `shopanda migrate`** (migration `108` inserts `digital` from every non-zero `standard` rate, idempotent). Optional seed is a second idempotent backfill — do not rely on seed alone for fail-closed coverage. Operators still need destination-country coverage for markets they sell into. Settings → Tax edits one rate at a time (see RUNBOOK). A digital rate of 0 stays a checkout failure until that digital row itself is changed.
 - Hook overrides that set a downloadable line to a non-`digital` class can skip fail-closed — trusted-VAT risk (document in RUNBOOK).
 
 **Explicitly not shipped / not claimed done:**
