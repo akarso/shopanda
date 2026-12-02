@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/download"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -99,7 +100,11 @@ func (r *DownloadableGrantSettingsRepo) FindByProductID(ctx context.Context, pro
 	return &s, nil
 }
 
-// Upsert inserts or replaces the override row.
+// Upsert inserts or replaces the override row. It does not read products.type.
+// The production writers lock the product with SELECT type … FOR UPDATE in
+// the same transaction before calling Upsert: download.Service.UpsertSettings
+// and the grant-settings CSV import. A new caller does the same, or calls
+// UpsertSettings.
 func (r *DownloadableGrantSettingsRepo) Upsert(ctx context.Context, s *download.GrantSettings) error {
 	if s == nil {
 		return apperror.Validation("download grant settings must not be nil")
@@ -143,6 +148,58 @@ func (r *DownloadableGrantSettingsRepo) Remove(ctx context.Context, productID st
 		return apperror.NotFound("downloadable grant settings not found")
 	}
 	return nil
+}
+
+// ListDownloadable joins override rows to downloadable products.
+// A public read omits draft and archived products. Operator scope includes them.
+func (r *DownloadableGrantSettingsRepo) ListDownloadable(ctx context.Context) ([]download.GrantSettingsRow, error) {
+	q := `SELECT s.product_id::text, p.slug, s.expiry_days, s.download_limit
+		FROM downloadable_grant_settings s
+		JOIN products p ON p.id = s.product_id
+		WHERE p.type = $1`
+	args := []interface{}{string(catalog.TypeDownloadable)}
+	if !catalog.IncludeNonActiveProducts(ctx) {
+		q += ` AND p.status = $2`
+		args = append(args, string(catalog.StatusActive))
+	}
+	q += ` ORDER BY p.slug, s.product_id`
+	var querier interface {
+		QueryContext(context.Context, string, ...interface{}) (*sql.Rows, error)
+	}
+	if r.tx != nil {
+		querier = r.tx
+	} else {
+		querier = r.db
+	}
+	rows, err := querier.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("downloadable_grant_settings_repo: list downloadable: %w", err)
+	}
+	defer rows.Close()
+	var out []download.GrantSettingsRow
+	for rows.Next() {
+		var (
+			row        download.GrantSettingsRow
+			expiryDays sql.NullInt64
+			limit      sql.NullInt64
+		)
+		if err := rows.Scan(&row.ProductID, &row.Slug, &expiryDays, &limit); err != nil {
+			return nil, fmt.Errorf("downloadable_grant_settings_repo: list downloadable scan: %w", err)
+		}
+		if expiryDays.Valid {
+			v := int(expiryDays.Int64)
+			row.ExpiryDays = &v
+		}
+		if limit.Valid {
+			v := int(limit.Int64)
+			row.DownloadLimit = &v
+		}
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("downloadable_grant_settings_repo: list downloadable: %w", err)
+	}
+	return out, nil
 }
 
 func nullIntPtr(v *int) interface{} {

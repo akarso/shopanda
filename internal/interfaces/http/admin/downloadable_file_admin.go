@@ -268,6 +268,9 @@ func (h *DownloadableFileAdminHandler) PutSettings() http.HandlerFunc {
 			httpshared.JSONError(w, err)
 			return
 		}
+		// Type is checked under SELECT … FOR UPDATE inside UpsertSettings, in the
+		// same transaction as the upsert. An unlocked read here would let a type
+		// change commit and delete the row, then this PUT insert it again.
 		settings := &domainDownload.GrantSettings{
 			ProductID:     productID,
 			ExpiryDays:    req.ExpiryDays,

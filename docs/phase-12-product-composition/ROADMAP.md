@@ -154,7 +154,7 @@ Each PR is tagged **`[oss]`** unless noted.
 | --- | --- | --- |
 | PR-1079 | Search index schema extension | **done.** Add `Type`/`Status` and storefront-effective visibility axes to what Phase 11's indexer writes; filter search/catalog results on indexed `VisibleInSearch`/`VisibleInCatalog` when enforce is on (Purchasable denormalized but not forced on search — unassigned Track D tickets are not removed from search by display axes). See [`prs/PR-1079.md`](prs/PR-1079.md). |
 | PR-1080 | On-save reindex trigger generalization | **done.** `IndexUpdateSubscriber` fans leaf stock/price events out to parent bundles; bundle component add/remove and downloadable file attach/replace/remove publish `EventProductUpdated`. Assignment and DownloadGrant confirmed non-triggers (empty index-time Assignment; grants not catalog-facing). See [`prs/PR-1080.md`](prs/PR-1080.md). |
-| PR-1081 | CSV visibility columns + Phase 12 consistency tests | **done** for visibility/`status` create-only columns + targeted in-memory consistency tests on named Phase 12 CSV surfaces; full empty-catalog DB diff deferred. Assignment + grant settings remain non-CSV. See [`prs/PR-1081.md`](prs/PR-1081.md). |
+| PR-1081 | CSV visibility columns + Phase 12 consistency tests | **done** for visibility/`status` create-only columns + targeted in-memory consistency tests on named Phase 12 CSV surfaces; full empty-catalog DB diff deferred. Assignment units remain non-CSV. Grant-settings CSV is PR-1086. See [`prs/PR-1081.md`](prs/PR-1081.md). |
 | PR-1082 | GraphQL read parity | **done.** Extended `plugins/core/graphql` with `type` / `visibilityModes` / `requiresLinkedParent`, public bundle/grouped children (gated), and `ProductConnection` listing meta; linked allowlists stay admin-only; wired `AllowWithFacts` / `ListVisiblePage` when enforce is on; audited `GQL` roots in `PublicProductVisibilityRoutes`. See [`prs/PR-1082.md`](prs/PR-1082.md). |
 | PR-1083 | RUNBOOK.md + admin GUI consolidation pass | **done (docs).** Symptom → check → fix RUNBOOK incidents; code-backed 6×5 type×section matrix test; phase status engineering-complete **with caveats** (VAT / configurable / assignment CSV / default-theme linked-parent). See [`prs/PR-1083.md`](prs/PR-1083.md). |
 
@@ -236,10 +236,13 @@ Each PR is tagged **`[oss]`** unless noted.
 | 1083 | F | done |
 | 1084 | — | done |
 | 1085 | — | done |
+| 1086 | — | done |
 
 PR-1084 is a follow-up after the closeout: public catalog offers. Spec: [`prs/PR-1084.md`](prs/PR-1084.md).
 
 PR-1085 stamps a linked parent on a flagged default product page. A bundle that is not flagged still posts the old form, and `RejectRequiredLinkedParentLeaves` still rejects a required flagged leaf with an empty assignment. Spec: [`prs/PR-1085.md`](prs/PR-1085.md).
+
+PR-1086 adds `import:downloadable-grant-settings` and `export:downloadable-grant-settings` for per-product expiry and download-limit overrides. Assignment units stay on Sales → Assignments. Spec: [`prs/PR-1086.md`](prs/PR-1086.md).
 
 PR specs: [`prs/`](prs/).
 
@@ -251,4 +254,4 @@ PR specs: [`prs/`](prs/).
 | --- | --- | --- |
 | Phase 10 | Platform excellence (quality / security / ops / architecture) | Shipped (PR-1000–1026; PR-1003 the only open item, unrelated to this phase) |
 | Phase 11 | Jobs, search & cache — admin reachability + full-page cache | Shipped (PR-1027–1049 under phase-11 docs — not the same as Phase 12 PR-1048/1049) |
-| **Phase 12** | Product types & composition | **Engineering complete (with caveats)** — PR-1085 stamps a linked parent on a flagged default PDP; a required bundle leaf still has no stamp; VAT sign-off, configurable storefront/admin, and assignment/grant settings CSV remain; numbering collides with Phase 11 — disambiguate by phase folder |
+| **Phase 12** | Product types & composition | **Engineering complete (with caveats)** — PR-1085 stamps a linked parent on a flagged default PDP; a required bundle leaf still has no stamp; VAT sign-off and configurable storefront/admin remain; assignment units stay on Sales → Assignments (order-tied; no CSV); grant-settings CSV is PR-1086; numbering collides with Phase 11 — disambiguate by phase folder |

@@ -25,7 +25,7 @@ See [`ROADMAP.md`](ROADMAP.md) for the full track breakdown, sequencing, and PR 
 
 ## Status
 
-**PR-1083 closed the original list** (PR-1048–1083). **PR-1084** is a follow-up: public catalog offers for price and on-hand availability. **PR-1085** lets the default product page sell a flagged product after the shopper chooses Assign later or an owned card. A bundle that is not flagged still posts the old form, and `RejectRequiredLinkedParentLeaves` still rejects a required flagged leaf with an empty assignment. Remaining caveats: VAT sign-off for digital VAT (PR-1076) is still open; configurable storefront/admin is incomplete; assignment/grant settings have no CSV; a required `requires_linked_parent` bundle leaf still has no stamp on the default form.
+**PR-1083 closed the original list** (PR-1048–1083). **PR-1084** is a follow-up: public catalog offers for price and on-hand availability. **PR-1085** lets the default product page sell a flagged product after the shopper chooses Assign later or an owned card. A bundle that is not flagged still posts the old form, and `RejectRequiredLinkedParentLeaves` still rejects a required flagged leaf with an empty assignment. **PR-1086** adds CSV for per-product download grant overrides (`import:downloadable-grant-settings` / `export:downloadable-grant-settings`). Remaining caveats: VAT sign-off for digital VAT (PR-1076) is still open; configurable storefront/admin is incomplete; assignment units stay on Sales → Assignments (order-tied; no CSV); a required `requires_linked_parent` bundle leaf still has no stamp on the default form.
 
 ## Relationship
 

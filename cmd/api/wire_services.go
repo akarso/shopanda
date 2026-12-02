@@ -757,6 +757,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	})
 	downloadGrantService := downloadApp.NewService(repos.downloadGrantRepo, bus).
 		WithSettings(repos.downloadableGrantSettingsRepo).
+		WithSettingsProduct(repos.productRepo).
 		WithTxStarter(conn).
 		WithProductExists(downloadApp.ProductExistsFunc(func(ctx context.Context, productID string) (bool, error) {
 			p, err := repos.productRepo.FindByID(ctx, productID)
@@ -1080,6 +1081,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithBundleComponents(repos.bundleComponentRepo).
 		WithGroupedMembers(repos.groupedMemberRepo).
 		WithDownloadableFiles(repos.downloadableFileRepo).
+		WithGrantSettings(repos.downloadableGrantSettingsRepo).
 		WithVariantPrices(repos.variantRepo, repos.priceRepo).
 		WithVariantStock(repos.stockRepo).
 		WithTxStarter(conn)

@@ -60,6 +60,14 @@ type Repository interface {
 	DeleteExpiredOrRevokedByAssetID(ctx context.Context, assetID string) (int, error)
 }
 
+// GrantSettingsRow is one override joined to its product slug for CSV export.
+type GrantSettingsRow struct {
+	ProductID     string
+	Slug          string
+	ExpiryDays    *int
+	DownloadLimit *int
+}
+
 // SettingsRepository persists optional per-product grant overrides.
 type SettingsRepository interface {
 	// FindByProductID returns settings, or (nil, nil) when no override row.
@@ -70,4 +78,9 @@ type SettingsRepository interface {
 
 	// Remove deletes the override row. NotFound when missing.
 	Remove(ctx context.Context, productID string) error
+
+	// ListDownloadable returns override rows whose product type is downloadable.
+	// Draft and archived products are included only when ctx has the operator
+	// read scope. Ordered by slug, then product id.
+	ListDownloadable(ctx context.Context) ([]GrantSettingsRow, error)
 }

@@ -19,6 +19,7 @@ import (
 
 	adminapp "github.com/akarso/shopanda/internal/application/admin"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/download"
 	"github.com/akarso/shopanda/internal/domain/identity"
 	"github.com/akarso/shopanda/internal/domain/inventory"
 	"github.com/akarso/shopanda/internal/domain/pricing"
@@ -1902,6 +1903,7 @@ func TestProductAdminHandler_Update_Type(t *testing.T) {
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
+		WithGrantSettings(&grantSettingsCleaner{missing: true}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "downloadable"})
@@ -2528,6 +2530,182 @@ func TestProductAdminHandler_Update_LeaveDownloadableWithFilesRejected(t *testin
 	}
 }
 
+type grantSettingsCleaner struct {
+	removed []string
+	missing bool
+}
+
+func (c *grantSettingsCleaner) FindByProductID(context.Context, string) (*download.GrantSettings, error) {
+	return nil, nil
+}
+func (c *grantSettingsCleaner) Upsert(context.Context, *download.GrantSettings) error { return nil }
+func (c *grantSettingsCleaner) ListDownloadable(context.Context) ([]download.GrantSettingsRow, error) {
+	return nil, nil
+}
+func (c *grantSettingsCleaner) Remove(_ context.Context, productID string) error {
+	if c.missing {
+		return apperror.NotFound("downloadable grant settings not found")
+	}
+	c.removed = append(c.removed, productID)
+	return nil
+}
+func (c *grantSettingsCleaner) WithTx(*sql.Tx) download.SettingsRepository { return c }
+
+func TestProductAdminHandler_Update_LeaveDownloadableClearsGrantSettings(t *testing.T) {
+	var updated *catalog.Product
+	repo := &mockAdminProductRepo{
+		findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
+			return &catalog.Product{
+				ID: id, Name: "Ebook", Slug: "ebook", Status: catalog.StatusDraft, Type: catalog.TypeDownloadable,
+				VisibilityModes: catalog.DefaultVisibilityAxes(),
+			}, nil
+		},
+		updateFn: func(_ context.Context, p *catalog.Product) error {
+			updated = p
+			return nil
+		},
+	}
+	settings := &grantSettingsCleaner{}
+	h := admin.NewProductAdminHandler(repo, testAdminBus()).
+		WithBundleComponents(&mockBundleComponentGuard{}).
+		WithGroupedMembers(&mockGroupedMemberGuard{}).
+		WithDownloadableFiles(&mockDownloadableFileGuard{}).
+		WithGrantSettings(settings).
+		WithTxStarter(adminFakeTxDBConn())
+
+	body := jsonBody(t, map[string]interface{}{"type": "simple"})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/v1/admin/products/p1", body)
+	newAdminRouter(h).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body.String())
+	}
+	if updated == nil || updated.Type != catalog.TypeSimple {
+		t.Fatalf("type = %#v, want simple", updated)
+	}
+	if len(settings.removed) != 1 || settings.removed[0] != "p1" {
+		t.Fatalf("removed = %#v, want p1", settings.removed)
+	}
+}
+
+func TestProductAdminHandler_Update_DownloadableNameKeepsGrantSettings(t *testing.T) {
+	repo := &mockAdminProductRepo{
+		findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
+			return &catalog.Product{
+				ID: id, Name: "Ebook", Slug: "ebook", Status: catalog.StatusDraft, Type: catalog.TypeDownloadable,
+				VisibilityModes: catalog.DefaultVisibilityAxes(),
+			}, nil
+		},
+		updateFn: func(_ context.Context, p *catalog.Product) error { return nil },
+	}
+	settings := &grantSettingsCleaner{}
+	h := admin.NewProductAdminHandler(repo, testAdminBus()).
+		WithBundleComponents(&mockBundleComponentGuard{}).
+		WithGroupedMembers(&mockGroupedMemberGuard{}).
+		WithDownloadableFiles(&mockDownloadableFileGuard{}).
+		WithGrantSettings(settings).
+		WithTxStarter(adminFakeTxDBConn())
+	body := jsonBody(t, map[string]interface{}{"name": "Ebook renamed"})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/v1/admin/products/p1", body)
+	newAdminRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(settings.removed) != 0 {
+		t.Fatalf("removed = %#v, want the override kept", settings.removed)
+	}
+}
+
+func TestProductAdminHandler_Update_EnterDownloadableClearsOrphanGrantSettings(t *testing.T) {
+	var updated *catalog.Product
+	repo := &mockAdminProductRepo{
+		findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
+			return &catalog.Product{
+				ID: id, Name: "Card", Slug: "card", Status: catalog.StatusDraft, Type: catalog.TypeSimple,
+				VisibilityModes: catalog.DefaultVisibilityAxes(),
+			}, nil
+		},
+		updateFn: func(_ context.Context, p *catalog.Product) error {
+			updated = p
+			return nil
+		},
+	}
+	settings := &grantSettingsCleaner{}
+	h := admin.NewProductAdminHandler(repo, testAdminBus()).
+		WithBundleComponents(&mockBundleComponentGuard{}).
+		WithGroupedMembers(&mockGroupedMemberGuard{}).
+		WithDownloadableFiles(&mockDownloadableFileGuard{}).
+		WithGrantSettings(settings).
+		WithTxStarter(adminFakeTxDBConn())
+
+	body := jsonBody(t, map[string]interface{}{"type": "downloadable"})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/v1/admin/products/p1", body)
+	newAdminRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if updated == nil || updated.Type != catalog.TypeDownloadable {
+		t.Fatalf("type = %#v", updated)
+	}
+	if len(settings.removed) != 1 || settings.removed[0] != "p1" {
+		t.Fatalf("removed = %#v, want the orphan override cleared", settings.removed)
+	}
+}
+
+func TestProductAdminHandler_Update_LeaveDownloadableWithoutSettingsRow(t *testing.T) {
+	repo := &mockAdminProductRepo{
+		findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
+			return &catalog.Product{
+				ID: id, Name: "Ebook", Slug: "ebook", Status: catalog.StatusDraft, Type: catalog.TypeDownloadable,
+				VisibilityModes: catalog.DefaultVisibilityAxes(),
+			}, nil
+		},
+		updateFn: func(_ context.Context, p *catalog.Product) error { return nil },
+	}
+	h := admin.NewProductAdminHandler(repo, testAdminBus()).
+		WithBundleComponents(&mockBundleComponentGuard{}).
+		WithGroupedMembers(&mockGroupedMemberGuard{}).
+		WithDownloadableFiles(&mockDownloadableFileGuard{}).
+		WithGrantSettings(&grantSettingsCleaner{missing: true}).
+		WithTxStarter(adminFakeTxDBConn())
+
+	body := jsonBody(t, map[string]interface{}{"type": "virtual"})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/v1/admin/products/p1", body)
+	newAdminRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestProductAdminHandler_Update_LeaveDownloadableWithoutGrantRepoFailsClosed(t *testing.T) {
+	repo := &mockAdminProductRepo{
+		findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
+			return &catalog.Product{
+				ID: id, Name: "Ebook", Slug: "ebook", Status: catalog.StatusDraft, Type: catalog.TypeDownloadable,
+				VisibilityModes: catalog.DefaultVisibilityAxes(),
+			}, nil
+		},
+		updateFn: func(_ context.Context, _ *catalog.Product) error { return nil },
+	}
+	h := admin.NewProductAdminHandler(repo, testAdminBus()).
+		WithBundleComponents(&mockBundleComponentGuard{}).
+		WithGroupedMembers(&mockGroupedMemberGuard{}).
+		WithDownloadableFiles(&mockDownloadableFileGuard{}).
+		WithTxStarter(adminFakeTxDBConn())
+
+	body := jsonBody(t, map[string]interface{}{"type": "simple"})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/v1/admin/products/p1", body)
+	newAdminRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500; body: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestProductAdminHandler_Update_TypeChangeGroupedWithMembersRejected(t *testing.T) {
 	repo := &mockAdminProductRepo{
 		findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
@@ -2643,6 +2821,7 @@ func TestProductAdminHandler_Update_TypeChangeLeafToLeafWhileUsedAsMemberAllowed
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{memberCount: 1}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
+		WithGrantSettings(&grantSettingsCleaner{missing: true}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "downloadable"})
