@@ -33,6 +33,10 @@ const (
 	AuditGroupedMemberAdd      AuditAction = "product.grouped_member.add"
 	AuditGroupedMemberRemove   AuditAction = "product.grouped_member.remove"
 
+	// Configurable options (PR-1088)
+	AuditConfigurableOptionList    AuditAction = "product.configurable_option.list"
+	AuditConfigurableOptionReplace AuditAction = "product.configurable_option.replace"
+
 	// Linked-product eligibility (PR-1073)
 	AuditLinkedEligibleParentList     AuditAction = "product.linked_eligible_parent.list"
 	AuditLinkedEligibleParentAdd      AuditAction = "product.linked_eligible_parent.add"

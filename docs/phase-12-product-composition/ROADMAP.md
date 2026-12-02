@@ -238,6 +238,7 @@ Each PR is tagged **`[oss]`** unless noted.
 | 1085 | — | done |
 | 1086 | — | done |
 | 1087 | — | done |
+| 1088 | — | done |
 
 PR-1084 is a follow-up after the closeout: public catalog offers. Spec: [`prs/PR-1084.md`](prs/PR-1084.md).
 
@@ -246,6 +247,8 @@ PR-1085 stamps a linked parent on a flagged default product page. An unflagged b
 PR-1086 adds `import:downloadable-grant-settings` and `export:downloadable-grant-settings` for per-product expiry and download-limit overrides. Assignment units stay on Sales → Assignments. Spec: [`prs/PR-1086.md`](prs/PR-1086.md).
 
 PR-1087 shows the linked-parent choice on an unflagged bundle when a required leaf has the flag. The form uses the bundle product id. One flagged leaf may name an owned card. Two or more required flagged leaves are Assign later only. `import:bundle-components` does not refresh the kit page cache. An optional leaf does not ask for a choice. Spec: [`prs/PR-1087.md`](prs/PR-1087.md).
+
+PR-1088 stores configurable options and values. Admin HTTP lists and replaces the set. `options` is required; only an empty array clears. Codes are the stable key. The binding slice refuses a replace that drops or renames a code which already has a binding. Row UUIDs are regenerated on every replace and must not be used as foreign keys. Postgres `Replace` requires a transaction. The parent purchase path is unchanged. The storefront selector and variant binding remain. Spec: [`prs/PR-1088.md`](prs/PR-1088.md).
 
 PR specs: [`prs/`](prs/).
 
@@ -257,4 +260,4 @@ PR specs: [`prs/`](prs/).
 | --- | --- | --- |
 | Phase 10 | Platform excellence (quality / security / ops / architecture) | Shipped (PR-1000–1026; PR-1003 the only open item, unrelated to this phase) |
 | Phase 11 | Jobs, search & cache — admin reachability + full-page cache | Shipped (PR-1027–1049 under phase-11 docs — not the same as Phase 12 PR-1048/1049) |
-| **Phase 12** | Product types & composition | **Engineering complete (with caveats)** — PR-1087 stamps one required flagged bundle leaf on the default product page; two or more such leaves are Assign later only; `import:bundle-components` does not refresh the kit page cache; VAT sign-off and configurable storefront/admin remain; assignment units stay on Sales → Assignments (order-tied; no CSV); grant-settings CSV is PR-1086; numbering collides with Phase 11 — disambiguate by phase folder |
+| **Phase 12** | Product types & composition | **Engineering complete (with caveats)** — PR-1088 stores configurable options in admin HTTP; the storefront selector and variant binding remain; PR-1087 stamps one required flagged bundle leaf; two or more such leaves are Assign later only; `import:bundle-components` does not refresh the kit page cache; VAT sign-off remains; assignment units stay on Sales → Assignments (order-tied; no CSV); grant-settings CSV is PR-1086; numbering collides with Phase 11 — disambiguate by phase folder |

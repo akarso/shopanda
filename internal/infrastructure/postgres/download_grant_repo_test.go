@@ -797,6 +797,7 @@ func TestProductUpdate_EnterDownloadableDropsOrphanGrantSettings(t *testing.T) {
 		WithGroupedMembers(groupedRepo).
 		WithDownloadableFiles(fileRepo).
 		WithGrantSettings(settingsRepo).
+		WithConfigurableOptions(mustConfigurableOptionRepo(t, db)).
 		WithTxStarter(db)
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/products/"+p.ID, strings.NewReader(`{"type":"downloadable"}`))
 	req.SetPathValue("id", p.ID)
