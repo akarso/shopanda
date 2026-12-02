@@ -1528,7 +1528,7 @@ func (s *Service) ensureTaxClasses(ctx context.Context, c *domainCart.Cart, meta
 			return apperror.NotFound(fmt.Sprintf("product for variant %q not found", item.VariantID))
 		}
 		line := appPricing.LineTaxClass{VariantID: item.VariantID, ProductType: p.Type, ExplodeOrderLines: p.ExplodeOrderLines}
-		if p.Type == catalog.TypeBundle && !p.ExplodeOrderLines {
+		if p.Type == catalog.TypeBundle {
 			types, ok := bundleTypes[p.ID]
 			if !ok {
 				rows, err := s.listBundleComponents(ctx, p.ID)

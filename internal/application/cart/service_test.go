@@ -1238,7 +1238,7 @@ func TestService_AddItem_DownloadableBundleUsesDigitalTaxClass(t *testing.T) {
 	want := map[string]string{
 		"v-kit":      tax.TaxClassDigital,
 		"v-mixed":    tax.TaxClassStandard,
-		"v-exploded": tax.TaxClassStandard,
+		"v-exploded": tax.TaxClassDigital,
 	}
 	for vid, class := range want {
 		if got := saw[vid]; got != class {

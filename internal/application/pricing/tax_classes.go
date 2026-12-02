@@ -13,12 +13,12 @@ type LineTaxClass struct {
 	VariantID   string
 	ProductType catalog.Type
 	// ExplodeOrderLines is true when order creation replaces this bundle
-	// parent with its leaves. The parent class stays the type-only class.
+	// parent with its leaves. The parent class still uses
+	// RequiredComponentTypes. The leaves are not taxed again.
 	ExplodeOrderLines bool
 	// RequiredComponentTypes is the type of each required component of an
-	// unexploded bundle. Nil means that list was not loaded. An empty
-	// non-nil slice means there are no required components. Ignored for
-	// every other type, and for an exploded bundle.
+	// bundle. Nil means that list was not loaded. An empty non-nil slice
+	// means there are no required components. Ignored for every non-bundle.
 	RequiredComponentTypes []catalog.Type
 }
 
@@ -26,7 +26,7 @@ type LineTaxClass struct {
 // cart recalculate and checkout ValidateCartStep.
 //
 // Existing keys are preserved (hooks / explicit overrides). Missing keys are
-// filled from catalog.LineTaxClassCode. An unexploded bundle uses
+// filled from catalog.LineTaxClassCode. A bundle, exploded or not, uses
 // RequiredComponentTypes; a nil list is a validation error and is not
 // guessed as standard. An empty non-nil slice is standard.
 // BundleTaxClass does not see optional rows, so a kit with no required

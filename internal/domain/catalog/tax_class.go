@@ -72,14 +72,15 @@ func BundleTaxClass(required []Type) (string, error) {
 }
 
 // LineTaxClassCode returns the class for one priced line.
-// An exploded bundle stays on TaxClassCode, which is "standard". Tax is
-// calculated on that parent total before order creation replaces the parent
-// with leaf lines, and those leaves are not retaxed. That is an open gap
-// (Phase 12 PR-1093), not a claim that the leaves were taxed by type.
-// An unexploded bundle uses BundleTaxClass.
+// A bundle, exploded or not, uses BundleTaxClass. Tax is calculated on that
+// parent total before order creation replaces an exploded parent with leaf
+// lines. Those leaves are not taxed again. exploded is accepted so callers
+// can pass the product flag; it does not select a different class.
+// Grouped and configurable parents use TaxClassCode and stay "standard".
 func LineTaxClassCode(t Type, exploded bool, required []Type) (string, error) {
-	if t != TypeBundle || exploded {
+	if t != TypeBundle {
 		return TaxClassCode(t), nil
 	}
+	_ = exploded
 	return BundleTaxClass(required)
 }
