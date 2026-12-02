@@ -291,8 +291,8 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 	cctx.SetMeta(cartVariantsMetaKey, variants)
 	cctx.SetMeta(cartProductsMetaKey, productsByID)
 
-	// Derive per-variant tax class from product type (PR-1076, PR-1090).
-	// An unexploded bundle reuses the component rows and products loaded
+	// Derive per-variant tax class from product type (PR-1076, PR-1090, PR-1093).
+	// A bundle, exploded or not, reuses the component rows and products loaded
 	// above. A nil required-type slice fails closed inside EnsureTaxClasses.
 	lines := make([]appPricing.LineTaxClass, 0, len(cctx.Cart.Items))
 	for _, item := range cctx.Cart.Items {
@@ -304,8 +304,7 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 		line := appPricing.LineTaxClass{VariantID: item.VariantID}
 		if p := productsByID[v.ProductID]; p != nil {
 			line.ProductType = p.Type
-			line.ExplodeOrderLines = p.ExplodeOrderLines
-			if p.Type == catalog.TypeBundle && !p.ExplodeOrderLines {
+			if p.Type == catalog.TypeBundle {
 				rows, ok := bundleRows[p.ID]
 				if !ok {
 					return fmt.Errorf("validate_cart: bundle %s component list was not loaded", p.ID)

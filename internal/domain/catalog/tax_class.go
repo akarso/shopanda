@@ -13,9 +13,9 @@ import (
 //	               future opt-in; do not force digital without merchant choice)
 //	all others   → "standard"
 //
-// An unexploded bundle is not decided here. Cart and checkout call
-// LineTaxClassCode with the required component types. Grouped and
-// configurable parents stay on this function and return "standard".
+// A bundle is not decided here. Cart and checkout call LineTaxClassCode
+// with the required component types. Grouped and configurable parents stay
+// on this function and return "standard".
 //
 // Uses string literals rather than importing domain/tax so catalog stays free
 // of a tax dependency (and avoids import cycles with application wiring).
@@ -28,8 +28,9 @@ func TaxClassCode(t Type) string {
 	}
 }
 
-// ErrBundleTaxTypesMissing means an unexploded bundle was classified without
-// its required-component types. Callers must not guess standard.
+// ErrBundleTaxTypesMissing means a bundle was classified without its
+// required-component types. That includes a parent order creation will
+// later replace with leaf lines. Callers must not guess standard.
 var ErrBundleTaxTypesMissing = errors.New("bundle tax class requires the required-component types")
 
 // ErrBundleTaxTypeNotLeaf means a required component is not a simple, virtual,
@@ -37,18 +38,19 @@ var ErrBundleTaxTypesMissing = errors.New("bundle tax class requires the require
 // treated as standard.
 var ErrBundleTaxTypeNotLeaf = errors.New("bundle tax class: required component type is not a leaf")
 
-// BundleTaxClass returns the class for an unexploded bundle.
-// required nil means the component list was not loaded. An empty non-nil
-// slice means the bundle has no required components and stays "standard".
-// The sell path refuses that empty list when an optional component is
-// missing or downloadable, so this function is not the place that catches
-// a kit of optional files or a dangling optional link. Every required type downloadable, and at least one,
-// returns "digital". A required simple or virtual type returns "standard".
-// Any other required type, including a child bundle, returns
-// ErrBundleTaxTypeNotLeaf. Leaf types are Type.IsBundleComponentLeafType.
-// Optional components are omitted by the caller and do not change a
-// non-empty required list. The Required flag is therefore a tax-class
-// input for an unexploded parent, not only a fulfillment flag.
+// BundleTaxClass returns the class for a bundle, whether or not order
+// creation later replaces the parent with leaf lines. required nil means
+// the component list was not loaded. An empty non-nil slice means the
+// bundle has no required components and stays "standard". The sell path
+// refuses that empty list when an optional component is missing or
+// downloadable, so this function is not the place that catches a kit of
+// optional files or a dangling optional link. Every required type
+// downloadable, and at least one, returns "digital". A required simple or
+// virtual type returns "standard". Any other required type, including a
+// child bundle, returns ErrBundleTaxTypeNotLeaf. Leaf types are
+// Type.IsBundleComponentLeafType. Optional components are omitted by the
+// caller and do not change a non-empty required list. The Required flag is
+// therefore a tax-class input for the parent, not only a fulfillment flag.
 func BundleTaxClass(required []Type) (string, error) {
 	if required == nil {
 		return "", ErrBundleTaxTypesMissing
@@ -72,13 +74,13 @@ func BundleTaxClass(required []Type) (string, error) {
 }
 
 // LineTaxClassCode returns the class for one priced line.
-// An exploded bundle stays on TaxClassCode, which is "standard". Tax is
-// calculated on that parent total before order creation replaces the parent
-// with leaf lines, and those leaves are not retaxed. That is an open gap
-// (Phase 12 PR-1093), not a claim that the leaves were taxed by type.
-// An unexploded bundle uses BundleTaxClass.
-func LineTaxClassCode(t Type, exploded bool, required []Type) (string, error) {
-	if t != TypeBundle || exploded {
+// A bundle uses BundleTaxClass. Tax is calculated on that parent total
+// before order creation replaces an exploded parent with leaf lines. Those
+// leaves are not taxed again. Callers must not short-circuit on
+// product.ExplodeOrderLines.
+// Grouped and configurable parents use TaxClassCode and stay "standard".
+func LineTaxClassCode(t Type, required []Type) (string, error) {
+	if t != TypeBundle {
 		return TaxClassCode(t), nil
 	}
 	return BundleTaxClass(required)

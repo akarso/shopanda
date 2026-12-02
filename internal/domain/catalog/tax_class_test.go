@@ -68,23 +68,23 @@ func TestBundleTaxClass(t *testing.T) {
 }
 
 func TestLineTaxClassCode(t *testing.T) {
-	got, err := catalog.LineTaxClassCode(catalog.TypeBundle, false, []catalog.Type{catalog.TypeDownloadable})
+	got, err := catalog.LineTaxClassCode(catalog.TypeBundle, []catalog.Type{catalog.TypeDownloadable})
 	if err != nil || got != "digital" {
-		t.Fatalf("unexploded downloadable bundle = %q, %v", got, err)
+		t.Fatalf("downloadable bundle = %q, %v", got, err)
 	}
-	got, err = catalog.LineTaxClassCode(catalog.TypeBundle, true, nil)
+	got, err = catalog.LineTaxClassCode(catalog.TypeBundle, []catalog.Type{catalog.TypeDownloadable, catalog.TypeSimple})
 	if err != nil || got != "standard" {
-		t.Fatalf("exploded bundle = %q, %v", got, err)
+		t.Fatalf("mixed bundle = %q, %v", got, err)
 	}
-	got, err = catalog.LineTaxClassCode(catalog.TypeGrouped, false, nil)
+	if _, err := catalog.LineTaxClassCode(catalog.TypeBundle, nil); !errors.Is(err, catalog.ErrBundleTaxTypesMissing) {
+		t.Fatalf("bundle without component types = %v", err)
+	}
+	got, err = catalog.LineTaxClassCode(catalog.TypeGrouped, nil)
 	if err != nil || got != "standard" {
 		t.Fatalf("grouped = %q, %v", got, err)
 	}
-	got, err = catalog.LineTaxClassCode(catalog.TypeConfigurable, false, nil)
+	got, err = catalog.LineTaxClassCode(catalog.TypeConfigurable, nil)
 	if err != nil || got != "standard" {
 		t.Fatalf("configurable = %q, %v", got, err)
-	}
-	if _, err := catalog.LineTaxClassCode(catalog.TypeBundle, false, nil); !errors.Is(err, catalog.ErrBundleTaxTypesMissing) {
-		t.Fatalf("unexploded bundle without component types = %v", err)
 	}
 }

@@ -1176,17 +1176,20 @@ func TestService_AddItem_DownloadableBundleUsesDigitalTaxClass(t *testing.T) {
 	prices.set("v-kit", "EUR", 1000)
 	prices.set("v-mixed", "EUR", 1000)
 	prices.set("v-exploded", "EUR", 1000)
+	prices.set("v-exploded-mixed", "EUR", 1000)
 	vr := mapVariantRepo{variants: map[string]*catalog.Variant{
-		"v-kit":      {ID: "v-kit", ProductID: "kit"},
-		"v-mixed":    {ID: "v-mixed", ProductID: "mixed"},
-		"v-exploded": {ID: "v-exploded", ProductID: "exploded"},
+		"v-kit":            {ID: "v-kit", ProductID: "kit"},
+		"v-mixed":          {ID: "v-mixed", ProductID: "mixed"},
+		"v-exploded":       {ID: "v-exploded", ProductID: "exploded"},
+		"v-exploded-mixed": {ID: "v-exploded-mixed", ProductID: "exploded-mixed"},
 	}}
 	pr := mapProductRepo{products: map[string]*catalog.Product{
-		"kit":      {ID: "kit", Status: catalog.StatusActive, Type: catalog.TypeBundle},
-		"mixed":    {ID: "mixed", Status: catalog.StatusActive, Type: catalog.TypeBundle},
-		"exploded": {ID: "exploded", Status: catalog.StatusActive, Type: catalog.TypeBundle, ExplodeOrderLines: true},
-		"file":     {ID: "file", Status: catalog.StatusActive, Type: catalog.TypeDownloadable},
-		"shirt":    {ID: "shirt", Status: catalog.StatusActive, Type: catalog.TypeSimple},
+		"kit":            {ID: "kit", Status: catalog.StatusActive, Type: catalog.TypeBundle},
+		"mixed":          {ID: "mixed", Status: catalog.StatusActive, Type: catalog.TypeBundle},
+		"exploded":       {ID: "exploded", Status: catalog.StatusActive, Type: catalog.TypeBundle, ExplodeOrderLines: true},
+		"exploded-mixed": {ID: "exploded-mixed", Status: catalog.StatusActive, Type: catalog.TypeBundle, ExplodeOrderLines: true},
+		"file":           {ID: "file", Status: catalog.StatusActive, Type: catalog.TypeDownloadable},
+		"shirt":          {ID: "shirt", Status: catalog.StatusActive, Type: catalog.TypeSimple},
 	}}
 	file, err := catalog.NewBundleComponent("kit", "file", 1)
 	if err != nil {
@@ -1209,7 +1212,15 @@ func TestService_AddItem_DownloadableBundleUsesDigitalTaxClass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	components := taxClassComponents{*file, *shirtOptional, *mixedFile, *mixedShirt, *explodedFile}
+	explodedMixedFile, err := catalog.NewBundleComponent("exploded-mixed", "file", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	explodedMixedShirt, err := catalog.NewBundleComponent("exploded-mixed", "shirt", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	components := taxClassComponents{*file, *shirtOptional, *mixedFile, *mixedShirt, *explodedFile, *explodedMixedFile, *explodedMixedShirt}
 	saw := map[string]string{}
 	pipeline := pricing.NewPipeline(
 		appPricing.NewBasePriceStepLegacy(prices),
@@ -1230,15 +1241,16 @@ func TestService_AddItem_DownloadableBundleUsesDigitalTaxClass(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateCart: %v", err)
 	}
-	for _, vid := range []string{"v-kit", "v-mixed", "v-exploded"} {
+	for _, vid := range []string{"v-kit", "v-mixed", "v-exploded", "v-exploded-mixed"} {
 		if _, err := svc.AddItem(ctx, c.ID, "cust-1", vid, 1, cartApp.AddItemOptions{}); err != nil {
 			t.Fatalf("AddItem(%s): %v", vid, err)
 		}
 	}
 	want := map[string]string{
-		"v-kit":      tax.TaxClassDigital,
-		"v-mixed":    tax.TaxClassStandard,
-		"v-exploded": tax.TaxClassStandard,
+		"v-kit":            tax.TaxClassDigital,
+		"v-mixed":          tax.TaxClassStandard,
+		"v-exploded":       tax.TaxClassDigital,
+		"v-exploded-mixed": tax.TaxClassStandard,
 	}
 	for vid, class := range want {
 		if got := saw[vid]; got != class {
@@ -1285,6 +1297,18 @@ func TestService_AddItem_MissingBundleComponentDoesNotUseStandard(t *testing.T) 
 	}
 	if saw["v-kit"] == tax.TaxClassStandard {
 		t.Fatal("missing component was taxed as standard")
+	}
+}
+
+func TestService_AddItem_ExplodedMissingBundleComponentDoesNotUseStandard(t *testing.T) {
+	err, saw := addKitForTaxClass(t, map[string]*catalog.Product{
+		"kit": {ID: "kit", Status: catalog.StatusActive, Type: catalog.TypeBundle, ExplodeOrderLines: true},
+	}, taxClassComponents{*mustBundleComponent(t, "kit", "gone", true)}, false)
+	if !apperror.Is(err, apperror.CodeValidation) || !strings.Contains(err.Error(), "was not found") {
+		t.Fatalf("AddItem = %v", err)
+	}
+	if saw["v-kit"] == tax.TaxClassStandard {
+		t.Fatal("exploded missing component was taxed as standard")
 	}
 }
 
