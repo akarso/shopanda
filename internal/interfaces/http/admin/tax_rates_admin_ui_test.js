@@ -30,6 +30,11 @@ describe("tax rates admin ui", () => {
         assert.match(blocked, /rate list did not load/);
         assert.match(blocked, /id="tax-rates-reload"/);
         assert.doesNotMatch(blocked, /tax-rates-save/);
+        const readOnlyBlocked = ui.formHTML(false, [], true, false);
+        assert.match(readOnlyBlocked, /rate list did not load/);
+        assert.match(readOnlyBlocked, /id="tax-rates-reload"/);
+        assert.match(readOnlyBlocked, /Read only/);
+        assert.doesNotMatch(readOnlyBlocked, /tax-rates-save/);
         const form = ui.formHTML(true, [{ id: "store-1", name: "Berlin", code: "ber" }], true);
         assert.match(form, /id="tax-rates-save"/);
         assert.match(form, /value="store-1"/);
@@ -211,6 +216,28 @@ describe("tax rates admin ui", () => {
         assert.equal(calls, 2);
         assert.equal(recovered.isError, false);
         assert.equal(recovered.rates[0].id, "server");
+    });
+
+    it("clears the load error after a successful list", () => {
+        const failed = ui.afterLoad({ error: { message: "nope" } });
+        assert.equal(failed.ok, false);
+        assert.equal(failed.clearMessage, false);
+        assert.match(failed.message, /Failed to load tax rates/);
+
+        const forbidden = ui.afterLoad({ error: { code: "forbidden" } });
+        assert.equal(forbidden.forbidden, true);
+        assert.equal(forbidden.clearMessage, false);
+
+        const ok = ui.afterLoad({ data: { rates: [{ id: "a", country: "DE" }], notices: [{ message: "flag" }] } });
+        assert.equal(ok.ok, true);
+        assert.equal(ok.clearMessage, true);
+        assert.equal(ok.rates[0].id, "a");
+        assert.equal(ok.notices[0].message, "flag");
+
+        assert.equal(ui.pageUpdateFailure("save"), "Saved, but the page could not be updated.");
+        assert.equal(ui.pageUpdateFailure("remove"), "Removed, but the page could not be updated.");
+        assert.doesNotMatch(ui.pageUpdateFailure("remove"), /Failed to remove/);
+        assert.doesNotMatch(ui.pageUpdateFailure("save"), /Failed to save/);
     });
 
     it("index.html wires Settings Tax before admin.js", () => {

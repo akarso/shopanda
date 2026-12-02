@@ -10621,7 +10621,7 @@
                     setTaxMessage(built.error, true);
                     return;
                 }
-                runTaxWrite(function () {
+                runTaxWrite("save", function () {
                     return api("/admin/tax-rates", { method: "PUT", body: JSON.stringify(built.body) });
                 }, function (response, listResult) {
                     return taxRatesUI.afterSave(response, listResult);
@@ -10642,7 +10642,7 @@
                 if (!window.confirm("Remove this tax rate? Deleting a standard rate leaves its digital row.")) {
                     return;
                 }
-                runTaxWrite(function () {
+                runTaxWrite("remove", function () {
                     return api("/admin/tax-rates/" + encodeURIComponent(rateID), { method: "DELETE" });
                 }, function (response, listResult) {
                     return taxRatesUI.afterDelete(response, listResult);
@@ -10650,19 +10650,25 @@
             });
         }
         var taxLoadInFlight = false;
-        function runTaxWrite(request, onSuccess, fallback) {
+        function runTaxWrite(kind, request, onSuccess, fallback) {
             setTaxWriteLock(true);
+            var committed = false;
             return request().then(function (response) {
                 if (response && response.error) {
                     setTaxMessage(extractErrorMessage(response, onSuccess(response, null).message), true);
                     return;
                 }
+                committed = true;
                 return taxRatesUI.refreshAfterWrite(function () {
                     return api("/admin/tax-rates");
                 }, function (listResult) {
                     return onSuccess(response, taxListResult(listResult));
                 }).then(showTaxOutcome);
             }).catch(function (err) {
+                if (committed) {
+                    setTaxMessage(taxRatesUI.pageUpdateFailure(kind), true);
+                    return;
+                }
                 setTaxMessage(extractErrorMessage(err, fallback), true);
             }).finally(function () {
                 setTaxWriteLock(false);
@@ -10683,22 +10689,26 @@
             ]).then(function (parts) {
                 var response = parts[0];
                 var storesResponse = parts[1];
-                if (response && response.error && response.error.code === "forbidden") {
+                var storesReady = !(storesResponse && storesResponse.error);
+                var stores = storesReady && storesResponse.data ? storesResponse.data.stores : [];
+                var loaded = taxRatesUI.afterLoad(response);
+                if (loaded.forbidden) {
                     container.innerHTML = "<h2>Tax</h2><p role=\"alert\">Your account does not have settings access.</p>";
                     return;
                 }
-                var storesReady = !(storesResponse && storesResponse.error);
-                var stores = storesReady && storesResponse.data ? storesResponse.data.stores : [];
-                var rates = response && response.data && response.data.rates;
-                if (!Array.isArray(rates)) {
-                    setTaxMessage(extractErrorMessage(response, "Failed to load tax rates."), true);
+                if (!loaded.ok) {
+                    setTaxMessage(extractErrorMessage(response, loaded.message), true);
                     paintForm(stores, storesReady);
                     return;
                 }
-                ratesHydrated = true;
-                paintRates(rates, response.data.notices);
+                if (loaded.clearMessage) {
+                    setTaxMessage("", false);
+                }
+                paintRates(loaded.rates, loaded.notices);
                 paintForm(stores, storesReady);
+                ratesHydrated = true;
             }).catch(function (err) {
+                ratesHydrated = false;
                 setTaxMessage(extractErrorMessage(err, "Failed to load tax rates."), true);
                 paintForm([], false);
             }).finally(function () {

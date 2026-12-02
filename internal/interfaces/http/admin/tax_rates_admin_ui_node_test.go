@@ -31,7 +31,7 @@ func TestAdminHandler_TaxRatesAdminUIScript(t *testing.T) {
 	adminJS := httptest.NewRecorder()
 	h.ServeHTTP(adminJS, httptest.NewRequest(http.MethodGet, "/admin/admin.js", nil))
 	body := adminJS.Body.String()
-	if !strings.Contains(body, "/admin/settings/tax") || !strings.Contains(body, "renderTaxRatesPage") || !strings.Contains(body, "refreshAfterWrite") || !strings.Contains(body, "setTaxWriteLock") || !strings.Contains(body, "tax-rates-reload") || !strings.Contains(body, ".finally(") {
+	if !strings.Contains(body, "/admin/settings/tax") || !strings.Contains(body, "renderTaxRatesPage") || !strings.Contains(body, "refreshAfterWrite") || !strings.Contains(body, "setTaxWriteLock") || !strings.Contains(body, "tax-rates-reload") || !strings.Contains(body, ".finally(") || !strings.Contains(body, "afterLoad") || !strings.Contains(body, "clearMessage") || !strings.Contains(body, "pageUpdateFailure") {
 		t.Fatal("admin.js must register the Tax settings page, retry the list, lock writes, and reload a failed list")
 	}
 }

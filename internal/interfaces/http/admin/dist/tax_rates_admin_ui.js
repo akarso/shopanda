@@ -89,12 +89,16 @@
     }
 
     function formHTML(canWrite, stores, storesReady, listReady) {
+        if (listReady === false) {
+            var blocked = '<p role="alert">The rate list did not load. Saving and removing are unavailable until the list loads.</p>' +
+                '<button type="button" id="tax-rates-reload">Reload rates</button>';
+            if (!canWrite) {
+                blocked += '<p class="theme-card-meta">Read only — settings.write required</p>';
+            }
+            return blocked;
+        }
         if (!canWrite) {
             return '<p class="theme-card-meta">Read only — settings.write required</p>';
-        }
-        if (listReady === false) {
-            return '<p role="alert">The rate list did not load. Saving and removing are unavailable until the list loads.</p>' +
-                '<button type="button" id="tax-rates-reload">Reload rates</button>';
         }
         if (storesReady === false) {
             return '<p role="alert">Stores could not be loaded. Saving is unavailable until the store list loads.</p>';
@@ -319,6 +323,29 @@
         });
     }
 
+    function pageUpdateFailure(kind) {
+        if (kind === "remove") {
+            return "Removed, but the page could not be updated.";
+        }
+        return "Saved, but the page could not be updated.";
+    }
+
+    function afterLoad(response) {
+        if (response && response.error && response.error.code === "forbidden") {
+            return { forbidden: true, clearMessage: false };
+        }
+        var rates = response && response.data && response.data.rates;
+        if (!Array.isArray(rates)) {
+            return { ok: false, clearMessage: false, message: "Failed to load tax rates." };
+        }
+        return {
+            ok: true,
+            clearMessage: true,
+            rates: rates,
+            notices: Array.isArray(response.data.notices) ? response.data.notices : []
+        };
+    }
+
     function refreshAfterWrite(load, decide) {
         function attempt() {
             return Promise.resolve().then(load).then(function (list) {
@@ -370,6 +397,8 @@
         patchAfterDelete: patchAfterDelete,
         afterSave: afterSave,
         afterDelete: afterDelete,
+        afterLoad: afterLoad,
+        pageUpdateFailure: pageUpdateFailure,
         refreshAfterWrite: refreshAfterWrite
     };
 
