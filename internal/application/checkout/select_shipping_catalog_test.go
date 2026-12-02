@@ -54,6 +54,8 @@ func (r *errVariantRepo047) WithTx(*sql.Tx) catalog.VariantRepository       { re
 type mockProductRepo047 struct {
 	products    map[string]*catalog.Product
 	defaultType catalog.Type
+	// missingNil reports a missing id as (nil, nil) instead of a synthetic product.
+	missingNil bool
 }
 
 func (r *mockProductRepo047) typeOrDefault() catalog.Type {
@@ -68,6 +70,9 @@ func (r *mockProductRepo047) FindByID(_ context.Context, id string) (*catalog.Pr
 		if p, ok := r.products[id]; ok {
 			return p, nil
 		}
+	}
+	if r.missingNil {
+		return nil, nil
 	}
 	return &catalog.Product{ID: id, Name: "P", Slug: "p", Status: catalog.StatusActive, Type: r.typeOrDefault()}, nil
 }
