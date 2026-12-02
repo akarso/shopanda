@@ -53,6 +53,7 @@ import (
 	slotsApp "github.com/akarso/shopanda/internal/application/slots"
 	storecreditApp "github.com/akarso/shopanda/internal/application/storecredit"
 	storeidentity "github.com/akarso/shopanda/internal/application/storeidentity"
+	taxapp "github.com/akarso/shopanda/internal/application/tax"
 	themeapp "github.com/akarso/shopanda/internal/application/theme"
 	voucherApp "github.com/akarso/shopanda/internal/application/voucher"
 	webhookApp "github.com/akarso/shopanda/internal/application/webhook"
@@ -216,6 +217,7 @@ type serveRuntime struct {
 	storeIdentityHandler           *storefront.StoreIdentityHandler
 	siteIdentitySvc                *siteidentity.Service
 	siteIdentityAdmin              *admin.SiteIdentityAdminHandler
+	taxRateAdmin                   *admin.TaxRateAdminHandler
 	themeCatalog                   *themeapp.Catalog
 	themesAdmin                    *admin.ThemesAdminHandler
 	resolvedThemePath              string
@@ -1266,6 +1268,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	})
 	notifSvc.SetSiteLogo(siteIdentitySvc)
 	siteIdentityAdmin := admin.NewSiteIdentityAdminHandlerWithAuditor(siteIdentitySvc, sharedAuditor)
+	taxRateAdmin := admin.NewTaxRateAdminHandlerWithAuditor(taxapp.NewService(repos.taxRateRepo), sharedAuditor)
 
 	configAdmin := admin.NewConfigAdminHandler(repos.configRepo, cfg, func(ctx context.Context, smtpCfg admin.SMTPTestConfig, to string) error {
 		mailer := smtpmail.New(smtpmail.Config{
@@ -1492,6 +1495,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		storeIdentityHandler:           storeIdentityHandler,
 		siteIdentitySvc:                siteIdentitySvc,
 		siteIdentityAdmin:              siteIdentityAdmin,
+		taxRateAdmin:                   taxRateAdmin,
 		themeCatalog:                   themeCatalog,
 		themesAdmin:                    themesAdmin,
 		resolvedThemePath:              themeLoadPath,

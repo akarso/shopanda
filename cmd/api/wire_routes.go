@@ -391,6 +391,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 
 	router.Handle("GET /api/v1/admin/site-identity", requireSettingsRead(rt.siteIdentityAdmin.Get()))
 	router.Handle("PUT /api/v1/admin/site-identity", requireSettingsWrite(rt.siteIdentityAdmin.Put()))
+	router.Handle("GET /api/v1/admin/tax-rates", requireSettingsRead(rt.taxRateAdmin.List()))
+	router.Handle("PUT /api/v1/admin/tax-rates", requireSettingsWrite(rt.taxRateAdmin.Save()))
 
 	// Plugin admin routes (permission-guarded; registered during plugin Init).
 	// Use TryHandle so a conflicting or malformed pattern fails startup instead of panicking.

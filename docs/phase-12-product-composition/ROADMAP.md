@@ -241,7 +241,7 @@ Each PR is tagged **`[oss]`** unless noted.
 | 1088 | — | done |
 | 1089 | — | done |
 | 1090 | — | done |
-| 1091 | — | planned |
+| 1091 | — | done |
 | 1092 | — | planned |
 | 1093 | — | planned |
 
@@ -259,7 +259,7 @@ PR-1089 creates a missing `digital` tax row when a non-zero `standard` rate is i
 
 PR-1090 taxes an unexploded bundle as `digital` when every required component is downloadable. A required simple or virtual component keeps `standard`. Optional components do not change a non-empty required list, so the Required flag is a tax input. A kit with no required component and an optional downloadable is refused instead of taxed as standard. A required child bundle fails closed and is not expanded. An exploded bundle still uses `standard` on the parent total; leaf lines are not retaxed (Phase 12 PR-1093, planned). Grouped and configurable stay `standard`. Phase 13 uses this number for other work. Spec: [`prs/PR-1090.md`](prs/PR-1090.md).
 
-PR-1091 (planned) is the Tax settings screen. Saving standard still does not overwrite digital. Spec: [`prs/PR-1091.md`](prs/PR-1091.md).
+PR-1091 is Settings → Tax. List and save use `settings.read` and `settings.write`. One save writes that class only. A non-zero standard save still creates a missing digital row through the migration 125 trigger and does not change an existing digital rate. A rate of 0 is allowed only for class `zero`. Phase 13 uses this number for other work. Spec: [`prs/PR-1091.md`](prs/PR-1091.md).
 
 PR-1092 (planned) is the tax-domain review. It is not a code change, and copying standard bps into digital does not close it. Spec: [`prs/PR-1092.md`](prs/PR-1092.md).
 
@@ -275,4 +275,4 @@ PR specs: [`prs/`](prs/).
 | --- | --- | --- |
 | Phase 10 | Platform excellence (quality / security / ops / architecture) | Shipped (PR-1000–1026; PR-1003 the only open item, unrelated to this phase) |
 | Phase 11 | Jobs, search & cache — admin reachability + full-page cache | Shipped (PR-1027–1049 under phase-11 docs — not the same as Phase 12 PR-1048/1049) |
-| **Phase 12** | Product types & composition | **Shipped, with open follow-ups** — PR-1088 stores configurable options in admin HTTP; the storefront selector and variant binding remain; PR-1087 stamps one required flagged bundle leaf; two or more such leaves are Assign later only; `import:bundle-components` does not refresh the kit page cache; Phase 12 PR-1089 mirrors a missing digital rate from non-zero standard and does not change an existing one; Phase 12 PR-1090 taxes an unexploded downloadable bundle as digital; exploded bundles still use standard on the parent total (Phase 12 PR-1093, planned); Phase 12 PR-1091–1092 (Tax settings, tax-domain sign-off) are planned. Phase 13 uses those numbers for other work. Phase 13 PR-1093 is a different change from the planned Phase 12 exploded-bundle tax; assignment units stay on Sales → Assignments (order-tied; no CSV); grant-settings CSV is PR-1086; numbering also collides with Phase 11 — disambiguate by phase folder |
+| **Phase 12** | Product types & composition | **Shipped, with open follow-ups** — PR-1088 stores configurable options in admin HTTP; the storefront selector and variant binding remain; PR-1087 stamps one required flagged bundle leaf; two or more such leaves are Assign later only; `import:bundle-components` does not refresh the kit page cache; Phase 12 PR-1089 mirrors a missing digital rate from non-zero standard and does not change an existing one; Phase 12 PR-1090 taxes an unexploded downloadable bundle as digital; exploded bundles still use standard on the parent total (Phase 12 PR-1093, planned); Tax settings is Settings → Tax (Phase 12 PR-1091); tax-domain sign-off (Phase 12 PR-1092) remains planned. Phase 13 uses those numbers for other work. Phase 13 PR-1093 is a different change from the planned Phase 12 exploded-bundle tax; assignment units stay on Sales → Assignments (order-tied; no CSV); grant-settings CSV is PR-1086; numbering also collides with Phase 11 — disambiguate by phase folder |

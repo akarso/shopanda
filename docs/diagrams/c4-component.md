@@ -61,6 +61,7 @@ C4Component
             Component(storeIdentityAdmin, "StoreIdentityAdminHandler", "HTTP", "PR-1202: store identity, addresses, tax identifiers + types (admin, settings.*)")
             Component(storeIdentityHandler, "StoreIdentityHandler", "HTTP", "PR-1202/1222: public GET /api/v1/store/identity (legal/contact + branding title/tagline/logo_url/favicon_url; private no-store + Vary Host; no SMTP)")
             Component(siteIdentityAdmin, "SiteIdentityAdminHandler", "HTTP", "PR-1222: GET/PUT site identity (title, tagline, logo/favicon media ids; settings.*)")
+            Component(taxRateAdmin, "TaxRateAdminHandler", "HTTP", "Phase 12 PR-1091: GET/PUT /api/v1/admin/tax-rates (settings.*). One Upsert per save. Non-zero standard still creates a missing digital row via the migration 125 trigger and does not overwrite digital. Zero bps is allowed only for class zero.")
         }
 
         Boundary(application, "Application Layer (Use Cases)") {
