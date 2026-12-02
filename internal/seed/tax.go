@@ -11,11 +11,15 @@ import (
 
 const defaultTaxRateBasisPts = 2300
 
-// TaxSeeder creates baseline standard tax rates and backfills a matching
-// digital rate for every existing non-zero standard row (same country/store/bps,
-// CreateIfNotExists — never clobbers an operator-tuned digital row).
-// Migration 108 performs the same backfill on shopanda migrate; seed is a
-// second idempotent pass for environments that seed after migrate.
+// TaxSeeder inserts a baseline standard rate for the default-store country
+// when that row is missing, then copies every non-zero standard rate into
+// digital when that digital row is still missing. CreateIfNotExists does not
+// replace an existing row, including a digital rate of 0.
+// Migration 108 is the original one-shot copy. Migration 125 repeats that
+// copy and installs tax_rates_mirror_digital, so a non-zero standard insert
+// (including CreateIfNotExists when it writes a row) already creates a missing
+// digital row. The loop is a later idempotent pass for a standard row whose
+// digital twin is still absent.
 // Uses tax.RateRepository (ListByClass + CreateIfNotExists) — not a postgres-only API.
 type TaxSeeder struct{}
 
@@ -79,9 +83,10 @@ func (s *TaxSeeder) Seed(ctx context.Context, deps Deps) error {
 
 // backfillDigitalFromStandard CreateIfNotExists a digital row for every
 // non-zero standard rate (any country/store), copying basis points. Existing
-// digital rows are left untouched. Zero-bps standard is skipped — intentional
-// 0% VAT uses class "zero"; digital Rate==0 is refused by the calculator.
-// This is a second idempotent pass after migration 108.
+// digital rows are left untouched, including rate 0. Zero-bps standard is
+// skipped — intentional 0% VAT uses class "zero"; digital Rate==0 is refused
+// by the calculator. After migration 125 the trigger already inserted the
+// twin for a live non-zero standard insert, so this pass usually finds the row.
 func backfillDigitalFromStandard(ctx context.Context, rates tax.RateRepository, log logger.Logger) error {
 	standards, err := rates.ListByClass(ctx, tax.TaxClassStandard)
 	if err != nil {

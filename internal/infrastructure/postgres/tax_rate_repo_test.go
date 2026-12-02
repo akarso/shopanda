@@ -237,8 +237,15 @@ func TestTaxRateRepo_ListByCountry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListByCountry: %v", err)
 	}
-	if len(list) != 2 {
-		t.Fatalf("ListByCountry FR: got %d, want 2", len(list))
+	// Standard insert also creates the missing digital row (migration 125).
+	if len(list) != 3 {
+		t.Fatalf("ListByCountry FR: got %d, want 3", len(list))
+	}
+	if list[0].Class != tax.TaxClassDigital || list[0].Rate != 2000 {
+		t.Fatalf("FR digital = %+v, want digital 2000", list[0])
+	}
+	if list[1].Class != "reduced" || list[2].Class != "standard" {
+		t.Fatalf("FR classes = %s, %s", list[1].Class, list[2].Class)
 	}
 }
 
@@ -333,9 +340,10 @@ func TestTaxRateRepo_CreateIfNotExists_Nil(t *testing.T) {
 	}
 }
 
-// TestTaxRateRepo_Migration108StyleInsert mirrors migrations/108: copy every
-// non-zero standard rate into digital without clobbering an existing digital row
-// or inventing digital from zero-bps standard.
+// TestTaxRateRepo_Migration108StyleInsert runs the migration 108 statement.
+// Migration 125's trigger already mirrored the non-zero standard upserts
+// before that statement. The statement must leave DE digital at the later
+// explicit 700 and must not invent digital from zero-bps LU.
 func TestTaxRateRepo_Migration108StyleInsert(t *testing.T) {
 	db := testDB(t)
 	ensureTaxRatesTable(t, db)
@@ -386,5 +394,149 @@ ON CONFLICT (country, class, store_id) DO NOTHING`)
 	}
 	if gotLU != nil {
 		t.Fatalf("zero-bps standard must not create digital, got %+v", gotLU)
+	}
+}
+
+func TestTaxRateRepo_StandardUpsertMirrorsMissingDigital(t *testing.T) {
+	db := testDB(t)
+	ensureTaxRatesTable(t, db)
+	mustExec(t, db, "DELETE FROM tax_rates")
+	t.Cleanup(func() { mustExec(t, db, "DELETE FROM tax_rates") })
+	assertDigitalMirrorTrigger(t, db)
+
+	repo, err := postgres.NewTaxRateRepo(db)
+	if err != nil {
+		t.Fatalf("NewTaxRateRepo: %v", err)
+	}
+	ctx := context.Background()
+
+	standard := mustNewTaxRate(t, "FR", tax.TaxClassStandard, 2000)
+	if err := repo.Upsert(ctx, &standard); err != nil {
+		t.Fatalf("Upsert standard: %v", err)
+	}
+	assertDigitalRate(t, repo, "FR", "", 2000)
+
+	tuned := mustNewTaxRate(t, "FR", tax.TaxClassDigital, 700)
+	if err := repo.Upsert(ctx, &tuned); err != nil {
+		t.Fatalf("Upsert digital: %v", err)
+	}
+	standard.Rate = 2100
+	if err := repo.Upsert(ctx, &standard); err != nil {
+		t.Fatalf("update standard: %v", err)
+	}
+	assertDigitalRate(t, repo, "FR", "", 700)
+
+	standard.Rate = 0
+	if err := repo.Upsert(ctx, &standard); err != nil {
+		t.Fatalf("zero standard: %v", err)
+	}
+	assertDigitalRate(t, repo, "FR", "", 700)
+
+	zero := mustNewTaxRate(t, "LU", tax.TaxClassStandard, 0)
+	if err := repo.Upsert(ctx, &zero); err != nil {
+		t.Fatalf("Upsert zero: %v", err)
+	}
+	assertNoDigital(t, repo, "LU", "")
+	zero.Rate = 1700
+	if err := repo.Upsert(ctx, &zero); err != nil {
+		t.Fatalf("update zero standard: %v", err)
+	}
+	assertDigitalRate(t, repo, "LU", "", 1700)
+
+	mustExec(t, db, `INSERT INTO tax_rates (id, country, class, store_id, rate) VALUES (gen_random_uuid(), 'NL', 'standard', '', 0)`)
+	assertNoDigital(t, repo, "NL", "")
+	mustExec(t, db, `UPDATE tax_rates SET rate = 1800 WHERE country = 'NL' AND class = 'standard' AND store_id = ''`)
+	assertDigitalRate(t, repo, "NL", "", 1800)
+
+	es := mustNewTaxRate(t, "ES", tax.TaxClassStandard, 2100)
+	created, err := repo.CreateIfNotExists(ctx, &es)
+	if err != nil {
+		t.Fatalf("CreateIfNotExists: %v", err)
+	}
+	if !created {
+		t.Fatal("CreateIfNotExists reported an existing standard row")
+	}
+	assertDigitalRate(t, repo, "ES", "", 2100)
+	created, err = repo.CreateIfNotExists(ctx, &es)
+	if err != nil {
+		t.Fatalf("CreateIfNotExists again: %v", err)
+	}
+	if created {
+		t.Fatal("second CreateIfNotExists inserted")
+	}
+	assertDigitalRate(t, repo, "ES", "", 2100)
+
+	broken := mustNewTaxRate(t, "AT", tax.TaxClassDigital, 0)
+	if err := repo.Upsert(ctx, &broken); err != nil {
+		t.Fatalf("Upsert zero digital: %v", err)
+	}
+	at := mustNewTaxRate(t, "AT", tax.TaxClassStandard, 1900)
+	if err := repo.Upsert(ctx, &at); err != nil {
+		t.Fatalf("Upsert AT standard: %v", err)
+	}
+	at.Rate = 2000
+	if err := repo.Upsert(ctx, &at); err != nil {
+		t.Fatalf("update AT standard: %v", err)
+	}
+	assertDigitalRate(t, repo, "AT", "", 0)
+
+	mustExec(t, db, `INSERT INTO tax_rates (id, country, class, store_id, rate) VALUES (gen_random_uuid(), 'IT', 'standard', 'store-1', 2200)`)
+	assertDigitalRate(t, repo, "IT", "store-1", 2200)
+	mustExec(t, db, `DELETE FROM tax_rates WHERE country = 'IT' AND class = 'standard' AND store_id = 'store-1'`)
+	assertDigitalRate(t, repo, "IT", "store-1", 2200)
+
+	pt := mustNewTaxRate(t, "PT", tax.TaxClassStandard, 2300)
+	if err := repo.Upsert(ctx, &pt); err != nil {
+		t.Fatalf("Upsert PT: %v", err)
+	}
+	assertDigitalRate(t, repo, "PT", "", 2300)
+	mustExec(t, db, `UPDATE tax_rates SET country = 'SE' WHERE country = 'PT' AND class = 'standard' AND store_id = ''`)
+	assertDigitalRate(t, repo, "SE", "", 2300)
+	assertDigitalRate(t, repo, "PT", "", 2300)
+
+	ie := mustNewTaxRateStore(t, "IE", tax.TaxClassStandard, "store-1", 2100)
+	if err := repo.Upsert(ctx, &ie); err != nil {
+		t.Fatalf("Upsert IE: %v", err)
+	}
+	assertDigitalRate(t, repo, "IE", "store-1", 2100)
+	mustExec(t, db, `UPDATE tax_rates SET store_id = 'store-2' WHERE country = 'IE' AND class = 'standard' AND store_id = 'store-1'`)
+	assertDigitalRate(t, repo, "IE", "store-2", 2100)
+	assertDigitalRate(t, repo, "IE", "store-1", 2100)
+}
+
+func assertDigitalMirrorTrigger(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var name string
+	err := db.QueryRow(`
+		SELECT t.tgname::text
+		FROM pg_trigger t
+		JOIN pg_class c ON c.oid = t.tgrelid
+		WHERE c.relname = 'tax_rates'
+		  AND t.tgname = 'tax_rates_mirror_digital'
+		  AND NOT t.tgisinternal`).Scan(&name)
+	if err != nil {
+		t.Fatalf("tax_rates_mirror_digital: %v", err)
+	}
+}
+
+func assertDigitalRate(t *testing.T, repo *postgres.TaxRateRepo, country, storeID string, want int) {
+	t.Helper()
+	got, err := repo.FindByCountryClassAndStore(context.Background(), country, tax.TaxClassDigital, storeID)
+	if err != nil {
+		t.Fatalf("Find %s/%s digital: %v", country, storeID, err)
+	}
+	if got == nil || got.Rate != want {
+		t.Fatalf("%s/%s digital = %+v, want %d", country, storeID, got, want)
+	}
+}
+
+func assertNoDigital(t *testing.T, repo *postgres.TaxRateRepo, country, storeID string) {
+	t.Helper()
+	got, err := repo.FindByCountryClassAndStore(context.Background(), country, tax.TaxClassDigital, storeID)
+	if err != nil {
+		t.Fatalf("Find %s/%s digital: %v", country, storeID, err)
+	}
+	if got != nil {
+		t.Fatalf("%s/%s digital = %+v, want none", country, storeID, got)
 	}
 }
