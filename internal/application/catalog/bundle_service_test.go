@@ -85,6 +85,7 @@ func newBundleService(products catalog.ProductRepository, components catalog.Bun
 type stubBundleComponentRepo struct {
 	catalog.BundleComponentRepository
 	list         []catalog.BundleComponent
+	listErr      error
 	listBundleID string
 	upsert       *catalog.BundleComponent
 	removed      struct {
@@ -105,6 +106,9 @@ func (s *stubBundleComponentRepo) owner() *stubBundleComponentRepo {
 
 func (s *stubBundleComponentRepo) ListByBundleID(_ context.Context, bundleProductID string) ([]catalog.BundleComponent, error) {
 	s.owner().listBundleID = bundleProductID
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
 	if s.list == nil {
 		return nil, nil
 	}

@@ -15,7 +15,10 @@ func TestEnsureTaxClasses_FillsFromProductType(t *testing.T) {
 		{VariantID: "v-simple", ProductType: catalog.TypeSimple},
 		{VariantID: "v-virtual", ProductType: catalog.TypeVirtual},
 		{VariantID: "v-downloadable", ProductType: catalog.TypeDownloadable},
-		{VariantID: "v-bundle", ProductType: catalog.TypeBundle},
+		{VariantID: "v-bundle", ProductType: catalog.TypeBundle, RequiredComponentTypes: []catalog.Type{}},
+		{VariantID: "v-kit", ProductType: catalog.TypeBundle, RequiredComponentTypes: []catalog.Type{catalog.TypeDownloadable}},
+		{VariantID: "v-mixed", ProductType: catalog.TypeBundle, RequiredComponentTypes: []catalog.Type{catalog.TypeDownloadable, catalog.TypeSimple}},
+		{VariantID: "v-exploded", ProductType: catalog.TypeBundle, ExplodeOrderLines: true},
 	})
 	if err != nil {
 		t.Fatalf("EnsureTaxClasses: %v", err)
@@ -26,11 +29,27 @@ func TestEnsureTaxClasses_FillsFromProductType(t *testing.T) {
 		"v-virtual":      tax.TaxClassStandard,
 		"v-downloadable": tax.TaxClassDigital,
 		"v-bundle":       tax.TaxClassStandard,
+		"v-kit":          tax.TaxClassDigital,
+		"v-mixed":        tax.TaxClassStandard,
+		"v-exploded":     tax.TaxClassStandard,
 	}
 	for vid, class := range want {
 		if got := classes[vid]; got != class {
 			t.Errorf("tax_classes[%q] = %q, want %q", vid, got, class)
 		}
+	}
+}
+
+func TestEnsureTaxClasses_BundleWithoutComponentTypesFailsClosed(t *testing.T) {
+	meta := map[string]interface{}{}
+	err := appPricing.EnsureTaxClasses(meta, []appPricing.LineTaxClass{
+		{VariantID: "v-bundle", ProductType: catalog.TypeBundle},
+	})
+	if err == nil {
+		t.Fatal("expected error when the required-component list was not loaded")
+	}
+	if !apperror.Is(err, apperror.CodeValidation) {
+		t.Fatalf("want validation error, got %v", err)
 	}
 }
 
@@ -166,6 +185,10 @@ func TestCatalogTaxClassCode_BridgesTaxDomainConstants(t *testing.T) {
 		t.Errorf("TaxClassCode(virtual) = %q, want %q", got, tax.TaxClassStandard)
 	}
 	if got := catalog.TaxClassCode(catalog.TypeBundle); got != tax.TaxClassStandard {
-		t.Errorf("TaxClassCode(bundle) = %q, want %q (downloadable-only kit still parent standard)", got, tax.TaxClassStandard)
+		t.Errorf("TaxClassCode(bundle) = %q, want %q (type-only; unexploded kits use BundleTaxClass)", got, tax.TaxClassStandard)
+	}
+	digital, err := catalog.BundleTaxClass([]catalog.Type{catalog.TypeDownloadable})
+	if err != nil || digital != tax.TaxClassDigital {
+		t.Errorf("BundleTaxClass(downloadable) = %q, %v", digital, err)
 	}
 }

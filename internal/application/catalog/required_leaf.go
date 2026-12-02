@@ -156,24 +156,36 @@ func RejectRequiredLinkedParentLeaves(
 	if err != nil {
 		return fmt.Errorf("bundle %s components: %w", bundleProductID, err)
 	}
-	ids := make([]string, 0)
-	for _, component := range rows {
-		if component.Required {
-			ids = append(ids, component.ComponentProductID)
-		}
-	}
-	if len(ids) == 0 {
+	return RejectRequiredLinkedParentLeavesFromRows(ctx, products, rows, assignment)
+}
+
+// RejectRequiredLinkedParentLeavesFromRows is RejectRequiredLinkedParentLeaves
+// for component rows the caller already loaded.
+func RejectRequiredLinkedParentLeavesFromRows(
+	ctx context.Context,
+	products productByID,
+	rows []catalog.BundleComponent,
+	assignment catalog.AssignmentContext,
+) error {
+	if products == nil {
 		return nil
 	}
-	loadCtx := ctx
-	if !catalog.IncludeNonActiveProducts(ctx) {
-		loadCtx = catalog.WithIncludeNonActiveProducts(ctx)
-	}
-	byID, err := loadProductsByID(loadCtx, products, ids)
+	byID, err := BundleComponentProducts(ctx, products, rows)
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
+	return RejectRequiredLinkedParentLeavesFromProducts(rows, byID, assignment)
+}
+
+// RejectRequiredLinkedParentLeavesFromProducts is
+// RejectRequiredLinkedParentLeaves for component rows and products the
+// caller already loaded.
+func RejectRequiredLinkedParentLeavesFromProducts(
+	rows []catalog.BundleComponent,
+	byID map[string]*catalog.Product,
+	assignment catalog.AssignmentContext,
+) error {
+	for _, id := range requiredComponentIDs(rows) {
 		if catalog.LinkedParentBlocksPurchase(byID[id], assignment) {
 			return apperror.Validation(catalog.RequiresLinkedParentNotPurchasableMessage)
 		}
@@ -213,24 +225,40 @@ func RejectRequiredMissingDownloadableFileLeaves(
 	if err != nil {
 		return fmt.Errorf("bundle %s components: %w", bundleProductID, err)
 	}
-	ids := make([]string, 0)
-	for _, component := range rows {
-		if component.Required {
-			ids = append(ids, component.ComponentProductID)
-		}
-	}
-	if len(ids) == 0 {
+	return RejectRequiredMissingDownloadableFileLeavesFromRows(ctx, products, files, bundleProductID, rows)
+}
+
+// RejectRequiredMissingDownloadableFileLeavesFromRows is
+// RejectRequiredMissingDownloadableFileLeaves for component rows the caller
+// already loaded.
+func RejectRequiredMissingDownloadableFileLeavesFromRows(
+	ctx context.Context,
+	products productByID,
+	files DownloadableFileCounter,
+	bundleProductID string,
+	rows []catalog.BundleComponent,
+) error {
+	if products == nil {
 		return nil
 	}
-	loadCtx := ctx
-	if !catalog.IncludeNonActiveProducts(ctx) {
-		loadCtx = catalog.WithIncludeNonActiveProducts(ctx)
-	}
-	byID, err := loadProductsByID(loadCtx, products, ids)
+	byID, err := BundleComponentProducts(ctx, products, rows)
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
+	return RejectRequiredMissingDownloadableFileLeavesFromProducts(ctx, files, bundleProductID, rows, byID)
+}
+
+// RejectRequiredMissingDownloadableFileLeavesFromProducts is
+// RejectRequiredMissingDownloadableFileLeaves for component rows and
+// products the caller already loaded.
+func RejectRequiredMissingDownloadableFileLeavesFromProducts(
+	ctx context.Context,
+	files DownloadableFileCounter,
+	bundleProductID string,
+	rows []catalog.BundleComponent,
+	byID map[string]*catalog.Product,
+) error {
+	for _, id := range requiredComponentIDs(rows) {
 		p := byID[id]
 		if p == nil || p.Type != catalog.TypeDownloadable {
 			continue
@@ -283,25 +311,39 @@ func RequiredFlaggedLeafIDs(
 	if err != nil {
 		return nil, fmt.Errorf("bundle %s components: %w", p.ID, err)
 	}
-	ids := make([]string, 0)
-	for _, component := range rows {
-		if component.Required {
-			ids = append(ids, component.ComponentProductID)
-		}
-	}
-	if len(ids) == 0 {
+	return RequiredFlaggedLeafIDsFromRows(ctx, products, p, rows)
+}
+
+// RequiredFlaggedLeafIDsFromRows is RequiredFlaggedLeafIDs for component rows
+// the caller already loaded.
+func RequiredFlaggedLeafIDsFromRows(
+	ctx context.Context,
+	products productByID,
+	p *catalog.Product,
+	rows []catalog.BundleComponent,
+) ([]string, error) {
+	if p == nil || p.Type != catalog.TypeBundle || products == nil {
 		return nil, nil
 	}
-	loadCtx := ctx
-	if !catalog.IncludeNonActiveProducts(ctx) {
-		loadCtx = catalog.WithIncludeNonActiveProducts(ctx)
-	}
-	byID, err := loadProductsByID(loadCtx, products, ids)
+	byID, err := BundleComponentProducts(ctx, products, rows)
 	if err != nil {
 		return nil, err
 	}
+	return RequiredFlaggedLeafIDsFromProducts(p, rows, byID)
+}
+
+// RequiredFlaggedLeafIDsFromProducts is RequiredFlaggedLeafIDs for component
+// rows and products the caller already loaded.
+func RequiredFlaggedLeafIDsFromProducts(
+	p *catalog.Product,
+	rows []catalog.BundleComponent,
+	byID map[string]*catalog.Product,
+) ([]string, error) {
+	if p == nil || p.Type != catalog.TypeBundle {
+		return nil, nil
+	}
 	out := make([]string, 0)
-	for _, id := range ids {
+	for _, id := range requiredComponentIDs(rows) {
 		if byID[id] != nil && byID[id].RequiresLinkedParent {
 			out = append(out, id)
 		}
@@ -355,6 +397,59 @@ type productByID interface {
 
 type bundleComponentsByBundle interface {
 	ListByBundleID(ctx context.Context, bundleProductID string) ([]catalog.BundleComponent, error)
+}
+
+// BundleComponentProducts loads every component product in rows once,
+// required and optional. Leaf checks and tax classification reuse the map.
+// Inactive rows are included so a later check can name them.
+func BundleComponentProducts(
+	ctx context.Context,
+	products productByID,
+	rows []catalog.BundleComponent,
+) (map[string]*catalog.Product, error) {
+	if products == nil {
+		return nil, apperror.Validation("bundle tax class requires products and components")
+	}
+	ids := componentProductIDs(rows)
+	if len(ids) == 0 {
+		return map[string]*catalog.Product{}, nil
+	}
+	return loadRequiredComponentProducts(ctx, products, ids)
+}
+
+func componentProductIDs(rows []catalog.BundleComponent) []string {
+	ids := make([]string, 0, len(rows))
+	seen := make(map[string]struct{}, len(rows))
+	for _, component := range rows {
+		id := strings.TrimSpace(component.ComponentProductID)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func requiredComponentIDs(rows []catalog.BundleComponent) []string {
+	ids := make([]string, 0)
+	for _, component := range rows {
+		if component.Required {
+			ids = append(ids, component.ComponentProductID)
+		}
+	}
+	return ids
+}
+
+func loadRequiredComponentProducts(ctx context.Context, products productByID, ids []string) (map[string]*catalog.Product, error) {
+	loadCtx := ctx
+	if !catalog.IncludeNonActiveProducts(ctx) {
+		loadCtx = catalog.WithIncludeNonActiveProducts(ctx)
+	}
+	return loadProductsByID(loadCtx, products, ids)
 }
 
 func loadProductsByID(ctx context.Context, products productByID, ids []string) (map[string]*catalog.Product, error) {
