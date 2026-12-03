@@ -31,7 +31,7 @@
         {{block "composition"}}
         {{ range .Blocks }}
         {{ if eq .Type "price_indication" }}
-        <p class="price-indication muted-note">Lowest price in the last 30 days: {{ index .Data "currency" }} {{ index .Data "lowest_30d_price" }} (current price: {{ index .Data "currency" }} {{ index .Data "current_price" }})</p>
+        <p class="price-indication muted-note">Lowest price in the last 30 days{{ if index .Data "reference_offer" }} for the reference offer{{ end }}: {{ index .Data "currency" }} {{ index .Data "lowest_30d_price" }} (current price: {{ if index .Data "sell_price" }}{{ index .Data "sell_price" }}{{ else }}{{ index .Data "currency" }} {{ index .Data "current_price" }}{{ end }})</p>
         {{ end }}
         {{ if eq .Type "weee_disclosure" }}
         <aside class="weee-disclosure muted-note" aria-label="WEEE recycling information">
@@ -94,8 +94,33 @@
             {{slot . "pdp.actions" "prepend"}}
             <a class="button-link" href="/">Back to home</a>
             {{ if .CartForm }}
+            {{ if .CartForm.Unavailable }}
+            <p class="muted-note">This product is not for sale.</p>
+            {{ else }}
             <form class="product-detail-card__cart" action="{{ .CartForm.Action }}" method="post" hx-post="{{ .CartForm.Action }}" hx-target="#product-cart-status" hx-swap="innerHTML" hx-on::before-request="document.getElementById('product-cart-status').textContent = ''" hx-on::before-swap="if (event.detail.xhr.status >= 200 && event.detail.xhr.status < 300) { event.detail.shouldSwap = false; } else { event.detail.shouldSwap = true; event.detail.target = document.getElementById('product-cart-status'); }" hx-on::after-request="if (this.shopandaFinishAssignmentAdd) { this.shopandaFinishAssignmentAdd(event.detail.xhr.status); } if (event.detail.xhr.status >= 200 && event.detail.xhr.status < 300) { document.getElementById('product-cart-status').textContent = 'Added to cart.'; htmx.trigger(document.body, 'cart-updated'); }">
+                {{ if or .CartForm.Options .CartForm.Combinations }}
+                {{ if .CartForm.PriceText }}<p class="product-detail-card__price">{{ .CartForm.PriceText }}</p>{{ end }}
+                <input type="hidden" name="product_id" value="{{ .CartForm.ProductID }}">
+                {{ end }}
+                {{ if .CartForm.Combinations }}
+                <label>Choice
+                    <select name="combination" required>
+                        <option value="">Choose</option>
+                        {{ range .CartForm.Combinations }}<option value="{{ .Value }}">{{ .Label }}</option>{{ end }}
+                    </select>
+                </label>
+                {{ else if .CartForm.Options }}
+                {{ range .CartForm.Options }}
+                <label>{{ .Label }}
+                    <select name="config_{{ .Code }}" required>
+                        <option value="">Choose</option>
+                        {{ range .Values }}<option value="{{ .Code }}">{{ .Label }}</option>{{ end }}
+                    </select>
+                </label>
+                {{ end }}
+                {{ else }}
                 <input type="hidden" name="variant_id" value="{{ .CartForm.VariantID }}">
+                {{ end }}
                 <input type="hidden" name="quantity" value="{{ .CartForm.Quantity }}">
                 <input type="hidden" name="redirect_to" value="{{ .CartForm.RedirectTo }}">
                 {{ range .CartForm.ExtensionFields }}
@@ -117,11 +142,39 @@
                 {{ end }}
                 {{ $needsStamp := or .Product.RequiresLinkedParent .NeedsAssignmentStamp }}
                 {{ $assignLaterOnly := .AssignmentAssignLaterOnly }}
-                {{ if $needsStamp }}
+                {{ $perLeaf := false }}
+                {{ with .AssignmentLeaves }}{{ $perLeaf = gt (len .) 0 }}{{ end }}
+                {{ $offerOwnedCard := and .Layout.AccountSignedIn (or $perLeaf (not $assignLaterOnly)) }}
+                {{ if and $needsStamp $perLeaf }}
+                <p class="muted-note">Each ticket needs its own choice. One card binds one ticket. Assign later stays unbound until staff use Sales → Assignments. This choice needs JavaScript; without it, Add to cart stays off.</p>
+                {{ range .AssignmentLeaves }}
+                <fieldset class="product-detail-card__assignment" data-assignment-child="{{ .ID }}"{{ if $.Layout.AccountSignedIn }} data-assignment-signed-in="1"{{ end }}>
+                    <legend>{{ .Name }}</legend>
+                    <label>
+                        <input type="radio" name="shopanda_assignment_choice-{{ .ID }}" data-assignment-choice value="defer">
+                        Assign later
+                    </label>
+                    {{ if $.Layout.AccountSignedIn }}
+                    <label>
+                        <input type="radio" name="shopanda_assignment_choice-{{ .ID }}" data-assignment-choice value="unit">
+                        Assign to a card I own
+                    </label>
+                    <label>
+                        Card
+                        <select name="assignment_leaf_unit_{{ .ID }}" data-assignment-unit disabled>
+                            <option value="">Choose a card</option>
+                        </select>
+                    </label>
+                    {{ end }}
+                    <input type="hidden" name="assignment_leaf_deferred_{{ .ID }}" value="true" data-assignment-deferred disabled>
+                    <p class="muted-note" data-assignment-list-status role="status"></p>
+                </fieldset>
+                {{ end }}
+                {{ else if $needsStamp }}
                 <fieldset class="product-detail-card__assignment" data-assignment-child="{{ .Product.ID }}"{{ if and .Layout.AccountSignedIn (not $assignLaterOnly) }} data-assignment-signed-in="1"{{ end }}>
                     <legend>Linked card</legend>
                     {{ if $assignLaterOnly }}
-                    <p class="muted-note">This kit includes more than one ticket that needs a card. Choose Assign later. Staff bind each ticket from Sales → Assignments. One card cannot cover every ticket in this kit. This choice needs JavaScript; without it, Add to cart stays off.</p>
+                    <p class="muted-note">This kit includes more than one ticket that needs a card and stays one order line. Choose Assign later. Staff bind each ticket from Sales → Assignments. One card cannot cover every ticket in this kit. This choice needs JavaScript; without it, Add to cart stays off.</p>
                     {{ else }}
                     <p class="muted-note">Choose one option before adding. This choice needs JavaScript; without it, Add to cart stays off. The first successful add locks that choice and turns Add to cart off. Remove the line and add it again to change it. Assign later stays unbound until staff use Sales → Assignments. One card binds one ticket.</p>
                     {{ end }}
@@ -165,14 +218,26 @@
                                 if (status >= 200 && status < 300) {
                                     form.setAttribute("data-assignment-added", "1");
                                     if (add) { add.disabled = true; }
-                                    if (deferred) { deferred.disabled = true; }
-                                    if (select) { select.disabled = true; }
+                                    if (form.querySelectorAll) {
+                                        form.querySelectorAll("[data-assignment-deferred], [data-assignment-unit], [data-assignment-choice]").forEach(function (el) {
+                                            el.disabled = true;
+                                        });
+                                    } else {
+                                        if (deferred) { deferred.disabled = true; }
+                                        if (select) { select.disabled = true; }
+                                    }
                                     return;
                                 }
                             };
                         }
                         function listClosed() {
                             return form && form.getAttribute("data-assignment-added") === "1";
+                        }
+                        function rootReady(node) {
+                            var modeEl = node.querySelector("[data-assignment-choice]:checked");
+                            var mode = modeEl ? modeEl.value : "";
+                            var nodeSelect = node.querySelector("[data-assignment-unit]");
+                            return mode === "defer" || (mode === "unit" && nodeSelect && nodeSelect.value);
                         }
                         function apply() {
                             if (listClosed()) {
@@ -188,12 +253,20 @@
                                 select.disabled = !unit;
                                 select.required = unit;
                             }
-                            var ready = mode === "defer" || (unit && select && select.value);
-                            if (add) { add.disabled = !ready; }
+                            if (add) {
+                                var ready = mode === "defer" || (unit && select && select.value);
+                                if (form && form.querySelectorAll) {
+                                    ready = true;
+                                    form.querySelectorAll("[data-assignment-child]").forEach(function (other) {
+                                        if (!rootReady(other)) { ready = false; }
+                                    });
+                                }
+                                add.disabled = !ready;
+                            }
                         }
                         root.addEventListener("change", apply);
                         if (select) { select.addEventListener("change", apply); }
-                        {{ if and .Layout.AccountSignedIn (not $assignLaterOnly) }}
+                        {{ if $offerOwnedCard }}
                         if (root.getAttribute("data-assignment-signed-in") === "1" && select) {
                             var child = root.getAttribute("data-assignment-child");
                             var pagesLeft = 5;
@@ -269,6 +342,7 @@
                 </script>
                 {{ end }}
             </form>
+            {{ end }}
             {{ else }}
             <span class="muted-note">This product is not purchasable yet.</span>
             {{ end }}

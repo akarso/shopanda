@@ -108,6 +108,8 @@ X-CSRF-Token: <token from GET /storefront/csrf>
 
 Omit `quantity` to add 1. Explicit `null`, `0`, or a negative quantity is 422 and does not mint a guest cart. PUT `quantity` is required and must be a positive integer; omitted, `null`, `0`, and negative are 422 `quantity must be positive`. DELETE has no body.
 
+This body cannot buy an optioned configurable. The route accepts only `variant_id`, and a bare variant id is refused while that product has options. Use the HTML form `POST /cart/add` (`product_id` plus `config_<code>`, or `combination` when there is more than one option). A later change would have to add selection fields here. `POST /api/v1/carts/{cartId}/items` is a different API and still accepts a variant id.
+
 Responses use the standard envelope (`{"data":...,"error":null}`):
 
 ```json

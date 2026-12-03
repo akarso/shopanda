@@ -5,67 +5,73 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	adminApp "github.com/akarso/shopanda/internal/application/admin"
 	cacheApp "github.com/akarso/shopanda/internal/application/cache"
+	"github.com/akarso/shopanda/internal/domain/cache"
 	"github.com/akarso/shopanda/internal/infrastructure/postgres"
+	inredis "github.com/akarso/shopanda/internal/infrastructure/redis"
 	"github.com/akarso/shopanda/internal/platform/config"
 	"github.com/akarso/shopanda/internal/platform/db"
 	"github.com/akarso/shopanda/internal/platform/logger"
-	"github.com/akarso/shopanda/internal/platform/plugin"
 )
 
-// newCacheAdminService opens a DB connection, bootstraps plugins (so a
-// redis cache driver actually registers), and constructs the same
-// cacheApp.AdminService the HTTP admin API calls. L1 stores are omitted:
-// this CLI process does not hold the API's in-process catalog/nav caches.
+// newCacheAdminService opens a DB connection and the configured L2 cache.
+// L1 stores are omitted: this CLI process does not hold the API's
+// in-process catalog/nav caches.
 func newCacheAdminService(cfg *config.Config, log logger.Logger) (svc *cacheApp.AdminService, conn *sql.DB, err error) {
 	dsn := config.DatabaseDSN(cfg)
 	conn, err = db.Open(dsn)
 	if err != nil {
 		return nil, nil, fmt.Errorf("database: %w", err)
 	}
-
-	registry := plugin.NewRegistry(log)
-	registerPlugins(registry, cfg)
-	boot, err := newPluginBootstrap(conn)
-	if err != nil {
-		conn.Close()
-		return nil, nil, err
-	}
-	pluginApp := &plugin.App{
-		Logger:            log,
-		Config:            cfg,
-		Bootstrap:         boot,
-		PluginMigrateMode: plugin.PluginMigrateVerify, // require app migrate; no DDL lock
-	}
-	if err := bindProductPorts(pluginApp, boot); err != nil {
-		conn.Close()
-		return nil, nil, err
-	}
-	preparePermissionRegistry(pluginApp)
-	summary := registry.InitAll(pluginApp)
-	if err := plugin.InitSummaryError(summary); err != nil {
-		conn.Close()
-		return nil, nil, err
-	}
-	if summary.Failed > 0 {
-		conn.Close()
-		return nil, nil, fmt.Errorf("plugin init failed: %d plugin(s) failed to initialize", summary.Failed)
-	}
-	if err := assertWorkerLiteNeedsMet(pluginApp); err != nil {
-		conn.Close()
-		return nil, nil, err
-	}
-	freezePermissionRegistry(pluginApp)
-
-	c, err := resolveCache(pluginApp, conn, cfg)
+	c, err := openConfiguredCache(cfg, log, conn)
 	if err != nil {
 		conn.Close()
 		return nil, nil, fmt.Errorf("cache: %w", err)
 	}
 	return cacheApp.NewAdminService(c, nil), conn, nil
+}
+
+// openConfiguredCache opens the storefront L2 cache. Postgres uses conn.
+// Redis uses cache.redis.url or REDIS_URL and cache.redis.key_prefix, the
+// same inputs as plugins/core/rediscache, without initializing other plugins.
+// The caller owns conn and must not close it while the returned store is in use.
+func openConfiguredCache(cfg *config.Config, log logger.Logger, conn *sql.DB) (cache.Cache, error) {
+	if cfg == nil {
+		return nil, fmt.Errorf("cache: nil config")
+	}
+	switch strings.TrimSpace(cfg.Cache.Driver) {
+	case "", "postgres":
+		return postgres.NewCacheStore(conn)
+	case "redis":
+		url := strings.TrimSpace(cfg.Cache.Redis.URL)
+		if url == "" {
+			url = strings.TrimSpace(os.Getenv("REDIS_URL"))
+		}
+		if url == "" {
+			return nil, fmt.Errorf("redis cache: empty url (set cache.redis.url or REDIS_URL)")
+		}
+		return inredis.New(inredis.Config{
+			URL:       url,
+			KeyPrefix: cfg.Cache.Redis.KeyPrefix,
+			Logger:    log,
+		})
+	default:
+		return nil, fmt.Errorf("cache: unsupported driver %q", strings.TrimSpace(cfg.Cache.Driver))
+	}
+}
+
+// closeConfiguredCache releases a store that owns its connection. Postgres
+// shares conn and is left for the caller to close.
+func closeConfiguredCache(c cache.Cache) {
+	closer, ok := c.(interface{ Close() error })
+	if !ok || closer == nil {
+		return
+	}
+	_ = closer.Close()
 }
 
 // runCacheStats handles `app cache:stats [--json]`.
@@ -85,6 +91,7 @@ func runCacheStats(w io.Writer, cfg *config.Config, log logger.Logger, args []st
 		return err
 	}
 	defer conn.Close()
+	defer func() { _ = svc.Close() }()
 
 	snap, err := svc.Stats(context.Background())
 	if err != nil {
@@ -137,6 +144,7 @@ func runCacheClear(w io.Writer, cfg *config.Config, log logger.Logger, args []st
 		return err
 	}
 	defer conn.Close()
+	defer func() { _ = svc.Close() }()
 
 	ctx := context.Background()
 	result, clearErr := svc.Clear(ctx, req)
@@ -230,6 +238,7 @@ func runCachePurgeURL(w io.Writer, cfg *config.Config, log logger.Logger, args [
 		return err
 	}
 	defer conn.Close()
+	defer func() { _ = svc.Close() }()
 
 	ctx := context.Background()
 	varies, err := loadCachePurgeStoreVaries(ctx, conn)

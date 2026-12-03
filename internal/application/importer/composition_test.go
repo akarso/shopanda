@@ -317,6 +317,32 @@ func TestCompositionImport_FindBySlugErrorContinues(t *testing.T) {
 	}
 }
 
+func TestBundleComponentImport_ParentsOnceInFirstSeenOrder(t *testing.T) {
+	products := &compositionProductRepo{bySlug: map[string]*catalog.Product{
+		"kit":   {ID: "b1", Name: "Kit", Slug: "kit", Type: catalog.TypeBundle, Status: catalog.StatusActive},
+		"other": {ID: "b2", Name: "Other", Slug: "other", Type: catalog.TypeBundle, Status: catalog.StatusActive},
+		"leaf":  {ID: "c1", Slug: "leaf", Type: catalog.TypeSimple, Status: catalog.StatusActive},
+		"plain": {ID: "s1", Slug: "plain", Type: catalog.TypeSimple, Status: catalog.StatusActive},
+	}}
+	imp := importer.NewBundleComponentImporter(products, catalogApp.NewBundleService(products, &compositionBundleRepo{}, compositionTxStarter()))
+	csv := "parent_slug,component_slug,quantity,required\n" +
+		"kit,leaf,1,true\n" +
+		"kit,leaf,2,true\n" +
+		"other,leaf,1,true\n" +
+		"plain,leaf,1,true\n" +
+		"missing,leaf,1,true\n"
+	result, err := imp.Import(context.Background(), strings.NewReader(csv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Added != 3 {
+		t.Fatalf("Added = %d errors=%v", result.Added, result.Errors)
+	}
+	if strings.Join(result.Parents, ",") != "b1,b2" {
+		t.Fatalf("Parents = %v, want b1 then b2", result.Parents)
+	}
+}
+
 func TestCompositionImporters_NilDepsPanic(t *testing.T) {
 	products := &compositionProductRepo{}
 	bundles := &catalogApp.BundleService{}

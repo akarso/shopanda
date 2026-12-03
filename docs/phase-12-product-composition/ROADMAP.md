@@ -244,6 +244,10 @@ Each PR is tagged **`[oss]`** unless noted.
 | 1091 | — | done |
 | 1092 | — | planned |
 | 1093 | — | done |
+| 1094 | — | done |
+| 1095 | — | done |
+| 1096 | — | in progress |
+| 1097 | — | in progress |
 
 PR-1084 is a follow-up after the closeout: public catalog offers. Spec: [`prs/PR-1084.md`](prs/PR-1084.md).
 
@@ -251,9 +255,9 @@ PR-1085 stamps a linked parent on a flagged default product page. An unflagged b
 
 PR-1086 adds `import:downloadable-grant-settings` and `export:downloadable-grant-settings` for per-product expiry and download-limit overrides. Assignment units stay on Sales → Assignments. Spec: [`prs/PR-1086.md`](prs/PR-1086.md).
 
-PR-1087 shows the linked-parent choice on an unflagged bundle when a required leaf has the flag. The form uses the bundle product id. One flagged leaf may name an owned card. Two or more required flagged leaves are Assign later only. `import:bundle-components` does not refresh the kit page cache. An optional leaf does not ask for a choice. Spec: [`prs/PR-1087.md`](prs/PR-1087.md).
+PR-1087 shows the linked-parent choice on an unflagged bundle when a required leaf has the flag. The form uses the bundle product id. One flagged leaf may name an owned card. Phase 12 PR-1096 is still open and will let an exploded kit choose per ticket. A kit that stays one order line is still Assign later only. Phase 12 PR-1097 attempts to purge the kit page cache after `import:bundle-components` and the command exits non-zero if a kit page delete does not finish. Search for that kit still waits for `search:reindex`. An optional leaf does not ask for a choice. Spec: [`prs/PR-1087.md`](prs/PR-1087.md).
 
-PR-1088 stores configurable options and values. Admin HTTP lists and replaces the set. `options` is required; only an empty array clears. Codes are the stable key. The binding slice refuses a replace that drops or renames a code which already has a binding. Row UUIDs are regenerated on every replace and must not be used as foreign keys. Postgres `Replace` requires a transaction. The parent purchase path is unchanged. The storefront selector and variant binding remain. Spec: [`prs/PR-1088.md`](prs/PR-1088.md).
+PR-1088 stores configurable options and values. Admin HTTP lists and replaces the set. `options` is required; only an empty array clears. Codes are the stable key. The binding slice refuses a replace that drops or renames a code which already has a binding. Row UUIDs are regenerated on every replace and must not be used as foreign keys. Postgres `Replace` requires a transaction. The parent purchase path was unchanged in that PR. Variant binding and the product-page selector are Phase 12 PR-1094. Spec: [`prs/PR-1088.md`](prs/PR-1088.md).
 
 PR-1089 creates a missing `digital` tax row when a non-zero `standard` rate is inserted or updated. An existing digital rate stays as stored, including rate 0. Setting standard to 0 or deleting it leaves digital in place. A zero-bps standard rate does not create one; a later positive update does, when digital is still missing. Phase 13 uses this number for other work. Spec: [`prs/PR-1089.md`](prs/PR-1089.md).
 
@@ -265,6 +269,14 @@ PR-1092 (planned) is the tax-domain review. It is not a code change, and copying
 
 PR-1093 taxes an exploded bundle with the same required-component rule as an unexploded bundle. The class is applied to the parent total before order creation replaces that parent with leaf lines. Those leaves are not taxed again. A required simple or virtual component keeps the total on `standard`. Phase 13 uses this number for other work. Spec: [`prs/PR-1093.md`](prs/PR-1093.md).
 
+PR-1094 binds each variant of a configurable product to one full set of option codes and lets the product page select that combination. Add resolves the matching variant. A missing combination is refused. Two variants cannot share a combination. Option replace refuses a change that would drop, rename, or extend the set while a binding still uses it. Phase 13 uses this number for other work. Spec: [`prs/PR-1094.md`](prs/PR-1094.md).
+
+PR-1095 closes the assignment-CSV follow-up. There is no assignment CSV. A file would invent order units. Sales → Assignments and the admin API stay the support path. Phase 13 uses this number for other work. Spec: [`prs/PR-1095.md`](prs/PR-1095.md).
+
+PR-1096 is still open. It will let an exploded kit choose Assign later or one owned card for each required ticket. The cart line stores that map. Order creation writes each ticket with its own choice. A kit that stays one order line is still Assign later only. One parent unit on the kit line is still refused when more than one ticket needs a card. Phase 13 uses this number for other work. Spec: [`prs/PR-1096.md`](prs/PR-1096.md).
+
+PR-1097 deletes each updated kit's full-page product tag and product-cache prefix after `import:bundle-components`, then one listing shell. The command exits non-zero if the cache cannot be opened or a kit page delete does not finish. `cache_purged` is how many kit pages were already deleted. A listing-shell miss stays `cache_status=purged` and logs a warning. `cache_status` is `purged`, `skipped`, `timed_out`, or `failed`. Search for that kit still waits for `search:reindex`. `import:downloadable-files` is unchanged. Phase 13 does not use this number. Spec: [`prs/PR-1097.md`](prs/PR-1097.md).
+
 PR specs: [`prs/`](prs/).
 
 ---
@@ -275,4 +287,4 @@ PR specs: [`prs/`](prs/).
 | --- | --- | --- |
 | Phase 10 | Platform excellence (quality / security / ops / architecture) | Shipped (PR-1000–1026; PR-1003 the only open item, unrelated to this phase) |
 | Phase 11 | Jobs, search & cache — admin reachability + full-page cache | Shipped (PR-1027–1049 under phase-11 docs — not the same as Phase 12 PR-1048/1049) |
-| **Phase 12** | Product types & composition | **Shipped, with open follow-ups** — PR-1088 stores configurable options in admin HTTP; the storefront selector and variant binding remain; PR-1087 stamps one required flagged bundle leaf; two or more such leaves are Assign later only; `import:bundle-components` does not refresh the kit page cache; tax-domain sign-off (Phase 12 PR-1092) remains planned and is not a code change. Digital-rate mirror, Settings → Tax, and bundle tax through an exploded parent are merged (Phase 12 PR-1089–1091 and PR-1093). Phase 13 uses those numbers for other work. Phase 13 PR-1093 is a different change from Phase 12 PR-1093 (exploded-bundle parent tax); assignment units stay on Sales → Assignments (order-tied; no CSV); grant-settings CSV is PR-1086; numbering also collides with Phase 11 — disambiguate by phase folder |
+| **Phase 12** | Product types & composition | **Shipped, with open follow-ups** — the product page selects a bound variant (Phase 12 PR-1094). Phase 13 PR-1094 is a different change; PR-1087 stamps one required flagged bundle leaf; per-ticket choice on an exploded kit is still open (Phase 12 PR-1096; Phase 13 PR-1096 is a different change); a kit that stays one order line stays Assign later only once that change lands; Phase 12 PR-1097 attempts to purge the kit page cache after `import:bundle-components` and the command exits non-zero if a kit page delete does not finish; tax-domain sign-off (Phase 12 PR-1092) remains planned and is not a code change. Digital-rate mirror, Settings → Tax, and bundle tax through an exploded parent are merged (Phase 12 PR-1089–1091 and PR-1093). Phase 13 uses those numbers for other work. Phase 13 PR-1093 is a different change from Phase 12 PR-1093 (exploded-bundle parent tax); there is no assignment CSV (Phase 12 PR-1095); grant-settings CSV is PR-1086; numbering also collides with Phase 11 — disambiguate by phase folder |

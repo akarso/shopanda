@@ -316,7 +316,7 @@ If you rename `pdp.info` → `product.sidebar`, plugins registering on `pdp.info
 
 **Slots vs fragments:** slots are resolved when the page (or FPC miss) renders — plugin output can be stored inside a full-page cache entry. Fragments are htmx holes that always hit `/fragments/…` with `Cache-Control: no-store` after the shell loads. Use slots for catalog/plugin chrome; use fragments for session, cart, CSRF, or other shopper-private bits.
 
-Same-origin configurator JS that must reach SSR `/cart` should use `/storefront/cart/items` (POST/PUT/DELETE; see [HEADLESS.md](HEADLESS.md#same-origin-storefront-js-hybrid)), not the headless `/api/v1/carts` routes.
+Same-origin configurator JS that must reach SSR `/cart` should use `/storefront/cart/items` (POST/PUT/DELETE; see [HEADLESS.md](HEADLESS.md#same-origin-storefront-js-hybrid)), not the headless `/api/v1/carts` routes. That JSON body cannot buy an optioned configurable: it accepts only `variant_id`, and a bare variant id is refused while options exist. Use the HTML form `POST /cart/add`.
 
 ### Verify during development
 

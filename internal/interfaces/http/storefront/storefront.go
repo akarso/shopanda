@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/legal"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/payment"
+	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/search"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/store"
@@ -59,6 +61,10 @@ type StorefrontHandler struct {
 	search               search.SearchEngine
 	variants             catalog.VariantRepository
 	bundleComponents     catalog.BundleComponentRepository
+	configurableOptions  catalog.ConfigurableOptionRepository
+	configurableBindings configurableVariantResolver
+	configurablePrices   configurablePriceLister
+	configurableHistory  configurablePriceHistory
 	carts                *cartApp.Service
 	extensions           extensionApp.ValueAPI
 	orderLineHooks       *hooks.Registry
@@ -187,6 +193,13 @@ type StorefrontProductPageData struct {
 	CartForm                  *StorefrontCartFormData
 	NeedsAssignmentStamp      bool
 	AssignmentAssignLaterOnly bool
+	AssignmentLeaves          []StorefrontAssignmentLeaf
+}
+
+// StorefrontAssignmentLeaf is one required ticket on an exploded kit page.
+type StorefrontAssignmentLeaf struct {
+	ID   string
+	Name string
 }
 
 type StorefrontProductCard struct {
@@ -412,25 +425,107 @@ func (h *StorefrontHandler) WithBundleComponents(components catalog.BundleCompon
 	return h
 }
 
+// configurableVariantResolver turns a shopper's option selection into a variant id
+// and lists the combinations the product page is allowed to offer.
+type configurableVariantResolver interface {
+	Resolve(ctx context.Context, productID string, selections []catalog.ConfigurableSelection) (string, error)
+	List(ctx context.Context, productID string) ([]catalog.ConfigurableVariantBinding, error)
+}
+
+// configurablePriceLister reads the prices of the variants a combination sells.
+type configurablePriceLister interface {
+	FindByVariantsCurrencyAndStore(ctx context.Context, variantIDs []string, currency, storeID string) (map[string]*pricing.Price, error)
+}
+
+// WithConfigurable wires option rows and variant resolution for the product page.
+// A configurable product that has options posts those codes instead of a hidden variant id.
+func (h *StorefrontHandler) WithConfigurable(options catalog.ConfigurableOptionRepository, bindings configurableVariantResolver) *StorefrontHandler {
+	h.configurableOptions = options
+	h.configurableBindings = bindings
+	return h
+}
+
+// WithConfigurablePrices lets the product page price the bound variants.
+// A single price is shown as that amount. Different prices are shown as a range.
+func (h *StorefrontHandler) WithConfigurablePrices(prices configurablePriceLister) *StorefrontHandler {
+	h.configurablePrices = prices
+	return h
+}
+
+// configurablePriceHistory reads the 30-day low for the variants a combination sells.
+type configurablePriceHistory interface {
+	LowestSinceByVariants(ctx context.Context, variantIDs []string, currency, storeID string, since time.Time) (map[string]*pricing.PriceSnapshot, error)
+}
+
+// WithConfigurablePriceHistory lets the product page take the 30-day low
+// from the priced bindings instead of the catalog offer variant.
+func (h *StorefrontHandler) WithConfigurablePriceHistory(history configurablePriceHistory) *StorefrontHandler {
+	h.configurableHistory = history
+	return h
+}
+
 // leafAssignmentStamp reports whether an unflagged bundle must show the
 // linked-card choice, and whether that choice is Assign later only.
 // Assign later only applies when two or more required leaves have the
-// flag, including a bundle that is itself flagged. One flagged leaf may
-// still name an owned card. A missing component repository leaves both
+// flag and the kit stays one order line, including a bundle that is
+// itself flagged. An exploded kit with two or more required flagged
+// leaves returns one entry per ticket. One flagged leaf may still name
+// an owned card on the kit. A missing component repository leaves both
 // flags off.
-func (h *StorefrontHandler) leafAssignmentStamp(ctx context.Context, product *catalog.Product) (needs bool, laterOnly bool, err error) {
+func (h *StorefrontHandler) leafAssignmentStamp(ctx context.Context, product *catalog.Product) (needs bool, laterOnly bool, leaves []StorefrontAssignmentLeaf, err error) {
 	if h == nil || product == nil || product.Type != catalog.TypeBundle || h.bundleComponents == nil {
-		return false, false, nil
+		return false, false, nil, nil
 	}
-	ids, err := catalogapp.RequiredFlaggedLeafIDs(ctx, h.repo, h.bundleComponents, product)
+	if h.repo == nil {
+		return false, false, nil, nil
+	}
+	rows, err := h.bundleComponents.ListByBundleID(ctx, product.ID)
 	if err != nil {
-		return false, false, err
+		return false, false, nil, err
+	}
+	byID, err := catalogapp.BundleComponentProducts(ctx, h.repo, rows)
+	if err != nil {
+		return false, false, nil, err
+	}
+	ids, err := catalogapp.RequiredFlaggedLeafIDsFromProducts(product, rows, byID)
+	if err != nil {
+		return false, false, nil, err
 	}
 	laterOnly = len(ids) > 1
 	if product.RequiresLinkedParent {
-		return false, laterOnly, nil
+		return false, laterOnly, nil, nil
 	}
-	return len(ids) > 0, laterOnly, nil
+	if len(ids) > 1 && product.ExplodeOrderLines {
+		return true, false, assignmentLeavesFromProducts(ids, byID), nil
+	}
+	return len(ids) > 0, laterOnly, nil, nil
+}
+
+func assignmentLeavesFromProducts(ids []string, byID map[string]*catalog.Product) []StorefrontAssignmentLeaf {
+	leaves := make([]StorefrontAssignmentLeaf, 0, len(ids))
+	seen := map[string]struct{}{}
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		name := id
+		if byID[id] != nil && strings.TrimSpace(byID[id].Name) != "" {
+			name = strings.TrimSpace(byID[id].Name)
+		}
+		leaves = append(leaves, StorefrontAssignmentLeaf{ID: id, Name: name})
+	}
+	sort.Slice(leaves, func(i, j int) bool {
+		if leaves[i].Name == leaves[j].Name {
+			return leaves[i].ID < leaves[j].ID
+		}
+		return leaves[i].Name < leaves[j].Name
+	})
+	return leaves
 }
 
 // WithExtensions enables cart line extension capture and storefront display.
@@ -741,25 +836,224 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			return
 		}
 
-		needsStamp, assignLaterOnly, err := h.leafAssignmentStamp(r.Context(), product)
+		needsStamp, assignLaterOnly, assignmentLeaves, err := h.leafAssignmentStamp(r.Context(), product)
 		if err != nil {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
+		form := h.cartFormForProduct(r, product)
+		h.applyConfigurableSellPrice(r, form, ctx)
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
 		layout := h.layoutForCacheablePage(w, r, nil)
 		page := StorefrontProductPageData{
 			ProductContext:            ctx,
 			Layout:                    layout,
 			Theme:                     h.themeMeta(),
-			CartForm:                  h.resolveCartForm(r, product.ID),
+			CartForm:                  form,
 			NeedsAssignmentStamp:      needsStamp,
 			AssignmentAssignLaterOnly: assignLaterOnly,
+			AssignmentLeaves:          assignmentLeaves,
 		}
 		cacheapp.AddPageTags(r.Context(), cacheapp.ProductTag(product.ID))
 		h.addProductCategoryTags(r.Context(), product.ID)
 		h.renderPage(w, "product", page)
 	})
+}
+
+// applyConfigurableSellPrice replaces a single first-variant price with the
+// price of the bound variants. A range keeps the 30-day line and names the
+// range as the current price. That from/to string is not also printed
+// beside Add. A failed price load removes that block.
+func (h *StorefrontHandler) applyConfigurableSellPrice(r *http.Request, form *StorefrontCartFormData, ctx *composition.ProductContext) {
+	if ctx == nil {
+		return
+	}
+	if form != nil && form.HideCatalogPrice {
+		suppressConfigurableCatalogPrice(ctx)
+		return
+	}
+	if form == nil || !form.HasSellPrice {
+		return
+	}
+	if ctx.Meta != nil {
+		if offer, ok := composition.OfferFromMeta(ctx.Meta); ok {
+			if form.SellPriceMin == form.SellPriceMax {
+				amount := form.SellPriceMin
+				offer.Amount = &amount
+				offer.Currency = form.SellPriceCurrency
+				offer.VariantID = form.SellPriceVariantID
+			} else {
+				offer.Amount = nil
+				offer.Currency = ""
+				offer.VariantID = ""
+			}
+			ctx.Meta[composition.MetaOffer] = offer
+		}
+	}
+	major := fmt.Sprintf("%.2f", float64(form.SellPriceMin)/100)
+	rewriteConfigurableJSONLD(ctx, form, major)
+	if h.configurableHistory != nil {
+		h.applyBoundOmnibus(r, form, ctx, major)
+		return
+	}
+	for i := range ctx.Blocks {
+		data := ctx.Blocks[i].Data
+		if data == nil || ctx.Blocks[i].Type != "price_indication" {
+			continue
+		}
+		data["reference_offer"] = true
+		if form.SellPriceMin != form.SellPriceMax {
+			data["sell_price"] = form.PriceText
+			form.PriceText = ""
+			continue
+		}
+		delete(data, "sell_price")
+		data["current_price"] = major
+	}
+}
+
+func rewriteConfigurableJSONLD(ctx *composition.ProductContext, form *StorefrontCartFormData, major string) {
+	for i := range ctx.Blocks {
+		data := ctx.Blocks[i].Data
+		if data == nil || ctx.Blocks[i].Type != "jsonld" {
+			continue
+		}
+		raw, _ := data["jsonld"].(map[string]interface{})
+		if raw == nil {
+			continue
+		}
+		if form.SellPriceMin != form.SellPriceMax {
+			delete(raw, "offers")
+			continue
+		}
+		offers, _ := raw["offers"].(map[string]interface{})
+		if offers == nil {
+			continue
+		}
+		offers["price"] = major
+		if form.SellPriceCurrency != "" {
+			offers["priceCurrency"] = form.SellPriceCurrency
+		}
+	}
+}
+
+// applyBoundOmnibus replaces the catalog offer's 30-day line with the lowest
+// prior price among priced bindings that is below that variant's current price.
+// A history error drops the line instead of leaving the other variant's amount.
+func (h *StorefrontHandler) applyBoundOmnibus(r *http.Request, form *StorefrontCartFormData, ctx *composition.ProductContext, major string) {
+	lowest, ok, err := h.boundOmnibusLowest(r, form)
+	if err != nil {
+		path := ""
+		if r != nil && r.URL != nil {
+			path = r.URL.Path
+		}
+		h.log.Warn("storefront.cart.configurable_history_failed", map[string]interface{}{
+			"path":       path,
+			"product_id": form.ProductID,
+			"error":      err.Error(),
+		})
+		ctx.Blocks = withoutPriceIndication(ctx.Blocks)
+		return
+	}
+	ctx.Blocks = withoutPriceIndication(ctx.Blocks)
+	if !ok {
+		return
+	}
+	data := map[string]interface{}{
+		"lowest_30d_price": lowest,
+		"currency":         form.SellPriceCurrency,
+	}
+	if form.SellPriceMin != form.SellPriceMax {
+		data["sell_price"] = form.PriceText
+		form.PriceText = ""
+	} else {
+		data["current_price"] = major
+	}
+	ctx.Blocks = append(ctx.Blocks, composition.Block{Type: "price_indication", Data: data})
+}
+
+func (h *StorefrontHandler) boundOmnibusLowest(r *http.Request, form *StorefrontCartFormData) (string, bool, error) {
+	if r == nil || len(form.boundPrices) == 0 {
+		return "", false, nil
+	}
+	current := make(map[string]int64, len(form.boundPrices))
+	ids := make([]string, 0, len(form.boundPrices))
+	for _, row := range form.boundPrices {
+		if row.VariantID == "" {
+			continue
+		}
+		if _, seen := current[row.VariantID]; seen {
+			continue
+		}
+		current[row.VariantID] = row.Amount
+		ids = append(ids, row.VariantID)
+	}
+	if len(ids) == 0 {
+		return "", false, nil
+	}
+	storeID := ""
+	if s := store.FromContext(r.Context()); s != nil {
+		storeID = s.ID
+	}
+	since := time.Now().UTC().AddDate(0, 0, -30)
+	snaps, err := h.configurableHistory.LowestSinceByVariants(r.Context(), ids, form.SellPriceCurrency, storeID, since)
+	if err != nil {
+		return "", false, err
+	}
+	var lowest int64
+	found := false
+	for id, amount := range current {
+		snap := snaps[id]
+		if snap == nil || snap.Amount.Amount() >= amount {
+			continue
+		}
+		prior := snap.Amount.Amount()
+		if !found || prior < lowest {
+			lowest = prior
+			found = true
+		}
+	}
+	if !found {
+		return "", false, nil
+	}
+	return fmt.Sprintf("%.2f", float64(lowest)/100), true, nil
+}
+
+func withoutPriceIndication(blocks []composition.Block) []composition.Block {
+	kept := make([]composition.Block, 0, len(blocks))
+	for _, block := range blocks {
+		if block.Type == "price_indication" {
+			continue
+		}
+		kept = append(kept, block)
+	}
+	return kept
+}
+
+// suppressConfigurableCatalogPrice removes the PDP amount when bound prices
+// could not be loaded. The form already says the product is not for sale.
+func suppressConfigurableCatalogPrice(ctx *composition.ProductContext) {
+	if ctx.Meta != nil {
+		if offer, ok := composition.OfferFromMeta(ctx.Meta); ok {
+			offer.Amount = nil
+			offer.Currency = ""
+			offer.VariantID = ""
+			ctx.Meta[composition.MetaOffer] = offer
+		}
+	}
+	kept := make([]composition.Block, 0, len(ctx.Blocks))
+	for _, block := range ctx.Blocks {
+		if block.Type == "price_indication" {
+			continue
+		}
+		if block.Type == "jsonld" && block.Data != nil {
+			if raw, ok := block.Data["jsonld"].(map[string]interface{}); ok {
+				delete(raw, "offers")
+			}
+		}
+		kept = append(kept, block)
+	}
+	ctx.Blocks = kept
 }
 
 func (h *StorefrontHandler) renderPage(w http.ResponseWriter, name string, data interface{}) {

@@ -48,6 +48,10 @@
 | PR-1091 | — | done | [Tax settings screen](PR-1091.md) |
 | PR-1092 | — | planned | [Tax-domain sign-off (not a code change)](PR-1092.md) |
 | PR-1093 | — | done | [Tax an exploded downloadable bundle](PR-1093.md) |
+| PR-1094 | — | done | [Configurable variant binding and storefront selector](PR-1094.md) |
+| PR-1095 | — | done | [Close the assignment-CSV follow-up](PR-1095.md) |
+| PR-1096 | — | in progress | [Per-ticket choice on an exploded kit](PR-1096.md) |
+| PR-1097 | — | in progress | [Purge the kit page cache after bundle-component CSV](PR-1097.md) |
 
 Roadmap: [`../ROADMAP.md`](../ROADMAP.md)
 

@@ -150,7 +150,7 @@ func createTestTheme(t *testing.T) *theme.Engine {
 		t.Fatal(err)
 	}
 
-	product := `{{ define "title" }}{{ .Product.Name }}{{ end }}{{ define "content" }}<h1>{{ .Product.Name }}</h1><p>{{ .Product.Description }}</p>{{ if .NeedsAssignmentStamp }}<p>needs-stamp</p>{{ end }}{{ if .AssignmentAssignLaterOnly }}<p>assign-later-only</p>{{ end }}{{ if .CartForm }}<form action="{{ .CartForm.Action }}" method="post"><input type="hidden" name="variant_id" value="{{ .CartForm.VariantID }}"><input type="hidden" name="quantity" value="{{ .CartForm.Quantity }}"><input type="hidden" name="redirect_to" value="{{ .CartForm.RedirectTo }}"><button type="submit">Add to cart</button></form>{{ end }}{{ end }}{{ template "layout.html" . }}`
+	product := `{{ define "title" }}{{ .Product.Name }}{{ end }}{{ define "content" }}<h1>{{ .Product.Name }}</h1>{{ range .Blocks }}{{ if eq .Type "price_indication" }}<p class="omnibus">{{ index .Data "lowest_30d_price" }}|{{ index .Data "sell_price" }}{{ if index .Data "reference_offer" }}|reference offer{{ end }}</p>{{ end }}{{ if eq .Type "jsonld" }}{{ with index .Data "jsonld" }}{{ if index . "offers" }}<p>has-offer</p>{{ end }}{{ end }}{{ end }}{{ end }}<p>{{ .Product.Description }}</p>{{ if .NeedsAssignmentStamp }}<p>needs-stamp</p>{{ end }}{{ if .AssignmentAssignLaterOnly }}<p>assign-later-only</p>{{ end }}{{ if .CartForm }}{{ if .CartForm.Unavailable }}<p>not for sale</p>{{ else }}<form action="{{ .CartForm.Action }}" method="post">{{ if or .CartForm.Options .CartForm.Combinations }}{{ if .CartForm.PriceText }}<p>{{ .CartForm.PriceText }}</p>{{ end }}<input type="hidden" name="product_id" value="{{ .CartForm.ProductID }}">{{ end }}{{ if .CartForm.Combinations }}<select name="combination">{{ range .CartForm.Combinations }}<option value="{{ .Value }}">{{ .Label }}</option>{{ end }}</select>{{ else if .CartForm.Options }}{{ range .CartForm.Options }}<label>{{ .Label }}<select name="config_{{ .Code }}">{{ range .Values }}<option value="{{ .Code }}">{{ .Label }}</option>{{ end }}</select></label>{{ end }}{{ else }}<input type="hidden" name="variant_id" value="{{ .CartForm.VariantID }}">{{ end }}<input type="hidden" name="quantity" value="{{ .CartForm.Quantity }}"><input type="hidden" name="redirect_to" value="{{ .CartForm.RedirectTo }}"><button type="submit">Add to cart</button></form>{{ end }}{{ end }}{{ end }}{{ template "layout.html" . }}`
 	if err := os.WriteFile(filepath.Join(tplDir, "product.html"), []byte(product), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -1362,6 +1362,24 @@ func TestStorefrontHandler_Product_DefaultThemeBundleLeafStamp(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, "more than one ticket") || strings.Contains(body, "assignment_parent_unit_id") || strings.Contains(body, "assignment-parents") {
 		t.Fatalf("multi-leaf status=%d body=%s", code, body)
 	}
+
+	bundle.ExplodeOrderLines = true
+	code, body = get(stubBundleComponents{rows: []catalog.BundleComponent{
+		{BundleProductID: bundle.ID, ComponentProductID: ticket.ID, Quantity: 1, Required: true},
+		{BundleProductID: bundle.ID, ComponentProductID: ticket2.ID, Quantity: 1, Required: true},
+	}}, true)
+	if code != http.StatusOK || strings.Contains(body, "more than one ticket") || strings.Contains(body, "assignment_parent_unit_id") {
+		t.Fatalf("exploded multi-leaf status=%d body=%s", code, body)
+	}
+	for _, id := range []string{ticket.ID, ticket2.ID} {
+		if !strings.Contains(body, `data-assignment-child="`+id+`"`) || !strings.Contains(body, `name="assignment_leaf_deferred_`+id+`"`) || !strings.Contains(body, `name="assignment_leaf_unit_`+id+`"`) {
+			t.Fatalf("exploded kit missing ticket %s:\n%s", id, body)
+		}
+		if !strings.Contains(body, "child_product_id="+id) && !strings.Contains(body, "encodeURIComponent(child)") {
+			t.Fatalf("exploded kit must load cards for %s:\n%s", id, body)
+		}
+	}
+	bundle.ExplodeOrderLines = false
 
 	code, body = get(stubBundleComponents{rows: []catalog.BundleComponent{
 		{BundleProductID: bundle.ID, ComponentProductID: optional.ID, Quantity: 1, Required: false},

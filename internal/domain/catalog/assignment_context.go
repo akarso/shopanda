@@ -27,19 +27,59 @@ const RequiresLinkedParentCode = "requires_linked_parent"
 // (CreateAssigned). Storefront must not set Deferred on every request or
 // the flag is meaningless. IsEligible and ownership run in PR-1070 when a
 // parent product or unit is present.
+//
+// Leaves is one choice per required ticket on an exploded kit. The key is
+// the leaf product id. A non-empty map covers those products and does not
+// cover the kit product itself. Nested Leaves on a leaf entry are ignored.
 type AssignmentContext struct {
 	ParentProductID string
 	ParentUnitID    string
 	Deferred        bool
+	Leaves          map[string]AssignmentContext
 }
 
-// Empty reports whether the context supplies no parent and is not deferred.
-// A whitespace-only ParentProductID or ParentUnitID is empty. A
-// nil-equivalent zero value is empty.
+// Empty reports whether the context supplies no parent, is not deferred,
+// and has no leaf choice. A whitespace-only ParentProductID or
+// ParentUnitID is empty. A nil-equivalent zero value is empty.
 func (a AssignmentContext) Empty() bool {
+	if a.Deferred || strings.TrimSpace(a.ParentProductID) != "" || strings.TrimSpace(a.ParentUnitID) != "" {
+		return false
+	}
+	for _, leaf := range a.Leaves {
+		if !leaf.scalarEmpty() {
+			return false
+		}
+	}
+	return true
+}
+
+func (a AssignmentContext) scalarEmpty() bool {
 	return !a.Deferred &&
 		strings.TrimSpace(a.ParentProductID) == "" &&
 		strings.TrimSpace(a.ParentUnitID) == ""
+}
+
+// cloneLeaves copies one level of leaf choices and drops nested maps.
+func cloneLeaves(in map[string]AssignmentContext) map[string]AssignmentContext {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]AssignmentContext, len(in))
+	for id, leaf := range in {
+		id = strings.TrimSpace(id)
+		if id == "" || leaf.scalarEmpty() {
+			continue
+		}
+		out[id] = AssignmentContext{
+			ParentProductID: strings.TrimSpace(leaf.ParentProductID),
+			ParentUnitID:    strings.TrimSpace(leaf.ParentUnitID),
+			Deferred:        leaf.Deferred,
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 type assignmentContextKey struct{}
@@ -53,6 +93,7 @@ func WithAssignmentContext(ctx context.Context, ac AssignmentContext) context.Co
 	}
 	ac.ParentProductID = strings.TrimSpace(ac.ParentProductID)
 	ac.ParentUnitID = strings.TrimSpace(ac.ParentUnitID)
+	ac.Leaves = cloneLeaves(ac.Leaves)
 	return context.WithValue(ctx, assignmentContextKey{}, ac)
 }
 
@@ -69,6 +110,7 @@ func AssignmentContextFrom(ctx context.Context) AssignmentContext {
 	}
 	ac.ParentProductID = strings.TrimSpace(ac.ParentProductID)
 	ac.ParentUnitID = strings.TrimSpace(ac.ParentUnitID)
+	ac.Leaves = cloneLeaves(ac.Leaves)
 	return ac
 }
 
@@ -95,6 +137,7 @@ func WithPurchaseAssignments(ctx context.Context, byVariant map[string]Assignmen
 	for id, ac := range byVariant {
 		ac.ParentProductID = strings.TrimSpace(ac.ParentProductID)
 		ac.ParentUnitID = strings.TrimSpace(ac.ParentUnitID)
+		ac.Leaves = cloneLeaves(ac.Leaves)
 		copied[id] = ac
 	}
 	return context.WithValue(ctx, purchaseAssignmentsKey{}, copied)
@@ -118,5 +161,16 @@ func PurchaseAssignmentForVariant(ctx context.Context, variantID string) (Assign
 // LinkedParentBlocksPurchase is the purchasable-axis override. A nil
 // product is not blocked here (callers already reject missing products).
 func LinkedParentBlocksPurchase(p *Product, assignment AssignmentContext) bool {
-	return p != nil && p.RequiresLinkedParent && assignment.Empty()
+	if p == nil || !p.RequiresLinkedParent {
+		return false
+	}
+	if len(assignment.Leaves) > 0 {
+		leaf, ok := assignment.Leaves[p.ID]
+		if !ok {
+			return true
+		}
+		leaf.Leaves = nil
+		return leaf.Empty()
+	}
+	return assignment.Empty()
 }

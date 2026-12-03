@@ -176,9 +176,47 @@ func (c *Cart) SetItemAssignment(variantID, parentProductID, parentUnitID string
 			c.Items[i].AssignmentParentProductID = parentProductID
 			c.Items[i].AssignmentParentUnitID = parentUnitID
 			c.Items[i].AssignmentDeferred = deferred
+			c.Items[i].AssignmentLeaves = nil
 			return
 		}
 	}
+}
+
+// SetItemLeafAssignments replaces the per-ticket map and clears the kit-level stamp.
+// A missing variant is a no-op. Empty leaf entries are dropped.
+func (c *Cart) SetItemLeafAssignments(variantID string, leaves map[string]LeafAssignment) {
+	if c == nil {
+		return
+	}
+	for i := range c.Items {
+		if c.Items[i].VariantID != variantID {
+			continue
+		}
+		c.Items[i].AssignmentParentProductID = ""
+		c.Items[i].AssignmentParentUnitID = ""
+		c.Items[i].AssignmentDeferred = false
+		c.Items[i].AssignmentLeaves = cloneLeafAssignments(leaves)
+		return
+	}
+}
+
+func cloneLeafAssignments(leaves map[string]LeafAssignment) map[string]LeafAssignment {
+	if len(leaves) == 0 {
+		return nil
+	}
+	out := make(map[string]LeafAssignment, len(leaves))
+	for id, leaf := range leaves {
+		id = strings.TrimSpace(id)
+		unit := strings.TrimSpace(leaf.ParentUnitID)
+		if id == "" || (!leaf.Deferred && unit == "") {
+			continue
+		}
+		out[id] = LeafAssignment{ParentUnitID: unit, Deferred: leaf.Deferred}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func trimAssignmentParent(parentProductID string) string {

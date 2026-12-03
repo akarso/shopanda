@@ -52,6 +52,9 @@ type assignmentFakeTxConn struct{}
 func (assignmentFakeTxConn) Prepare(string) (driver.Stmt, error) { return nil, driver.ErrSkip }
 func (assignmentFakeTxConn) Close() error                        { return nil }
 func (assignmentFakeTxConn) Begin() (driver.Tx, error)           { return assignmentFakeTx{}, nil }
+func (assignmentFakeTxConn) ExecContext(context.Context, string, []driver.NamedValue) (driver.Result, error) {
+	return driver.RowsAffected(0), nil
+}
 
 type assignmentFakeTx struct{}
 
@@ -336,6 +339,153 @@ func TestCreateOrderStep_ExplodedMultiLeafDeferredRecordsUnassigned(t *testing.T
 		}
 	}
 }
+
+func TestCreateOrderStep_ExplodedMultiLeafPerTicketDeferred(t *testing.T) {
+	products, variants, components, prices := explodeBundleCatalog(t, true, catalog.PricingModeDynamic, catalog.StockModeDynamic)
+	products.products["leaf-a"].RequiresLinkedParent = true
+	products.products["leaf-b"].RequiresLinkedParent = true
+	orders := &bindableOrderRepo{}
+	assignRepo := &txAssignRepo{}
+	flow := assignmentapp.NewFlow(
+		assignmentapp.NewService(assignRepo), assignRepo, assignmentEligMap{},
+		orders, variants, assignmentPaymentStub{},
+	)
+	step := checkout.NewCreateOrderStep(orders, variants, nil, nil, products, components, prices).
+		WithAssignmentFlow(flow, assignmentTestDB())
+
+	cctx := explodeCheckout(t, "vb", 1, 1000)
+	cctx.SetMeta("reserved", true)
+	cctx.SetMeta("reservations", []string{"res-va"})
+	cctx.SetMeta(checkout.ReservedVariantQtyMeta, map[string]int{"va": 2})
+	cctx.Cart.Items[0].AssignmentLeaves = map[string]cart.LeafAssignment{
+		"leaf-a": {Deferred: true},
+		"leaf-b": {Deferred: true},
+	}
+
+	if err := step.Execute(context.Background(), cctx); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if len(assignRepo.inserts) != 2 {
+		t.Fatalf("inserts = %d, want one unassigned row per ticket", len(assignRepo.inserts))
+	}
+	for _, row := range assignRepo.inserts {
+		if row.Status() != assignment.StatusUnassigned {
+			t.Fatalf("status = %s, want unassigned", row.Status())
+		}
+	}
+}
+
+func TestCreateOrderStep_ExplodedMultiLeafPerTicketAssignsOneCard(t *testing.T) {
+	products, variants, components, prices := explodeBundleCatalog(t, true, catalog.PricingModeDynamic, catalog.StockModeDynamic)
+	products.products["leaf-a"].RequiresLinkedParent = true
+	products.products["leaf-b"].RequiresLinkedParent = true
+	card := explodeVariant(t, "card-var", "card-prod", "Card")
+	variants.variants["card-var"] = card
+	parentID := "11111111-1111-4111-8111-111111111111"
+	parentUnit := assignment.UnitID(parentID, "card-var")
+	cardLine, err := order.NewItem("card-var", "CARD", "Card", 1, shared.MustNewMoney(0, "EUR"))
+	if err != nil {
+		t.Fatalf("NewItem: %v", err)
+	}
+	parent, err := order.NewOrder(parentID, "cust-1", "", "EUR", []order.Item{cardLine})
+	if err != nil {
+		t.Fatalf("NewOrder: %v", err)
+	}
+	orders := &ownedParentOrderRepo{owned: &parent}
+	assignRepo := &txAssignRepo{}
+	elig := assignmentEligMap{ok: map[string]bool{"leaf-b|card-prod": true}}
+	flow := assignmentapp.NewFlow(
+		assignmentapp.NewService(assignRepo), assignRepo, elig,
+		orders, variants, assignmentPaymentStub{},
+	)
+	step := checkout.NewCreateOrderStep(orders, variants, nil, nil, products, components, prices).
+		WithAssignmentFlow(flow, assignmentTestDB())
+
+	cctx := explodeCheckout(t, "vb", 1, 1000)
+	cctx.SetMeta("reserved", true)
+	cctx.SetMeta("reservations", []string{"res-va"})
+	cctx.SetMeta(checkout.ReservedVariantQtyMeta, map[string]int{"va": 2})
+	cctx.Cart.SetItemLeafAssignments("vb", map[string]cart.LeafAssignment{
+		"leaf-a": {Deferred: true},
+		"leaf-b": {ParentUnitID: parentUnit},
+	})
+
+	if err := step.Execute(context.Background(), cctx); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if len(assignRepo.inserts) != 2 {
+		t.Fatalf("inserts = %d, want one row per ticket", len(assignRepo.inserts))
+	}
+	var assigned, unassigned int
+	for _, row := range assignRepo.inserts {
+		switch row.Status() {
+		case assignment.StatusAssigned:
+			assigned++
+			if row.ParentOrderItemID != parentUnit {
+				t.Fatalf("parent = %q, want %s", row.ParentOrderItemID, parentUnit)
+			}
+			if row.ChildOrderItemID != assignment.UnitID(cctx.Order.ID, "vb-leaf") {
+				t.Fatalf("assigned child = %q, want leaf-b unit", row.ChildOrderItemID)
+			}
+		case assignment.StatusUnassigned:
+			unassigned++
+			if row.ChildOrderItemID != assignment.UnitID(cctx.Order.ID, "va") {
+				t.Fatalf("unassigned child = %q, want leaf-a unit", row.ChildOrderItemID)
+			}
+		default:
+			t.Fatalf("status = %s", row.Status())
+		}
+	}
+	if assigned != 1 || unassigned != 1 {
+		t.Fatalf("assigned=%d unassigned=%d", assigned, unassigned)
+	}
+}
+
+func TestCreateOrderStep_ExplodedMultiLeafDuplicateCardRejected(t *testing.T) {
+	products, variants, components, prices := explodeBundleCatalog(t, true, catalog.PricingModeDynamic, catalog.StockModeDynamic)
+	products.products["leaf-a"].RequiresLinkedParent = true
+	products.products["leaf-b"].RequiresLinkedParent = true
+	orders := &bindableOrderRepo{}
+	assignRepo := &txAssignRepo{}
+	flow := assignmentapp.NewFlow(
+		assignmentapp.NewService(assignRepo), assignRepo, assignmentEligMap{},
+		orders, variants, assignmentPaymentStub{},
+	)
+	step := checkout.NewCreateOrderStep(orders, variants, nil, nil, products, components, prices).
+		WithAssignmentFlow(flow, assignmentTestDB())
+
+	cctx := explodeCheckout(t, "vb", 1, 1000)
+	cctx.SetMeta("reserved", true)
+	cctx.SetMeta("reservations", []string{"res-va"})
+	cctx.SetMeta(checkout.ReservedVariantQtyMeta, map[string]int{"va": 2})
+	cctx.Cart.SetItemLeafAssignments("vb", map[string]cart.LeafAssignment{
+		"leaf-a": {ParentUnitID: "11111111-1111-4111-8111-111111111111/card-var"},
+		"leaf-b": {ParentUnitID: "11111111-1111-4111-8111-111111111111/card-var"},
+	})
+
+	err := step.Execute(context.Background(), cctx)
+	if !apperror.Is(err, apperror.CodeValidation) || !strings.Contains(err.Error(), "one card binds one ticket") {
+		t.Fatalf("err = %v, want duplicate card refusal", err)
+	}
+	if orders.saved != nil || len(assignRepo.inserts) != 0 {
+		t.Fatalf("saved=%v inserts=%d, want no order", orders.saved != nil, len(assignRepo.inserts))
+	}
+}
+
+type ownedParentOrderRepo struct {
+	bindableOrderRepo
+	owned *order.Order
+}
+
+func (r *ownedParentOrderRepo) FindByID(ctx context.Context, id string) (*order.Order, error) {
+	if r.owned != nil && r.owned.ID == id {
+		cp := *r.owned
+		return &cp, nil
+	}
+	return r.bindableOrderRepo.FindByID(ctx, id)
+}
+
+func (r *ownedParentOrderRepo) WithTx(*sql.Tx) order.OrderRepository { return r }
 
 func TestCreateOrderStep_ExplodedLinkedLeafRecordsAssignment(t *testing.T) {
 	products, variants, components, prices := explodeBundleCatalog(t, true, catalog.PricingModeDynamic, catalog.StockModeDynamic)

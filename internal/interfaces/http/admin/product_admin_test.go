@@ -94,6 +94,26 @@ func adminFakeTxDBConn() *sql.DB {
 	return adminFakeTxDB
 }
 
+// zeroConfigurableBindingCounts satisfies the type-change binding guard.
+// n is how many binding rows the guard sees.
+type zeroConfigurableBindingCounts struct{ n int }
+
+func (c zeroConfigurableBindingCounts) CountByProductID(context.Context, string) (int, error) {
+	return c.n, nil
+}
+func (zeroConfigurableBindingCounts) ListByProductID(context.Context, string) ([]catalog.ConfigurableVariantBinding, error) {
+	return []catalog.ConfigurableVariantBinding{}, nil
+}
+func (zeroConfigurableBindingCounts) Replace(context.Context, string, []catalog.ConfigurableVariantBinding) error {
+	return nil
+}
+func (zeroConfigurableBindingCounts) FindByProductIDAndCombinationKey(context.Context, string, string) (string, error) {
+	return "", nil
+}
+func (c zeroConfigurableBindingCounts) WithTx(*sql.Tx) catalog.ConfigurableVariantBindingRepository {
+	return c
+}
+
 // --- mock for admin tests ---
 
 type mockAdminProductRepo struct {
@@ -968,7 +988,7 @@ func TestProductAdminHandler_Update_TypeChangeOffBundleOmitsStockMode(t *testing
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("PUT", "/api/v1/admin/products/p1", jsonBody(t, map[string]interface{}{"type": "simple"}))
@@ -1023,7 +1043,7 @@ func TestProductAdminHandler_Update_DynamicRejectsOwnStock(t *testing.T) {
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn()).
 		WithVariantPrices(adminOwnPriceVariants{variants: []catalog.Variant{{ID: "v1", ProductID: "p1"}}}, adminOwnPrices{}).
 		WithVariantStock(stock)
@@ -1130,7 +1150,7 @@ func TestProductAdminHandler_Update_DynamicOwnStockReadsTxQuantity(t *testing.T)
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn()).
 		WithVariantPrices(adminOwnPriceVariants{variants: []catalog.Variant{{ID: "v1", ProductID: "p1"}}}, adminOwnPrices{}).
 		WithVariantStock(stock)
@@ -1270,7 +1290,7 @@ func TestProductAdminHandler_Update_TypeChangeUsesLockedPricingMode(t *testing.T
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn()).
 		WithVariantPrices(adminOwnPriceVariants{}, adminOwnPrices{})
 	rec := httptest.NewRecorder()
@@ -1305,7 +1325,7 @@ func TestProductAdminHandler_Update_TypeChangeOffBundleOmitsMode(t *testing.T) {
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("PUT", "/api/v1/admin/products/p1", jsonBody(t, map[string]interface{}{"type": "simple"}))
@@ -1396,7 +1416,7 @@ func TestProductAdminHandler_Update_DynamicRejectsOwnPrices(t *testing.T) {
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn()).
 		WithVariantPrices(adminOwnPriceVariants{variants: []catalog.Variant{{ID: "v1", ProductID: "p1"}}}, prices)
 
@@ -1909,7 +1929,7 @@ func TestProductAdminHandler_Update_Type(t *testing.T) {
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithGrantSettings(&grantSettingsCleaner{missing: true}).
 		WithTxStarter(adminFakeTxDBConn())
 
@@ -1943,7 +1963,7 @@ func TestProductAdminHandler_Update_TypeChangeBundleWithComponentsRejected(t *te
 		WithBundleComponents(&mockBundleComponentGuard{bundleCount: 2}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "simple"})
@@ -1976,7 +1996,7 @@ func TestProductAdminHandler_Update_TypeChangeUsedAsComponentRejected(t *testing
 		WithBundleComponents(&mockBundleComponentGuard{componentCount: 1}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "grouped"})
@@ -2012,7 +2032,7 @@ func TestProductAdminHandler_Update_TypeChangeUsesLockedGroupedType(t *testing.T
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{groupCount: 2}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "simple"})
@@ -2048,7 +2068,7 @@ func TestProductAdminHandler_Update_TypeChangeIllicitGroupedRowsRejected(t *test
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{groupCount: 1}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "virtual"})
@@ -2084,7 +2104,7 @@ func TestProductAdminHandler_Update_TypeChangeIllicitBundleRowsRejected(t *testi
 		WithBundleComponents(&mockBundleComponentGuard{bundleCount: 2}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "virtual"})
@@ -2120,7 +2140,7 @@ func TestProductAdminHandler_Update_TypeChangeUsesLockedType(t *testing.T) {
 		WithBundleComponents(&mockBundleComponentGuard{bundleCount: 2}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "grouped"})
@@ -2154,7 +2174,7 @@ func TestProductAdminHandler_Update_TypeChangeBundleWithZeroComponentsAllowed(t 
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "simple"})
@@ -2188,7 +2208,7 @@ func TestProductAdminHandler_Update_TypeChangeLeafToLeafWhileUsedAsComponentAllo
 		WithBundleComponents(&mockBundleComponentGuard{componentCount: 1}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "virtual"})
@@ -2302,7 +2322,7 @@ func TestProductAdminHandler_Update_ActiveDownloadableWithoutFileRejected(t *tes
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{fileCount: 0}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"status": "active"})
@@ -2395,7 +2415,7 @@ func TestProductAdminHandler_Update_TypeToDownloadableOnActiveSimpleRejected(t *
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{fileCount: 0}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "downloadable"})
@@ -2429,7 +2449,7 @@ func TestProductAdminHandler_Update_NameOnlyLegacyActiveDownloadableWithoutFileA
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{fileCount: 0}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"name": "Legacy Ebook Renamed"})
@@ -2468,7 +2488,7 @@ func TestProductAdminHandler_Update_NameOnlyUsesLockedStatusNotStaleActive(t *te
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{fileCount: 0}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"name": "Legacy Ebook Renamed"})
@@ -2502,7 +2522,7 @@ func TestProductAdminHandler_Update_ActiveDownloadableWithoutFileToDraftAllowed(
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{fileCount: 0}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"status": "draft"})
@@ -2535,7 +2555,7 @@ func TestProductAdminHandler_Update_LeaveDownloadableWithFilesRejected(t *testin
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{fileCount: 2}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "simple"})
@@ -2591,7 +2611,7 @@ func TestProductAdminHandler_Update_LeaveDownloadableClearsGrantSettings(t *test
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithGrantSettings(settings).
 		WithTxStarter(adminFakeTxDBConn())
 
@@ -2626,7 +2646,7 @@ func TestProductAdminHandler_Update_DownloadableNameKeepsGrantSettings(t *testin
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithGrantSettings(settings).
 		WithTxStarter(adminFakeTxDBConn())
 	body := jsonBody(t, map[string]interface{}{"name": "Ebook renamed"})
@@ -2660,7 +2680,7 @@ func TestProductAdminHandler_Update_EnterDownloadableClearsOrphanGrantSettings(t
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithGrantSettings(settings).
 		WithTxStarter(adminFakeTxDBConn())
 
@@ -2693,7 +2713,7 @@ func TestProductAdminHandler_Update_LeaveDownloadableWithoutSettingsRow(t *testi
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithGrantSettings(&grantSettingsCleaner{missing: true}).
 		WithTxStarter(adminFakeTxDBConn())
 
@@ -2720,7 +2740,7 @@ func TestProductAdminHandler_Update_LeaveDownloadableWithoutGrantRepoFailsClosed
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "simple"})
@@ -2749,7 +2769,7 @@ func TestProductAdminHandler_Update_TypeChangeGroupedWithMembersRejected(t *test
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{groupCount: 2}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "simple"})
@@ -2782,7 +2802,7 @@ func TestProductAdminHandler_Update_TypeChangeUsedAsMemberRejected(t *testing.T)
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{memberCount: 1}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "bundle"})
@@ -2816,7 +2836,7 @@ func TestProductAdminHandler_Update_TypeChangeGroupedWithZeroMembersAllowed(t *t
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "simple"})
@@ -2850,7 +2870,7 @@ func TestProductAdminHandler_Update_TypeChangeLeafToLeafWhileUsedAsMemberAllowed
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{memberCount: 1}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithGrantSettings(&grantSettingsCleaner{missing: true}).
 		WithTxStarter(adminFakeTxDBConn())
 
@@ -2912,7 +2932,7 @@ func TestProductAdminHandler_Update_EmptyTypeRejected(t *testing.T) {
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{})
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{})
 
 	body := jsonBody(t, map[string]interface{}{"type": "  "})
 	rec := httptest.NewRecorder()
@@ -2941,7 +2961,7 @@ func TestProductAdminHandler_Update_RequestInvalidType(t *testing.T) {
 		WithBundleComponents(&mockBundleComponentGuard{}).
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
-		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	body := jsonBody(t, map[string]interface{}{"type": "kit"})

@@ -532,12 +532,18 @@ func (s *CreateOrderStep) assignmentLines(ctx context.Context, cctx *Context, o 
 			continue
 		}
 		ac := catalog.ResolvePurchaseAssignment(ctx, lineAssignment(ci))
+		if len(ac.Leaves) > 0 && (product.Type != catalog.TypeBundle || !product.ExplodeOrderLines) {
+			return nil, catalogapp.RejectLeafAssignmentSet(product, nil, ac)
+		}
 		// ValidateCartStep is the normal gate. A line stamped when the kit
 		// had one leaf, or a caller that skips validate, still reaches here.
 		// Refuse one parent unit before explode expands it onto every leaf.
 		if product.Type == catalog.TypeBundle {
 			leafIDs, err := catalogapp.RequiredFlaggedLeafIDs(ctx, s.products, s.components, product)
 			if err != nil {
+				return nil, err
+			}
+			if err := catalogapp.RejectLeafAssignmentSet(product, leafIDs, ac); err != nil {
 				return nil, err
 			}
 			if err := catalogapp.RejectMultiLeafParentUnit(leafIDs, ac); err != nil {
@@ -556,10 +562,19 @@ func (s *CreateOrderStep) assignmentLines(ctx context.Context, cctx *Context, o 
 				if _, ok := onOrder[leaf.Variant.ID]; !ok {
 					continue
 				}
+				leafAC := ac
+				if len(ac.Leaves) > 0 {
+					var ok bool
+					leafAC, ok = ac.Leaves[leaf.Product.ID]
+					if !ok {
+						return nil, apperror.Validation(catalog.RequiresLinkedParentNotPurchasableMessage)
+					}
+					leafAC.Leaves = nil
+				}
 				lines = append(lines, assignmentapp.PurchaseLine{
 					ChildVariantID: leaf.Variant.ID,
 					ChildProductID: leaf.Product.ID,
-					Assignment:     ac,
+					Assignment:     leafAC,
 				})
 			}
 			continue

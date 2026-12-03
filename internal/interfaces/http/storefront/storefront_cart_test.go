@@ -454,6 +454,144 @@ func TestStorefrontHandler_CartAdd_BundleLeafStamp(t *testing.T) {
 	if code != http.StatusSeeOther || item == nil || !item.AssignmentDeferred || item.AssignmentParentUnitID != "" {
 		t.Fatalf("multi-leaf deferred status=%d item=%+v body=%s", code, item, body)
 	}
+
+	code, body, item = add(twoLeaves, url.Values{
+		"variant_id": {"var-kit"}, "quantity": {"1"},
+		"assignment_leaf_deferred_ticket-1": {"true"},
+		"assignment_leaf_unit_ticket-2":     {"ord-1/card-var"},
+	})
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "one order line") || item != nil {
+		t.Fatalf("fixed kit leaves status=%d item=%+v body=%s", code, item, body)
+	}
+
+	bundle.ExplodeOrderLines = true
+	code, body, item = add(twoLeaves, url.Values{
+		"variant_id": {"var-kit"}, "quantity": {"1"},
+		"assignment_leaf_deferred_ticket-1": {"true"},
+		"assignment_leaf_unit_ticket-1":     {"ord-1/card-var"},
+		"assignment_leaf_deferred_ticket-2": {"true"},
+	})
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "not both") || item != nil {
+		t.Fatalf("both choices status=%d item=%+v body=%s", code, item, body)
+	}
+
+	code, body, item = add(twoLeaves, url.Values{
+		"variant_id": {"var-kit"}, "quantity": {"1"},
+		"assignment_leaf_deferred_ticket-1": {"true"},
+		"assignment_leaf_unit_ticket-2":     {"ord-1/card-var"},
+	})
+	if code != http.StatusSeeOther || item == nil || item.AssignmentDeferred || item.AssignmentParentUnitID != "" {
+		t.Fatalf("exploded leaves status=%d item=%+v body=%s", code, item, body)
+	}
+	if item.AssignmentLeaves["ticket-1"].Deferred == false || item.AssignmentLeaves["ticket-1"].ParentUnitID != "" ||
+		item.AssignmentLeaves["ticket-2"].ParentUnitID != "ord-1/card-var" || item.AssignmentLeaves["ticket-2"].Deferred {
+		t.Fatalf("leaves = %+v", item.AssignmentLeaves)
+	}
+	bundle.ExplodeOrderLines = false
+}
+
+func TestAssignmentLeavesJSONOnBothAddEndpoints(t *testing.T) {
+	bundle := &catalog.Product{ID: "kit-1", Name: "Kit", Slug: "kit", Type: catalog.TypeBundle, Status: catalog.StatusActive, ExplodeOrderLines: true}
+	ticket := &catalog.Product{ID: "ticket-1", Name: "Ticket", Type: catalog.TypeVirtual, Status: catalog.StatusActive, RequiresLinkedParent: true}
+	ticket2 := &catalog.Product{ID: "ticket-2", Name: "Second", Type: catalog.TypeVirtual, Status: catalog.StatusActive, RequiresLinkedParent: true}
+	products := &mockStorefrontRepo{findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
+		switch id {
+		case bundle.ID:
+			return bundle, nil
+		case ticket.ID:
+			return ticket, nil
+		case ticket2.ID:
+			return ticket2, nil
+		default:
+			return nil, nil
+		}
+	}}
+	variants := &mockStorefrontVariantRepo{findByIDFn: func(_ context.Context, id string) (*catalog.Variant, error) {
+		if id == "var-kit" {
+			return &catalog.Variant{ID: id, ProductID: bundle.ID, SKU: "KIT-1"}, nil
+		}
+		return nil, nil
+	}}
+	components := stubBundleComponents{rows: []catalog.BundleComponent{
+		{BundleProductID: bundle.ID, ComponentProductID: ticket.ID, Quantity: 1, Required: true},
+		{BundleProductID: bundle.ID, ComponentProductID: ticket2.ID, Quantity: 1, Required: true},
+	}}
+	mixed := `{"variant_id":"var-kit","quantity":1,"assignment_leaves":{"ticket-1":"defer","ticket-2":"ord-1/card-var"}}`
+	missing := `{"variant_id":"var-kit","quantity":1,"assignment_leaves":{"ticket-1":"defer"}}`
+	unknown := `{"variant_id":"var-kit","quantity":1,"assignment_leaves":{"ticket-1":"defer","other":"defer"}}`
+	mixedKit := `{"variant_id":"var-kit","quantity":1,"assignment_deferred":true,"assignment_leaves":{"ticket-1":"defer","ticket-2":"defer"}}`
+	cases := []struct {
+		name    string
+		explode bool
+		body    string
+		status  int
+		text    string
+	}{
+		{name: "mixed", explode: true, body: mixed, status: http.StatusOK},
+		{name: "missing", explode: true, body: missing, status: http.StatusUnprocessableEntity, text: "requires a linked parent"},
+		{name: "unknown", explode: true, body: unknown, status: http.StatusUnprocessableEntity, text: "not part of this kit"},
+		{name: "one line", explode: false, body: mixed, status: http.StatusUnprocessableEntity, text: "one order line"},
+		{name: "kit and leaves", explode: true, body: mixedKit, status: http.StatusUnprocessableEntity, text: "one assignment for each ticket"},
+	}
+
+	for _, tc := range cases {
+		t.Run("storefront/"+tc.name, func(t *testing.T) {
+			bundle.ExplodeOrderLines = tc.explode
+			cartSvc, carts, prices := newKitCartService(products, variants, components)
+			prices.set("var-kit", "EUR", 1500)
+			h := storefront.NewStorefrontHandler(createTestTheme(t), products, newStorefrontCategoryMock(), composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), newStorefrontSearchMock()).
+				WithCart(variants, cartSvc)
+			rec := storefrontJSONCartRequest(t, h, http.MethodPost, "/storefront/cart/items", tc.body, storefrontJSONCartCall{})
+			if rec.Code != tc.status || (tc.text != "" && !strings.Contains(rec.Body.String(), tc.text)) {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			if tc.name != "mixed" {
+				return
+			}
+			cookie, ok := findCookie(rec, "shopanda_storefront_cart")
+			if !ok {
+				t.Fatal("missing cart cookie")
+			}
+			got, err := carts.FindByID(context.Background(), cookie.Value)
+			if err != nil || got == nil || len(got.Items) != 1 {
+				t.Fatalf("cart = %+v err=%v", got, err)
+			}
+			item := got.Items[0]
+			if item.AssignmentDeferred || item.AssignmentParent() != "" || item.AssignmentUnit() != "" ||
+				!item.AssignmentLeaves["ticket-1"].Deferred || item.AssignmentLeaves["ticket-2"].ParentUnitID != "ord-1/card-var" {
+				t.Fatalf("line = %+v leaves=%+v", item, item.AssignmentLeaves)
+			}
+		})
+		t.Run("api/"+tc.name, func(t *testing.T) {
+			bundle.ExplodeOrderLines = tc.explode
+			cartSvc, carts, prices := newKitCartService(products, variants, components)
+			prices.set("var-kit", "EUR", 1500)
+			c, err := cartSvc.CreateCart(context.Background(), "cust-1", "EUR")
+			if err != nil {
+				t.Fatal(err)
+			}
+			mux := newCartRouter(storefront.NewCartHandler(cartSvc, nil))
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/carts/"+c.ID+"/items", strings.NewReader(tc.body))
+			req = testhelper.CustomerRequest(req, "cust-1")
+			mux.ServeHTTP(rec, req)
+			if rec.Code != tc.status || (tc.text != "" && !strings.Contains(rec.Body.String(), tc.text)) {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			if tc.name != "mixed" {
+				return
+			}
+			got, err := carts.FindByID(context.Background(), c.ID)
+			if err != nil || got == nil || len(got.Items) != 1 {
+				t.Fatalf("cart = %+v err=%v", got, err)
+			}
+			item := got.Items[0]
+			if item.AssignmentDeferred || item.AssignmentParent() != "" || item.AssignmentUnit() != "" ||
+				!item.AssignmentLeaves["ticket-1"].Deferred || item.AssignmentLeaves["ticket-2"].ParentUnitID != "ord-1/card-var" {
+				t.Fatalf("line = %+v leaves=%+v", item, item.AssignmentLeaves)
+			}
+		})
+	}
 }
 
 func TestStorefrontHandler_CartAdd_IgnoresPostedPluginOnlyField(t *testing.T) {
