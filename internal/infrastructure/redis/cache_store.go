@@ -144,6 +144,15 @@ func New(cfg Config) (*CacheStore, error) {
 // Client returns the underlying Redis client.
 func (s *CacheStore) Client() *goredis.Client { return s.client }
 
+// Close releases the Redis client. Postgres cache stores share the caller's
+// database connection and do not implement Close.
+func (s *CacheStore) Close() error {
+	if s == nil || s.client == nil {
+		return nil
+	}
+	return s.client.Close()
+}
+
 // Prefix returns the store's normalized key prefix (empty or trailing ":").
 func (s *CacheStore) Prefix() string { return s.prefix }
 

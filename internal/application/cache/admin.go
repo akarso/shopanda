@@ -88,6 +88,19 @@ func NewAdminService(backend cache.Cache, l1 []L1Source) *AdminService {
 	return &AdminService{backend: backend, l1: out}
 }
 
+// Close releases a backend that owns its connection. A Postgres store shares
+// the caller's database and is left open.
+func (s *AdminService) Close() error {
+	if s == nil || s.backend == nil {
+		return nil
+	}
+	closer, ok := s.backend.(interface{ Close() error })
+	if !ok {
+		return nil
+	}
+	return closer.Close()
+}
+
 // RegisterL1 appends stores that were not available at construction
 // (the storefront category-nav L1 is created only when frontend.enabled).
 func (s *AdminService) RegisterL1(stores ...L1Source) {
