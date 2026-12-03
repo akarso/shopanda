@@ -60,7 +60,7 @@ When Phase 16 ships:
 | PR | Title | Short description |
 | --- | --- | --- |
 | PR-1310 | Admin foundation | Vendor Pico v2; token layer mapped onto Pico vars; type scale; icon sprite (if D8). Logo flex is the only layout change. **Done.** |
-| PR-1311 | Admin shell + navigation | Header, sidebar groups, active state, context switcher, mobile collapse. |
+| PR-1311 | Admin shell + navigation | Header, sidebar groups, active state, context switcher, mobile collapse. **Done.** |
 | PR-1312 | Admin lists + tables | Table density, toolbars/filters, pagination, status badges/chips, empty states. |
 | PR-1313 | Admin forms + settings | Field groups, hints, scope badges/notes, validation states, save bar. |
 | PR-1314 | Admin dashboard + feedback | Stat cards, alerts/toasts, loading states, confirm dialogs. |

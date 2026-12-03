@@ -38,7 +38,10 @@ func TestAdminHandler_IndexHTML(t *testing.T) {
 		t.Fatalf("expected admin-layout in body")
 	}
 	if !strings.Contains(body, "admin-context-store") || !strings.Contains(body, "admin-context-language") || !strings.Contains(body, "admin-context-currency") {
-		t.Fatalf("expected global context switcher controls in index html")
+		t.Fatalf("expected context switcher controls in index html")
+	}
+	if !strings.Contains(body, `id="admin-nav-toggle"`) || !strings.Contains(body, `id="admin-sidebar"`) || !strings.Contains(body, "/admin/icons.svg#shopping-bag") {
+		t.Fatalf("expected nav toggle, sidebar id, and a nav icon")
 	}
 	if !strings.Contains(body, "Sales") || !strings.Contains(body, "Catalog") {
 		t.Fatalf("expected grouped domain navigation labels in index html")
@@ -100,8 +103,41 @@ func TestAdminHandler_VendoredAssets(t *testing.T) {
 	if !strings.Contains(iconRec.Header().Get("Content-Type"), "svg") {
 		t.Fatalf("icons: expected svg content-type, got %s", iconRec.Header().Get("Content-Type"))
 	}
-	if !strings.Contains(iconRec.Body.String(), `id="layout-dashboard"`) {
+	sprite := iconRec.Body.String()
+	if !strings.Contains(sprite, `id="layout-dashboard"`) {
 		t.Fatalf("icons: expected layout-dashboard symbol")
+	}
+	indexReq := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	indexRec := httptest.NewRecorder()
+	h.ServeHTTP(indexRec, indexReq)
+	iconRefs := regexp.MustCompile(`/admin/icons\.svg#([A-Za-z0-9-]+)`).FindAllStringSubmatch(indexRec.Body.String(), -1)
+	if len(iconRefs) == 0 {
+		t.Fatal("expected icon sprite references in index html")
+	}
+	for _, ref := range iconRefs {
+		if !strings.Contains(sprite, `id="`+ref[1]+`"`) {
+			t.Fatalf("index references icons.svg#%s with no symbol", ref[1])
+		}
+	}
+
+	jsReq := httptest.NewRequest(http.MethodGet, "/admin/admin.js", nil)
+	jsRec := httptest.NewRecorder()
+	h.ServeHTTP(jsRec, jsReq)
+	jsBody := jsRec.Body.String()
+	for _, needle := range []string{
+		"function bindNavDrawer",
+		"function setNavOpen",
+		"function setDrawerBlocked",
+		"function drawerFocusable",
+		"closeAndReturn",
+		`setAttribute("aria-expanded"`,
+		`setAttribute("inert"`,
+		"content.style.overflow",
+		"--admin-header-offset",
+	} {
+		if !strings.Contains(jsBody, needle) {
+			t.Fatalf("admin.js missing drawer behavior %q", needle)
+		}
 	}
 
 	for _, path := range []string{"/admin/vendor/LICENSE.txt", "/admin/icons-LICENSE.txt"} {
@@ -150,6 +186,9 @@ func TestAdminHandler_StaticCSS(t *testing.T) {
 	}
 	if !strings.Contains(body, "admin-tree-list") || !strings.Contains(body, "product-category-picker") {
 		t.Fatalf("expected category tree picker styles in CSS")
+	}
+	if !strings.Contains(body, `max-width: 640px`) || !strings.Contains(body, `[data-nav="open"]`) || !strings.Contains(body, "--accent-soft") || !strings.Contains(body, "order: 1") || !strings.Contains(body, "order: 2") {
+		t.Fatalf("expected the mobile drawer, two-row header, and active nav token")
 	}
 	if !strings.Contains(body, "nav-group") {
 		t.Fatalf("expected grouped nav styles in CSS")
@@ -976,7 +1015,7 @@ func TestAdminHandler_SidebarNavNotPlaceholder(t *testing.T) {
 }
 
 func extractAdminSidebarNavPaths(html string) []string {
-	start := strings.Index(html, `<aside class="admin-sidebar">`)
+	start := strings.Index(html, `class="admin-sidebar"`)
 	if start == -1 {
 		return nil
 	}
