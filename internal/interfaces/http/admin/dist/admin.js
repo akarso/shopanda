@@ -660,18 +660,20 @@
             deleteButtons[i].addEventListener('click', function () {
                 var categoryID = this.getAttribute('data-category-delete');
                 var categoryName = this.getAttribute('data-category-name') || categoryID;
-                if (!window.confirm('Delete ' + categoryName + '?')) {
-                    return;
-                }
-                api('/admin/categories/' + encodeURIComponent(categoryID), { method: 'DELETE' }).then(function (body) {
-                    if (body && body.error) {
-                        setMessage(body.error.message || 'Failed to delete category.', true);
+                confirmAdmin('Delete ' + categoryName + '?').then(function (confirmed) {
+                    if (!confirmed) {
                         return;
                     }
-                    setMessage('Category deleted.', false);
-                    reload();
-                }).catch(function (err) {
-                    setMessage(extractErrorMessage(err, 'Failed to delete category.'), true);
+                    api('/admin/categories/' + encodeURIComponent(categoryID), { method: 'DELETE' }).then(function (body) {
+                        if (body && body.error) {
+                            setMessage(body.error.message || 'Failed to delete category.', true);
+                            return;
+                        }
+                        setMessage('Category deleted.', false);
+                        reload();
+                    }).catch(function (err) {
+                        setMessage(extractErrorMessage(err, 'Failed to delete category.'), true);
+                    });
                 });
             });
         }
@@ -877,17 +879,19 @@
                 var deleteBtn = document.getElementById('delete-category-btn');
                 if (deleteBtn) {
                     deleteBtn.addEventListener('click', function () {
-                        if (!window.confirm('Delete ' + (category.name || category.slug || category.id) + '?')) {
-                            return;
-                        }
-                        api('/admin/categories/' + encodeURIComponent(categoryID), { method: 'DELETE' }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete category.') + '</p>';
+                        confirmAdmin('Delete ' + (category.name || category.slug || category.id) + '?').then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigateTo('/admin/catalog/categories');
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete category.')) + '</p>';
+                            api('/admin/categories/' + encodeURIComponent(categoryID), { method: 'DELETE' }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete category.') + '</p>';
+                                    return;
+                                }
+                                navigateTo('/admin/catalog/categories');
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete category.')) + '</p>';
+                            });
                         });
                     });
                 }
@@ -1799,17 +1803,20 @@
                 btn.setAttribute("data-bound", "1");
                 btn.addEventListener("click", function () {
                     var assetID = btn.getAttribute("data-remove-file") || "";
-                    if (!assetID || !window.confirm("Remove this file attachment?")) { return; }
-                    api("/admin/products/" + encodeURIComponent(productID) + "/downloadable-files/" + encodeURIComponent(assetID), {
-                        method: "DELETE"
-                    }).then(function (body) {
-                        if (body && body.error) {
-                            window.alert(body.error.message || "Failed to remove");
-                            return;
-                        }
-                        load();
-                    }).catch(function () {
-                        window.alert("Failed to remove");
+                    if (!assetID) { return; }
+                    confirmAdmin("Remove this file attachment?").then(function (confirmed) {
+                        if (!confirmed) { return; }
+                        api("/admin/products/" + encodeURIComponent(productID) + "/downloadable-files/" + encodeURIComponent(assetID), {
+                            method: "DELETE"
+                        }).then(function (body) {
+                            if (body && body.error) {
+                                window.alert(body.error.message || "Failed to remove");
+                                return;
+                            }
+                            load();
+                        }).catch(function () {
+                            window.alert("Failed to remove");
+                        });
                     });
                 });
             });
@@ -1827,28 +1834,37 @@
                         ""
                     );
                     if (!newID) { return; }
-                    var globalRetarget = window.confirm(
-                        "Allow global_retarget? Required when other products still attach this asset. " +
-                        "OK moves every download grant on this blob to the new asset. " +
-                        "Cancel sends without the flag (422 if the asset is shared)."
-                    );
-                    api("/admin/products/" + encodeURIComponent(productID) + "/downloadable-files", {
-                        method: "PUT",
-                        body: JSON.stringify({
-                            old_asset_id: oldID,
-                            asset_id: newID.trim(),
-                            position: position,
-                            label: label,
-                            global_retarget: globalRetarget
-                        })
-                    }).then(function (body) {
-                        if (body && body.error) {
-                            window.alert(body.error.message || "Failed to replace");
+                    confirmAdmin(
+                        "Replace this file. Retarget globally moves every download grant on this blob to the new asset. Without retarget, a shared asset is refused.",
+                        {
+                            raw: true,
+                            danger: false,
+                            cancelLabel: "Without retarget",
+                            confirmLabel: "Retarget globally"
+                        }
+                    ).then(function (choice) {
+                        if (choice !== "confirm" && choice !== "cancel") {
                             return;
                         }
-                        load();
-                    }).catch(function () {
-                        window.alert("Failed to replace");
+                        var globalRetarget = choice === "confirm";
+                        api("/admin/products/" + encodeURIComponent(productID) + "/downloadable-files", {
+                            method: "PUT",
+                            body: JSON.stringify({
+                                old_asset_id: oldID,
+                                asset_id: newID.trim(),
+                                position: position,
+                                label: label,
+                                global_retarget: globalRetarget
+                            })
+                        }).then(function (body) {
+                            if (body && body.error) {
+                                window.alert(body.error.message || "Failed to replace");
+                                return;
+                            }
+                            load();
+                        }).catch(function () {
+                            window.alert("Failed to replace");
+                        });
                     });
                 });
             });
@@ -1880,17 +1896,21 @@
             if (clearBtn && !clearBtn.getAttribute("data-bound")) {
                 clearBtn.setAttribute("data-bound", "1");
                 clearBtn.addEventListener("click", function () {
-                    if (!window.confirm("Clear product grant overrides (use global defaults)?")) { return; }
-                    api("/admin/products/" + encodeURIComponent(productID) + "/downloadable-grant-settings", {
-                        method: "DELETE"
-                    }).then(function (body) {
-                        if (body && body.error) {
-                            window.alert(body.error.message || "Failed to clear settings");
+                    confirmAdmin("Clear product grant overrides (use global defaults)?").then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        load();
-                    }).catch(function () {
-                        window.alert("Failed to clear settings");
+                        api("/admin/products/" + encodeURIComponent(productID) + "/downloadable-grant-settings", {
+                            method: "DELETE"
+                        }).then(function (body) {
+                            if (body && body.error) {
+                                window.alert(body.error.message || "Failed to clear settings");
+                                return;
+                            }
+                            load();
+                        }).catch(function () {
+                            window.alert("Failed to clear settings");
+                        });
                     });
                 });
             }
@@ -2132,18 +2152,20 @@
             root.querySelectorAll("[data-revoke-id]").forEach(function (btn) {
                 btn.addEventListener("click", function () {
                     var id = btn.getAttribute("data-revoke-id");
-                    if (!window.confirm("Revoke this assignment?")) {
-                        return;
-                    }
-                    api("/admin/assignments/" + encodeURIComponent(id) + "/revoke", { method: "POST", body: "{}" }).then(function (body) {
-                        if (body && body.error) {
-                            setMsg(body.error.message || "Revoke failed", true);
+                    confirmAdmin("Revoke this assignment?").then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        setMsg("Assignment revoked.");
-                        refreshLookups();
-                    }).catch(function () {
-                        setMsg("Revoke failed", true);
+                        api("/admin/assignments/" + encodeURIComponent(id) + "/revoke", { method: "POST", body: "{}" }).then(function (body) {
+                            if (body && body.error) {
+                                setMsg(body.error.message || "Revoke failed", true);
+                                return;
+                            }
+                            setMsg("Assignment revoked.");
+                            refreshLookups();
+                        }).catch(function () {
+                            setMsg("Revoke failed", true);
+                        });
                     });
                 });
             });
@@ -2260,30 +2282,38 @@
                 assignForm.addEventListener("submit", function (e) {
                     e.preventDefault();
                     var force = !!assignForm.elements.force.checked;
-                    if (force && !window.confirm("Force assign even when order/eligibility checks would refuse?")) {
+                    function submitAssignment() {
+                        var payload = {
+                            child_unit_id: (assignForm.elements.child_unit_id.value || "").trim(),
+                            parent_unit_id: (assignForm.elements.parent_unit_id.value || "").trim(),
+                            force: force,
+                            reason: (assignForm.elements.reason.value || "").trim()
+                        };
+                        api("/admin/assignments", { method: "POST", body: JSON.stringify(payload) }).then(function (body) {
+                            if (body && body.error) {
+                                setMsg(body.error.message || "Assign failed", true);
+                                return;
+                            }
+                            setMsg("Assignment saved.");
+                            if (!lastParentQuery && payload.parent_unit_id) {
+                                lastParentQuery = { unit: payload.parent_unit_id, status: "assigned" };
+                            }
+                            if (!lastChildUnit && payload.child_unit_id) {
+                                lastChildUnit = payload.child_unit_id;
+                            }
+                            refreshLookups();
+                        }).catch(function () {
+                            setMsg("Assign failed", true);
+                        });
+                    }
+                    if (!force) {
+                        submitAssignment();
                         return;
                     }
-                    var payload = {
-                        child_unit_id: (assignForm.elements.child_unit_id.value || "").trim(),
-                        parent_unit_id: (assignForm.elements.parent_unit_id.value || "").trim(),
-                        force: force,
-                        reason: (assignForm.elements.reason.value || "").trim()
-                    };
-                    api("/admin/assignments", { method: "POST", body: JSON.stringify(payload) }).then(function (body) {
-                        if (body && body.error) {
-                            setMsg(body.error.message || "Assign failed", true);
-                            return;
+                    confirmAdmin("Force assign even when order/eligibility checks would refuse?", { danger: false }).then(function (confirmed) {
+                        if (confirmed) {
+                            submitAssignment();
                         }
-                        setMsg("Assignment saved.");
-                        if (!lastParentQuery && payload.parent_unit_id) {
-                            lastParentQuery = { unit: payload.parent_unit_id, status: "assigned" };
-                        }
-                        if (!lastChildUnit && payload.child_unit_id) {
-                            lastChildUnit = payload.child_unit_id;
-                        }
-                        refreshLookups();
-                    }).catch(function () {
-                        setMsg("Assign failed", true);
                     });
                 });
             }
@@ -2363,42 +2393,40 @@
             typeEl.setAttribute("data-product-type-switch-bound", "1");
             typeEl.addEventListener("change", function () {
                 var api = productTypeSectionsAPI();
-                var resolved;
-                if (api && api.resolveTypeChange) {
-                    resolved = api.resolveTypeChange({
-                        confirmOnChange: !!opts.confirmOnChange,
-                        previousType: previousType,
-                        nextType: typeEl.value,
-                        confirmFn: function (message) { return window.confirm(message); }
-                    });
-                } else {
-                    resolved = resolveTypeChangeFallback({
-                        confirmOnChange: !!opts.confirmOnChange,
-                        previousType: previousType,
-                        nextType: typeEl.value,
-                        confirmFn: function (message) { return window.confirm(message); }
-                    });
+                var args = {
+                    confirmOnChange: !!opts.confirmOnChange,
+                    previousType: previousType,
+                    nextType: typeEl.value,
+                    confirmFn: function (message) { return confirmAdmin(message, { danger: false }); }
+                };
+                var resolved = api && api.resolveTypeChange
+                    ? api.resolveTypeChange(args)
+                    : resolveTypeChangeFallback(args);
+                function apply(decision) {
+                    if (!decision) {
+                        return;
+                    }
+                    typeEl.value = decision.type;
+                    previousType = decision.previousType;
+                    syncProductTypeSections(root || document, currentType());
                 }
-                typeEl.value = resolved.type;
-                previousType = resolved.previousType;
-                syncProductTypeSections(root || document, currentType());
+                if (resolved && typeof resolved.then === "function") {
+                    resolved.then(apply);
+                    return;
+                }
+                apply(resolved);
             });
         }
     }
 
     function resolveTypeChangeFallback(opts) {
+        var api = productTypeSectionsAPI();
+        if (api && api.resolveTypeChange) {
+            return api.resolveTypeChange(opts);
+        }
         opts = opts || {};
         var previous = String(opts.previousType || "simple");
         var next = String(opts.nextType || "simple");
-        if (opts.confirmOnChange && next !== previous) {
-            var ok = typeof opts.confirmFn === "function" ? opts.confirmFn(
-                "Changing type can alter shipping (virtual/downloadable skip physical shipping) and which type-specific panels apply. Continue?"
-            ) : true;
-            if (!ok) {
-                return { type: previous, previousType: previous, cancelled: true };
-            }
-            return { type: next, previousType: next, cancelled: false };
-        }
         return { type: next, previousType: previous, cancelled: false };
     }
 
@@ -4026,17 +4054,19 @@
                 var deleteBtn = document.getElementById("delete-block-btn");
                 if (deleteBtn) {
                     deleteBtn.addEventListener("click", function () {
-                        if (!window.confirm("Delete " + (block.title || block.id) + "?")) {
-                            return;
-                        }
-                        api("/admin/content-blocks/" + encodeURIComponent(blockID), { method: "DELETE" }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = "<p role=\"alert\">" + esc(body.error.message || "Failed to delete block.") + "</p>";
+                        confirmAdmin("Delete " + (block.title || block.id) + "?").then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigateTo("/admin/content/blocks");
-                        }).catch(function (err) {
-                            msg.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to delete block.")) + "</p>";
+                            api("/admin/content-blocks/" + encodeURIComponent(blockID), { method: "DELETE" }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = "<p role=\"alert\">" + esc(body.error.message || "Failed to delete block.") + "</p>";
+                                    return;
+                                }
+                                navigateTo("/admin/content/blocks");
+                            }).catch(function (err) {
+                                msg.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to delete block.")) + "</p>";
+                            });
                         });
                     });
                 }
@@ -5040,24 +5070,31 @@
         container.innerHTML =
             '<h2>Dashboard</h2>' +
             '<div class="stats-cards">' +
-            '  <article class="stat-card" id="stat-orders"><header>Orders Today</header><p>—</p></article>' +
-            '  <article class="stat-card" id="stat-revenue"><header>Revenue Today</header><p>—</p></article>' +
+            '  <article class="stat-card stat-card-primary" id="stat-orders"><header>Orders Today</header><p>—</p></article>' +
+            '  <article class="stat-card stat-card-primary" id="stat-revenue"><header>Revenue Today</header><p>—</p></article>' +
             '  <article class="stat-card" id="stat-products"><header>Total Products</header><p>—</p></article>' +
             '  <article class="stat-card" id="stat-lowstock"><header>Low Stock</header><p>—</p></article>' +
             '</div>' +
-            '<h3>Recent Orders</h3>' +
+            '<h3 class="admin-section-title">Recent Orders</h3>' +
             '<table class="admin-table admin-table-list" id="recent-orders"><thead><tr>' +
             '<th>ID</th><th>Customer</th><th>Total</th><th>Status</th><th>Date</th>' +
-            '</tr></thead><tbody><tr><td colspan="5">Loading…</td></tr></tbody></table>';
+            '</tr></thead><tbody>' + adminSkeletonRows(5, 3) + '</tbody></table>';
 
         api("/admin/stats/overview").then(function (body) {
-            if (!body || !body.data) return;
+            if (!body || !body.data) {
+                container.innerHTML = '<h2>Dashboard</h2>' + adminAlertHTML("Failed to load dashboard data.", "danger");
+                return;
+            }
             var d = body.data;
 
             setStat("stat-orders", d.orders_today);
             setStat("stat-revenue", formatMoney(d.revenue_today.amount, d.revenue_today.currency));
             setStat("stat-products", d.total_products);
             setStat("stat-lowstock", d.low_stock_count);
+            var lowCard = document.getElementById("stat-lowstock");
+            if (lowCard) {
+                lowCard.classList.toggle("stat-card-attention", Number(d.low_stock_count) > 0);
+            }
 
             var tbody = document.querySelector("#recent-orders tbody");
             if (!d.recent_orders || d.recent_orders.length === 0) {
@@ -5080,7 +5117,7 @@
             }
             tbody.innerHTML = rows;
         }).catch(function () {
-            container.innerHTML = '<h2>Dashboard</h2><p role="alert">Failed to load dashboard data.</p>';
+            container.innerHTML = '<h2>Dashboard</h2>' + adminAlertHTML("Failed to load dashboard data.", "danger");
         });
     }
 
@@ -5483,21 +5520,23 @@
                 var deleteBtn = document.getElementById("delete-customer-group-btn");
                 if (deleteBtn) {
                     deleteBtn.onclick = function () {
-                        if (!window.confirm("Delete customer group " + (group.name || group.code || group.id) + "?")) {
-                            return;
-                        }
-                        apiDelete("/admin/customer-groups/" + encodeURIComponent(groupID)).then(function (body) {
-                            if (body && body.error) {
-                                if (isCustomerGroupsForbidden(body)) {
-                                    msg.innerHTML = '<p role="alert">Your account does not have permission to manage customer groups.</p>';
-                                    return;
-                                }
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || "Failed to delete customer group.") + "</p>";
+                        confirmAdmin("Delete customer group " + (group.name || group.code || group.id) + "?").then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigateTo("/admin/customers/groups");
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to delete customer group.")) + "</p>";
+                            apiDelete("/admin/customer-groups/" + encodeURIComponent(groupID)).then(function (body) {
+                                if (body && body.error) {
+                                    if (isCustomerGroupsForbidden(body)) {
+                                        msg.innerHTML = '<p role="alert">Your account does not have permission to manage customer groups.</p>';
+                                        return;
+                                    }
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || "Failed to delete customer group.") + "</p>";
+                                    return;
+                                }
+                                navigateTo("/admin/customers/groups");
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to delete customer group.")) + "</p>";
+                            });
                         });
                     };
                 }
@@ -5655,22 +5694,27 @@
                     for (var r = 0; r < removeButtons.length; r++) {
                         removeButtons[r].onclick = function () {
                             var customerID = this.getAttribute("data-customer-id");
-                            if (!customerID || !window.confirm("Remove this customer from the group?")) {
+                            if (!customerID) {
                                 return;
                             }
-                            apiDelete("/admin/customers/" + encodeURIComponent(customerID) + "/customer-group").then(function (body) {
-                                if (body && body.error) {
-                                    if (isCustomerGroupsForbidden(body)) {
-                                        membersMsg.innerHTML = '<p role="alert">Your account does not have permission to manage customer groups.</p>';
-                                        return;
-                                    }
-                                    membersMsg.innerHTML = '<p role="alert">' + esc(body.error.message || "Failed to remove customer from group.") + "</p>";
+                            confirmAdmin("Remove this customer from the group?").then(function (confirmed) {
+                                if (!confirmed) {
                                     return;
                                 }
-                                membersMsg.innerHTML = "<p>Customer removed from group.</p>";
-                                loadMembers();
-                            }).catch(function (err) {
-                                membersMsg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to remove customer from group.")) + "</p>";
+                                apiDelete("/admin/customers/" + encodeURIComponent(customerID) + "/customer-group").then(function (body) {
+                                    if (body && body.error) {
+                                        if (isCustomerGroupsForbidden(body)) {
+                                            membersMsg.innerHTML = '<p role="alert">Your account does not have permission to manage customer groups.</p>';
+                                            return;
+                                        }
+                                        membersMsg.innerHTML = '<p role="alert">' + esc(body.error.message || "Failed to remove customer from group.") + "</p>";
+                                        return;
+                                    }
+                                    membersMsg.innerHTML = "<p>Customer removed from group.</p>";
+                                    loadMembers();
+                                }).catch(function (err) {
+                                    membersMsg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to remove customer from group.")) + "</p>";
+                                });
                             });
                         };
                     }
@@ -6754,17 +6798,19 @@
                 var deleteBtn = document.getElementById('delete-promotion-btn');
                 if (deleteBtn) {
                     deleteBtn.addEventListener('click', function () {
-                        if (!window.confirm('Delete this promotion? Linked coupons will also be removed.')) {
-                            return;
-                        }
-                        api('/admin/promotions/' + encodeURIComponent(promotionID), { method: 'DELETE' }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete promotion.') + '</p>';
+                        confirmAdmin('Delete this promotion? Linked coupons will also be removed.').then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigate('/admin/marketing/promotions');
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete promotion.')) + '</p>';
+                            api('/admin/promotions/' + encodeURIComponent(promotionID), { method: 'DELETE' }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete promotion.') + '</p>';
+                                    return;
+                                }
+                                navigate('/admin/marketing/promotions');
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete promotion.')) + '</p>';
+                            });
                         });
                     });
                 }
@@ -6913,17 +6959,19 @@
                 var deleteBtn = document.getElementById('delete-coupon-btn');
                 if (deleteBtn) {
                     deleteBtn.addEventListener('click', function () {
-                        if (!window.confirm('Delete this coupon?')) {
-                            return;
-                        }
-                        api('/admin/coupons/' + encodeURIComponent(couponID), { method: 'DELETE' }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete coupon.') + '</p>';
+                        confirmAdmin('Delete this coupon?').then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigate('/admin/marketing/coupons');
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete coupon.')) + '</p>';
+                            api('/admin/coupons/' + encodeURIComponent(couponID), { method: 'DELETE' }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete coupon.') + '</p>';
+                                    return;
+                                }
+                                navigate('/admin/marketing/coupons');
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete coupon.')) + '</p>';
+                            });
                         });
                     });
                 }
@@ -7172,17 +7220,19 @@
                 var deleteBtn = document.getElementById('delete-attribute-btn');
                 if (deleteBtn) {
                     deleteBtn.addEventListener('click', function () {
-                        if (!window.confirm('Delete this attribute? It will be removed from all groups.')) {
-                            return;
-                        }
-                        api('/admin/attributes/' + encodeURIComponent(attributeCode), { method: 'DELETE' }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete attribute.') + '</p>';
+                        confirmAdmin('Delete this attribute? It will be removed from all groups.').then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigate('/admin/catalog/attributes');
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete attribute.')) + '</p>';
+                            api('/admin/attributes/' + encodeURIComponent(attributeCode), { method: 'DELETE' }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete attribute.') + '</p>';
+                                    return;
+                                }
+                                navigate('/admin/catalog/attributes');
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete attribute.')) + '</p>';
+                            });
                         });
                     });
                 }
@@ -7293,17 +7343,19 @@
                 var deleteBtn = document.getElementById('delete-attribute-group-btn');
                 if (deleteBtn) {
                     deleteBtn.addEventListener('click', function () {
-                        if (!window.confirm('Delete this attribute group?')) {
-                            return;
-                        }
-                        api('/admin/attribute-groups/' + encodeURIComponent(groupCode), { method: 'DELETE' }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete attribute group.') + '</p>';
+                        confirmAdmin('Delete this attribute group?').then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigate('/admin/catalog/attributes');
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete attribute group.')) + '</p>';
+                            api('/admin/attribute-groups/' + encodeURIComponent(groupCode), { method: 'DELETE' }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete attribute group.') + '</p>';
+                                    return;
+                                }
+                                navigate('/admin/catalog/attributes');
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete attribute group.')) + '</p>';
+                            });
                         });
                     });
                 }
@@ -7832,10 +7884,12 @@
                     var rejectButtons = grid.querySelectorAll(".review-reject-btn");
                     for (var k = 0; k < rejectButtons.length; k++) {
                         rejectButtons[k].addEventListener("click", function (e) {
-                            if (!window.confirm("Reject this review? It will be hidden from the storefront.")) {
-                                return;
-                            }
-                            moderateReview(e.target.getAttribute("data-review-id"), "reject", setMessage, loadReviews);
+                            confirmAdmin("Reject this review? It will be hidden from the storefront.").then(function (confirmed) {
+                                if (!confirmed) {
+                                    return;
+                                }
+                                moderateReview(e.target.getAttribute("data-review-id"), "reject", setMessage, loadReviews);
+                            });
                         });
                     }
                 }
@@ -8376,17 +8430,19 @@
                 var deleteBtn = document.getElementById("delete-extension-field-btn");
                 if (deleteBtn) {
                     deleteBtn.addEventListener("click", function () {
-                        if (!window.confirm("Delete extension field \"" + fieldCode + "\"? Existing values may become orphaned.")) {
-                            return;
-                        }
-                        api("/admin/extensions/fields/" + encodeURIComponent(fieldCode), { method: "DELETE" }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = "<p role=\"alert\">" + esc(body.error.message || "Failed to delete extension field.") + "</p>";
+                        confirmAdmin("Delete extension field \"" + fieldCode + "\"? Existing values may become orphaned.").then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigateTo("/admin/settings/extension-fields");
-                        }).catch(function (err) {
-                            msg.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to delete extension field.")) + "</p>";
+                            api("/admin/extensions/fields/" + encodeURIComponent(fieldCode), { method: "DELETE" }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = "<p role=\"alert\">" + esc(body.error.message || "Failed to delete extension field.") + "</p>";
+                                    return;
+                                }
+                                navigateTo("/admin/settings/extension-fields");
+                            }).catch(function (err) {
+                                msg.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to delete extension field.")) + "</p>";
+                            });
                         });
                     });
                 }
@@ -8593,17 +8649,19 @@
                 var deleteBtn = document.getElementById('delete-page-btn');
                 if (deleteBtn) {
                     deleteBtn.addEventListener('click', function () {
-                        if (!window.confirm('Delete ' + (page.title || page.slug || page.id) + '?')) {
-                            return;
-                        }
-                        api('/admin/pages/' + encodeURIComponent(pageID), { method: 'DELETE' }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete page.') + '</p>';
+                        confirmAdmin('Delete ' + (page.title || page.slug || page.id) + '?').then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigateTo('/admin/content/pages');
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete page.')) + '</p>';
+                            api('/admin/pages/' + encodeURIComponent(pageID), { method: 'DELETE' }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete page.') + '</p>';
+                                    return;
+                                }
+                                navigateTo('/admin/content/pages');
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete page.')) + '</p>';
+                            });
                         });
                     });
                 }
@@ -9230,18 +9288,20 @@
         for (var d = 0; d < deleteButtons.length; d++) {
             deleteButtons[d].addEventListener('click', function () {
                 var zoneID = this.getAttribute('data-zone-id');
-                if (!window.confirm('Delete this shipping zone and all of its rate tiers?')) {
-                    return;
-                }
-                api('/admin/shipping/zones/' + encodeURIComponent(zoneID), { method: 'DELETE' }).then(function (body) {
-                    if (body && body.error) {
-                        setShippingZonesMessage(msgEl, body.error.message || 'Failed to delete shipping zone.', true);
+                confirmAdmin('Delete this shipping zone and all of its rate tiers?').then(function (confirmed) {
+                    if (!confirmed) {
                         return;
                     }
-                    setShippingZonesMessage(msgEl, 'Shipping zone deleted.', false);
-                    loadShippingZonesPanel();
-                }).catch(function (err) {
-                    setShippingZonesMessage(msgEl, extractErrorMessage(err, 'Failed to delete shipping zone.'), true);
+                    api('/admin/shipping/zones/' + encodeURIComponent(zoneID), { method: 'DELETE' }).then(function (body) {
+                        if (body && body.error) {
+                            setShippingZonesMessage(msgEl, body.error.message || 'Failed to delete shipping zone.', true);
+                            return;
+                        }
+                        setShippingZonesMessage(msgEl, 'Shipping zone deleted.', false);
+                        loadShippingZonesPanel();
+                    }).catch(function (err) {
+                        setShippingZonesMessage(msgEl, extractErrorMessage(err, 'Failed to delete shipping zone.'), true);
+                    });
                 });
             });
         }
@@ -9393,20 +9453,22 @@
             for (var d = 0; d < deleteRateButtons.length; d++) {
                 deleteRateButtons[d].addEventListener('click', function () {
                     var rateID = this.getAttribute('data-rate-id');
-                    if (!window.confirm('Delete this rate tier?')) {
-                        return;
-                    }
-                    api('/admin/shipping/zones/' + encodeURIComponent(zone.id) + '/rates/' + encodeURIComponent(rateID), {
-                        method: 'DELETE'
-                    }).then(function (resp) {
-                        if (resp && resp.error) {
-                            setShippingZonesMessage(msgEl, resp.error.message || 'Failed to delete rate tier.', true);
+                    confirmAdmin('Delete this rate tier?').then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        setShippingZonesMessage(msgEl, 'Rate tier deleted.', false);
-                        renderShippingZoneRatesPanel(host, msgEl, zone);
-                    }).catch(function (err) {
-                        setShippingZonesMessage(msgEl, extractErrorMessage(err, 'Failed to delete rate tier.'), true);
+                        api('/admin/shipping/zones/' + encodeURIComponent(zone.id) + '/rates/' + encodeURIComponent(rateID), {
+                            method: 'DELETE'
+                        }).then(function (resp) {
+                            if (resp && resp.error) {
+                                setShippingZonesMessage(msgEl, resp.error.message || 'Failed to delete rate tier.', true);
+                                return;
+                            }
+                            setShippingZonesMessage(msgEl, 'Rate tier deleted.', false);
+                            renderShippingZoneRatesPanel(host, msgEl, zone);
+                        }).catch(function (err) {
+                            setShippingZonesMessage(msgEl, extractErrorMessage(err, 'Failed to delete rate tier.'), true);
+                        });
                     });
                 });
             }
@@ -10045,36 +10107,38 @@
                         return;
                     }
                     var locLabel = ui.formatLocaleLabel(baseline.locale);
-                    if (!window.confirm("Revert " + templateName + " (" + locLabel + ") to the file/builtin template?")) {
-                        return;
-                    }
-                    var hadDb = baseline.source === "db";
-                    var localeAtStart = baseline.locale;
-                    var qs = localeAtStart ? ("?locale=" + encodeURIComponent(localeAtStart)) : "";
-                    writing = true;
-                    var writeTicket = session.beginWrite();
-                    ui.setWriteControlsLocked(collectFields(), true);
-                    syncTestSendEnabled(collectFields());
-                    var statusHTML = "<p>" + esc(ui.revertMessage(hadDb)) + "</p>";
-                    apiDelete("/admin/email-templates/" + encodeURIComponent(templateName) + qs).then(function (body) {
-                        var outcome = session.settleWrite(writeTicket);
-                        writing = false;
-                        if (outcome !== "apply") {
+                    confirmAdmin("Revert " + templateName + " (" + locLabel + ") to the file/builtin template?").then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        if (body && body.error) {
+                        var hadDb = baseline.source === "db";
+                        var localeAtStart = baseline.locale;
+                        var qs = localeAtStart ? ("?locale=" + encodeURIComponent(localeAtStart)) : "";
+                        writing = true;
+                        var writeTicket = session.beginWrite();
+                        ui.setWriteControlsLocked(collectFields(), true);
+                        syncTestSendEnabled(collectFields());
+                        var statusHTML = "<p>" + esc(ui.revertMessage(hadDb)) + "</p>";
+                        apiDelete("/admin/email-templates/" + encodeURIComponent(templateName) + qs).then(function (body) {
+                            var outcome = session.settleWrite(writeTicket);
+                            writing = false;
+                            if (outcome !== "apply") {
+                                return;
+                            }
+                            if (body && body.error) {
+                                unlockForm();
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Revert failed.")) + "</p>";
+                                return;
+                            }
+                            loadLocale(localeAtStart, statusHTML);
+                        }).catch(function (err) {
+                            writing = false;
+                            if (session.settleWrite(writeTicket) !== "apply") {
+                                return;
+                            }
                             unlockForm();
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Revert failed.")) + "</p>";
-                            return;
-                        }
-                        loadLocale(localeAtStart, statusHTML);
-                    }).catch(function (err) {
-                        writing = false;
-                        if (session.settleWrite(writeTicket) !== "apply") {
-                            return;
-                        }
-                        unlockForm();
-                        msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Revert failed.")) + "</p>";
+                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Revert failed.")) + "</p>";
+                        });
                     });
                 });
             }
@@ -10451,61 +10515,61 @@
                     if (!code || !ticket.isCurrent(adminScope.store_id)) {
                         return;
                     }
-                    if (!window.confirm(
-                        "Activate theme \"" + code + "\" for the current store? " +
-                        "This saves the selection for that store. On this process the live storefront also reloads unless another store is configured as the default."
-                    )) {
-                        return;
-                    }
-                    activateGen += 1;
-                    var gen = activateGen;
-                    activateInFlight = code;
-                    setThemesMessage("", false);
-                    setActivatingState(code);
-                    api("/admin/themes/active", {
-                        method: "PUT",
-                        body: JSON.stringify({ code: code })
-                    }).then(function (body) {
-                        if (!isCurrentActivate(gen)) {
+                    confirmAdmin("Activate theme \"" + code + "\" for the current store? " +
+                        "This saves the selection for that store. On this process the live storefront also reloads unless another store is configured as the default.", { danger: false }).then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        if (body && body.error && body.error.code === "forbidden") {
-                            activateInFlight = "";
-                            revokeAllPreviews();
-                            container.innerHTML = "<h2>Themes</h2><p role=\"alert\">Your account does not have settings access.</p>";
-                            return;
-                        }
-                        if (body && body.error) {
-                            activateInFlight = "";
-                            setThemesMessage(extractErrorMessage(body, "Failed to activate theme."), true);
-                            setActivatingState("");
-                            return;
-                        }
-                        var putActive = body && body.data && body.data.active
-                            ? body.data.active
-                            : { code: code, warning: "" };
-                        applyLocalActive(putActive);
-                        setThemesMessage("Theme activated.", false);
-                        return refreshCatalog({
-                            gen: gen,
-                            successMessage: "Theme activated."
-                        });
-                    }).catch(function (err) {
-                        if (!isCurrentActivate(gen)) {
-                            return;
-                        }
-                        // api() already navigated away on 401; do not follow up with GET.
-                        if (err && err.message === "unauthorized") {
-                            activateInFlight = "";
-                            return;
-                        }
-                        // PUT may have committed; trust the clicked code until refresh says otherwise.
-                        applyLocalActive(code);
-                        setThemesMessage("Network error after activate. Confirming current theme…", false);
-                        return refreshCatalog({
-                            gen: gen,
-                            successMessage: "Theme status confirmed.",
-                            refreshFailMessage: "Could not confirm theme status. The Active badge shows the last known selection; reload the page if unsure."
+                        activateGen += 1;
+                        var gen = activateGen;
+                        activateInFlight = code;
+                        setThemesMessage("", false);
+                        setActivatingState(code);
+                        api("/admin/themes/active", {
+                            method: "PUT",
+                            body: JSON.stringify({ code: code })
+                        }).then(function (body) {
+                            if (!isCurrentActivate(gen)) {
+                                return;
+                            }
+                            if (body && body.error && body.error.code === "forbidden") {
+                                activateInFlight = "";
+                                revokeAllPreviews();
+                                container.innerHTML = "<h2>Themes</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                                return;
+                            }
+                            if (body && body.error) {
+                                activateInFlight = "";
+                                setThemesMessage(extractErrorMessage(body, "Failed to activate theme."), true);
+                                setActivatingState("");
+                                return;
+                            }
+                            var putActive = body && body.data && body.data.active
+                                ? body.data.active
+                                : { code: code, warning: "" };
+                            applyLocalActive(putActive);
+                            setThemesMessage("Theme activated.", false);
+                            return refreshCatalog({
+                                gen: gen,
+                                successMessage: "Theme activated."
+                            });
+                        }).catch(function (err) {
+                            if (!isCurrentActivate(gen)) {
+                                return;
+                            }
+                            // api() already navigated away on 401; do not follow up with GET.
+                            if (err && err.message === "unauthorized") {
+                                activateInFlight = "";
+                                return;
+                            }
+                            // PUT may have committed; trust the clicked code until refresh says otherwise.
+                            applyLocalActive(code);
+                            setThemesMessage("Network error after activate. Confirming current theme…", false);
+                            return refreshCatalog({
+                                gen: gen,
+                                successMessage: "Theme status confirmed.",
+                                refreshFailMessage: "Could not confirm theme status. The Active badge shows the last known selection; reload the page if unsure."
+                            });
                         });
                     });
                 });
@@ -10753,14 +10817,16 @@
                 if (!rateID || taxWriteLock || !ratesHydrated) {
                     return;
                 }
-                if (!window.confirm("Remove this tax rate? Deleting a standard rate leaves its digital row.")) {
-                    return;
-                }
-                runTaxWrite("remove", function () {
-                    return api("/admin/tax-rates/" + encodeURIComponent(rateID), { method: "DELETE" });
-                }, function (response, listResult) {
-                    return taxRatesUI.afterDelete(response, listResult);
-                }, "Failed to remove tax rate.");
+                confirmAdmin("Remove this tax rate? Deleting a standard rate leaves its digital row.").then(function (confirmed) {
+                    if (!confirmed) {
+                        return;
+                    }
+                    runTaxWrite("remove", function () {
+                        return api("/admin/tax-rates/" + encodeURIComponent(rateID), { method: "DELETE" });
+                    }, function (response, listResult) {
+                        return taxRatesUI.afterDelete(response, listResult);
+                    }, "Failed to remove tax rate.");
+                });
             });
         }
         var taxLoadInFlight = false;
@@ -11459,12 +11525,7 @@
                 var existing = storeInfoUI && storeInfoUI.existingTaxValue
                     ? storeInfoUI.existingTaxValue(taxIDs, typ)
                     : null;
-                if (storeInfoUI && storeInfoUI.shouldConfirmTaxOverwrite &&
-                    storeInfoUI.shouldConfirmTaxOverwrite(existing, value)) {
-                    if (!window.confirm('Replace existing ' + typ + ' value? This overwrites the stored identifier.')) {
-                        return;
-                    }
-                }
+                function saveTaxIdentifier() {
                 withStoreTaxPanelBusy(submitBtn, 'Saving…', function () {
                     if (!storeInfoScopeMatches(ticket.storeID)) {
                         setSettingsMessage('store-tax-msg', 'Store scope changed; save cancelled.', true);
@@ -11489,6 +11550,17 @@
                         setSettingsMessage('store-tax-msg', extractErrorMessage(err, 'Failed to save tax identifier.'), true);
                     });
                 });
+                }
+                if (!(storeInfoUI && storeInfoUI.shouldConfirmTaxOverwrite &&
+                    storeInfoUI.shouldConfirmTaxOverwrite(existing, value))) {
+                    saveTaxIdentifier();
+                    return;
+                }
+                confirmAdmin('Replace existing ' + typ + ' value? This overwrites the stored identifier.').then(function (confirmed) {
+                    if (confirmed) {
+                        saveTaxIdentifier();
+                    }
+                });
             });
         }
 
@@ -11496,7 +11568,11 @@
         for (var d = 0; d < deletes.length; d++) {
             deletes[d].addEventListener('click', function (evt) {
                 var typ = evt.currentTarget.getAttribute('data-tax-delete');
-                if (!typ || !window.confirm('Delete tax identifier ' + typ + '?')) {
+                if (!typ) {
+                    return;
+                }
+                confirmAdmin('Delete tax identifier ' + typ + '?').then(function (confirmed) {
+                if (!confirmed) {
                     return;
                 }
                 if (!storeInfoScopeMatches(ticket.storeID)) {
@@ -11524,6 +11600,7 @@
                         }
                         setSettingsMessage('store-tax-msg', extractErrorMessage(err, 'Failed to delete tax identifier.'), true);
                     });
+                });
                 });
             });
         }
@@ -12430,17 +12507,19 @@
                 var deleteBtn = document.getElementById("delete-webhook-btn");
                 if (deleteBtn) {
                     deleteBtn.onclick = function () {
-                        if (!window.confirm("Delete webhook endpoint " + (endpoint.url || endpoint.id) + "?")) {
-                            return;
-                        }
-                        api("/admin/webhooks/" + encodeURIComponent(webhookID), { method: "DELETE" }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = "<p role=\"alert\">" + esc(body.error.message || "Failed to delete webhook.") + "</p>";
+                        confirmAdmin("Delete webhook endpoint " + (endpoint.url || endpoint.id) + "?").then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigateTo("/admin/integrations/webhooks");
-                        }).catch(function (err) {
-                            msg.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to delete webhook.")) + "</p>";
+                            api("/admin/webhooks/" + encodeURIComponent(webhookID), { method: "DELETE" }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = "<p role=\"alert\">" + esc(body.error.message || "Failed to delete webhook.") + "</p>";
+                                    return;
+                                }
+                                navigateTo("/admin/integrations/webhooks");
+                            }).catch(function (err) {
+                                msg.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to delete webhook.")) + "</p>";
+                            });
                         });
                     };
                 }
@@ -13139,7 +13218,7 @@
         if (!el) {
             return;
         }
-        el.innerHTML = '<p' + (isError ? ' role="alert"' : '') + '>' + esc(message) + '</p>';
+        ShopandaAdminFeedback.applySettingsMessage(el, message, isError);
     }
 
     function renderSelectOptions(values, selected) {
@@ -13285,18 +13364,20 @@
                     });
                 }
                 card.querySelector(".media-delete-btn").addEventListener("click", function () {
-                    if (!window.confirm('Delete ' + (asset.filename || asset.id) + '?')) {
-                        return;
-                    }
-                    api('/admin/media/' + encodeURIComponent(asset.id), { method: 'DELETE' }).then(function (body) {
-                        if (body && body.error) {
-                            showMessage(body.error.message || 'Delete failed.', true);
+                    confirmAdmin('Delete ' + (asset.filename || asset.id) + '?').then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        showMessage('Deleted ' + (asset.filename || asset.id) + '.', false);
-                        reload();
-                    }).catch(function (err) {
-                        showMessage(extractErrorMessage(err, 'Delete failed.'), true);
+                        api('/admin/media/' + encodeURIComponent(asset.id), { method: 'DELETE' }).then(function (body) {
+                            if (body && body.error) {
+                                showMessage(body.error.message || 'Delete failed.', true);
+                                return;
+                            }
+                            showMessage('Deleted ' + (asset.filename || asset.id) + '.', false);
+                            reload();
+                        }).catch(function (err) {
+                            showMessage(extractErrorMessage(err, 'Delete failed.'), true);
+                        });
                     });
                 });
             })(cards[j]);
@@ -13597,21 +13678,25 @@
                 if (!canWrite) { return; }
                 var orderID = btn.getAttribute("data-resend-order-vouchers-email") || "";
                 if (!orderID || btn.disabled) { return; }
-                if (!window.confirm("Resend the voucher pack email to the buyer?")) { return; }
-                btn.disabled = true;
-                api("/admin/orders/" + encodeURIComponent(orderID) + "/vouchers/resend-email", {
-                    method: "POST",
-                    body: JSON.stringify({ force: true })
-                }).then(function (body) {
-                    btn.disabled = false;
-                    if (body && body.error) {
-                        window.alert(body.error.message || "Failed to resend email");
+                confirmAdmin("Resend the voucher pack email to the buyer?", { danger: false }).then(function (confirmed) {
+                    if (!confirmed) {
                         return;
                     }
-                    window.alert("Voucher email queued.");
-                }).catch(function () {
-                    btn.disabled = false;
-                    window.alert("Failed to resend email");
+                    btn.disabled = true;
+                    api("/admin/orders/" + encodeURIComponent(orderID) + "/vouchers/resend-email", {
+                        method: "POST",
+                        body: JSON.stringify({ force: true })
+                    }).then(function (body) {
+                        btn.disabled = false;
+                        if (body && body.error) {
+                            window.alert(body.error.message || "Failed to resend email");
+                            return;
+                        }
+                        window.alert("Voucher email queued.");
+                    }).catch(function () {
+                        btn.disabled = false;
+                        window.alert("Failed to resend email");
+                    });
                 });
             });
         });
@@ -14063,35 +14148,37 @@
                 refundBtn.onclick = function () {
                     var amount = Number(payment.amount || 0);
                     var confirmLabel = formatMoney(amount, payment.currency || order.currency);
-                    if (!window.confirm("Issue a full refund of " + confirmLabel + " to the customer's payment method? This action cannot be undone from admin.")) {
-                        return;
-                    }
-
-                    refundBtn.disabled = true;
-                    refundMsg.innerHTML = "<p>Issuing refund…</p>";
-
-                    api("/admin/orders/" + encodeURIComponent(order.id) + "/refund", {
-                        method: "POST",
-                        body: JSON.stringify({ amount: amount })
-                    }).then(function (body) {
-                        if (body && body.error) {
-                            if (body.error.code === "forbidden") {
-                                refundMsg.innerHTML = '<p role="alert">Your account does not have permission to issue refunds.</p>';
-                            } else {
-                                refundMsg.innerHTML = '<p role="alert">' + esc(body.error.message || "Refund failed.") + "</p>";
-                            }
-                            refundBtn.disabled = false;
+                    confirmAdmin("Issue a full refund of " + confirmLabel + " to the customer's payment method? This action cannot be undone from admin.").then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        refundMsg.innerHTML = "<p>Refund issued successfully.</p>";
-                        mountOrderRefundPanel(mountEl, order);
-                    }).catch(function (err) {
-                        if (err && err.error && err.error.code === "forbidden") {
-                            refundMsg.innerHTML = '<p role="alert">Your account does not have permission to issue refunds.</p>';
-                        } else {
-                            refundMsg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Refund failed.")) + "</p>";
-                        }
-                        refundBtn.disabled = false;
+
+                        refundBtn.disabled = true;
+                        refundMsg.innerHTML = "<p>Issuing refund…</p>";
+
+                        api("/admin/orders/" + encodeURIComponent(order.id) + "/refund", {
+                            method: "POST",
+                            body: JSON.stringify({ amount: amount })
+                        }).then(function (body) {
+                            if (body && body.error) {
+                                if (body.error.code === "forbidden") {
+                                    refundMsg.innerHTML = '<p role="alert">Your account does not have permission to issue refunds.</p>';
+                                } else {
+                                    refundMsg.innerHTML = '<p role="alert">' + esc(body.error.message || "Refund failed.") + "</p>";
+                                }
+                                refundBtn.disabled = false;
+                                return;
+                            }
+                            refundMsg.innerHTML = "<p>Refund issued successfully.</p>";
+                            mountOrderRefundPanel(mountEl, order);
+                        }).catch(function (err) {
+                            if (err && err.error && err.error.code === "forbidden") {
+                                refundMsg.innerHTML = '<p role="alert">Your account does not have permission to issue refunds.</p>';
+                            } else {
+                                refundMsg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Refund failed.")) + "</p>";
+                            }
+                            refundBtn.disabled = false;
+                        });
                     });
                 };
             });
@@ -14310,10 +14397,12 @@
             if (cancelForm) {
                 cancelForm.addEventListener("submit", function (e) {
                     e.preventDefault();
-                    if (!window.confirm("Cancel this shipment permanently? You cannot mark it shipped again for this order.")) {
-                        return;
-                    }
-                    putStatus({ status: "cancelled" }, cancelForm.querySelector('button[type="submit"]'));
+                    confirmAdmin("Cancel this shipment permanently? You cannot mark it shipped again for this order.").then(function (confirmed) {
+                        if (!confirmed) {
+                            return;
+                        }
+                        putStatus({ status: "cancelled" }, cancelForm.querySelector('button[type="submit"]'));
+                    });
                 });
             }
         }
@@ -14348,6 +14437,27 @@
             return "cancelled";
         }
         return "pending";
+    }
+
+    function adminAlertHTML(message, tone) {
+        return ShopandaAdminFeedback.adminAlertHTML(message, tone);
+    }
+
+    function adminSkeletonRows(cols, count) {
+        var html = "";
+        var n = count || 3;
+        for (var i = 0; i < n; i++) {
+            html += '<tr class="admin-skeleton"><td colspan="' + cols + '"><span></span></td></tr>';
+        }
+        return html;
+    }
+
+    function confirmAdmin(message, options) {
+        return ShopandaAdminFeedback.confirmAdmin(message, options);
+    }
+
+    function showAdminToast(message, tone) {
+        ShopandaAdminFeedback.showAdminToast(message, tone);
     }
 
     function setStat(id, value) {
@@ -14758,19 +14868,21 @@
             triggerButtons[t].addEventListener("click", function () {
                 var btn = this;
                 var name = btn.getAttribute("data-name");
-                if (!window.confirm('Trigger schedule "' + name + '" now? This runs its task immediately.')) {
-                    return;
-                }
-                withButtonBusy(btn, "Triggering…", function () {
-                    return api("/admin/schedules/" + encodeURIComponent(name) + "/trigger", { method: "POST" }).then(function (res) {
-                        if (res && res.error) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(res, "Trigger failed.")) + "</p>";
-                            return;
-                        }
-                        msg.innerHTML = "<p>Triggered.</p>";
-                        reload();
-                    }).catch(function () {
-                        msg.innerHTML = '<p role="alert">Trigger failed.</p>';
+                confirmAdmin('Trigger schedule "' + name + '" now? This runs its task immediately.', { danger: false }).then(function (confirmed) {
+                    if (!confirmed) {
+                        return;
+                    }
+                    withButtonBusy(btn, "Triggering…", function () {
+                        return api("/admin/schedules/" + encodeURIComponent(name) + "/trigger", { method: "POST" }).then(function (res) {
+                            if (res && res.error) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(res, "Trigger failed.")) + "</p>";
+                                return;
+                            }
+                            msg.innerHTML = "<p>Triggered.</p>";
+                            reload();
+                        }).catch(function () {
+                            msg.innerHTML = '<p role="alert">Trigger failed.</p>';
+                        });
                     });
                 });
             });

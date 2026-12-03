@@ -63,7 +63,7 @@ When Phase 16 ships:
 | PR-1311 | Admin shell + navigation | Header, sidebar groups, active state, context switcher, mobile collapse. **Done.** |
 | PR-1312 | Admin lists + tables | Table density, toolbars/filters, pagination, status badges/chips, empty states. **Done.** |
 | PR-1313 | Admin forms + settings | Field groups, hints, scope badges/notes, validation states, save bar. **In progress.** |
-| PR-1314 | Admin dashboard + feedback | Stat cards, alerts/toasts, loading states, confirm dialogs. |
+| PR-1314 | Admin dashboard + feedback | Stat cards, alerts/toasts, loading states, confirm dialogs. **Done.** |
 | PR-1315 | Admin accessibility + dark mode | Contrast, focus rings, keyboard nav, landmarks; admin dark scheme (D7 chose both surfaces; storefront dark is PR-1326). |
 
 ## Track C — Storefront default theme (PR-1320–1326)

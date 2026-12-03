@@ -144,6 +144,18 @@
             </main>
         </div>
     </div>
+    <div id="admin-toasts" class="admin-toasts" aria-live="polite"></div>
+    <dialog id="admin-confirm" class="admin-confirm">
+        <article>
+            <form method="dialog">
+                <p id="admin-confirm-message"></p>
+                <footer class="admin-confirm-actions">
+                    <button type="submit" value="cancel">Cancel</button>
+                    <button type="submit" value="confirm">Confirm</button>
+                </footer>
+            </form>
+        </article>
+    </dialog>
     <script src="/admin/cache_admin_ui.js"></script>
     <script src="/admin/email_templates_admin_ui.js"></script>
     <script src="/admin/themes_admin_ui.js"></script>
@@ -160,6 +172,7 @@
     <script src="/admin/assignment_admin_ui.js"></script>
     <script src="/admin/download_grant_admin_ui.js"></script>
     <script src="/admin/voucher_admin_ui.js"></script>
+    <script src="/admin/admin_feedback.js"></script>
     <script src="/admin/admin.js"></script>
 </body>
 </html>

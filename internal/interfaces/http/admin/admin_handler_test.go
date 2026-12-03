@@ -38,6 +38,9 @@ func TestAdminHandler_IndexHTML(t *testing.T) {
 	if !strings.Contains(body, "admin-layout") {
 		t.Fatalf("expected admin-layout in body")
 	}
+	if !strings.Contains(body, `id="admin-toasts"`) || !strings.Contains(body, `id="admin-confirm"`) || !strings.Contains(body, `aria-live="polite"`) {
+		t.Fatal("index.html must host the toast region and the confirm dialog")
+	}
 	if !strings.Contains(body, "admin-context-store") || !strings.Contains(body, "admin-context-language") || !strings.Contains(body, "admin-context-currency") {
 		t.Fatalf("expected context switcher controls in index html")
 	}
@@ -77,10 +80,14 @@ func TestAdminHandler_IndexHTML(t *testing.T) {
 		t.Fatalf("expected icon sprite smoke usage in index html")
 	}
 	statusPos := strings.Index(body, `src="/admin/admin_status.js"`)
+	feedbackPos := strings.Index(body, `src="/admin/admin_feedback.js"`)
 	adminPos := strings.Index(body, `src="/admin/admin.js"`)
 	listPos := strings.Index(body, `src="/admin/assignment_admin_ui.js"`)
 	if statusPos < 0 || adminPos < 0 || listPos < 0 || statusPos > listPos || statusPos > adminPos {
 		t.Fatal("index.html must load admin_status.js before the list UI scripts and admin.js")
+	}
+	if feedbackPos < 0 || feedbackPos > adminPos {
+		t.Fatal("index.html must load admin_feedback.js before admin.js")
 	}
 }
 
@@ -214,6 +221,11 @@ func TestAdminHandler_StaticCSS(t *testing.T) {
 	if strings.Contains(body, ".admin-content form :disabled") || strings.Contains(body, ".admin-content form label:has(:required)") {
 		t.Fatal("disabled dimming and required asterisks must stay on the forms this PR lays out")
 	}
+	for _, needle := range []string{".stat-card-primary p", ".admin-section-title", ".admin-alert-danger", ".admin-toast", "dialog.admin-confirm > article", "dialog.admin-confirm::backdrop", ".admin-skeleton span"} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("admin.css missing dashboard style %q", needle)
+		}
+	}
 	if !strings.Contains(body, "admin-context-switcher") {
 		t.Fatalf("expected context switcher styles in CSS")
 	}
@@ -238,6 +250,41 @@ func TestAdminHandler_StaticCSS(t *testing.T) {
 	root := body[:strings.Index(body, `:root:not([data-theme="dark"])`)]
 	if !strings.Contains(root, "--admin-sidebar-width:") || !strings.Contains(root, "--admin-header-height:") {
 		t.Fatalf("expected shell geometry on plain :root, before the light-only selector")
+	}
+}
+
+func TestAdminDashboard_Feedback(t *testing.T) {
+	js, err := os.ReadFile("dist/admin.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(js)
+	for _, needle := range []string{
+		"stat-card-primary",
+		"stat-card-attention",
+		"adminSkeletonRows",
+		"showAdminToast",
+		"function confirmAdmin",
+		"adminAlertHTML",
+		"ShopandaAdminFeedback.confirmAdmin",
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("admin.js missing %q", needle)
+		}
+	}
+	if strings.Contains(body, "window.confirm") || strings.Contains(body, "stat-card-secondary") || strings.Contains(body, "dialog.open") {
+		t.Fatal("admin.js must use the feedback dialog, not window.confirm or a forced dialog close")
+	}
+	if !strings.Contains(body, `if (choice !== "confirm" && choice !== "cancel")`) {
+		t.Fatal("downloadable replace must ignore an empty confirm choice")
+	}
+	feedback, err := os.ReadFile("dist/admin_feedback.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	feedbackJS := string(feedback)
+	if !strings.Contains(feedbackJS, "browserWindow.confirm") || !strings.Contains(feedbackJS, "dialog.returnValue = \"\"") || strings.Contains(feedbackJS, "dialog.open") {
+		t.Fatal("admin_feedback.js must reset returnValue, fall back through window.confirm, and not force-close an open dialog")
 	}
 }
 

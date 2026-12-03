@@ -465,27 +465,59 @@ body {
 /* Dashboard stat cards */
 .stats-cards {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 1rem;
-    margin-bottom: 1.5rem;
+    grid-template-columns: 1fr;
+    gap: var(--space-3);
+    margin-bottom: var(--space-5);
 }
 
 .stat-card {
-    text-align: center;
     margin: 0;
-    padding: 1rem;
+    padding: var(--space-4);
+    text-align: start;
+    background: var(--surface-raised);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-surface);
 }
 
 .stat-card header {
-    font-size: var(--font-size-sm);
-    opacity: 0.7;
-    margin-bottom: 0.3rem;
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
 }
 
 .stat-card p {
+    margin: var(--space-2) 0 0;
+    font-size: var(--font-size-lg);
+    font-weight: 600;
+}
+
+.stat-card-primary p {
     font-size: var(--font-size-xl);
     font-weight: 700;
-    margin: 0;
+}
+
+.stat-card-attention p {
+    color: var(--danger);
+}
+
+.admin-section-title {
+    margin: var(--space-5) 0 var(--space-3);
+    font-size: var(--font-size-lg);
+}
+
+@media (min-width: 700px) {
+    .stats-cards {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+@media (min-width: 1100px) {
+    .stats-cards {
+        grid-template-columns: 1.4fr 1.4fr 1fr 1fr;
+    }
 }
 
 /* Order status badges */
@@ -1124,4 +1156,131 @@ form[data-add-category-form] label:has(:required)::before,
     align-items: center;
     gap: 0.35rem;
     margin: 0;
+}
+
+.admin-alert {
+    margin: 0 0 var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: var(--radius-surface);
+    background: var(--accent-soft);
+    color: var(--text);
+    font-size: var(--font-size-sm);
+}
+
+.admin-alert-success {
+    border-left-color: var(--success);
+    background: var(--success-soft);
+}
+
+.admin-alert-warning {
+    border-left-color: var(--warning);
+    background: var(--warning-soft);
+}
+
+.admin-alert-danger {
+    border-left-color: var(--danger);
+    background: var(--danger-soft);
+}
+
+.admin-toasts {
+    position: fixed;
+    z-index: 50;
+    right: var(--space-4);
+    bottom: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: min(22rem, calc(100vw - (2 * var(--space-4))));
+    pointer-events: none;
+}
+
+.admin-toast {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    pointer-events: auto;
+    background: var(--surface-raised);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: var(--radius-surface);
+    box-shadow: var(--shadow-popover);
+}
+
+.admin-toast p {
+    margin: 0;
+    font-size: var(--font-size-sm);
+}
+
+.admin-toast-success {
+    border-left-color: var(--success);
+}
+
+.admin-toast-warning {
+    border-left-color: var(--warning);
+}
+
+.admin-toast-danger {
+    border-left-color: var(--danger);
+}
+
+.admin-toast-close {
+    width: auto;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+}
+
+dialog.admin-confirm {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--text);
+    box-shadow: none;
+}
+
+dialog.admin-confirm::backdrop {
+    background: var(--overlay);
+}
+
+dialog.admin-confirm > article {
+    width: min(28rem, calc(100vw - (2 * var(--space-4))));
+    max-width: 28rem;
+    margin: var(--space-4);
+    padding: var(--space-5);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-surface);
+    background: var(--surface-raised);
+    color: var(--text);
+    box-shadow: var(--shadow-popover);
+}
+
+.admin-confirm p {
+    margin: 0 0 var(--space-4);
+}
+
+.admin-confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-3);
+}
+
+dialog.admin-confirm > article footer button {
+    width: auto;
+    margin: 0;
+}
+
+.admin-skeleton span {
+    display: block;
+    width: 40%;
+    height: 0.75rem;
+    border-radius: var(--radius-control);
+    background: var(--surface-wash);
 }

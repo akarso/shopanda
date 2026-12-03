@@ -132,19 +132,26 @@
         }
     }
 
-    // confirmFn(message) → boolean. Cancel restores previousType and leaves baseline unchanged.
+    // confirmFn(message) → boolean, or a promise of a boolean.
+    // Cancel restores previousType and leaves the baseline unchanged.
     function resolveTypeChange(opts) {
         opts = opts || {};
         var previous = String(opts.previousType || "simple");
         var next = String(opts.nextType || "simple");
-        if (opts.confirmOnChange && next !== previous) {
-            var ok = typeof opts.confirmFn === "function" ? opts.confirmFn(TYPE_CHANGE_CONFIRM) : true;
+        function pack(ok) {
             if (!ok) {
                 return { type: previous, previousType: previous, cancelled: true };
             }
             return { type: next, previousType: next, cancelled: false };
         }
-        return { type: next, previousType: previous, cancelled: false };
+        if (!(opts.confirmOnChange && next !== previous)) {
+            return { type: next, previousType: previous, cancelled: false };
+        }
+        var answer = typeof opts.confirmFn === "function" ? opts.confirmFn(TYPE_CHANGE_CONFIRM) : true;
+        if (answer && typeof answer.then === "function") {
+            return answer.then(function (ok) { return pack(!!ok); });
+        }
+        return pack(!!answer);
     }
 
     function isCoreProductField(name) {
