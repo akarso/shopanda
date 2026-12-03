@@ -2,9 +2,9 @@
 
 | PR | Track | Status | Spec |
 | --- | --- | --- | --- |
-| PR-1300 | A | in progress | [Design audit + baseline](PR-1300.md) |
-| PR-1301 | A | in progress | [Design direction](PR-1301.md) |
-| PR-1310 | B | planned | [Admin foundation](PR-1310.md) |
+| PR-1300 | A | done | [Design audit + baseline](PR-1300.md) |
+| PR-1301 | A | done | [Design direction](PR-1301.md) |
+| PR-1310 | B | done | [Admin foundation](PR-1310.md) |
 | PR-1311 | B | planned | [Admin shell + navigation](PR-1311.md) |
 | PR-1312 | B | planned | [Admin lists + tables](PR-1312.md) |
 | PR-1313 | B | planned | [Admin forms + settings](PR-1313.md) |
