@@ -29,6 +29,11 @@ func TestAssignmentContext_Empty(t *testing.T) {
 	if !(catalog.AssignmentContext{ParentUnitID: "  \t"}).Empty() {
 		t.Fatal("whitespace unit should be empty")
 	}
+	if (catalog.AssignmentContext{Leaves: map[string]catalog.AssignmentContext{
+		"ticket-1": {Deferred: true},
+	}}).Empty() {
+		t.Fatal("a leaf choice should not be empty")
+	}
 }
 
 func TestAssignmentContextFrom_MissingIsEmpty(t *testing.T) {
@@ -97,6 +102,18 @@ func TestLinkedParentBlocksPurchase(t *testing.T) {
 	}
 	if catalog.LinkedParentBlocksPurchase(on, catalog.AssignmentContext{ParentUnitID: "order/var"}) {
 		t.Fatal("parent unit must not block")
+	}
+	ticket := &catalog.Product{ID: "ticket-1", RequiresLinkedParent: true}
+	leaves := catalog.AssignmentContext{Leaves: map[string]catalog.AssignmentContext{
+		"ticket-1": {Deferred: true},
+		"ticket-2": {ParentUnitID: "ord-1/card"},
+	}}
+	if catalog.LinkedParentBlocksPurchase(ticket, leaves) {
+		t.Fatal("a deferred leaf must not block that ticket")
+	}
+	other := &catalog.Product{ID: "ticket-3", RequiresLinkedParent: true}
+	if !catalog.LinkedParentBlocksPurchase(other, leaves) {
+		t.Fatal("a ticket missing from the map must block")
 	}
 }
 

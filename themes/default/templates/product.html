@@ -142,11 +142,39 @@
                 {{ end }}
                 {{ $needsStamp := or .Product.RequiresLinkedParent .NeedsAssignmentStamp }}
                 {{ $assignLaterOnly := .AssignmentAssignLaterOnly }}
-                {{ if $needsStamp }}
+                {{ $perLeaf := false }}
+                {{ with .AssignmentLeaves }}{{ $perLeaf = gt (len .) 0 }}{{ end }}
+                {{ $offerOwnedCard := and .Layout.AccountSignedIn (or $perLeaf (not $assignLaterOnly)) }}
+                {{ if and $needsStamp $perLeaf }}
+                <p class="muted-note">Each ticket needs its own choice. One card binds one ticket. Assign later stays unbound until staff use Sales → Assignments. This choice needs JavaScript; without it, Add to cart stays off.</p>
+                {{ range .AssignmentLeaves }}
+                <fieldset class="product-detail-card__assignment" data-assignment-child="{{ .ID }}"{{ if $.Layout.AccountSignedIn }} data-assignment-signed-in="1"{{ end }}>
+                    <legend>{{ .Name }}</legend>
+                    <label>
+                        <input type="radio" name="shopanda_assignment_choice-{{ .ID }}" data-assignment-choice value="defer">
+                        Assign later
+                    </label>
+                    {{ if $.Layout.AccountSignedIn }}
+                    <label>
+                        <input type="radio" name="shopanda_assignment_choice-{{ .ID }}" data-assignment-choice value="unit">
+                        Assign to a card I own
+                    </label>
+                    <label>
+                        Card
+                        <select name="assignment_leaf_unit_{{ .ID }}" data-assignment-unit disabled>
+                            <option value="">Choose a card</option>
+                        </select>
+                    </label>
+                    {{ end }}
+                    <input type="hidden" name="assignment_leaf_deferred_{{ .ID }}" value="true" data-assignment-deferred disabled>
+                    <p class="muted-note" data-assignment-list-status role="status"></p>
+                </fieldset>
+                {{ end }}
+                {{ else if $needsStamp }}
                 <fieldset class="product-detail-card__assignment" data-assignment-child="{{ .Product.ID }}"{{ if and .Layout.AccountSignedIn (not $assignLaterOnly) }} data-assignment-signed-in="1"{{ end }}>
                     <legend>Linked card</legend>
                     {{ if $assignLaterOnly }}
-                    <p class="muted-note">This kit includes more than one ticket that needs a card. Choose Assign later. Staff bind each ticket from Sales → Assignments. One card cannot cover every ticket in this kit. This choice needs JavaScript; without it, Add to cart stays off.</p>
+                    <p class="muted-note">This kit includes more than one ticket that needs a card and stays one order line. Choose Assign later. Staff bind each ticket from Sales → Assignments. One card cannot cover every ticket in this kit. This choice needs JavaScript; without it, Add to cart stays off.</p>
                     {{ else }}
                     <p class="muted-note">Choose one option before adding. This choice needs JavaScript; without it, Add to cart stays off. The first successful add locks that choice and turns Add to cart off. Remove the line and add it again to change it. Assign later stays unbound until staff use Sales → Assignments. One card binds one ticket.</p>
                     {{ end }}
@@ -190,14 +218,26 @@
                                 if (status >= 200 && status < 300) {
                                     form.setAttribute("data-assignment-added", "1");
                                     if (add) { add.disabled = true; }
-                                    if (deferred) { deferred.disabled = true; }
-                                    if (select) { select.disabled = true; }
+                                    if (form.querySelectorAll) {
+                                        form.querySelectorAll("[data-assignment-deferred], [data-assignment-unit], [data-assignment-choice]").forEach(function (el) {
+                                            el.disabled = true;
+                                        });
+                                    } else {
+                                        if (deferred) { deferred.disabled = true; }
+                                        if (select) { select.disabled = true; }
+                                    }
                                     return;
                                 }
                             };
                         }
                         function listClosed() {
                             return form && form.getAttribute("data-assignment-added") === "1";
+                        }
+                        function rootReady(node) {
+                            var modeEl = node.querySelector("[data-assignment-choice]:checked");
+                            var mode = modeEl ? modeEl.value : "";
+                            var nodeSelect = node.querySelector("[data-assignment-unit]");
+                            return mode === "defer" || (mode === "unit" && nodeSelect && nodeSelect.value);
                         }
                         function apply() {
                             if (listClosed()) {
@@ -213,12 +253,20 @@
                                 select.disabled = !unit;
                                 select.required = unit;
                             }
-                            var ready = mode === "defer" || (unit && select && select.value);
-                            if (add) { add.disabled = !ready; }
+                            if (add) {
+                                var ready = mode === "defer" || (unit && select && select.value);
+                                if (form && form.querySelectorAll) {
+                                    ready = true;
+                                    form.querySelectorAll("[data-assignment-child]").forEach(function (other) {
+                                        if (!rootReady(other)) { ready = false; }
+                                    });
+                                }
+                                add.disabled = !ready;
+                            }
                         }
                         root.addEventListener("change", apply);
                         if (select) { select.addEventListener("change", apply); }
-                        {{ if and .Layout.AccountSignedIn (not $assignLaterOnly) }}
+                        {{ if $offerOwnedCard }}
                         if (root.getAttribute("data-assignment-signed-in") === "1" && select) {
                             var child = root.getAttribute("data-assignment-child");
                             var pagesLeft = 5;

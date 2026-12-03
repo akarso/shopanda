@@ -7,6 +7,47 @@ import (
 	"github.com/akarso/shopanda/internal/domain/shared"
 )
 
+func TestSetItemAssignmentClearsLeafChoices(t *testing.T) {
+	c, err := cart.NewCart("cust", "EUR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.AddItem("var-1", 1, shared.MustNewMoney(100, "EUR")); err != nil {
+		t.Fatal(err)
+	}
+	c.SetItemLeafAssignments("var-1", map[string]cart.LeafAssignment{
+		"ticket-1": {Deferred: true},
+		"ticket-2": {ParentUnitID: "ord/card"},
+	})
+	if c.Items[0].AssignmentDeferred || c.Items[0].AssignmentParent() != "" || c.Items[0].AssignmentUnit() != "" {
+		t.Fatalf("leaf write left a kit stamp: %+v", c.Items[0])
+	}
+	c.SetItemAssignment("var-1", "card", "ord/card", true)
+	if len(c.Items[0].AssignmentLeaves) != 0 {
+		t.Fatalf("kit write left leaves %+v", c.Items[0].AssignmentLeaves)
+	}
+	if !c.Items[0].AssignmentDeferred || c.Items[0].AssignmentParent() != "card" {
+		t.Fatalf("kit stamp = %+v", c.Items[0])
+	}
+}
+
+func TestEncodeAssignmentLeavesKeepsDeferredAndUnit(t *testing.T) {
+	both := map[string]cart.LeafAssignment{
+		"ticket-1": {Deferred: true, ParentUnitID: "ord/card"},
+	}
+	raw, err := cart.EncodeAssignmentLeaves(both)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := cart.DecodeAssignmentLeaves(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got["ticket-1"].Deferred || got["ticket-1"].ParentUnitID != "ord/card" {
+		t.Fatalf("round trip = %+v, want deferred and unit", got["ticket-1"])
+	}
+}
+
 func TestNewItem_Valid(t *testing.T) {
 	price := shared.MustNewMoney(1500, "EUR")
 	item, err := cart.NewItem("var-1", 2, price)

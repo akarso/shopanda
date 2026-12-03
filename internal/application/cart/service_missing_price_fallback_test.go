@@ -8,7 +8,31 @@ import (
 	appPricing "github.com/akarso/shopanda/internal/application/pricing"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/platform/apperror"
+	"strings"
 )
+
+func TestCartLeavesKeepsDeferredAndUnit(t *testing.T) {
+	got := cartLeaves(map[string]catalog.AssignmentContext{
+		"ticket-1": {Deferred: true, ParentUnitID: "ord/card"},
+	})
+	if !got["ticket-1"].Deferred || got["ticket-1"].ParentUnitID != "ord/card" {
+		t.Fatalf("leaf = %+v, want deferred and unit", got["ticket-1"])
+	}
+}
+
+func TestEnsureVariantPurchasable_LeafChoices_MissingComponentsFailsClosed(t *testing.T) {
+	svc := &Service{
+		variants: fallbackVariantRepo{variant: &catalog.Variant{ID: "v", ProductID: "bundle"}},
+		products: fallbackProductRepo{product: &catalog.Product{ID: "bundle", Type: catalog.TypeBundle, Status: catalog.StatusActive, ExplodeOrderLines: true}},
+	}
+	ctx := catalog.WithAssignmentContext(context.Background(), catalog.AssignmentContext{Leaves: map[string]catalog.AssignmentContext{
+		"ticket-1": {Deferred: true},
+	}})
+	err := svc.ensureVariantPurchasable(ctx, "", "v", "EUR", 1, catalog.AssignmentContext{})
+	if err == nil || !strings.Contains(err.Error(), "components: repository is not configured") {
+		t.Fatalf("err = %v", err)
+	}
+}
 
 func TestBundlePriceCustomerError_FallbackReturnsLookupError(t *testing.T) {
 	lookupErr := errors.New("variant db down")
@@ -68,11 +92,15 @@ func (fallbackVariantRepo) Create(context.Context, *catalog.Variant) error { ret
 func (fallbackVariantRepo) Update(context.Context, *catalog.Variant) error { return nil }
 
 type fallbackProductRepo struct {
-	err error
+	product *catalog.Product
+	err     error
 }
 
 func (r fallbackProductRepo) FindByID(context.Context, string) (*catalog.Product, error) {
-	return nil, r.err
+	if r.err != nil {
+		return nil, r.err
+	}
+	return r.product, nil
 }
 func (fallbackProductRepo) FindBySlug(context.Context, string) (*catalog.Product, error) {
 	return nil, nil

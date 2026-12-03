@@ -7,6 +7,7 @@ import (
 	"time"
 
 	app "github.com/akarso/shopanda/internal/application/assignment"
+	catalogapp "github.com/akarso/shopanda/internal/application/catalog"
 	"github.com/akarso/shopanda/internal/domain/assignment"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/order"
@@ -355,6 +356,20 @@ func TestFlow_CheckPurchase_GuestCannotUseParentUnit(t *testing.T) {
 	err := flow.CheckPurchase(context.Background(), "", "ticket", catalog.AssignmentContext{ParentUnitID: "order/var"})
 	if !apperror.Is(err, apperror.CodeValidation) || !strings.Contains(err.Error(), app.ParentUnitSignInMessage) {
 		t.Fatalf("err = %v, want sign-in", err)
+	}
+}
+
+func TestFlow_CheckLeafPurchases_BothChoiceSkipsOwnership(t *testing.T) {
+	elig := &stubEligibility{ok: map[string]bool{}}
+	flow := newFlow(t, nil, elig, nil, nil)
+	err := flow.CheckLeafPurchases(context.Background(), "cust-1", catalog.AssignmentContext{Leaves: map[string]catalog.AssignmentContext{
+		"ticket-1": {Deferred: true, ParentUnitID: "ord/card"},
+	}})
+	if !apperror.Is(err, apperror.CodeValidation) || !strings.Contains(err.Error(), catalogapp.KitLeafBothChoiceMessage) {
+		t.Fatalf("err = %v, want %q", err, catalogapp.KitLeafBothChoiceMessage)
+	}
+	if elig.calls != 0 {
+		t.Fatalf("IsEligible calls = %d", elig.calls)
 	}
 }
 

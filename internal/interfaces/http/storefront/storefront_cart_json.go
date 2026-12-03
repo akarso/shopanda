@@ -24,6 +24,7 @@ type storefrontCartJSONAddRequest struct {
 	AssignmentParentProductID string                   `json:"assignment_parent_product_id"`
 	AssignmentParentUnitID    string                   `json:"assignment_parent_unit_id"`
 	AssignmentDeferred        bool                     `json:"assignment_deferred"`
+	AssignmentLeaves          map[string]string        `json:"assignment_leaves"`
 	Extensions                []cartItemExtensionInput `json:"extensions"`
 }
 
@@ -121,9 +122,9 @@ func (h *StorefrontHandler) AddToStorefrontCartJSON() http.HandlerFunc {
 			httpshared.JSONError(w, apperror.Internal("failed to load cart"))
 			return
 		}
-		r = withRequestAssignment(r, assignmentContextFromFields(
-			req.AssignmentParentProductID, req.AssignmentParentUnitID, req.AssignmentDeferred,
-		))
+		ac := assignmentContextFromFields(req.AssignmentParentProductID, req.AssignmentParentUnitID, req.AssignmentDeferred)
+		ac.Leaves = assignmentLeavesFromMap(req.AssignmentLeaves)
+		r = withRequestAssignment(r, ac)
 		customerID := storefrontCustomerID(r)
 		updated, err := h.addLineToStorefrontCart(r, currentCart, customerID, variantID, quantity, extensionInputsFromRequest(req.Extensions))
 		if err != nil {
