@@ -17,11 +17,14 @@ import (
 // CompositionResult is the summary of an additive composition import.
 // Omitted rows are not deletes. Updated counts upserts of existing links
 // (downloadable-files); other importers may leave Updated at 0.
+// Parents lists bundle product ids whose links were written, in first-seen
+// order. Other importers leave it nil.
 type CompositionResult struct {
 	Added   int
 	Updated int
 	Skipped int
 	Errors  []string
+	Parents []string
 }
 
 // BundleComponentImporter adds bundle component links from CSV.
@@ -68,6 +71,7 @@ func (imp *BundleComponentImporter) Import(ctx context.Context, r io.Reader) (*C
 
 	result := &CompositionResult{}
 	cache := map[string]*catalog.Product{}
+	seenParent := map[string]struct{}{}
 	lineNum := 1
 	for {
 		lineNum++
@@ -135,6 +139,10 @@ func (imp *BundleComponentImporter) Import(ctx context.Context, r io.Reader) (*C
 			continue
 		}
 		result.Added++
+		if _, ok := seenParent[parent.ID]; !ok {
+			seenParent[parent.ID] = struct{}{}
+			result.Parents = append(result.Parents, parent.ID)
+		}
 	}
 	return result, nil
 }

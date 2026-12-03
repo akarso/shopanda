@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"time"
 
 	adminApp "github.com/akarso/shopanda/internal/application/admin"
+	cacheApp "github.com/akarso/shopanda/internal/application/cache"
 	catalogApp "github.com/akarso/shopanda/internal/application/catalog"
 	"github.com/akarso/shopanda/internal/application/exporter"
 	"github.com/akarso/shopanda/internal/application/importer"
@@ -743,19 +745,91 @@ func runImportBundleComponents(cfg *config.Config, log logger.Logger) error {
 		if err != nil {
 			return nil, fmt.Errorf("bundle component repo: %w", err)
 		}
-		result, err := importer.NewBundleComponentImporter(productRepo, catalogApp.NewBundleService(productRepo, componentRepo, conn)).Import(ctx, f)
+		imp := importer.NewBundleComponentImporter(productRepo, catalogApp.NewBundleService(productRepo, componentRepo, conn))
+		result, err := imp.Import(ctx, f)
 		if err != nil {
 			return nil, fmt.Errorf("import bundle components: %w", err)
 		}
-		return &ioOutcome{
+		outcome := &ioOutcome{
 			Fields: map[string]interface{}{
 				"added":   result.Added,
 				"skipped": result.Skipped,
 				"errors":  len(result.Errors),
 			},
 			Errors: result.Errors,
-		}, nil
+		}
+		return outcome, fillKitPagePurge(ctx, log, cfg, conn, result.Parents, outcome)
 	})
+}
+
+// fillKitPagePurge records the kit-page purge on outcome. No parents leaves
+// cache_status purged and does not open the cache.
+func fillKitPagePurge(ctx context.Context, log logger.Logger, cfg *config.Config, conn *sql.DB, parents []string, outcome *ioOutcome) error {
+	if outcome.Fields == nil {
+		outcome.Fields = map[string]interface{}{}
+	}
+	if len(parents) == 0 {
+		outcome.Fields["cache_status"] = "purged"
+		outcome.Fields["cache_purged"] = 0
+		return nil
+	}
+	status, purged, warnings, warnEvent, purgeErr := applyKitPagePurge(ctx, log, cfg, conn, parents)
+	outcome.Fields["cache_status"] = status
+	outcome.Fields["cache_purged"] = purged
+	outcome.Warnings = warnings
+	outcome.WarningEvent = warnEvent
+	return purgeErr
+}
+
+// openKitPageCache resolves L2 for the bundle-component import. Tests replace it.
+var openKitPageCache = openConfiguredCache
+
+// kitPagePurgeTimeout is 10s plus 100ms per kit, capped at 5 minutes.
+func kitPagePurgeTimeout(parents int) time.Duration {
+	const floor = 10 * time.Second
+	const per = 100 * time.Millisecond
+	const ceiling = 5 * time.Minute
+	if parents < 0 {
+		parents = 0
+	}
+	extra := time.Duration(parents) * per
+	if extra < 0 || extra > ceiling-floor {
+		return ceiling
+	}
+	return floor + extra
+}
+
+// applyKitPagePurge deletes kit pages for parents before the import connection
+// closes. A listing-shell miss is a warning with cache_status purged: the kit
+// pages are already deleted. Open and kit-page delete failures return an error.
+func applyKitPagePurge(ctx context.Context, log logger.Logger, cfg *config.Config, conn *sql.DB, parents []string) (status string, purged int, warnings []string, warnEvent string, err error) {
+	pageCache, cacheErr := openKitPageCache(cfg, log, conn)
+	if cacheErr != nil {
+		log.Warn("import.bundle_components.cache_unavailable", map[string]interface{}{"error": cacheErr.Error()})
+		return "skipped", 0, nil, "", fmt.Errorf("import bundle components: kit page cache was not purged: %w", cacheErr)
+	}
+	defer closeConfiguredCache(pageCache)
+	purgeCtx, cancel := context.WithTimeout(ctx, kitPagePurgeTimeout(len(parents)))
+	defer cancel()
+	got, purgeErr := cacheApp.PurgeKitPages(purgeCtx, pageCache, parents)
+	if purgeErr != nil {
+		status = "failed"
+		if errors.Is(purgeErr, context.DeadlineExceeded) {
+			status = "timed_out"
+		}
+		log.Warn("import.bundle_components.cache_partial", map[string]interface{}{
+			"cache_status": status,
+			"cache_purged": got.Purged,
+			"error":        purgeErr.Error(),
+		})
+		return status, got.Purged, nil, "", fmt.Errorf("import bundle components: kit page cache was not purged (%d kit page(s) already deleted): %w", got.Purged, purgeErr)
+	}
+	if got.Listing != nil {
+		return "purged", got.Purged, []string{
+			fmt.Sprintf("kit page tags already deleted (%d); listing shells were not: %s", got.Purged, got.Listing.Error()),
+		}, "import.bundle_components.cache_listing", nil
+	}
+	return "purged", got.Purged, nil, "", nil
 }
 
 func runExportBundleComponents(cfg *config.Config, log logger.Logger) error {
