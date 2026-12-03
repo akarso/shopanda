@@ -27,6 +27,7 @@ type ProductCompositionAdminHandler struct {
 	bundles      *catalogApp.BundleService
 	grouped      *catalogApp.GroupedService
 	configurable *catalogApp.ConfigurableOptionService
+	bindings     *catalogApp.ConfigurableVariantBindingService
 	auditor      *admin.Auditor
 	bus          *event.Bus // optional; PR-1080 on-save search reindex
 }

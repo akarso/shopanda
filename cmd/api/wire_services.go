@@ -126,21 +126,22 @@ type serveRuntime struct {
 	pdp *composition.Pipeline[composition.ProductContext]
 	plp *composition.Pipeline[composition.ListingContext]
 
-	cartService              *cartApp.Service
-	checkoutService          *checkoutApp.Service
-	authService              *authApp.Service
-	accountService           *accountApp.Service
-	returnService            *returnsApp.Service
-	hookRegistry             *hooksApp.Registry
-	extensionValueService    *extensionApp.ValueService
-	setupService             *setupApp.Service
-	bundleService            *catalogApp.BundleService
-	groupedService           *catalogApp.GroupedService
-	linkedEligibilityService *catalogApp.LinkedEligibilityService
-	productAssignmentService *assignmentApp.Service
-	assignmentFlow           *assignmentApp.Flow
-	downloadGrantService     *downloadApp.Service
-	voucherService           *voucherApp.Service
+	cartService                *cartApp.Service
+	checkoutService            *checkoutApp.Service
+	authService                *authApp.Service
+	accountService             *accountApp.Service
+	returnService              *returnsApp.Service
+	hookRegistry               *hooksApp.Registry
+	extensionValueService      *extensionApp.ValueService
+	setupService               *setupApp.Service
+	bundleService              *catalogApp.BundleService
+	groupedService             *catalogApp.GroupedService
+	configurableBindingService *catalogApp.ConfigurableVariantBindingService
+	linkedEligibilityService   *catalogApp.LinkedEligibilityService
+	productAssignmentService   *assignmentApp.Service
+	assignmentFlow             *assignmentApp.Flow
+	downloadGrantService       *downloadApp.Service
+	voucherService             *voucherApp.Service
 
 	menuResolver    *cmsApp.MenuResolver
 	blockResolver   *cmsApp.BlockResolver
@@ -722,7 +723,10 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	// Composition pipelines (core SEO steps + plugin steps).
 	bundleService := catalogApp.NewBundleService(repos.productRepo, repos.bundleComponentRepo, conn)
 	groupedService := catalogApp.NewGroupedService(repos.productRepo, repos.groupedMemberRepo, conn)
-	configurableOptionService := catalogApp.NewConfigurableOptionService(repos.productRepo, repos.configurableOptionRepo, conn)
+	configurableOptionService := catalogApp.NewConfigurableOptionService(repos.productRepo, repos.configurableOptionRepo, repos.configurableVariantBindingRepo, conn)
+	configurableBindingService := catalogApp.NewConfigurableVariantBindingService(
+		repos.productRepo, repos.variantRepo, repos.configurableOptionRepo, repos.configurableVariantBindingRepo, conn,
+	)
 	linkedEligibilityService := catalogApp.NewLinkedEligibilityService(
 		repos.productRepo, repos.categoryRepo, repos.linkedEligibilityRepo, conn,
 	)
@@ -1085,12 +1089,14 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithGroupedMembers(repos.groupedMemberRepo).
 		WithDownloadableFiles(repos.downloadableFileRepo).
 		WithConfigurableOptions(repos.configurableOptionRepo).
+		WithConfigurableVariantBindings(repos.configurableVariantBindingRepo).
 		WithGrantSettings(repos.downloadableGrantSettingsRepo).
 		WithVariantPrices(repos.variantRepo, repos.priceRepo).
 		WithVariantStock(repos.stockRepo).
 		WithTxStarter(conn)
 	productCompositionAdmin := admin.NewProductCompositionAdminHandler(repos.productRepo, bundleService, groupedService, sharedAuditor)
 	productCompositionAdmin.WithConfigurableOptions(configurableOptionService)
+	productCompositionAdmin.WithConfigurableVariantBindings(configurableBindingService)
 	productCompositionAdmin.SetBus(bus) // PR-1080: bundle component add/remove → search reindex
 	linkedEligibilityAdmin := admin.NewLinkedEligibilityAdminHandler(repos.productRepo, repos.categoryRepo, linkedEligibilityService, sharedAuditor)
 	downloadableFileAdmin := admin.NewDownloadableFileAdminHandler(downloadableFileService, downloadGrantService, repos.assetRepo, sharedAuditor)
@@ -1417,6 +1423,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		setupService:                   setupService,
 		bundleService:                  bundleService,
 		groupedService:                 groupedService,
+		configurableBindingService:     configurableBindingService,
 		linkedEligibilityService:       linkedEligibilityService,
 		productAssignmentService:       productAssignmentService,
 		assignmentFlow:                 assignmentFlow,

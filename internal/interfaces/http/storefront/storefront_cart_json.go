@@ -99,6 +99,10 @@ func (h *StorefrontHandler) AddToStorefrontCartJSON() http.HandlerFunc {
 			httpshared.JSONError(w, apperror.Validation("variant_id is required"))
 			return
 		}
+		if err := h.rejectUnselectedConfigurable(r, variantID); err != nil {
+			httpshared.JSONError(w, err)
+			return
+		}
 		quantity, ok := storefrontJSONAddQuantity(req.Quantity)
 		if !ok {
 			httpshared.JSONError(w, apperror.Validation("quantity must be positive"))

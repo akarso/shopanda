@@ -44,7 +44,7 @@ func TestConfigurableOptions_ListAndReplace(t *testing.T) {
 	})
 	options := &stubAdminConfigurableOptions{}
 	h := newCompositionHandler(products, nil, nil).
-		WithConfigurableOptions(catalogApp.NewConfigurableOptionService(products, options, adminFakeTxDBConn()))
+		WithConfigurableOptions(catalogApp.NewConfigurableOptionService(products, options, &stubAdminBindings{}, adminFakeTxDBConn()))
 
 	rec := httptest.NewRecorder()
 	h.ReplaceConfigurableOptions()(rec, compositionRequest(http.MethodPut, "/api/v1/admin/products/cfg/configurable-options", map[string]any{
@@ -171,7 +171,7 @@ func TestConfigurableOptions_NonConfigurableAndMissing(t *testing.T) {
 	}
 
 	missing := newCompositionHandler(compositionProducts(), nil, nil).
-		WithConfigurableOptions(catalogApp.NewConfigurableOptionService(compositionProducts(), &stubAdminConfigurableOptions{}, adminFakeTxDBConn()))
+		WithConfigurableOptions(catalogApp.NewConfigurableOptionService(compositionProducts(), &stubAdminConfigurableOptions{}, &stubAdminBindings{}, adminFakeTxDBConn()))
 	rec = httptest.NewRecorder()
 	missing.ReplaceConfigurableOptions()(rec, compositionRequest(http.MethodPut, "/", map[string]any{"options": []any{}}, map[string]string{"id": "missing"}))
 	if rec.Code != http.StatusNotFound {
@@ -206,6 +206,7 @@ func TestProductAdminHandler_Update_TypeChangeConfigurableOptionsRejected(t *tes
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
 		WithConfigurableOptions(&stubAdminConfigurableOptions{stored: []catalog.ConfigurableOption{{ID: "opt"}}}).
+		WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 
 	rec := httptest.NewRecorder()
@@ -257,6 +258,7 @@ func TestProductAdminHandler_Update_TypeChangeIllicitConfigurableOptions(t *test
 		WithGroupedMembers(&mockGroupedMemberGuard{}).
 		WithDownloadableFiles(&mockDownloadableFileGuard{}).
 		WithConfigurableOptions(&stubAdminConfigurableOptions{stored: []catalog.ConfigurableOption{{ID: "opt"}}}).
+		WithConfigurableVariantBindings(zeroConfigurableBindingCounts{}).
 		WithTxStarter(adminFakeTxDBConn())
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/products/hat", jsonBody(t, map[string]any{"type": "virtual"}))
@@ -266,11 +268,54 @@ func TestProductAdminHandler_Update_TypeChangeIllicitConfigurableOptions(t *test
 	}
 }
 
+func TestProductAdminHandler_Update_TypeChangeConfigurableBindingsRejected(t *testing.T) {
+	repo := &mockAdminProductRepo{
+		findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
+			return &catalog.Product{
+				ID: id, Name: "Shirt", Slug: "shirt", Status: catalog.StatusDraft, Type: catalog.TypeConfigurable,
+				VisibilityModes: catalog.DefaultVisibilityAxes(),
+			}, nil
+		},
+		updateFn: func(_ context.Context, _ *catalog.Product) error {
+			t.Fatal("Update must not run")
+			return nil
+		},
+	}
+	h := admin.NewProductAdminHandler(repo, testAdminBus()).
+		WithBundleComponents(&mockBundleComponentGuard{}).
+		WithGroupedMembers(&mockGroupedMemberGuard{}).
+		WithDownloadableFiles(&mockDownloadableFileGuard{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithConfigurableVariantBindings(zeroConfigurableBindingCounts{n: 1}).
+		WithTxStarter(adminFakeTxDBConn())
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/products/cfg", jsonBody(t, map[string]any{"type": "simple"}))
+	req.SetPathValue("id", "cfg")
+	newAdminRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "configurable variant bindings") {
+		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
+	}
+
+	unwired := admin.NewProductAdminHandler(repo, testAdminBus()).
+		WithBundleComponents(&mockBundleComponentGuard{}).
+		WithGroupedMembers(&mockGroupedMemberGuard{}).
+		WithDownloadableFiles(&mockDownloadableFileGuard{}).
+		WithConfigurableOptions(&stubAdminConfigurableOptions{}).
+		WithTxStarter(adminFakeTxDBConn())
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/admin/products/cfg", jsonBody(t, map[string]any{"type": "simple"}))
+	req.SetPathValue("id", "cfg")
+	newAdminRouter(unwired).ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("unwired status = %d body = %s", rec.Code, rec.Body.String())
+	}
+}
+
 func configurableHandler(t *testing.T, typ catalog.Type) *admin.ProductCompositionAdminHandler {
 	t.Helper()
 	products := compositionProducts(&catalog.Product{ID: "cfg", Type: typ, Status: catalog.StatusDraft})
 	return newCompositionHandler(products, nil, nil).
-		WithConfigurableOptions(catalogApp.NewConfigurableOptionService(products, &stubAdminConfigurableOptions{}, adminFakeTxDBConn()))
+		WithConfigurableOptions(catalogApp.NewConfigurableOptionService(products, &stubAdminConfigurableOptions{}, &stubAdminBindings{}, adminFakeTxDBConn()))
 }
 
 func putConfigurable(t *testing.T, h *admin.ProductCompositionAdminHandler, body any) *httptest.ResponseRecorder {
