@@ -59,7 +59,7 @@ func TestConfigurableOptionService_ReplaceAndList(t *testing.T) {
 		"cfg": {ID: "cfg", Type: catalog.TypeConfigurable, Status: catalog.StatusActive},
 	}}
 	options := &stubConfigurableOptionRepo{}
-	svc := catalogApp.NewConfigurableOptionService(products, options, testTxStarter())
+	svc := catalogApp.NewConfigurableOptionService(products, options, &stubBindingRepo{}, testTxStarter())
 
 	saved, err := svc.Replace(context.Background(), "cfg", []catalog.ConfigurableOptionSpec{
 		{Code: "color", Label: "Color", Values: []catalog.ConfigurableOptionValueSpec{
@@ -94,7 +94,7 @@ func TestConfigurableOptionService_RejectsNonConfigurable(t *testing.T) {
 	products := &stubProductRepo{byID: map[string]*catalog.Product{
 		"hat": {ID: "hat", Type: catalog.TypeSimple, Status: catalog.StatusActive},
 	}}
-	svc := catalogApp.NewConfigurableOptionService(products, &stubConfigurableOptionRepo{}, testTxStarter())
+	svc := catalogApp.NewConfigurableOptionService(products, &stubConfigurableOptionRepo{}, &stubBindingRepo{}, testTxStarter())
 	_, err := svc.Replace(context.Background(), "hat", []catalog.ConfigurableOptionSpec{
 		{Code: "color", Label: "Color", Values: []catalog.ConfigurableOptionValueSpec{{Code: "red", Label: "Red"}}},
 	})
@@ -104,4 +104,13 @@ func TestConfigurableOptionService_RejectsNonConfigurable(t *testing.T) {
 	if _, err := svc.List(context.Background(), "hat"); !apperror.Is(err, apperror.CodeValidation) {
 		t.Fatalf("list err = %v", err)
 	}
+}
+
+func TestNewConfigurableOptionService_RequiresBindings(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+	catalogApp.NewConfigurableOptionService(&stubProductRepo{}, &stubConfigurableOptionRepo{}, nil, testTxStarter())
 }

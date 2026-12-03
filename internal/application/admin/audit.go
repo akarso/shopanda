@@ -37,6 +37,10 @@ const (
 	AuditConfigurableOptionList    AuditAction = "product.configurable_option.list"
 	AuditConfigurableOptionReplace AuditAction = "product.configurable_option.replace"
 
+	// Configurable variant bindings (Phase 12 PR-1094)
+	AuditConfigurableBindingList    AuditAction = "product.configurable_binding.list"
+	AuditConfigurableBindingReplace AuditAction = "product.configurable_binding.replace"
+
 	// Linked-product eligibility (PR-1073)
 	AuditLinkedEligibleParentList     AuditAction = "product.linked_eligible_parent.list"
 	AuditLinkedEligibleParentAdd      AuditAction = "product.linked_eligible_parent.add"

@@ -24,23 +24,37 @@ type txConfigurableOptionRepo interface {
 type ConfigurableOptionService struct {
 	products  catalog.ProductRepository
 	options   catalog.ConfigurableOptionRepository
+	bindings  catalog.ConfigurableVariantBindingRepository
 	txStarter TxStarter
 }
 
 // NewConfigurableOptionService creates the service.
 // txStarter is required so Replace can lock the product in the same
 // transaction as the option write. Pass *sql.DB from process wiring.
-func NewConfigurableOptionService(products catalog.ProductRepository, options catalog.ConfigurableOptionRepository, txStarter TxStarter) *ConfigurableOptionService {
+// bindings is required so Replace cannot drop a bound option set by accident.
+func NewConfigurableOptionService(products catalog.ProductRepository, options catalog.ConfigurableOptionRepository, bindings catalog.ConfigurableVariantBindingRepository, txStarter TxStarter) *ConfigurableOptionService {
 	if products == nil {
 		panic("catalog.NewConfigurableOptionService: nil products repository")
 	}
 	if options == nil {
 		panic("catalog.NewConfigurableOptionService: nil options repository")
 	}
+	if bindings == nil {
+		panic("catalog.NewConfigurableOptionService: nil bindings repository")
+	}
 	if txStarter == nil {
 		panic("catalog.NewConfigurableOptionService: nil tx starter")
 	}
-	return &ConfigurableOptionService{products: products, options: options, txStarter: txStarter}
+	return &ConfigurableOptionService{products: products, options: options, bindings: bindings, txStarter: txStarter}
+}
+
+// WithVariantBindings replaces the binding repository Replace consults.
+func (s *ConfigurableOptionService) WithVariantBindings(bindings catalog.ConfigurableVariantBindingRepository) *ConfigurableOptionService {
+	if bindings == nil {
+		panic("catalog.ConfigurableOptionService.WithVariantBindings: nil bindings repository")
+	}
+	s.bindings = bindings
+	return s
 }
 
 // List returns the product's options. The product must be configurable.
@@ -100,6 +114,17 @@ func (s *ConfigurableOptionService) Replace(ctx context.Context, productID strin
 	}
 	if typ != catalog.TypeConfigurable {
 		return nil, apperror.Validation(fmt.Sprintf("only products with type %q can have configurable options", catalog.TypeConfigurable))
+	}
+	bindingRepo, ok := s.bindings.(txConfigurableBindingRepo)
+	if !ok {
+		return nil, fmt.Errorf("configurable options: binding repository does not support transactions")
+	}
+	existing, err := bindingRepo.WithTx(tx).ListByProductID(ctx, productID)
+	if err != nil {
+		return nil, fmt.Errorf("configurable options: list bindings: %w", err)
+	}
+	if err := catalog.RejectBoundOptionChange(existing, prepared); err != nil {
+		return nil, apperror.Validation(err.Error())
 	}
 
 	optionRepo, ok := s.options.(txConfigurableOptionRepo)

@@ -31,7 +31,7 @@
         {{block "composition"}}
         {{ range .Blocks }}
         {{ if eq .Type "price_indication" }}
-        <p class="price-indication muted-note">Lowest price in the last 30 days: {{ index .Data "currency" }} {{ index .Data "lowest_30d_price" }} (current price: {{ index .Data "currency" }} {{ index .Data "current_price" }})</p>
+        <p class="price-indication muted-note">Lowest price in the last 30 days{{ if index .Data "reference_offer" }} for the reference offer{{ end }}: {{ index .Data "currency" }} {{ index .Data "lowest_30d_price" }} (current price: {{ if index .Data "sell_price" }}{{ index .Data "sell_price" }}{{ else }}{{ index .Data "currency" }} {{ index .Data "current_price" }}{{ end }})</p>
         {{ end }}
         {{ if eq .Type "weee_disclosure" }}
         <aside class="weee-disclosure muted-note" aria-label="WEEE recycling information">
@@ -94,8 +94,33 @@
             {{slot . "pdp.actions" "prepend"}}
             <a class="button-link" href="/">Back to home</a>
             {{ if .CartForm }}
+            {{ if .CartForm.Unavailable }}
+            <p class="muted-note">This product is not for sale.</p>
+            {{ else }}
             <form class="product-detail-card__cart" action="{{ .CartForm.Action }}" method="post" hx-post="{{ .CartForm.Action }}" hx-target="#product-cart-status" hx-swap="innerHTML" hx-on::before-request="document.getElementById('product-cart-status').textContent = ''" hx-on::before-swap="if (event.detail.xhr.status >= 200 && event.detail.xhr.status < 300) { event.detail.shouldSwap = false; } else { event.detail.shouldSwap = true; event.detail.target = document.getElementById('product-cart-status'); }" hx-on::after-request="if (this.shopandaFinishAssignmentAdd) { this.shopandaFinishAssignmentAdd(event.detail.xhr.status); } if (event.detail.xhr.status >= 200 && event.detail.xhr.status < 300) { document.getElementById('product-cart-status').textContent = 'Added to cart.'; htmx.trigger(document.body, 'cart-updated'); }">
+                {{ if or .CartForm.Options .CartForm.Combinations }}
+                {{ if .CartForm.PriceText }}<p class="product-detail-card__price">{{ .CartForm.PriceText }}</p>{{ end }}
+                <input type="hidden" name="product_id" value="{{ .CartForm.ProductID }}">
+                {{ end }}
+                {{ if .CartForm.Combinations }}
+                <label>Choice
+                    <select name="combination" required>
+                        <option value="">Choose</option>
+                        {{ range .CartForm.Combinations }}<option value="{{ .Value }}">{{ .Label }}</option>{{ end }}
+                    </select>
+                </label>
+                {{ else if .CartForm.Options }}
+                {{ range .CartForm.Options }}
+                <label>{{ .Label }}
+                    <select name="config_{{ .Code }}" required>
+                        <option value="">Choose</option>
+                        {{ range .Values }}<option value="{{ .Code }}">{{ .Label }}</option>{{ end }}
+                    </select>
+                </label>
+                {{ end }}
+                {{ else }}
                 <input type="hidden" name="variant_id" value="{{ .CartForm.VariantID }}">
+                {{ end }}
                 <input type="hidden" name="quantity" value="{{ .CartForm.Quantity }}">
                 <input type="hidden" name="redirect_to" value="{{ .CartForm.RedirectTo }}">
                 {{ range .CartForm.ExtensionFields }}
@@ -269,6 +294,7 @@
                 </script>
                 {{ end }}
             </form>
+            {{ end }}
             {{ else }}
             <span class="muted-note">This product is not purchasable yet.</span>
             {{ end }}
