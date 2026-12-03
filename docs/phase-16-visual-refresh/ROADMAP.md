@@ -53,7 +53,7 @@ When Phase 16 ships:
 | PR | Title | Short description |
 | --- | --- | --- |
 | PR-1300 | Design audit + baseline | Playwright baseline screenshots of admin and storefront routes; findings by severity; per-PR fix list. Docs only. **In progress** — `specs/DESIGN_AUDIT.md`, `baseline/`. |
-| PR-1301 | Design direction | Put decisions D1–D9 to the maintainer with recommendations and rendered swatches; record answers in `specs/DESIGN_DIRECTION.md`. Docs only. |
+| PR-1301 | Design direction | Put decisions D1–D9 to the maintainer with recommendations and rendered swatches; record answers in `specs/DESIGN_DIRECTION.md`. Docs only. **In progress** — `preview/index.html`. |
 
 ## Track B — Admin (PR-1310–1315)
 
@@ -64,7 +64,7 @@ When Phase 16 ships:
 | PR-1312 | Admin lists + tables | Table density, toolbars/filters, pagination, status badges/chips, empty states. |
 | PR-1313 | Admin forms + settings | Field groups, hints, scope badges/notes, validation states, save bar. |
 | PR-1314 | Admin dashboard + feedback | Stat cards, alerts/toasts, loading states, confirm dialogs. |
-| PR-1315 | Admin accessibility + dark mode | Contrast, focus rings, keyboard nav, landmarks; dark scheme (if D7). |
+| PR-1315 | Admin accessibility + dark mode | Contrast, focus rings, keyboard nav, landmarks; admin dark scheme (D7 chose both surfaces; storefront dark is PR-1326). |
 
 ## Track C — Storefront default theme (PR-1320–1326)
 
@@ -76,7 +76,7 @@ When Phase 16 ships:
 | PR-1323 | Product page | `product.html`: gallery, price block, variant/options, add-to-cart, details. |
 | PR-1324 | Cart + checkout | `cart.html`, `checkout_*.html`: step indicator, summary, forms. |
 | PR-1325 | Account area | `account_*.html`, `_account_nav.html`. |
-| PR-1326 | Storefront accessibility + responsive | Contrast, focus, keyboard, 390px/900px breakpoints, `page.html`. |
+| PR-1326 | Storefront accessibility + responsive | Contrast, focus, keyboard, 390px/900px breakpoints, `page.html`, storefront dark scheme (D7). |
 
 ## Track D — Closeout (PR-1330)
 
