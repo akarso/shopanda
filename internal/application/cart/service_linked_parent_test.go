@@ -956,3 +956,92 @@ func TestService_AddItem_RequiresLinkedParent_IneligibleRejects(t *testing.T) {
 		t.Fatalf("err = %v, want %q", err, assignmentapp.ParentNotEligibleMessage)
 	}
 }
+
+func TestService_AddItem_ExplodedLeaves_ChecksEachNamedCard(t *testing.T) {
+	carts := newStubCartRepo()
+	prices := newStubPriceRepo()
+	prices.set("bundle-v", "EUR", 1000)
+	vr := addItemVariantStub{variant: &catalog.Variant{ID: "bundle-v", ProductID: "bundle-1"}}
+	pr := linkedParentProductMap{
+		"bundle-1": {ID: "bundle-1", Status: catalog.StatusActive, Type: catalog.TypeBundle, ExplodeOrderLines: true},
+		"ticket-1": {ID: "ticket-1", Status: catalog.StatusActive, Type: catalog.TypeVirtual, RequiresLinkedParent: true},
+		"ticket-2": {ID: "ticket-2", Status: catalog.StatusActive, Type: catalog.TypeVirtual, RequiresLinkedParent: true},
+	}
+	first, err := catalog.NewBundleComponent("bundle-1", "ticket-1", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := catalog.NewBundleComponent("bundle-1", "ticket-2", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parentID := "11111111-1111-4111-8111-111111111111"
+	cardLine, err := order.NewItem("card-var", "CARD", "Card", 1, shared.MustNewMoney(0, "EUR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := order.NewOrder(parentID, "cust-1", "", "EUR", []order.Item{cardLine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	elig := &recordingLeafElig{}
+	flow := assignmentapp.NewFlow(
+		assignmentapp.NewService(cartAssignRepoStub{}), cartAssignRepoStub{}, elig,
+		ownedOrderStub{order: &parent},
+		leafCardVariantStub{},
+		cartPaymentStub{},
+	)
+	svc := cartApp.NewService(carts, prices, nil, nil, vr, pr, linkedParentComponents{*first, *second}, cartApp.PermissiveStock(), testPipeline(prices), testLogger(), testBus(), nil, nil).
+		WithAssignmentFlow(flow)
+	c, err := svc.CreateCart(context.Background(), "cust-1", "EUR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := catalog.WithAssignmentContext(context.Background(), catalog.AssignmentContext{Leaves: map[string]catalog.AssignmentContext{
+		"ticket-1": {Deferred: true},
+		"ticket-2": {ParentUnitID: assignment.UnitID(parentID, "card-var")},
+	}})
+	got, err := svc.AddItem(ctx, c.ID, "cust-1", "bundle-v", 1, cartApp.AddItemOptions{})
+	if err != nil {
+		t.Fatalf("AddItem: %v", err)
+	}
+	if len(elig.seen) != 1 || elig.seen[0] != "ticket-2|card-prod" {
+		t.Fatalf("checked = %v, want only the named card", elig.seen)
+	}
+	if len(got.Items) != 1 || got.Items[0].AssignmentLeaves["ticket-2"].ParentUnitID != assignment.UnitID(parentID, "card-var") {
+		t.Fatalf("line = %+v", got.Items[0])
+	}
+}
+
+type recordingLeafElig struct {
+	seen []string
+}
+
+func (e *recordingLeafElig) IsEligible(_ context.Context, child, parent string) (bool, error) {
+	e.seen = append(e.seen, child+"|"+parent)
+	return true, nil
+}
+
+type ownedOrderStub struct {
+	order *order.Order
+}
+
+func (s ownedOrderStub) FindByID(_ context.Context, id string) (*order.Order, error) {
+	if s.order != nil && s.order.ID == id {
+		return s.order, nil
+	}
+	return nil, nil
+}
+
+func (ownedOrderStub) FindByCustomerID(context.Context, string) ([]order.Order, error) {
+	return nil, nil
+}
+
+type leafCardVariantStub struct{}
+
+func (leafCardVariantStub) FindByID(_ context.Context, id string) (*catalog.Variant, error) {
+	if id == "card-var" {
+		return &catalog.Variant{ID: "card-var", ProductID: "card-prod"}, nil
+	}
+	return nil, nil
+}

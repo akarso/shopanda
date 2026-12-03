@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -192,6 +193,13 @@ type StorefrontProductPageData struct {
 	CartForm                  *StorefrontCartFormData
 	NeedsAssignmentStamp      bool
 	AssignmentAssignLaterOnly bool
+	AssignmentLeaves          []StorefrontAssignmentLeaf
+}
+
+// StorefrontAssignmentLeaf is one required ticket on an exploded kit page.
+type StorefrontAssignmentLeaf struct {
+	ID   string
+	Name string
 }
 
 type StorefrontProductCard struct {
@@ -459,22 +467,65 @@ func (h *StorefrontHandler) WithConfigurablePriceHistory(history configurablePri
 // leafAssignmentStamp reports whether an unflagged bundle must show the
 // linked-card choice, and whether that choice is Assign later only.
 // Assign later only applies when two or more required leaves have the
-// flag, including a bundle that is itself flagged. One flagged leaf may
-// still name an owned card. A missing component repository leaves both
+// flag and the kit stays one order line, including a bundle that is
+// itself flagged. An exploded kit with two or more required flagged
+// leaves returns one entry per ticket. One flagged leaf may still name
+// an owned card on the kit. A missing component repository leaves both
 // flags off.
-func (h *StorefrontHandler) leafAssignmentStamp(ctx context.Context, product *catalog.Product) (needs bool, laterOnly bool, err error) {
+func (h *StorefrontHandler) leafAssignmentStamp(ctx context.Context, product *catalog.Product) (needs bool, laterOnly bool, leaves []StorefrontAssignmentLeaf, err error) {
 	if h == nil || product == nil || product.Type != catalog.TypeBundle || h.bundleComponents == nil {
-		return false, false, nil
+		return false, false, nil, nil
 	}
-	ids, err := catalogapp.RequiredFlaggedLeafIDs(ctx, h.repo, h.bundleComponents, product)
+	if h.repo == nil {
+		return false, false, nil, nil
+	}
+	rows, err := h.bundleComponents.ListByBundleID(ctx, product.ID)
 	if err != nil {
-		return false, false, err
+		return false, false, nil, err
+	}
+	byID, err := catalogapp.BundleComponentProducts(ctx, h.repo, rows)
+	if err != nil {
+		return false, false, nil, err
+	}
+	ids, err := catalogapp.RequiredFlaggedLeafIDsFromProducts(product, rows, byID)
+	if err != nil {
+		return false, false, nil, err
 	}
 	laterOnly = len(ids) > 1
 	if product.RequiresLinkedParent {
-		return false, laterOnly, nil
+		return false, laterOnly, nil, nil
 	}
-	return len(ids) > 0, laterOnly, nil
+	if len(ids) > 1 && product.ExplodeOrderLines {
+		return true, false, assignmentLeavesFromProducts(ids, byID), nil
+	}
+	return len(ids) > 0, laterOnly, nil, nil
+}
+
+func assignmentLeavesFromProducts(ids []string, byID map[string]*catalog.Product) []StorefrontAssignmentLeaf {
+	leaves := make([]StorefrontAssignmentLeaf, 0, len(ids))
+	seen := map[string]struct{}{}
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		name := id
+		if byID[id] != nil && strings.TrimSpace(byID[id].Name) != "" {
+			name = strings.TrimSpace(byID[id].Name)
+		}
+		leaves = append(leaves, StorefrontAssignmentLeaf{ID: id, Name: name})
+	}
+	sort.Slice(leaves, func(i, j int) bool {
+		if leaves[i].Name == leaves[j].Name {
+			return leaves[i].ID < leaves[j].ID
+		}
+		return leaves[i].Name < leaves[j].Name
+	})
+	return leaves
 }
 
 // WithExtensions enables cart line extension capture and storefront display.
@@ -785,7 +836,7 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			return
 		}
 
-		needsStamp, assignLaterOnly, err := h.leafAssignmentStamp(r.Context(), product)
+		needsStamp, assignLaterOnly, assignmentLeaves, err := h.leafAssignmentStamp(r.Context(), product)
 		if err != nil {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
@@ -801,6 +852,7 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			CartForm:                  form,
 			NeedsAssignmentStamp:      needsStamp,
 			AssignmentAssignLaterOnly: assignLaterOnly,
+			AssignmentLeaves:          assignmentLeaves,
 		}
 		cacheapp.AddPageTags(r.Context(), cacheapp.ProductTag(product.ID))
 		h.addProductCategoryTags(r.Context(), product.ID)

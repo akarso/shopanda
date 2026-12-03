@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	assignmentdomain "github.com/akarso/shopanda/internal/domain/assignment"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
@@ -372,6 +373,82 @@ func RejectMultiLeafParentUnit(ids []string, assignment catalog.AssignmentContex
 	}
 	if len(seen) > 1 {
 		return apperror.Validation(MultiLeafParentUnitMessage)
+	}
+	return nil
+}
+
+const (
+	// KitOneOrderLineMessage refuses a per-ticket map on a kit that stays one order line.
+	KitOneOrderLineMessage = "this kit stays one order line. Choose assign later for each ticket."
+	// KitLeafSingleChoiceMessage refuses a per-ticket map when the kit has fewer than two flagged tickets.
+	KitLeafSingleChoiceMessage = "this kit has one linked ticket; choose assign later or a card on the kit."
+	// KitLeafBothChoiceMessage refuses Assign later and a card on the same ticket.
+	KitLeafBothChoiceMessage = "choose assign later or one card for this ticket, not both."
+	// KitLeafMissingChoiceMessage refuses a ticket entry that names neither Assign later nor a card.
+	KitLeafMissingChoiceMessage = "choose assign later or one card for each ticket."
+	// KitLeafNotInKitMessage refuses a ticket id that is not a required linked leaf.
+	KitLeafNotInKitMessage = "that ticket is not part of this kit."
+	// KitLeafMixedAssignmentMessage refuses a per-ticket map combined with a kit-level stamp.
+	KitLeafMixedAssignmentMessage = "choose one assignment for each ticket."
+	// KitLeafDuplicateUnitMessage refuses the same owned card on two tickets.
+	KitLeafDuplicateUnitMessage = "one card binds one ticket."
+)
+
+// RejectLeafAssignmentSet checks a per-ticket map. An exploded kit with more
+// than one required linked ticket must name Assign later or one card for
+// each of those tickets, and must not also carry a kit-level stamp. A kit
+// that stays one order line cannot store that map. A single flagged leaf
+// keeps the kit-level stamp.
+func RejectLeafAssignmentSet(product *catalog.Product, ids []string, assignment catalog.AssignmentContext) error {
+	if len(assignment.Leaves) == 0 {
+		return nil
+	}
+	if product == nil || !product.ExplodeOrderLines {
+		return apperror.Validation(KitOneOrderLineMessage)
+	}
+	allowed := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		allowed[id] = struct{}{}
+	}
+	if len(allowed) < 2 {
+		return apperror.Validation(KitLeafSingleChoiceMessage)
+	}
+	if assignment.Deferred || strings.TrimSpace(assignment.ParentProductID) != "" || strings.TrimSpace(assignment.ParentUnitID) != "" {
+		return apperror.Validation(KitLeafMixedAssignmentMessage)
+	}
+	seenUnit := make(map[string]struct{}, len(assignment.Leaves))
+	for id, leaf := range assignment.Leaves {
+		id = strings.TrimSpace(id)
+		if _, ok := allowed[id]; !ok {
+			return apperror.Validation(KitLeafNotInKitMessage)
+		}
+		unit := strings.TrimSpace(leaf.ParentUnitID)
+		if leaf.Deferred && unit != "" {
+			return apperror.Validation(KitLeafBothChoiceMessage)
+		}
+		if !leaf.Deferred && unit == "" {
+			return apperror.Validation(KitLeafMissingChoiceMessage)
+		}
+		if unit == "" {
+			continue
+		}
+		key := unit
+		if canon, ok := assignmentdomain.CanonicalUnitID(unit); ok {
+			key = canon
+		}
+		if _, dup := seenUnit[key]; dup {
+			return apperror.Validation(KitLeafDuplicateUnitMessage)
+		}
+		seenUnit[key] = struct{}{}
+	}
+	for id := range allowed {
+		if _, ok := assignment.Leaves[id]; !ok {
+			return apperror.Validation(catalog.RequiresLinkedParentNotPurchasableMessage)
+		}
 	}
 	return nil
 }

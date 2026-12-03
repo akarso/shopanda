@@ -95,16 +95,39 @@ func TestCartRepo_AssignmentRoundTrip(t *testing.T) {
 		t.Fatalf("AddItem: %v", err)
 	}
 	c.SetItemAssignment(variantID, " card-1 ", " order-1/var-card ", true)
+	leafVariant := id.New()
+	if err := c.AddItem(leafVariant, 1, price); err != nil {
+		t.Fatalf("AddItem leaves: %v", err)
+	}
+	c.SetItemLeafAssignments(leafVariant, map[string]cart.LeafAssignment{
+		"ticket-1": {Deferred: true},
+		"ticket-2": {ParentUnitID: "order-2/var-card"},
+	})
 
 	if err := repo.Save(ctx, &c); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	got, err := repo.FindByID(ctx, c.ID)
-	if err != nil || got == nil || len(got.Items) != 1 {
+	if err != nil || got == nil || len(got.Items) != 2 {
 		t.Fatalf("FindByID: got=%v err=%v", got, err)
 	}
-	if got.Items[0].AssignmentParent() != "card-1" || got.Items[0].AssignmentUnit() != "order-1/var-card" || !got.Items[0].AssignmentDeferred {
-		t.Fatalf("assignment = %+v, want parent card-1 unit order-1/var-card deferred", got.Items[0])
+	var kit, leaves cart.Item
+	for _, item := range got.Items {
+		switch item.VariantID {
+		case variantID:
+			kit = item
+		case leafVariant:
+			leaves = item
+		}
+	}
+	if kit.AssignmentParent() != "card-1" || kit.AssignmentUnit() != "order-1/var-card" || !kit.AssignmentDeferred || len(kit.AssignmentLeaves) != 0 {
+		t.Fatalf("kit assignment = %+v, want parent card-1 unit order-1/var-card deferred and no leaves", kit)
+	}
+	if leaves.AssignmentDeferred || leaves.AssignmentParent() != "" || leaves.AssignmentUnit() != "" {
+		t.Fatalf("leaf line kept a kit stamp: %+v", leaves)
+	}
+	if !leaves.AssignmentLeaves["ticket-1"].Deferred || leaves.AssignmentLeaves["ticket-2"].ParentUnitID != "order-2/var-card" {
+		t.Fatalf("leaves = %+v", leaves.AssignmentLeaves)
 	}
 }
 

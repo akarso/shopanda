@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -1251,6 +1252,7 @@ func (s *Service) compensateAddItemCart(ctx context.Context, c *domainCart.Cart,
 			c.Items[i].AssignmentParentProductID = line.assign.ParentProductID
 			c.Items[i].AssignmentParentUnitID = line.assign.ParentUnitID
 			c.Items[i].AssignmentDeferred = line.assign.Deferred
+			c.Items[i].AssignmentLeaves = cartLeaves(line.assign.Leaves)
 			break
 		}
 	}
@@ -1590,10 +1592,22 @@ const linkedParentUnitQuantityMessage = "a card binds one ticket. Remove the lin
 const deferredQuantityMessage = "assign later binds one ticket. Remove the line and add each ticket on its own."
 
 func oneTicketQuantityMessage(existing, incoming catalog.AssignmentContext) string {
-	if strings.TrimSpace(existing.ParentUnitID) != "" || strings.TrimSpace(incoming.ParentUnitID) != "" {
+	if assignmentNamesUnit(existing) || assignmentNamesUnit(incoming) {
 		return linkedParentUnitQuantityMessage
 	}
 	return deferredQuantityMessage
+}
+
+func assignmentNamesUnit(ac catalog.AssignmentContext) bool {
+	if strings.TrimSpace(ac.ParentUnitID) != "" {
+		return true
+	}
+	for _, leaf := range ac.Leaves {
+		if strings.TrimSpace(leaf.ParentUnitID) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func customerLineQty(cart *domainCart.Cart, variantID string) int {
@@ -1609,7 +1623,15 @@ func customerLineQty(cart *domainCart.Cart, variantID string) int {
 }
 
 func bindsOneTicket(ac catalog.AssignmentContext) bool {
-	return ac.Deferred || strings.TrimSpace(ac.ParentUnitID) != ""
+	if ac.Deferred || strings.TrimSpace(ac.ParentUnitID) != "" {
+		return true
+	}
+	for _, leaf := range ac.Leaves {
+		if leaf.Deferred || strings.TrimSpace(leaf.ParentUnitID) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func oneTicketQuantityBlocked(existing, incoming catalog.AssignmentContext, quantity int) bool {
@@ -1642,7 +1664,44 @@ func assignmentsConflict(existing, incoming catalog.AssignmentContext) bool {
 	incoming.ParentUnitID = strings.TrimSpace(incoming.ParentUnitID)
 	return existing.Deferred != incoming.Deferred ||
 		existing.ParentProductID != incoming.ParentProductID ||
-		existing.ParentUnitID != incoming.ParentUnitID
+		existing.ParentUnitID != incoming.ParentUnitID ||
+		leafSignature(existing) != leafSignature(incoming)
+}
+
+func leafSignature(ac catalog.AssignmentContext) string {
+	if len(ac.Leaves) == 0 {
+		return ""
+	}
+	ids := make([]string, 0, len(ac.Leaves))
+	for id := range ac.Leaves {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var b strings.Builder
+	for _, id := range ids {
+		leaf := ac.Leaves[id]
+		fmt.Fprintf(&b, "%s=%t|%s|%s\n", id, leaf.Deferred, strings.TrimSpace(leaf.ParentProductID), strings.TrimSpace(leaf.ParentUnitID))
+	}
+	return b.String()
+}
+
+func cartLeaves(leaves map[string]catalog.AssignmentContext) map[string]domainCart.LeafAssignment {
+	if len(leaves) == 0 {
+		return nil
+	}
+	out := make(map[string]domainCart.LeafAssignment, len(leaves))
+	for id, leaf := range leaves {
+		id = strings.TrimSpace(id)
+		unit := strings.TrimSpace(leaf.ParentUnitID)
+		if id == "" || (!leaf.Deferred && unit == "") {
+			continue
+		}
+		out[id] = domainCart.LeafAssignment{ParentUnitID: unit, Deferred: leaf.Deferred}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func purchaseAssignments(ctx context.Context, c *domainCart.Cart) map[string]catalog.AssignmentContext {
@@ -1657,11 +1716,7 @@ func purchaseAssignments(ctx context.Context, c *domainCart.Cart) map[string]cat
 }
 
 func lineAssignment(item domainCart.Item) catalog.AssignmentContext {
-	return catalog.AssignmentContext{
-		ParentProductID: item.AssignmentParentProductID,
-		ParentUnitID:    item.AssignmentParentUnitID,
-		Deferred:        item.AssignmentDeferred,
-	}
+	return item.PurchaseAssignment()
 }
 
 func lineAssignmentFromCart(c *domainCart.Cart, variantID string) catalog.AssignmentContext {
@@ -1688,6 +1743,7 @@ func stampLineAssignment(c *domainCart.Cart, variantID string, ac catalog.Assign
 			c.Items[i].AssignmentParentProductID = ac.ParentProductID
 			c.Items[i].AssignmentParentUnitID = ac.ParentUnitID
 			c.Items[i].AssignmentDeferred = ac.Deferred
+			c.Items[i].AssignmentLeaves = cartLeaves(ac.Leaves)
 		}
 		return
 	}
@@ -1740,6 +1796,10 @@ func (s *Service) checkAssignmentPurchase(ctx context.Context, customerID string
 	return s.assignments.CheckPurchaseAll(ctx, customerID, ids, assignment)
 }
 
+func (s *Service) checkLeafAssignmentPurchases(ctx context.Context, customerID string, assignment catalog.AssignmentContext) error {
+	return s.assignments.CheckLeafPurchases(ctx, customerID, assignment)
+}
+
 func (s *Service) ensureVariantPurchasable(ctx context.Context, customerID, variantID, currency string, lineQty int, line catalog.AssignmentContext) error {
 	v, err := s.variants.FindByID(ctx, variantID)
 	if err != nil {
@@ -1777,6 +1837,12 @@ func (s *Service) ensureVariantPurchasable(ctx context.Context, customerID, vari
 			return err
 		}
 	}
+	if len(assignment.Leaves) > 0 && (p == nil || !p.ExplodeOrderLines) {
+		return catalogapp.RejectLeafAssignmentSet(p, nil, assignment)
+	}
+	if p.Type == catalog.TypeBundle && len(assignment.Leaves) > 0 && s.unitPrices.Components == nil {
+		return fmt.Errorf("cart service: bundle %s components: repository is not configured", p.ID)
+	}
 	if p.Type == catalog.TypeBundle && s.unitPrices.Components != nil {
 		rows, err := s.listBundleComponents(lineCtx, p.ID)
 		if err != nil {
@@ -1790,6 +1856,9 @@ func (s *Service) ensureVariantPurchasable(ctx context.Context, customerID, vari
 		if err != nil {
 			return err
 		}
+		if err := catalogapp.RejectLeafAssignmentSet(p, leafIDs, assignment); err != nil {
+			return err
+		}
 		if err := catalogapp.RejectMultiLeafParentUnit(leafIDs, assignment); err != nil {
 			return err
 		}
@@ -1799,6 +1868,9 @@ func (s *Service) ensureVariantPurchasable(ctx context.Context, customerID, vari
 		if err := catalogapp.RejectRequiredMissingDownloadableFileLeavesFromProducts(lineCtx, s.downloadableFiles, p.ID, rows, byID); err != nil {
 			return err
 		}
+	}
+	if err := s.checkLeafAssignmentPurchases(ctx, customerID, assignment); err != nil {
+		return err
 	}
 	// Listing HasPrice is a global-row flag. A dynamic bundle can be sellable
 	// from a store-scoped component price that flag never sees. Other purchasable
