@@ -52,7 +52,7 @@ When Phase 16 ships:
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1300 | Design audit + baseline | Playwright baseline screenshots of admin and storefront routes; findings by severity; per-PR fix list. Docs only. |
+| PR-1300 | Design audit + baseline | Playwright baseline screenshots of admin and storefront routes; findings by severity; per-PR fix list. Docs only. **In progress** — `specs/DESIGN_AUDIT.md`, `baseline/`. |
 | PR-1301 | Design direction | Put decisions D1–D9 to the maintainer with recommendations and rendered swatches; record answers in `specs/DESIGN_DIRECTION.md`. Docs only. |
 
 ## Track B — Admin (PR-1310–1315)
