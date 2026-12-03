@@ -1,8 +1,96 @@
-/* Admin-specific overrides on top of Pico CSS */
+/* Scales and shell geometry stay on :root so a data-theme flip cannot drop them.
+   Color and the Pico remap sit on the light selector, which matches Pico’s own
+   :root:not([data-theme=dark]) and wins because this file loads second.
+   --pico-font-size is fixed at 1rem on purpose: Pico’s stylesheet raises it
+   from 106.25% to 131.25% across viewport breakpoints, and A1 does not use that ladder.
+   Dark colors are PR-1315. */
 
 :root {
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --space-6: 2rem;
+    --space-7: 3rem;
+    --space-8: 4rem;
+    --font-sans: ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+    --font-size-xs: 0.75rem;
+    --font-size-sm: 0.875rem;
+    --font-size-md: 1rem;
+    --font-size-lg: 1.25rem;
+    --font-size-xl: 1.75rem;
+    --font-size-2xl: 2.25rem;
+    --radius-control: 6px;
+    --radius-surface: 8px;
+    --radius-chip: 999px;
+    --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.12);
     --admin-sidebar-width: 220px;
     --admin-header-height: 56px;
+
+    --pico-font-family-sans-serif: var(--font-sans);
+    --pico-font-size: var(--font-size-md);
+    --pico-border-radius: var(--radius-control);
+}
+
+:root:not([data-theme="dark"]) {
+    --surface: #f4f6f8;
+    --surface-raised: #ffffff;
+    --text: #1c2430;
+    --text-muted: #526170;
+    --border: #7a8796;
+    --accent: #0b5f86;
+    --accent-hover: #095172;
+    --accent-contrast: #ffffff;
+    --focus-ring: #0b5f86;
+    --danger: #9f2d2d;
+    --warning: #8a5a00;
+    --success: #1d6b3a;
+    --danger-soft: #f2e2e2;
+    --warning-soft: #ece5d6;
+    --success-soft: #dbe7df;
+    --accent-soft: #e2ecf0;
+    --surface-wash: #ededee;
+    --overlay: rgb(0 0 0 / 0.65);
+    --selection: rgb(11 95 134 / 0.25);
+
+    --pico-background-color: var(--surface);
+    --pico-card-background-color: var(--surface-raised);
+    --pico-color: var(--text);
+    --pico-muted-color: var(--text-muted);
+    --pico-muted-border-color: var(--border);
+    --pico-text-selection-color: var(--selection);
+    --pico-primary: var(--accent);
+    --pico-primary-background: var(--accent);
+    --pico-primary-border: var(--accent);
+    --pico-primary-underline: rgb(11 95 134 / 0.5);
+    --pico-primary-hover: var(--accent-hover);
+    --pico-primary-hover-background: var(--accent-hover);
+    --pico-primary-hover-border: var(--accent-hover);
+    --pico-primary-hover-underline: var(--accent-hover);
+    --pico-primary-focus: rgb(11 95 134 / 0.35);
+    --pico-primary-inverse: var(--accent-contrast);
+    --pico-secondary: var(--text-muted);
+    --pico-secondary-background: var(--surface-wash);
+    --pico-ins-color: var(--success);
+    --pico-del-color: var(--danger);
+    --pico-mark-background-color: var(--warning-soft);
+    --pico-mark-color: var(--text);
+    --pico-form-element-background-color: var(--surface-raised);
+    --pico-form-element-border-color: var(--border);
+    --pico-form-element-color: var(--text);
+    --pico-form-element-active-background-color: var(--surface-raised);
+    --pico-form-element-invalid-border-color: var(--danger);
+    --pico-form-element-invalid-active-border-color: var(--danger);
+    --pico-form-element-invalid-focus-color: var(--danger);
+    --pico-form-element-valid-border-color: var(--success);
+    --pico-form-element-valid-active-border-color: var(--success);
+    --pico-form-element-valid-focus-color: var(--success);
+    --pico-dropdown-background-color: var(--surface-raised);
+    --pico-dropdown-border-color: var(--border);
+    --pico-dropdown-hover-background-color: var(--pico-secondary-background);
+    --pico-dropdown-box-shadow: var(--shadow-popover);
+    --pico-modal-overlay-background-color: var(--overlay);
 }
 
 /* Layout */
@@ -29,8 +117,17 @@
 }
 
 .admin-header .logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
     font-weight: 700;
-    font-size: 1.1rem;
+    font-size: var(--font-size-md);
+}
+
+.admin-icon {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
 }
 
 .admin-header .user-info {
@@ -52,7 +149,7 @@
     gap: 0.35rem;
     margin: 0;
     color: var(--pico-primary-inverse);
-    font-size: 0.8rem;
+    font-size: var(--font-size-sm);
 }
 
 .admin-context-switcher select {
@@ -60,14 +157,16 @@
     min-width: 6.5rem;
     padding: 0.2rem 0.45rem;
     height: auto;
-    font-size: 0.8rem;
-    background: rgba(255, 255, 255, 0.15);
+    font-size: var(--font-size-sm);
+    background: rgb(255 255 255 / 0.15);
+    background: rgb(from var(--accent-contrast) r g b / 0.15);
     color: var(--pico-primary-inverse);
-    border-color: rgba(255, 255, 255, 0.4);
+    border-color: rgb(255 255 255 / 0.4);
+    border-color: rgb(from var(--accent-contrast) r g b / 0.4);
 }
 
 .admin-context-switcher option {
-    color: #111;
+    color: var(--text);
 }
 
 .admin-body {
@@ -116,7 +215,7 @@
 .nav-group-label {
     display: block;
     padding: 0.5rem 1.2rem 0.2rem;
-    font-size: 0.7rem;
+    font-size: var(--font-size-xs);
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -140,6 +239,10 @@
     flex: 1;
     padding: 1.5rem;
     overflow-y: auto;
+}
+
+.admin-content table {
+    font-size: var(--font-size-sm);
 }
 
 /* Login */
@@ -194,13 +297,13 @@
 }
 
 .stat-card header {
-    font-size: 0.85rem;
+    font-size: var(--font-size-sm);
     opacity: 0.7;
     margin-bottom: 0.3rem;
 }
 
 .stat-card p {
-    font-size: 1.5rem;
+    font-size: var(--font-size-xl);
     font-weight: 700;
     margin: 0;
 }
@@ -210,31 +313,31 @@
     display: inline-block;
     padding: 0.15em 0.5em;
     border-radius: 4px;
-    font-size: 0.8rem;
+    font-size: var(--font-size-sm);
     font-weight: 600;
     text-transform: capitalize;
 }
 
-.badge-pending    { background: #fef3cd; color: #856404; }
-.badge-confirmed  { background: #d1ecf1; color: #0c5460; }
-.badge-paid       { background: #d4edda; color: #155724; }
-.badge-cancelled  { background: #f8d7da; color: #721c24; }
-.badge-failed     { background: #f5c6cb; color: #721c24; }
-.badge-processing { background: #d1ecf1; color: #0c5460; }
-.badge-done       { background: #d4edda; color: #155724; }
-.badge-completed  { background: #d4edda; color: #155724; }
+.badge-pending    { background: var(--warning-soft); color: var(--warning); }
+.badge-confirmed  { background: var(--accent-soft); color: var(--accent); }
+.badge-paid       { background: var(--success-soft); color: var(--success); }
+.badge-cancelled  { background: var(--danger-soft); color: var(--danger); }
+.badge-failed     { background: var(--danger-soft); color: var(--danger); }
+.badge-processing { background: var(--accent-soft); color: var(--accent); }
+.badge-done       { background: var(--success-soft); color: var(--success); }
+.badge-completed  { background: var(--success-soft); color: var(--success); }
 
-.badge-approximate { background: #e9ecef; color: #495057; text-transform: none; }
+.badge-approximate { background: var(--surface); color: var(--text-muted); text-transform: none; }
 
 .reindex-progress-track {
-    background: #e9ecef;
+    background: var(--surface);
     border-radius: 4px;
     height: 0.75rem;
     overflow: hidden;
     margin: 0.5rem 0;
 }
 .reindex-progress-fill {
-    background: #0c5460;
+    background: var(--accent);
     height: 100%;
     transition: width 0.3s ease;
 }
@@ -279,10 +382,10 @@
 }
 
 .theme-card {
-    border: 1px solid var(--pico-muted-border-color, #ddd);
-    border-radius: var(--pico-border-radius, 0.25rem);
+    border: 1px solid var(--pico-muted-border-color);
+    border-radius: var(--pico-border-radius);
     padding: 0.75rem;
-    background: var(--pico-card-background-color, #fff);
+    background: var(--pico-card-background-color);
 }
 
 .theme-card-preview {
@@ -301,8 +404,8 @@
 }
 
 .theme-card-fallback {
-    color: var(--pico-muted-color, #666);
-    font-size: 0.875rem;
+    color: var(--pico-muted-color);
+    font-size: var(--font-size-sm);
 }
 
 .theme-card-body {
@@ -313,13 +416,13 @@
 
 .theme-card-body h3 {
     margin: 0;
-    font-size: 1rem;
+    font-size: var(--font-size-md);
 }
 
 .theme-card-meta {
     margin: 0;
-    color: var(--pico-muted-color, #666);
-    font-size: 0.875rem;
+    color: var(--pico-muted-color);
+    font-size: var(--font-size-sm);
 }
 
 .theme-card-actions {
@@ -331,13 +434,13 @@
 }
 
 .theme-card-badge {
-    font-size: 0.8rem;
+    font-size: var(--font-size-sm);
     font-weight: 600;
-    color: var(--pico-primary, #0172ad);
+    color: var(--pico-primary);
 }
 
 .site-identity-media {
-    border: 1px solid var(--pico-muted-border-color, #ddd);
+    border: 1px solid var(--pico-muted-border-color);
     border-radius: 0.25rem;
     padding: 0.75rem 1rem 1rem;
     margin: 0 0 1rem;
@@ -363,8 +466,8 @@
 
 .site-identity-preview-empty {
     margin: 0.5rem 0;
-    color: var(--pico-muted-color, #666);
-    font-size: 0.875rem;
+    color: var(--pico-muted-color);
+    font-size: var(--font-size-sm);
 }
 
 .site-identity-media-actions {
@@ -375,8 +478,8 @@
 
 .site-identity-legacy-note {
     margin: 0.5rem 0;
-    color: var(--pico-muted-color, #666);
-    font-size: 0.875rem;
+    color: var(--pico-muted-color);
+    font-size: var(--font-size-sm);
 }
 
 .media-card-preview {
@@ -411,7 +514,7 @@
 .media-modal-overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.65);
+    background: var(--overlay);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -503,14 +606,14 @@
 .settings-scope-note {
     margin: 0;
     color: var(--pico-muted-color);
-    font-size: 0.85rem;
+    font-size: var(--font-size-sm);
 }
 
 .cache-confirm-all {
     margin: 0.75rem 0;
     padding: 0.75rem 1rem;
-    border: 1px solid #f2c870;
-    background: #fff4df;
+    border: 1px solid var(--warning);
+    background: var(--warning-soft);
     border-radius: 4px;
 }
 
@@ -528,28 +631,28 @@
     margin-left: 0.35rem;
     padding: 0.08rem 0.4rem;
     border-radius: 999px;
-    font-size: 0.67rem;
+    font-size: var(--font-size-xs);
     line-height: 1.2;
     vertical-align: middle;
     border: 1px solid transparent;
 }
 
 .settings-scope-badge-global {
-    background: #ecf6ff;
-    color: #0b4a7a;
-    border-color: #b6dcf8;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent);
 }
 
 .settings-scope-badge-store {
-    background: #fff4df;
-    color: #7a4f00;
-    border-color: #f2c870;
+    background: var(--warning-soft);
+    color: var(--warning);
+    border-color: var(--warning);
 }
 
 .settings-scope-badge-translatable {
-    background: #efeaff;
-    color: #49308a;
-    border-color: #cfc1ff;
+    background: var(--surface);
+    color: var(--text);
+    border-color: var(--border);
 }
 
 .settings-actions {

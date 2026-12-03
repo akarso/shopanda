@@ -52,14 +52,14 @@ When Phase 16 ships:
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1300 | Design audit + baseline | Playwright baseline screenshots of admin and storefront routes; findings by severity; per-PR fix list. Docs only. **In progress** — `specs/DESIGN_AUDIT.md`, `baseline/`. |
-| PR-1301 | Design direction | Put decisions D1–D9 to the maintainer with recommendations and rendered swatches; record answers in `specs/DESIGN_DIRECTION.md`. Docs only. **In progress** — `preview/index.html`. |
+| PR-1300 | Design audit + baseline | Playwright baseline screenshots of admin and storefront routes; findings by severity; per-PR fix list. Docs only. **Done.** |
+| PR-1301 | Design direction | Put decisions D1–D9 to the maintainer with recommendations and rendered swatches; record answers in `specs/DESIGN_DIRECTION.md`. Docs only. **Done.** |
 
 ## Track B — Admin (PR-1310–1315)
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1310 | Admin foundation | Vendor Pico v2; token layer mapped onto Pico vars; type scale; icon sprite (if D8). No layout change. |
+| PR-1310 | Admin foundation | Vendor Pico v2; token layer mapped onto Pico vars; type scale; icon sprite (if D8). Logo flex is the only layout change. **Done.** |
 | PR-1311 | Admin shell + navigation | Header, sidebar groups, active state, context switcher, mobile collapse. |
 | PR-1312 | Admin lists + tables | Table density, toolbars/filters, pagination, status badges/chips, empty states. |
 | PR-1313 | Admin forms + settings | Field groups, hints, scope badges/notes, validation states, save bar. |

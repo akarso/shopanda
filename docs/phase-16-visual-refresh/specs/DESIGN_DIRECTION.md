@@ -98,6 +98,7 @@ Admin tables use `--font-size-sm` and `--space-2` of vertical cell padding (D6).
 | `--radius-surface` | 8px | 8px |
 | `--radius-chip` | 999px | 999px |
 | `--shadow-popover` | `0 8px 24px rgb(0 0 0 / 0.12)` | same |
+| `--overlay` | `rgb(0 0 0 / 0.65)` | same, dialogs and the media modal |
 
 Cards and panels separate with a 1px border, not a drop shadow. The popover shadow is for the cart panel, menus, and dialogs. In the dark scheme the popover shadow is `0 8px 24px rgb(0 0 0 / 0.4)`.
 
@@ -116,10 +117,22 @@ Cards and panels separate with a 1px border, not a drop shadow. The popover shad
 | Danger | `--danger` | `#9f2d2d` | 6.71:1 on the page, 7.27:1 on white |
 | Warning | `--warning` | `#8a5a00` | 5.47:1 on the page, 5.93:1 on white |
 | Success | `--success` | `#1d6b3a` | 6.03:1 on the page, 6.53:1 on white |
+| Danger soft | `--danger-soft` | `#f2e2e2` | 14% danger on white. Badge and banner fill, not text |
+| Warning soft | `--warning-soft` | `#ece5d6` | 16% warning on white |
+| Success soft | `--success-soft` | `#dbe7df` | 16% success on white |
+| Accent soft | `--accent-soft` | `#e2ecf0` | 12% accent on white |
+| Wash | `--surface-wash` | `#ededee` | Neutral secondary and hover fill |
+| Accent hover | `--accent-hover` | `#095172` | 85% accent mixed toward black. White label 8.64:1 |
+| Overlay | `--overlay` | `rgb(0 0 0 / 0.65)` | Media modal and Pico dialog scrim |
+| Selection | `--selection` | `rgb(11 95 134 / 0.25)` | Text selection highlight |
 
-Type: `ui-sans-serif, system-ui, "Segoe UI", sans-serif`.
+Soft fills and the wash are static hexes, not `color-mix`, so a browser without `color-mix` still paints status chips. The header store, language, and currency selects use a 15% fill and a 40% border of `--accent-contrast`. The same white alpha is the fallback when relative color syntax is missing. Shell geometry (`--admin-sidebar-width` 220px, `--admin-header-height` 56px) and the type/space/radius/shadow scales live on plain `:root`. Color tokens live on the light selector.
 
-Pico mapping, set on `:root` so the vendored stylesheet inherits A1:
+Type: `ui-sans-serif, system-ui, "Segoe UI", sans-serif`. `--pico-font-size` is fixed at `--font-size-md` (16px). Pico’s own stylesheet would raise the root size from 106.25% at 576px to 131.25% at 1536px. A1 does not use that ladder. A later PR must not drop the admin override back under Pico’s breakpoint rules.
+
+Chrome sizes use the scale: nav labels `--font-size-xs` (was 0.7rem), meta and badges `--font-size-sm` (was 0.8–0.85rem), the wordmark `--font-size-md` (was 1.1rem), stat figures `--font-size-xl` (was 1.5rem).
+
+Pico color mapping is on the light selector so it overrides Pico’s theme block. Font family, the fixed 16px size, and radius are on plain `:root`:
 
 | Pico variable | Semantic token |
 | --- | --- |
@@ -129,9 +142,27 @@ Pico mapping, set on `:root` so the vendored stylesheet inherits A1:
 | `--pico-muted-color` | `--text-muted` |
 | `--pico-muted-border-color` | `--border` |
 | `--pico-primary` | `--accent` |
+| `--pico-secondary-background` | `--surface-wash` |
 | `--pico-primary-background` | `--accent` |
 | `--pico-primary-inverse` | `--accent-contrast` |
+| `--pico-primary-hover` / hover background / hover border | `--accent-hover` |
+| `--pico-text-selection-color` | `--selection` |
+| `--pico-form-element-invalid-*` | `--danger` |
+| `--pico-form-element-valid-*` | `--success` |
+| `--pico-ins-color` | `--success` |
+| `--pico-del-color` | `--danger` |
+| `--pico-mark-background-color` | `--warning-soft` |
+| `--pico-mark-color` | `--text` |
+| `--pico-form-element-background-color` / active background | `--surface-raised` |
+| `--pico-form-element-border-color` | `--border` |
+| `--pico-form-element-color` | `--text` |
+| `--pico-dropdown-background-color` | `--surface-raised` |
+| `--pico-dropdown-border-color` | `--border` |
+| `--pico-dropdown-box-shadow` | `--shadow-popover` |
+| `--pico-modal-overlay-background-color` | `--overlay` |
 | `--pico-border-radius` | `--radius-control` |
+
+Still Pico’s own greys, deferred: `--pico-form-element-selected-background-color`, the contrast-button ladder, and the grey strokes baked into Pico’s checkbox, chevron, and date icons. Forms pick those up in PR-1313. The dark scheme re-maps this table in PR-1315.
 
 ### Storefront — light (S3)
 

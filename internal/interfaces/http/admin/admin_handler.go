@@ -7,7 +7,7 @@ import (
 	"path"
 )
 
-//go:embed dist/*
+//go:embed all:dist
 var adminFS embed.FS
 
 // AdminHandler serves the embedded admin SPA files at /admin.

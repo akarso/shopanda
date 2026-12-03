@@ -58,6 +58,70 @@ func TestAdminHandler_IndexHTML(t *testing.T) {
 	if !strings.Contains(body, "/admin/content/email-templates") || !strings.Contains(body, "Email Templates") {
 		t.Fatalf("expected email templates nav link in index html")
 	}
+	if strings.Contains(body, "cdn.jsdelivr") {
+		t.Fatalf("expected no jsDelivr reference in index html")
+	}
+	for _, line := range strings.Split(body, "\n") {
+		if strings.Contains(line, "<link") && strings.Contains(line, "https:") {
+			t.Fatalf("expected no remote stylesheet, got %s", strings.TrimSpace(line))
+		}
+	}
+	if !strings.Contains(body, "/admin/vendor/pico.min.css") {
+		t.Fatalf("expected vendored Pico stylesheet in index html")
+	}
+	if !strings.Contains(body, "/admin/icons.svg#layout-dashboard") {
+		t.Fatalf("expected icon sprite smoke usage in index html")
+	}
+}
+
+func TestAdminHandler_VendoredAssets(t *testing.T) {
+	h := newAdminHandler(t)
+
+	cssReq := httptest.NewRequest(http.MethodGet, "/admin/vendor/pico.min.css", nil)
+	cssRec := httptest.NewRecorder()
+	h.ServeHTTP(cssRec, cssReq)
+	if cssRec.Code != http.StatusOK {
+		t.Fatalf("pico css: expected 200, got %d", cssRec.Code)
+	}
+	if !strings.Contains(cssRec.Header().Get("Content-Type"), "css") {
+		t.Fatalf("pico css: expected css content-type, got %s", cssRec.Header().Get("Content-Type"))
+	}
+	picoBody := cssRec.Body.String()
+	if strings.Contains(picoBody, "<!DOCTYPE html") || !strings.Contains(picoBody, "--pico-primary") {
+		t.Fatalf("pico css: expected the stylesheet, not the SPA fallback")
+	}
+
+	iconReq := httptest.NewRequest(http.MethodGet, "/admin/icons.svg", nil)
+	iconRec := httptest.NewRecorder()
+	h.ServeHTTP(iconRec, iconReq)
+	if iconRec.Code != http.StatusOK {
+		t.Fatalf("icons: expected 200, got %d", iconRec.Code)
+	}
+	if !strings.Contains(iconRec.Header().Get("Content-Type"), "svg") {
+		t.Fatalf("icons: expected svg content-type, got %s", iconRec.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(iconRec.Body.String(), `id="layout-dashboard"`) {
+		t.Fatalf("icons: expected layout-dashboard symbol")
+	}
+
+	for _, path := range []string{"/admin/vendor/LICENSE.txt", "/admin/icons-LICENSE.txt"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: expected 200, got %d", path, rec.Code)
+		}
+		if strings.Contains(rec.Body.String(), "<!DOCTYPE html") {
+			t.Fatalf("%s: license fell through to the SPA", path)
+		}
+	}
+
+	missing := httptest.NewRequest(http.MethodGet, "/admin/vendor/missing.css", nil)
+	missingRec := httptest.NewRecorder()
+	h.ServeHTTP(missingRec, missing)
+	if missingRec.Code != http.StatusOK || !strings.Contains(missingRec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("missing vendor file: expected SPA html fallback, got %d %s", missingRec.Code, missingRec.Header().Get("Content-Type"))
+	}
 }
 
 func TestAdminHandler_StaticCSS(t *testing.T) {
@@ -89,6 +153,16 @@ func TestAdminHandler_StaticCSS(t *testing.T) {
 	}
 	if !strings.Contains(body, "nav-group") {
 		t.Fatalf("expected grouped nav styles in CSS")
+	}
+	if !strings.Contains(body, "--surface:") || !strings.Contains(body, "--pico-primary-background: var(--accent)") {
+		t.Fatalf("expected admin tokens mapped onto Pico variables")
+	}
+	if !strings.Contains(body, "--shadow-popover:") || !strings.Contains(body, "--danger-soft: #f2e2e2") || !strings.Contains(body, "--overlay:") || !strings.Contains(body, "--surface-wash: #ededee") {
+		t.Fatalf("expected recorded shadow, soft, and overlay tokens")
+	}
+	root := body[:strings.Index(body, `:root:not([data-theme="dark"])`)]
+	if !strings.Contains(root, "--admin-sidebar-width:") || !strings.Contains(root, "--admin-header-height:") {
+		t.Fatalf("expected shell geometry on plain :root, before the light-only selector")
 	}
 }
 

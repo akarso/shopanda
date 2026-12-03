@@ -29,7 +29,7 @@ See [`ROADMAP.md`](ROADMAP.md), [`specs/VISUAL_REFRESH.md`](specs/VISUAL_REFRESH
 
 ## Status
 
-**In progress.** PR-1300 (audit + baseline) and PR-1301 (direction) are underway. PR-1310–1330 stay planned. Range **PR-1300–1330**.
+**In progress.** PR-1300 and PR-1301 are merged. PR-1310 (admin foundation) is done. Next is PR-1311. PR-1312–1330 stay planned. Range **PR-1300–1330**.
 
 ## Relationship
 
@@ -38,4 +38,4 @@ See [`ROADMAP.md`](ROADMAP.md), [`specs/VISUAL_REFRESH.md`](specs/VISUAL_REFRESH
 | Phase 6 | Merchant-complete admin SPA | Shipped |
 | Phase 7 Track F / 14 | Theme inheritance, slots, `theme:init`, headless | Shipped |
 | Phase 15 | Store identity, email templates admin, Appearance (themes, logo, tagline) | Shipped — see coordination in ROADMAP |
-| **Phase 16** | Visual refresh: admin + default theme | **In progress** — PR-1300, PR-1301 |
+| **Phase 16** | Visual refresh: admin + default theme | **In progress** — next PR-1311 |
