@@ -21,6 +21,7 @@ type InitiatePaymentStep struct {
 	payments    payment.PaymentRepository
 	assignments *assignmentapp.Flow
 	bus         *event.Bus
+	settler     *orderapp.PaymentSettler
 	log         logger.Logger
 }
 
@@ -56,6 +57,18 @@ func (s *InitiatePaymentStep) WithEventBus(bus *event.Bus) *InitiatePaymentStep 
 		return nil
 	}
 	s.bus = bus
+	return s
+}
+
+// WithPaymentSettler marks the order paid (pending/confirmed → paid,
+// guarded by the stored status) and publishes order.paid on sync payment
+// success and on the $0 / payment_skipped path (PR-1902). When set it
+// replaces the publish-only WithEventBus path. Nil keeps publish-only.
+func (s *InitiatePaymentStep) WithPaymentSettler(settler *orderapp.PaymentSettler) *InitiatePaymentStep {
+	if s == nil {
+		return nil
+	}
+	s.settler = settler
 	return s
 }
 
@@ -198,7 +211,13 @@ func (s *InitiatePaymentStep) Execute(ctx context.Context, cctx *Context) error 
 }
 
 func (s *InitiatePaymentStep) publishOrderPaid(ctx context.Context, cctx *Context) error {
-	if s == nil || s.bus == nil || cctx == nil || cctx.Order == nil {
+	if s == nil || cctx == nil || cctx.Order == nil {
+		return nil
+	}
+	if s.settler != nil {
+		return s.settleOrder(ctx, cctx)
+	}
+	if s.bus == nil {
 		return nil
 	}
 	old := string(cctx.Order.Status())
@@ -212,6 +231,26 @@ func (s *InitiatePaymentStep) publishOrderPaid(ctx context.Context, cctx *Contex
 			})
 		}
 		return nil
+	}
+	return nil
+}
+
+// settleOrder marks the order paid after money settled. Publish errors are
+// logged by the settler; a load/persist error is returned so the step fails
+// like a payment persist error (a retry of the already-paid branch heals).
+func (s *InitiatePaymentStep) settleOrder(ctx context.Context, cctx *Context) error {
+	paymentID := ""
+	if py := paymentFromContext(cctx); py != nil {
+		paymentID = py.ID
+	}
+	persistCtx, persistCancel := detachedTimeout(ctx, compensateTimeout)
+	o, err := s.settler.Settle(persistCtx, "checkout.initiate_payment", cctx.Order.ID, paymentID)
+	persistCancel()
+	if err != nil {
+		return fmt.Errorf("initiate_payment: settle order: %w", err)
+	}
+	if o != nil {
+		cctx.Order = o
 	}
 	return nil
 }
