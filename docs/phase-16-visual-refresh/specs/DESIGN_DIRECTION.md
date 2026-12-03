@@ -1,0 +1,170 @@
+# Design direction
+
+Status: decisions recorded (PR-1301). Opened 3 Dec 2026. D1–D9 answered the same day.
+
+D1–D9 are answered below. Later PRs implement the token block. A new aesthetic choice still stops and gets appended here.
+
+Swatches: [`../preview/index.html`](../preview/index.html). Findings that prompted the questions: [`DESIGN_AUDIT.md`](DESIGN_AUDIT.md).
+
+| # | Decision | Options | Recommendation | Chosen |
+| --- | --- | --- | --- | --- |
+| D1 | Admin personality | A1 Neutral tool · A2 Warm, matches storefront · A3 Branded | A1 Neutral tool | **A1 Neutral tool** — 3 Dec 2026 |
+| D2 | Storefront personality | S1 Refined clay · S2 Forest on the same paper · S3 Ink, no second color | S1 Refine the current warm editorial look | **S3 Ink** — 3 Dec 2026 |
+| D3 | Admin base CSS | Keep Pico v2 and vendor it · Drop Pico for an own base layer | Keep Pico and vendor it | **Keep Pico, vendor it** — 3 Dec 2026 |
+| D4 | Typography | T1 Current installed stack · T2 Newsreader display + system body · T3 Fraunces display + system body. Admin: system UI stack in every option | Admin system UI. Storefront: Newsreader (T2) + system body | **T2 Newsreader + Latin Extended** — 3 Dec 2026 |
+| D5 | Accent | Admin `#0b5f86` from A1 · Storefront ink `#1a1814` from S3 | Lock both. No second storefront color | **Both locked** — 3 Dec 2026 |
+| D6 | Admin density | Comfortable everywhere · Compact tables, comfortable forms | Compact tables, comfortable forms | **Compact tables, comfortable forms** — 3 Dec 2026 |
+| D7 | Dark mode | None · Admin only · Admin and storefront | Admin only | **Admin and storefront** — 3 Dec 2026 |
+| D8 | Icons | None · Small vendored sprite for nav and status | Small sprite | **Small Lucide subset** — 3 Dec 2026 |
+| D9 | Accessibility target | Best effort · WCAG 2.2 AA for contrast, focus, and keyboard | WCAG 2.2 AA | **WCAG 2.2 AA** — 3 Dec 2026 |
+
+## Recorded answers
+
+### D1 — Admin personality
+
+**Chosen:** A1 Neutral tool. 3 Dec 2026.
+
+The admin stays a cool gray work surface (`#f4f6f8` page, `#ffffff` panels, text `#1c2430`, muted `#526170`, accent `#0b5f86`). A2 and A3 were declined.
+
+### D2 — Storefront personality
+
+**Chosen:** S3 Ink. 3 Dec 2026. The maintainer picked this over the S1 recommendation.
+
+The storefront has no second accent. Page `#f7f4ef`, panels `#fffcf8`, text and buttons `#1a1814`, muted `#5e584f`. White on the ink button is 17.73:1. Text on the paper is 16.16:1. Muted on the paper is 6.41:1. S1 and S2 were declined.
+
+### D3 — Admin base CSS
+
+**Chosen:** Keep Pico v2 and vendor it. 3 Dec 2026.
+
+Pico stays the admin component base. The CDN link goes away; the stylesheet ships in the binary. A1 tokens map onto Pico’s variables. Dropping Pico was declined.
+
+### D4 — Typography
+
+**Chosen:** T2 Newsreader for storefront display, system UI for the admin, system sans for storefront body. 3 Dec 2026.
+
+Every self-hosted file includes Latin Extended, at every weight that ships. Newsreader ships two weights, 400 and 600, each as a Latin file plus a Latin Extended file. The Latin file covers `ó` / `Ó`. The Latin Extended file covers `ą ć ę ł ń ś ź ż` and their capitals. Checked in the preview files: each Latin file is missing those eight letters; each extended file has them. Together the pair covers the Polish alphabet. Admin text and storefront body stay on the operating-system fonts, which already include those letters. T1 and T3 were declined.
+
+### D5 — Accent
+
+**Chosen:** both accents locked. 3 Dec 2026.
+
+Admin primary is `#0b5f86` (white on it is 7.01:1). Storefront text and buttons are ink `#1a1814` (white on the button is 17.73:1). The storefront has no second accent color.
+
+### D6 — Admin density
+
+**Chosen:** compact tables, comfortable forms. 3 Dec 2026.
+
+Lists (orders, products, and the other tables) use a tighter row height, type size, and cell padding. Forms, settings, and the product editor keep the looser field spacing. Comfortable spacing on tables was declined.
+
+### D7 — Dark mode
+
+**Chosen:** admin and storefront. 3 Dec 2026. The maintainer picked this over the admin-only recommendation.
+
+Both surfaces get a dark scheme. Each follows `prefers-color-scheme: dark` and has a manual toggle. The admin toggle is stored in `localStorage`. The storefront toggle’s storage and placement are settled in PR-1326. Light stays the default when the system scheme is light and no toggle is set. Admin dark is PR-1315. Storefront dark is PR-1326.
+
+### D8 — Icons
+
+**Chosen:** a small vendored sprite. 3 Dec 2026.
+
+Navigation and status only. A Lucide subset, ISC license, filed next to the asset with the license. No icon font. Buttons that already have a clear text label do not gain an icon. PR-1310 adds the admin sprite. Storefront use of the same subset lands with the header work in PR-1321.
+
+### D9 — Accessibility target
+
+**Chosen:** WCAG 2.2 AA. 3 Dec 2026.
+
+The bar is contrast, visible focus, and keyboard use. Text 4.5:1. Large text and UI boundaries (borders, focus rings) 3:1. A visible `:focus-visible` ring. A keyboard path through navigation, lists, the product page, cart, and checkout. A screen-reader pass of every admin widget is a spot-check, not this bar.
+
+## Tokens
+
+PR-1310 and PR-1320 implement this block. Later page PRs consume the semantic names. Ratios below are the pairs that have to hold.
+
+Shared scales. Spacing is a 4px step. Type is a short ramp, not a modular formula.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--space-1` … `--space-8` | 4, 8, 12, 16, 24, 32, 48, 64px | Padding, gaps, page inset |
+| `--font-size-xs` | 0.75rem | Captions, kicker labels |
+| `--font-size-sm` | 0.875rem | Admin UI, compact table cells |
+| `--font-size-md` | 1rem | Body, form fields |
+| `--font-size-lg` | 1.25rem | Section titles |
+| `--font-size-xl` | 1.75rem | Storefront display, Newsreader 600 |
+| `--font-size-2xl` | 2.25rem | Storefront page title, Newsreader 600 |
+
+Admin tables use `--font-size-sm` and `--space-2` of vertical cell padding (D6). Admin forms use `--font-size-md` and `--space-4` between fields.
+
+| Token | Admin | Storefront |
+| --- | --- | --- |
+| `--radius-control` | 6px | 4px |
+| `--radius-surface` | 8px | 8px |
+| `--radius-chip` | 999px | 999px |
+| `--shadow-popover` | `0 8px 24px rgb(0 0 0 / 0.12)` | same |
+
+Cards and panels separate with a 1px border, not a drop shadow. The popover shadow is for the cart panel, menus, and dialogs. In the dark scheme the popover shadow is `0 8px 24px rgb(0 0 0 / 0.4)`.
+
+### Admin — light (A1)
+
+| Role | Token | Value | Contrast |
+| --- | --- | --- | --- |
+| Page | `--surface` | `#f4f6f8` | — |
+| Panel | `--surface-raised` | `#ffffff` | — |
+| Text | `--text` | `#1c2430` | 14.42:1 on the page |
+| Muted | `--text-muted` | `#526170` | 5.87:1 on the page, 6.36:1 on white |
+| Border | `--border` | `#7a8796` | 3.38:1 on the page, 3.66:1 on white |
+| Button fill | `--accent` | `#0b5f86` | white label 7.01:1 |
+| Button label | `--accent-contrast` | `#ffffff` | — |
+| Link / focus | `--focus-ring` | `#0b5f86` | 6.47:1 on the page, 7.01:1 on white |
+| Danger | `--danger` | `#9f2d2d` | 6.71:1 on the page, 7.27:1 on white |
+| Warning | `--warning` | `#8a5a00` | 5.47:1 on the page, 5.93:1 on white |
+| Success | `--success` | `#1d6b3a` | 6.03:1 on the page, 6.53:1 on white |
+
+Type: `ui-sans-serif, system-ui, "Segoe UI", sans-serif`.
+
+Pico mapping, set on `:root` so the vendored stylesheet inherits A1:
+
+| Pico variable | Semantic token |
+| --- | --- |
+| `--pico-background-color` | `--surface` |
+| `--pico-card-background-color` | `--surface-raised` |
+| `--pico-color` | `--text` |
+| `--pico-muted-color` | `--text-muted` |
+| `--pico-muted-border-color` | `--border` |
+| `--pico-primary` | `--accent` |
+| `--pico-primary-background` | `--accent` |
+| `--pico-primary-inverse` | `--accent-contrast` |
+| `--pico-border-radius` | `--radius-control` |
+
+### Storefront — light (S3)
+
+| Role | Token | Alias kept for child themes | Value | Contrast |
+| --- | --- | --- | --- | --- |
+| Page | `--surface` | `--bg` | `#f7f4ef` | — |
+| Panel | `--surface-raised` | `--panel`, `--panel-strong` | `#fffcf8` | — |
+| Text | `--text` | `--text` | `#1a1814` | 16.16:1 on the page |
+| Muted | `--text-muted` | `--muted` | `#5e584f` | 6.41:1 on the page, 6.88:1 on the panel |
+| Border | `--border` | `--border` | `#8a7b70` | 3.72:1 on the page, 3.99:1 on the panel |
+| Button fill | `--accent` | `--accent`, `--accent-deep` | `#1a1814` | white label 16.16:1 on `#f7f4ef` |
+| Button label | `--accent-contrast` | — | `#ffffff` | — |
+| Soft block | `--accent-soft` | `--accent-soft` | `#efeae3` | media placeholder, not text |
+| Focus | `--focus-ring` | — | `#1a1814` | 16.16:1 on the page |
+| Danger, warning, success | same hexes as admin light | — | `#9f2d2d`, `#8a5a00`, `#1d6b3a` | 6.63, 5.40, 5.95 on the page |
+
+Display: Newsreader, weights 400 and 600, Latin file plus Latin Extended file for each weight. Body: `ui-sans-serif, system-ui, "Segoe UI", sans-serif`. The old 24px / 16px card radii and the clay accent `#b5542f` are not part of this direction.
+
+### Dark scheme
+
+Same role names. Applied when `prefers-color-scheme: dark` and the visitor has not chosen light, and when the toggle is set to dark. The light hexes of `--danger`, `--warning`, and `--success` fail on these backgrounds, so the dark scheme uses the light tints.
+
+| Role | Admin | Storefront |
+| --- | --- | --- |
+| Page | `#101418` | `#161410` |
+| Panel | `#1a212b` | `#221f1b` |
+| Text | `#e6edf3` (15.65:1) | `#f7f4ef` (16.77:1) |
+| Muted | `#7d8fa3` (5.58:1 on the page, 4.88:1 on the panel) | `#b7aea3` (8.41:1 on the page, 7.50:1 on the panel) |
+| Border | `#5c6f82` (3.57:1 on the page, 3.13:1 on the panel) | `#7a726a` (3.89:1 on the page, 3.47:1 on the panel) |
+| Button fill | `#0b5f86`, white label 7.01:1 | `#f7f4ef`, label `#1a1814` at 16.16:1 |
+| Link and focus | `#7eb6d6` (8.41:1 on the page) | `#f7f4ef` (16.77:1 on the page) |
+| Danger | `#ffb4b0` | `#ffb4b0` (10.87:1 on the page) |
+| Warning | `#f0c27a` | `#f0c27a` (11.13:1 on the page) |
+| Success | `#8fd4a8` | `#8fd4a8` (10.64:1 on the page) |
+
+`#0b5f86` as text on the admin dark page is 2.64:1, so the dark scheme uses it only as a button fill. Links and the focus ring use `#7eb6d6`. On the storefront the dark button inverts: light paper fill, ink label. That keeps S3 a one-color scheme.

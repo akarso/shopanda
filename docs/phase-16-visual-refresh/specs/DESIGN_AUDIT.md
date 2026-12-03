@@ -111,7 +111,7 @@ These are conditions of the screenshots. They are product or fixture facts, and 
 | PR-1312 | Table density, order identity, one status treatment. |
 | PR-1313 | Form sections, scope notes, save actions, destructive buttons. |
 | PR-1314 | Dashboard hierarchy, empty and loading states. |
-| PR-1315 | Admin focus, contrast pass, dark scheme if D7 says so. |
+| PR-1315 | Admin focus, contrast pass, admin dark scheme. D7 also chose a storefront dark scheme, owned by PR-1326. |
 | PR-1320 | Storefront tokens, loaded fonts, literal colors, accent contrast. |
 | PR-1321 | Header cart panel, nav vs categories, footer. |
 | PR-1322 | Home content, listing toolbar on an empty result. |
