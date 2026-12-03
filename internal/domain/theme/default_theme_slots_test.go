@@ -383,6 +383,39 @@ func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
 	if !strings.Contains(laterOnly.String(), "more than one ticket") {
 		t.Fatalf("multi-leaf kit must explain Assign later:\n%s", laterOnly.String())
 	}
+
+	var perLeaf bytes.Buffer
+	if err := engine.Render(&perLeaf, "product", map[string]interface{}{
+		"Layout": signedIn,
+		"Product": map[string]interface{}{
+			"ID": "kit-1", "Name": "Kit", "Slug": "kit", "Status": "active", "Type": "bundle",
+		},
+		"NeedsAssignmentStamp": true,
+		"AssignmentLeaves": []interface{}{
+			map[string]interface{}{"ID": "ticket-1", "Name": "Morning"},
+			map[string]interface{}{"ID": "ticket-2", "Name": "Evening"},
+		},
+		"Blocks":   []interface{}{},
+		"CartForm": cart,
+	}); err != nil {
+		t.Fatalf("Render per-ticket kit: %v", err)
+	}
+	perLeafForm := parseCartForm(t, perLeaf.String())
+	if perLeafForm.byName["assignment_parent_unit_id"] != nil || perLeafForm.byName["assignment_deferred"] != nil {
+		t.Fatalf("per-ticket kit must not post one kit stamp: %+v %+v", perLeafForm.byName["assignment_parent_unit_id"], perLeafForm.byName["assignment_deferred"])
+	}
+	for _, name := range []string{"assignment_leaf_deferred_ticket-1", "assignment_leaf_unit_ticket-1", "assignment_leaf_deferred_ticket-2", "assignment_leaf_unit_ticket-2"} {
+		ctrl := perLeafForm.byName[name]
+		if ctrl == nil || !ctrl.disabled {
+			t.Fatalf("%s = %+v, want a disabled per-ticket control", name, ctrl)
+		}
+	}
+	if !strings.Contains(perLeaf.String(), `data-assignment-child="ticket-1"`) || !strings.Contains(perLeaf.String(), `data-assignment-child="ticket-2"`) {
+		t.Fatalf("per-ticket kit must stamp each ticket:\n%s", perLeaf.String())
+	}
+	if !strings.Contains(perLeaf.String(), "Each ticket needs its own choice.") {
+		t.Fatalf("per-ticket kit copy:\n%s", perLeaf.String())
+	}
 }
 
 type cartControl struct {
@@ -533,6 +566,175 @@ func TestDefaultTheme_LinkedParentCartScriptChoices(t *testing.T) {
 		t.Fatalf("later page failure = %+v", got.LaterFailure)
 	}
 }
+
+func TestDefaultTheme_LinkedParentMultiLeafReadyGate(t *testing.T) {
+	engine, err := themeapp.Load(defaultThemeDir(t), theme.WithSlotSource(nil))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	var page bytes.Buffer
+	if err := engine.Render(&page, "product", map[string]interface{}{
+		"Layout": map[string]interface{}{
+			"SiteName": "Shopanda", "Nav": []interface{}{},
+			"Assets": map[string]interface{}{}, "AccountSignedIn": true,
+		},
+		"Product": map[string]interface{}{
+			"ID": "kit-1", "Name": "Kit", "Slug": "kit", "Status": "active", "Type": "bundle",
+		},
+		"NeedsAssignmentStamp": true,
+		"AssignmentLeaves": []interface{}{
+			map[string]interface{}{"ID": "ticket-1", "Name": "Morning"},
+			map[string]interface{}{"ID": "ticket-2", "Name": "Evening"},
+		},
+		"Blocks": []interface{}{},
+		"CartForm": map[string]interface{}{
+			"Action": "/cart/add", "VariantID": "var-kit", "Quantity": 1, "RedirectTo": "/products/kit",
+		},
+	}); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	dir := t.TempDir()
+	scriptPath := filepath.Join(dir, "assignment.js")
+	if err := os.WriteFile(scriptPath, []byte(extractInlineScript(t, page.String())), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.js")
+	if err := os.WriteFile(runner, []byte(multiLeafReadyGateRunner), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner, scriptPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	var got struct {
+		StartDisabled bool `json:"startDisabled"`
+		OneReady      bool `json:"oneReady"`
+		EmptyCard     bool `json:"emptyCard"`
+		BothReady     bool `json:"bothReady"`
+		DeferEnabled  bool `json:"deferEnabled"`
+		CardEnabled   bool `json:"cardEnabled"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("decode %s: %v", out, err)
+	}
+	if !got.StartDisabled || got.OneReady || got.EmptyCard || !got.BothReady || !got.DeferEnabled || !got.CardEnabled {
+		t.Fatalf("ready gate = %+v, want Add off until every ticket is chosen", got)
+	}
+}
+
+const multiLeafReadyGateRunner = `
+const fs = require("fs");
+const script = fs.readFileSync(process.argv[2], "utf8");
+function el(attrs) {
+  const node = {
+    attrs: Object.assign({}, attrs),
+    children: [],
+    listeners: {},
+    parent: null,
+    form: null,
+    disabled: !!(attrs && attrs.disabled),
+    required: false,
+    value: (attrs && attrs.value) || "",
+    checked: false,
+    textContent: "",
+    options: [],
+    getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null; },
+    setAttribute(name, value) { this.attrs[name] = String(value); },
+    addEventListener(type, fn) {
+      this.listeners[type] = this.listeners[type] || [];
+      this.listeners[type].push(fn);
+    },
+    dispatch(type) {
+      (this.listeners[type] || []).forEach(function (fn) { fn(); });
+      if (this.parent && this.parent !== this) { this.parent.dispatch(type); }
+    },
+    appendChild(child) { this.children.push(child); child.parent = this; this.options.push(child); },
+    closest() { return this.form; },
+    querySelector(sel) { return find(this, sel, true); },
+    querySelectorAll(sel) { return find(this, sel, false); },
+  };
+  return node;
+}
+function matches(node, sel) {
+  return sel.split(",").some(function (part) { return matchesOne(node, part.trim()); });
+}
+function matchesOne(node, sel) {
+  if (sel === "[data-assignment-child]") return Object.prototype.hasOwnProperty.call(node.attrs, "data-assignment-child");
+  if (sel === "[data-assignment-deferred]") return Object.prototype.hasOwnProperty.call(node.attrs, "data-assignment-deferred");
+  if (sel === "[data-assignment-unit]") return Object.prototype.hasOwnProperty.call(node.attrs, "data-assignment-unit");
+  if (sel === "[data-assignment-list-status]") return Object.prototype.hasOwnProperty.call(node.attrs, "data-assignment-list-status");
+  if (sel === "[data-assignment-choice]:checked") return Object.prototype.hasOwnProperty.call(node.attrs, "data-assignment-choice") && node.checked;
+  if (sel === 'button[type="submit"]') return node.attrs && node.attrs.type === "submit";
+  return false;
+}
+function find(node, sel, first) {
+  const found = [];
+  function walk(current) {
+    for (const child of current.children) {
+      if (matches(child, sel)) { found.push(child); if (first) { return; } }
+      walk(child);
+      if (first && found.length) { return; }
+    }
+  }
+  walk(node);
+  return first ? (found[0] || null) : found;
+}
+function fieldset(id) {
+  const root = el({"data-assignment-child": id, "data-assignment-signed-in": "1"});
+  const defer = el({"data-assignment-choice": "", value: "defer"});
+  const unit = el({"data-assignment-choice": "", value: "unit"});
+  const deferred = el({"data-assignment-deferred": "", disabled: true, value: "true"});
+  const select = el({"data-assignment-unit": "", disabled: true, value: ""});
+  const status = el({"data-assignment-list-status": ""});
+  root.appendChild(defer);
+  root.appendChild(unit);
+  root.appendChild(deferred);
+  root.appendChild(select);
+  root.appendChild(status);
+  return { root: root, defer: defer, unit: unit, deferred: deferred, select: select };
+}
+const form = el({});
+const button = el({type: "submit", disabled: true});
+const first = fieldset("ticket-1");
+const second = fieldset("ticket-2");
+form.appendChild(first.root);
+form.appendChild(second.root);
+form.appendChild(button);
+first.root.form = form;
+second.root.form = form;
+form.form = form;
+button.form = form;
+const document = {
+  querySelectorAll(sel) { return sel === "[data-assignment-child]" ? [first.root, second.root] : []; },
+  getElementById() { return el({}); },
+  createElement() { return el({}); },
+};
+global.document = document;
+global.fetch = function () {
+  return Promise.resolve({ ok: true, json: function () { return Promise.resolve({ parents: [], has_more: false }); } });
+};
+eval(script);
+function choose(box, mode) {
+  box.defer.checked = mode === "defer";
+  box.unit.checked = mode === "unit";
+  box.root.dispatch("change");
+}
+const startDisabled = button.disabled;
+choose(first, "defer");
+const oneReady = !button.disabled;
+choose(second, "unit");
+const emptyCard = !button.disabled;
+second.select.value = "ord-1/card";
+second.select.dispatch("change");
+process.stdout.write(JSON.stringify({
+  startDisabled: startDisabled,
+  oneReady: oneReady,
+  emptyCard: emptyCard,
+  bothReady: !button.disabled,
+  deferEnabled: !first.deferred.disabled && second.deferred.disabled,
+  cardEnabled: !second.select.disabled && first.select.disabled,
+}));
+`
 
 func extractInlineScript(t *testing.T, page string) string {
 	t.Helper()

@@ -159,15 +159,19 @@ func (r *CartRepo) Save(ctx context.Context, c *cart.Cart) error {
 
 	if len(c.Items) > 0 {
 		const insertItem = `INSERT INTO cart_items (cart_id, variant_id, quantity, unit_price, currency, created_at, updated_at,
-			assignment_parent_product_id, assignment_parent_unit_id, assignment_deferred)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
+			assignment_parent_product_id, assignment_parent_unit_id, assignment_deferred, assignment_leaves)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
 		for i := range c.Items {
 			item := &c.Items[i]
+			leaves, err := cart.EncodeAssignmentLeaves(item.AssignmentLeaves)
+			if err != nil {
+				return err
+			}
 			_, err = tx.ExecContext(ctx, insertItem,
 				c.ID, item.VariantID, item.Quantity,
 				item.UnitPrice.Amount(), item.UnitPrice.Currency(),
 				item.CreatedAt, item.UpdatedAt,
-				item.AssignmentParent(), item.AssignmentUnit(), item.AssignmentDeferred,
+				item.AssignmentParent(), item.AssignmentUnit(), item.AssignmentDeferred, leaves,
 			)
 			if err != nil {
 				return fmt.Errorf("cart_repo: insert item %q: %w", item.VariantID, err)
@@ -310,7 +314,7 @@ func (r *CartRepo) ClearRecoveryEmailSent(ctx context.Context, cartID string, se
 // loadItems fetches all items for a cart, ordered by created_at.
 func loadItems(ctx context.Context, q querier, cartID string) ([]cart.Item, error) {
 	const query = `SELECT variant_id, quantity, unit_price, currency, created_at, updated_at,
-		assignment_parent_product_id, assignment_parent_unit_id, assignment_deferred
+		assignment_parent_product_id, assignment_parent_unit_id, assignment_deferred, assignment_leaves
 		FROM cart_items WHERE cart_id = $1
 		ORDER BY created_at`
 	rows, err := q.QueryContext(ctx, query, cartID)
@@ -329,13 +333,18 @@ func loadItems(ctx context.Context, q querier, cartID string) ([]cart.Item, erro
 		var assignmentParent string
 		var assignmentUnit string
 		var assignmentDeferred bool
+		var assignmentLeaves string
 		if err := rows.Scan(&variantID, &quantity, &priceAmount, &priceCurrency, &createdAt, &updatedAt,
-			&assignmentParent, &assignmentUnit, &assignmentDeferred); err != nil {
+			&assignmentParent, &assignmentUnit, &assignmentDeferred, &assignmentLeaves); err != nil {
 			return nil, fmt.Errorf("cart_repo: scan item: %w", err)
 		}
 		unitPrice, err := shared.NewMoney(priceAmount, priceCurrency)
 		if err != nil {
 			return nil, fmt.Errorf("cart_repo: item money: %w", err)
+		}
+		leaves, err := cart.DecodeAssignmentLeaves(assignmentLeaves)
+		if err != nil {
+			return nil, err
 		}
 		items = append(items, cart.Item{
 			VariantID:                 variantID,
@@ -346,6 +355,7 @@ func loadItems(ctx context.Context, q querier, cartID string) ([]cart.Item, erro
 			AssignmentParentProductID: assignmentParent,
 			AssignmentParentUnitID:    assignmentUnit,
 			AssignmentDeferred:        assignmentDeferred,
+			AssignmentLeaves:          leaves,
 		})
 	}
 	if err := rows.Err(); err != nil {

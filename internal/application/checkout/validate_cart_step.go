@@ -240,6 +240,9 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 				return err
 			}
 		}
+		if len(assignment.Leaves) > 0 && (p == nil || !p.ExplodeOrderLines) {
+			return catalogapp.RejectLeafAssignmentSet(p, nil, assignment)
+		}
 		if p != nil && p.Type == catalog.TypeBundle {
 			if s.components == nil {
 				return fmt.Errorf("validate_cart: bundle %s components: repository is not configured", p.ID)
@@ -266,6 +269,9 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 			if err != nil {
 				return err
 			}
+			if err := catalogapp.RejectLeafAssignmentSet(p, leafIDs, assignment); err != nil {
+				return err
+			}
 			if err := catalogapp.RejectMultiLeafParentUnit(leafIDs, assignment); err != nil {
 				return err
 			}
@@ -275,6 +281,9 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 			if err := catalogapp.RejectRequiredMissingDownloadableFileLeavesFromProducts(ctx, s.downloadableFiles, p.ID, rows, byID); err != nil {
 				return err
 			}
+		}
+		if err := s.assignments.CheckLeafPurchases(ctx, cctx.CustomerID, assignment); err != nil {
+			return err
 		}
 		variants[item.VariantID] = v
 	}
@@ -357,11 +366,7 @@ func linePurchaseContext(ctx context.Context, item cart.Item) context.Context {
 }
 
 func lineAssignment(item cart.Item) catalog.AssignmentContext {
-	return catalog.AssignmentContext{
-		ParentProductID: item.AssignmentParentProductID,
-		ParentUnitID:    item.AssignmentParentUnitID,
-		Deferred:        item.AssignmentDeferred,
-	}
+	return item.PurchaseAssignment()
 }
 
 func (s *ValidateCartStep) qtySources() appinventory.AvailableQtySources {

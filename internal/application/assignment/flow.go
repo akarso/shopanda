@@ -525,6 +525,32 @@ func (line PurchaseLine) eligibilityIDs() []string {
 	return []string{line.ChildProductID}
 }
 
+// CheckLeafPurchases runs CheckPurchase for each leaf that names a parent product or unit.
+// A deferred leaf with neither id is skipped. Assign later together with a unit is refused
+// before ownership, so the both-choice message does not depend on Reject running first.
+// Cart add and checkout validate share this walk.
+func (f *Flow) CheckLeafPurchases(ctx context.Context, customerID string, assignment catalog.AssignmentContext) error {
+	if f == nil || len(assignment.Leaves) == 0 {
+		return nil
+	}
+	for id, leaf := range assignment.Leaves {
+		id = strings.TrimSpace(id)
+		leaf.Leaves = nil
+		unit := strings.TrimSpace(leaf.ParentUnitID)
+		if leaf.Deferred && unit != "" {
+			return apperror.Validation(catalogapp.KitLeafBothChoiceMessage)
+		}
+		if id == "" || (unit == "" && strings.TrimSpace(leaf.ParentProductID) == "") {
+			continue
+		}
+		leaf.ParentUnitID = unit
+		if err := f.CheckPurchaseAll(ctx, customerID, []string{id}, leaf); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CheckPurchaseAll runs CheckPurchase for each child product id.
 func (f *Flow) CheckPurchaseAll(ctx context.Context, customerID string, childProductIDs []string, ac catalog.AssignmentContext) error {
 	seen := make(map[string]struct{}, len(childProductIDs))

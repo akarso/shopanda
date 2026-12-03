@@ -1363,6 +1363,24 @@ func TestStorefrontHandler_Product_DefaultThemeBundleLeafStamp(t *testing.T) {
 		t.Fatalf("multi-leaf status=%d body=%s", code, body)
 	}
 
+	bundle.ExplodeOrderLines = true
+	code, body = get(stubBundleComponents{rows: []catalog.BundleComponent{
+		{BundleProductID: bundle.ID, ComponentProductID: ticket.ID, Quantity: 1, Required: true},
+		{BundleProductID: bundle.ID, ComponentProductID: ticket2.ID, Quantity: 1, Required: true},
+	}}, true)
+	if code != http.StatusOK || strings.Contains(body, "more than one ticket") || strings.Contains(body, "assignment_parent_unit_id") {
+		t.Fatalf("exploded multi-leaf status=%d body=%s", code, body)
+	}
+	for _, id := range []string{ticket.ID, ticket2.ID} {
+		if !strings.Contains(body, `data-assignment-child="`+id+`"`) || !strings.Contains(body, `name="assignment_leaf_deferred_`+id+`"`) || !strings.Contains(body, `name="assignment_leaf_unit_`+id+`"`) {
+			t.Fatalf("exploded kit missing ticket %s:\n%s", id, body)
+		}
+		if !strings.Contains(body, "child_product_id="+id) && !strings.Contains(body, "encodeURIComponent(child)") {
+			t.Fatalf("exploded kit must load cards for %s:\n%s", id, body)
+		}
+	}
+	bundle.ExplodeOrderLines = false
+
 	code, body = get(stubBundleComponents{rows: []catalog.BundleComponent{
 		{BundleProductID: bundle.ID, ComponentProductID: optional.ID, Quantity: 1, Required: false},
 	}}, false)

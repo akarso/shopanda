@@ -41,6 +41,7 @@ type addItemRequest struct {
 	AssignmentParentProductID string                   `json:"assignment_parent_product_id,omitempty"`
 	AssignmentParentUnitID    string                   `json:"assignment_parent_unit_id,omitempty"`
 	AssignmentDeferred        bool                     `json:"assignment_deferred,omitempty"`
+	AssignmentLeaves          map[string]string        `json:"assignment_leaves,omitempty"`
 	Extensions                []cartItemExtensionInput `json:"extensions,omitempty"`
 }
 
@@ -72,6 +73,7 @@ type cartItemResponse struct {
 	AssignmentParentProductID string                      `json:"assignment_parent_product_id,omitempty"`
 	AssignmentParentUnitID    string                      `json:"assignment_parent_unit_id,omitempty"`
 	AssignmentDeferred        bool                        `json:"assignment_deferred,omitempty"`
+	AssignmentLeaves          map[string]string           `json:"assignment_leaves,omitempty"`
 	Extensions                []cartItemExtensionResponse `json:"extensions,omitempty"`
 }
 
@@ -92,6 +94,7 @@ func (h *CartHandler) toCartResponse(ctx context.Context, c *cart.Cart) (cartRes
 			AssignmentParentProductID: item.AssignmentParent(),
 			AssignmentParentUnitID:    item.AssignmentUnit(),
 			AssignmentDeferred:        item.AssignmentDeferred,
+			AssignmentLeaves:          assignmentLeavesResponse(item.AssignmentLeaves),
 			Extensions:                extensions,
 		}
 	}
@@ -228,6 +231,7 @@ func (h *CartHandler) AddItem() http.HandlerFunc {
 
 		userID := auth.IdentityFrom(r.Context()).UserID
 		ac := assignmentContextFromFields(req.AssignmentParentProductID, req.AssignmentParentUnitID, req.AssignmentDeferred)
+		ac.Leaves = assignmentLeavesFromMap(req.AssignmentLeaves)
 		addCtx := r.Context()
 		if !ac.Empty() {
 			addCtx = catalog.WithAssignmentContext(addCtx, ac)
