@@ -162,14 +162,22 @@ func (h *ReservationExpiryHandler) publishReleased(ctx context.Context, released
 // consumer (the search index's HandleStockUpdated) doesn't need — it
 // reindexes by ProductID alone.
 func (h *ReservationExpiryHandler) publishStockUpdated(ctx context.Context, variantID string, quantity int) {
-	if h.bus == nil {
+	publishStockRestored(ctx, h.variants, h.bus, "inventory.reservation_expiry", variantID, quantity)
+}
+
+// publishStockRestored publishes inventory.EventStockUpdated for a released
+// reservation. Best effort: a nil bus or variants, a failed lookup, or a
+// missing variant publishes nothing. Shared by the expiry sweep and the
+// order.failed release.
+func publishStockRestored(ctx context.Context, variants catalog.VariantRepository, bus *event.Bus, source, variantID string, quantity int) {
+	if bus == nil || variants == nil {
 		return
 	}
-	variant, err := h.variants.FindByID(ctx, variantID)
+	variant, err := variants.FindByID(ctx, variantID)
 	if err != nil || variant == nil {
 		return
 	}
-	_ = h.bus.Publish(ctx, event.New(inventory.EventStockUpdated, "inventory.reservation_expiry", inventory.StockUpdatedData{
+	_ = bus.Publish(ctx, event.New(inventory.EventStockUpdated, source, inventory.StockUpdatedData{
 		ProductID: variant.ProductID,
 		VariantID: variant.ID,
 		SKU:       variant.SKU,

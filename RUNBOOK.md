@@ -661,6 +661,25 @@ Compensating work is **detached** (~30s bound) so cancel does not skip it:
 
 If a shopper closes the tab after the PSP succeeds, you may still see a completed payment and a pending/paid order; do not treat a 499/504 at the proxy as “no charge.” Inventory leftover after a failed checkout stops counting against availability immediately (stock queries filter `expires_at > now()` at read time) even if a detached release itself failed — but the reservation row itself only actually flips to `released` status via a scheduled job (`inventory.reservation_expiry`, every 15 minutes, matching the reservation TTL) that sweeps everything expired as of the sweep time. Between expiry and the next sweep, the row still reads `active` even though it no longer reserves anything — don't treat `active` status alone as proof a reservation is still live; check `expires_at` too. On a deployment upgrading from before this job existed, the sweep also picks up the entire historical backlog of already-expired rows (the query has no "only new" filter), not just newly-expired ones. It processes in bounded batches (500 rows/transaction, `FOR UPDATE SKIP LOCKED`) so a large backlog never holds locks on `stock`/`reservations` rows for more than one batch's duration — concurrent checkout `Reserve` calls on the same variants are not blocked for the sweep's full length. Each invocation is itself capped at 10 minutes; if a backlog is large enough that one tick doesn't finish, it logs `more_remaining: true` and picks up where it left off on the next scheduled tick 15 minutes later — expect several ticks, not one long one, to fully drain a very large backlog.
 
+### Reservation lifecycle
+
+Stock is subtracted when checkout reserves it. What happens next:
+
+| Stage | Hold | Ends when |
+| --- | --- | --- |
+| Checkout, before the order is saved | 15 min, `order_id` empty | Checkout fails (released at once) or the sweep releases it after 15 min |
+| Order saved (`create_order`) | Linked to the order (`reservations.order_id`), expiry moved to **24 h** (payment window) | One of the rows below |
+| `order.paid` | `confirmed`; stock stays subtracted | Final |
+| `order.failed` (unpaid checkout compensation, `payment.failed`) | `released`; stock added back once, `inventory.stock.updated` published | Final |
+| 24 h pass, order not paid | Sweep releases it; stock added back | Final |
+| Sweep finds an expired hold whose order is `paid` | Sweep **confirms** it instead (safety net if `order.paid` handling was missed); not counted as released | Final |
+
+- If a hold expired or was released before `create_order` could link it, checkout fails with a conflict ("reserved stock is no longer held") and the order is marked failed.
+- An admin cancel does not release stock at once (`order.cancelled` is not published); the hold returns after the 24 h window.
+- A card payment that completes after 24 h is not deducted again.
+- Logs: `inventory.order_reservations.confirmed` / `inventory.order_reservations.released` with `order_id` and a count.
+- Check a hold: `SELECT status, order_id, expires_at FROM reservations WHERE order_id = '<order id>';`
+
 Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forward `ctx` vs detached compensate/persist).
 
 ## Event bus drain (SIGTERM)

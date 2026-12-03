@@ -12,8 +12,11 @@ import (
 	"github.com/akarso/shopanda/internal/platform/id"
 )
 
-// Compile-time check that ReservationRepo implements inventory.ReservationRepository.
-var _ inventory.ReservationRepository = (*ReservationRepo)(nil)
+// Compile-time checks that ReservationRepo implements the reservation ports.
+var (
+	_ inventory.ReservationRepository      = (*ReservationRepo)(nil)
+	_ inventory.OrderReservationRepository = (*ReservationRepo)(nil)
+)
 
 // defaultReservationExpiryBatchSize is ReservationRepo's default
 // reservationExpiryBatchSize (see that field's doc comment).
@@ -234,7 +237,9 @@ func (r *ReservationRepo) ListActiveByVariantID(ctx context.Context, variantID s
 const reservationExpiryStatementTimeout = "30s"
 
 // ReleaseExpiredBefore atomically releases active reservations that expired
-// before cutoff, restoring their quantities to stock. Processes in bounded
+// before cutoff, restoring their quantities to stock. An expired hold linked
+// to a paid order is confirmed instead (stock stays deducted) and is not in
+// the returned slice (PR-1904 safety net). Processes in bounded
 // batches — one transaction per up-to-reservationExpiryBatchSize rows,
 // SELECT ... FOR UPDATE SKIP LOCKED — rather than one single transaction
 // over the entire expired set:
@@ -278,7 +283,7 @@ func (r *ReservationRepo) ReleaseExpiredBefore(ctx context.Context, cutoff time.
 		if ctx.Err() != nil {
 			break
 		}
-		batch, batchOrphaned, err := r.releaseExpiredBatch(ctx, cutoff, r.reservationExpiryBatchSize)
+		batch, batchOrphaned, processed, err := r.releaseExpiredBatch(ctx, cutoff, r.reservationExpiryBatchSize)
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 				break
@@ -287,7 +292,7 @@ func (r *ReservationRepo) ReleaseExpiredBefore(ctx context.Context, cutoff time.
 		}
 		released = append(released, batch...)
 		orphaned = append(orphaned, batchOrphaned...)
-		if len(batch) < r.reservationExpiryBatchSize {
+		if processed < r.reservationExpiryBatchSize {
 			break
 		}
 	}
@@ -302,32 +307,41 @@ func (r *ReservationRepo) ReleaseExpiredBefore(ctx context.Context, cutoff time.
 	return released, nil
 }
 
-// releaseExpiredBatch releases at most limit expired reservations in one
-// transaction, returning one ReleasedReservation per reservation released
-// and the IDs of any whose stock restore no-opped (variant no longer
-// exists).
-func (r *ReservationRepo) releaseExpiredBatch(ctx context.Context, cutoff time.Time, limit int) ([]inventory.ReleasedReservation, []string, error) {
+// releaseExpiredBatch settles at most limit expired reservations in one
+// transaction. A hold whose order is paid is confirmed; every other hold is
+// released. Returns one ReleasedReservation per reservation released, the
+// IDs of any whose stock restore no-opped (variant no longer exists), and
+// how many rows the batch settled (released + confirmed), which the caller
+// compares to limit to decide whether more remain.
+func (r *ReservationRepo) releaseExpiredBatch(ctx context.Context, cutoff time.Time, limit int) ([]inventory.ReleasedReservation, []string, int, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("reservation_repo: begin tx: %w", err)
+		return nil, nil, 0, fmt.Errorf("reservation_repo: begin tx: %w", err)
 	}
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(ctx, "SET LOCAL statement_timeout = '"+reservationExpiryStatementTimeout+"'"); err != nil {
-		return nil, nil, fmt.Errorf("reservation_repo: set statement_timeout: %w", err)
+		return nil, nil, 0, fmt.Errorf("reservation_repo: set statement_timeout: %w", err)
 	}
 
-	// FOR UPDATE SKIP LOCKED: skip rows a concurrent transaction (another
-	// overlapping sweep) already holds, instead of blocking on them — see
-	// the doc comment above.
-	const sel = `SELECT id, variant_id, quantity FROM reservations
-		WHERE status = 'active' AND expires_at < $1
-		ORDER BY expires_at
+	// FOR UPDATE OF r SKIP LOCKED: skip reservation rows a concurrent
+	// transaction (another overlapping sweep) already holds, instead of
+	// blocking on them — see the doc comment above. Only reservation rows
+	// are locked; the orders join only reads the status.
+	//
+	// PR-1904 safety net: a hold linked to a paid order is sold stock. It is
+	// confirmed here instead of released, so a missed order.paid handler
+	// cannot put sold stock back on the shelf.
+	const sel = `SELECT r.id, r.variant_id, r.quantity, COALESCE(o.status = 'paid', false)
+		FROM reservations r
+		LEFT JOIN orders o ON o.id = r.order_id
+		WHERE r.status = 'active' AND r.expires_at < $1
+		ORDER BY r.expires_at
 		LIMIT $2
-		FOR UPDATE SKIP LOCKED`
+		FOR UPDATE OF r SKIP LOCKED`
 	rows, err := tx.QueryContext(ctx, sel, cutoff, limit)
 	if err != nil {
-		return nil, nil, fmt.Errorf("reservation_repo: select expired batch: %w", err)
+		return nil, nil, 0, fmt.Errorf("reservation_repo: select expired batch: %w", err)
 	}
 
 	type restore struct {
@@ -336,31 +350,47 @@ func (r *ReservationRepo) releaseExpiredBatch(ctx context.Context, cutoff time.T
 		quantity  int
 	}
 	var restores []restore
+	var confirmIDs []string
 	for rows.Next() {
 		var rs restore
-		if err := rows.Scan(&rs.id, &rs.variantID, &rs.quantity); err != nil {
+		var paid bool
+		if err := rows.Scan(&rs.id, &rs.variantID, &rs.quantity, &paid); err != nil {
 			rows.Close()
-			return nil, nil, fmt.Errorf("reservation_repo: scan expired batch: %w", err)
+			return nil, nil, 0, fmt.Errorf("reservation_repo: scan expired batch: %w", err)
+		}
+		if paid {
+			confirmIDs = append(confirmIDs, rs.id)
+			continue
 		}
 		restores = append(restores, rs)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return nil, nil, fmt.Errorf("reservation_repo: rows expired batch: %w", err)
+		return nil, nil, 0, fmt.Errorf("reservation_repo: rows expired batch: %w", err)
 	}
 	rows.Close()
 
-	if len(restores) == 0 {
-		return nil, nil, nil
+	processed := len(restores) + len(confirmIDs)
+	if processed == 0 {
+		return nil, nil, 0, nil
+	}
+
+	if len(confirmIDs) > 0 {
+		const confirm = `UPDATE reservations SET status = 'confirmed' WHERE id = ANY($1)`
+		if _, err := tx.ExecContext(ctx, confirm, confirmIDs); err != nil {
+			return nil, nil, 0, fmt.Errorf("reservation_repo: confirm paid expired batch: %w", err)
+		}
 	}
 
 	ids := make([]string, len(restores))
 	for i, rs := range restores {
 		ids[i] = rs.id
 	}
-	const upd = `UPDATE reservations SET status = 'released' WHERE id = ANY($1)`
-	if _, err := tx.ExecContext(ctx, upd, ids); err != nil {
-		return nil, nil, fmt.Errorf("reservation_repo: release expired batch: %w", err)
+	if len(ids) > 0 {
+		const upd = `UPDATE reservations SET status = 'released' WHERE id = ANY($1)`
+		if _, err := tx.ExecContext(ctx, upd, ids); err != nil {
+			return nil, nil, 0, fmt.Errorf("reservation_repo: release expired batch: %w", err)
+		}
 	}
 
 	const incr = `UPDATE stock SET quantity = quantity + $1, updated_at = $2
@@ -371,11 +401,11 @@ func (r *ReservationRepo) releaseExpiredBatch(ctx context.Context, cutoff time.T
 	for _, rs := range restores {
 		result, err := tx.ExecContext(ctx, incr, rs.quantity, now, rs.variantID)
 		if err != nil {
-			return nil, nil, fmt.Errorf("reservation_repo: restore stock: %w", err)
+			return nil, nil, 0, fmt.Errorf("reservation_repo: restore stock: %w", err)
 		}
 		affected, err := result.RowsAffected()
 		if err != nil {
-			return nil, nil, fmt.Errorf("reservation_repo: restore stock rows affected: %w", err)
+			return nil, nil, 0, fmt.Errorf("reservation_repo: restore stock rows affected: %w", err)
 		}
 		if affected == 0 {
 			orphaned = append(orphaned, rs.id)
@@ -384,7 +414,114 @@ func (r *ReservationRepo) releaseExpiredBatch(ctx context.Context, cutoff time.T
 	}
 
 	if err := tx.Commit(); err != nil {
-		return nil, nil, fmt.Errorf("reservation_repo: commit: %w", err)
+		return nil, nil, 0, fmt.Errorf("reservation_repo: commit: %w", err)
 	}
-	return released, orphaned, nil
+	return released, orphaned, processed, nil
+}
+
+// LinkToOrder links each listed active reservation to orderID and moves its
+// expiry to expiresAt (the order payment window). A reservation already
+// linked to orderID is linked again (idempotent across a create_order
+// resume); one linked to another order, or no longer active, is skipped.
+// Ids that are not well-formed UUIDs can never match and are skipped.
+// Returns how many reservations are now linked to orderID.
+func (r *ReservationRepo) LinkToOrder(ctx context.Context, orderID string, reservationIDs []string, expiresAt time.Time) (int, error) {
+	if !id.IsValid(orderID) {
+		return 0, fmt.Errorf("reservation_repo: link to order: invalid order id %q", orderID)
+	}
+	if expiresAt.IsZero() {
+		return 0, fmt.Errorf("reservation_repo: link to order: expires_at must not be zero")
+	}
+	ids := make([]string, 0, len(reservationIDs))
+	for _, rid := range reservationIDs {
+		if id.IsValid(rid) {
+			ids = append(ids, rid)
+		}
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	const q = `UPDATE reservations SET order_id = $1, expires_at = $2
+		WHERE id = ANY($3) AND status = 'active'
+		AND (order_id IS NULL OR order_id = $1)`
+	result, err := r.db.ExecContext(ctx, q, orderID, expiresAt.UTC(), ids)
+	if err != nil {
+		return 0, fmt.Errorf("reservation_repo: link to order: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("reservation_repo: link to order rows affected: %w", err)
+	}
+	return int(n), nil
+}
+
+// ConfirmForOrder marks the order's active reservations confirmed. Stock
+// is not changed (it was decremented at reserve time). The status check in
+// the UPDATE makes a repeat call a no-op.
+func (r *ReservationRepo) ConfirmForOrder(ctx context.Context, orderID string) (int, error) {
+	if !id.IsValid(orderID) {
+		return 0, fmt.Errorf("reservation_repo: confirm for order: invalid order id %q", orderID)
+	}
+	const q = `UPDATE reservations SET status = 'confirmed'
+		WHERE order_id = $1 AND status = 'active'`
+	result, err := r.db.ExecContext(ctx, q, orderID)
+	if err != nil {
+		return 0, fmt.Errorf("reservation_repo: confirm for order: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("reservation_repo: confirm for order rows affected: %w", err)
+	}
+	return int(n), nil
+}
+
+// ReleaseForOrder marks the order's active reservations released and adds
+// their quantity back to stock, all in one transaction. The status check in
+// the UPDATE makes a repeat call (or a race with the expiry sweep, which
+// locks the same rows) restore stock at most once.
+func (r *ReservationRepo) ReleaseForOrder(ctx context.Context, orderID string) ([]inventory.ReleasedReservation, error) {
+	if !id.IsValid(orderID) {
+		return nil, fmt.Errorf("reservation_repo: release for order: invalid order id %q", orderID)
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("reservation_repo: begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	const upd = `UPDATE reservations SET status = 'released'
+		WHERE order_id = $1 AND status = 'active'
+		RETURNING variant_id, quantity`
+	rows, err := tx.QueryContext(ctx, upd, orderID)
+	if err != nil {
+		return nil, fmt.Errorf("reservation_repo: release for order: %w", err)
+	}
+	var released []inventory.ReleasedReservation
+	for rows.Next() {
+		var rr inventory.ReleasedReservation
+		if err := rows.Scan(&rr.VariantID, &rr.Quantity); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("reservation_repo: release for order scan: %w", err)
+		}
+		released = append(released, rr)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, fmt.Errorf("reservation_repo: release for order rows: %w", err)
+	}
+	rows.Close()
+
+	const incr = `UPDATE stock SET quantity = quantity + $1, updated_at = $2
+		WHERE variant_id = $3`
+	now := time.Now().UTC()
+	for _, rr := range released {
+		if _, err := tx.ExecContext(ctx, incr, rr.Quantity, now, rr.VariantID); err != nil {
+			return nil, fmt.Errorf("reservation_repo: release for order restore stock: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("reservation_repo: commit: %w", err)
+	}
+	return released, nil
 }
