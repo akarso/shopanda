@@ -94,10 +94,18 @@
 }
 
 /* Layout */
+html,
+body {
+    height: 100%;
+    margin: 0;
+}
+
 .admin-layout {
     display: flex;
-    min-height: 100vh;
+    height: 100%;
+    min-height: 100%;
     flex-direction: column;
+    overflow: hidden;
 }
 
 .admin-header {
@@ -225,6 +233,7 @@
 .admin-body {
     display: flex;
     flex: 1;
+    min-height: 0;
 }
 
 /* Sidebar */
@@ -233,6 +242,7 @@
     padding: 1rem 0;
     background: var(--pico-card-background-color);
     border-right: 1px solid var(--pico-muted-border-color);
+    overflow-y: auto;
 }
 
 .admin-sidebar nav ul {
@@ -397,6 +407,8 @@
 /* Content */
 .admin-content {
     flex: 1;
+    min-width: 0;
+    min-height: 0;
     padding: 1.5rem;
     overflow-y: auto;
 }
@@ -481,16 +493,102 @@
     text-transform: capitalize;
 }
 
-.badge-pending    { background: var(--warning-soft); color: var(--warning); }
-.badge-confirmed  { background: var(--accent-soft); color: var(--accent); }
-.badge-paid       { background: var(--success-soft); color: var(--success); }
-.badge-cancelled  { background: var(--danger-soft); color: var(--danger); }
-.badge-failed     { background: var(--danger-soft); color: var(--danger); }
-.badge-processing { background: var(--accent-soft); color: var(--accent); }
-.badge-done       { background: var(--success-soft); color: var(--success); }
-.badge-completed  { background: var(--success-soft); color: var(--success); }
+.badge-warning { background: var(--warning-soft); color: var(--warning); }
+.badge-accent { background: var(--accent-soft); color: var(--accent); }
+.badge-success { background: var(--success-soft); color: var(--success); }
+.badge-danger { background: var(--danger-soft); color: var(--danger); }
+.badge-muted { background: var(--surface); color: var(--text-muted); text-transform: none; }
 
-.badge-approximate { background: var(--surface); color: var(--text-muted); text-transform: none; }
+.chip {
+    display: inline-flex;
+    align-items: center;
+    width: auto;
+    margin: 0;
+    padding: 0.1rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-chip);
+    background: var(--surface-raised);
+    color: var(--text);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+.admin-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: var(--font-size-sm);
+}
+
+.admin-table-list {
+    min-width: 36rem;
+}
+
+.admin-table th,
+.admin-table td {
+    padding: var(--space-2) var(--space-3);
+    vertical-align: middle;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+}
+
+.admin-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface-raised);
+    color: var(--text-muted);
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.admin-table tbody tr:hover td {
+    background: var(--surface-wash);
+}
+
+.admin-table .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.admin-table .truncate > span {
+    display: block;
+    max-width: 12rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.admin-table .empty-state {
+    padding: var(--space-5) var(--space-3);
+    text-align: center;
+    color: var(--text-muted);
+}
+
+.admin-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-3);
+    margin: 0 0 var(--space-4);
+}
+
+.admin-toolbar .admin-toolbar-primary {
+    margin-left: auto;
+}
+
+.admin-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+}
 
 .reindex-progress-track {
     background: var(--surface);
