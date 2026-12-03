@@ -75,6 +75,12 @@ func TestAdminHandler_IndexHTML(t *testing.T) {
 	if !strings.Contains(body, "/admin/icons.svg#layout-dashboard") {
 		t.Fatalf("expected icon sprite smoke usage in index html")
 	}
+	statusPos := strings.Index(body, `src="/admin/admin_status.js"`)
+	adminPos := strings.Index(body, `src="/admin/admin.js"`)
+	listPos := strings.Index(body, `src="/admin/assignment_admin_ui.js"`)
+	if statusPos < 0 || adminPos < 0 || listPos < 0 || statusPos > listPos || statusPos > adminPos {
+		t.Fatal("index.html must load admin_status.js before the list UI scripts and admin.js")
+	}
 }
 
 func TestAdminHandler_VendoredAssets(t *testing.T) {
@@ -134,6 +140,9 @@ func TestAdminHandler_VendoredAssets(t *testing.T) {
 		`setAttribute("inert"`,
 		"content.style.overflow",
 		"--admin-header-offset",
+		"function statusBadge",
+		"function statusTone",
+		"function emptyStateCell",
 	} {
 		if !strings.Contains(jsBody, needle) {
 			t.Fatalf("admin.js missing drawer behavior %q", needle)
@@ -177,6 +186,11 @@ func TestAdminHandler_StaticCSS(t *testing.T) {
 	body := rec.Body.String()
 	if !strings.Contains(body, "admin-sidebar") {
 		t.Fatalf("expected admin-sidebar in CSS")
+	}
+	for _, needle := range []string{".admin-table {", ".admin-toolbar {", ".admin-pagination {", ".empty-state {", ".badge-warning {", ".badge-success {", ".badge-danger {"} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("admin.css missing list style %q", needle)
+		}
 	}
 	if !strings.Contains(body, "admin-context-switcher") {
 		t.Fatalf("expected context switcher styles in CSS")

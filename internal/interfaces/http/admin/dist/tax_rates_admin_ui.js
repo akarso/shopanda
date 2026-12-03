@@ -47,7 +47,7 @@
         if (rows.length === 0) {
             return "<p>No tax rates stored yet.</p>";
         }
-        var html = "<table><thead><tr><th>Country</th><th>Class</th><th>Store</th><th>Rate (bps)</th>";
+        var html = "<table class='admin-table admin-table-list'><thead><tr><th>Country</th><th>Class</th><th>Store</th><th>Rate (bps)</th>";
         if (canWrite) {
             html += "<th></th>";
         }

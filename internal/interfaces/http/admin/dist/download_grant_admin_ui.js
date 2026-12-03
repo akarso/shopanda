@@ -1,6 +1,9 @@
 // download_grant_admin_ui.js — Admin download grant list / revoke / re-issue (PR-1078).
 // Mounted on order detail and customer detail. CommonJS-exported for Node tests.
 (function (root) {
+    if (typeof ShopandaAdminStatus === "undefined" && typeof require === "function") {
+        require("./admin_status.js");
+    }
     function esc(s) {
         return String(s == null ? "" : s)
             .replace(/&/g, "&amp;")
@@ -28,18 +31,24 @@
             '<td>' + esc(String(row.download_count != null ? row.download_count : 0)) + ' / ' +
             esc(String(row.download_limit != null ? row.download_limit : 0)) + '</td>' +
             '<td>' + esc(row.expires_at || "") + '</td>' +
-            '<td>' + esc(status.join(", ")) + '</td>' +
+            '<td>' + status.map(function (part) {
+                return (typeof ShopandaAdminStatus !== "undefined")
+                    ? ShopandaAdminStatus.statusBadge(part)
+                    : esc(part);
+            }).join(" ") + '</td>' +
             '<td>' + actions + '</td>' +
             '</tr>';
     }
 
     function grantsTableHTML(rows, canWrite) {
         rows = rows || [];
-        var html = '<table><thead><tr>' +
+        var html = '<table class="admin-table"><thead><tr>' +
             '<th>Grant id</th><th>Order item</th><th>Asset</th><th>Count</th><th>Expires</th><th>Status</th><th></th>' +
             '</tr></thead><tbody>';
         if (!rows.length) {
-            html += '<tr><td colspan="7">No download grants.</td></tr>';
+            html += (typeof ShopandaAdminStatus !== "undefined")
+                ? ShopandaAdminStatus.emptyStateCell(7, "No download grants.")
+                : '<tr><td class="empty-state" colspan="7">No download grants.</td></tr>';
         } else {
             for (var i = 0; i < rows.length; i++) {
                 html += grantRowHTML(rows[i], canWrite);

@@ -6,7 +6,7 @@
 | PR-1301 | A | done | [Design direction](PR-1301.md) |
 | PR-1310 | B | done | [Admin foundation](PR-1310.md) |
 | PR-1311 | B | done | [Admin shell + navigation](PR-1311.md) |
-| PR-1312 | B | planned | [Admin lists + tables](PR-1312.md) |
+| PR-1312 | B | done | [Admin lists + tables](PR-1312.md) |
 | PR-1313 | B | planned | [Admin forms + settings](PR-1313.md) |
 | PR-1314 | B | planned | [Admin dashboard + feedback](PR-1314.md) |
 | PR-1315 | B | planned | [Admin accessibility + dark mode](PR-1315.md) |
