@@ -245,6 +245,7 @@ Each PR is tagged **`[oss]`** unless noted.
 | 1092 | — | planned |
 | 1093 | — | done |
 | 1094 | — | done |
+| 1095 | — | done |
 
 PR-1084 is a follow-up after the closeout: public catalog offers. Spec: [`prs/PR-1084.md`](prs/PR-1084.md).
 
@@ -268,6 +269,8 @@ PR-1093 taxes an exploded bundle with the same required-component rule as an une
 
 PR-1094 binds each variant of a configurable product to one full set of option codes and lets the product page select that combination. Add resolves the matching variant. A missing combination is refused. Two variants cannot share a combination. Option replace refuses a change that would drop, rename, or extend the set while a binding still uses it. Phase 13 uses this number for other work. Spec: [`prs/PR-1094.md`](prs/PR-1094.md).
 
+PR-1095 closes the assignment-CSV follow-up. There is no assignment CSV. A file would invent order units. Sales → Assignments and the admin API stay the support path. Phase 13 uses this number for other work. Spec: [`prs/PR-1095.md`](prs/PR-1095.md).
+
 PR specs: [`prs/`](prs/).
 
 ---
@@ -278,4 +281,4 @@ PR specs: [`prs/`](prs/).
 | --- | --- | --- |
 | Phase 10 | Platform excellence (quality / security / ops / architecture) | Shipped (PR-1000–1026; PR-1003 the only open item, unrelated to this phase) |
 | Phase 11 | Jobs, search & cache — admin reachability + full-page cache | Shipped (PR-1027–1049 under phase-11 docs — not the same as Phase 12 PR-1048/1049) |
-| **Phase 12** | Product types & composition | **Shipped, with open follow-ups** — the product page selects a bound variant (Phase 12 PR-1094). Phase 13 PR-1094 is a different change; PR-1087 stamps one required flagged bundle leaf; two or more such leaves are Assign later only; `import:bundle-components` does not refresh the kit page cache; tax-domain sign-off (Phase 12 PR-1092) remains planned and is not a code change. Digital-rate mirror, Settings → Tax, and bundle tax through an exploded parent are merged (Phase 12 PR-1089–1091 and PR-1093). Phase 13 uses those numbers for other work. Phase 13 PR-1093 is a different change from Phase 12 PR-1093 (exploded-bundle parent tax); assignment units stay on Sales → Assignments (order-tied; no CSV); grant-settings CSV is PR-1086; numbering also collides with Phase 11 — disambiguate by phase folder |
+| **Phase 12** | Product types & composition | **Shipped, with open follow-ups** — the product page selects a bound variant (Phase 12 PR-1094). Phase 13 PR-1094 is a different change; PR-1087 stamps one required flagged bundle leaf; two or more such leaves are Assign later only; `import:bundle-components` does not refresh the kit page cache; tax-domain sign-off (Phase 12 PR-1092) remains planned and is not a code change. Digital-rate mirror, Settings → Tax, and bundle tax through an exploded parent are merged (Phase 12 PR-1089–1091 and PR-1093). Phase 13 uses those numbers for other work. Phase 13 PR-1093 is a different change from Phase 12 PR-1093 (exploded-bundle parent tax); there is no assignment CSV (Phase 12 PR-1095); grant-settings CSV is PR-1086; numbering also collides with Phase 11 — disambiguate by phase folder |
