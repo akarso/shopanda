@@ -1353,7 +1353,7 @@
                 html += renderSchemaField(schema.fields[i], product, translations, !!productID);
             }
             html += renderProductMediaField(product);
-            html += '<button type="submit">' + (productID ? 'Save Product' : 'Create Product') + '</button>';
+            html += '<div class="admin-form-actions"><button type="submit">' + (productID ? 'Save Product' : 'Create Product') + '</button></div>';
             form.innerHTML = html;
 
             if (typeSectionsHost) {
@@ -2777,7 +2777,7 @@
         }
 
         if (field.type === "textarea") {
-            return '<label>' + label + '<textarea name="' + esc(name) + '" ' + (field.required ? 'required' : '') + '>' + esc(String(value)) + '</textarea></label>';
+            return '<label>' + label + '<textarea name="' + esc(name) + '" rows="4" ' + (field.required ? 'required' : '') + '>' + esc(String(value)) + '</textarea></label>';
         }
         if (field.type === "number") {
             return '<label>' + label + '<input type="number" name="' + esc(name) + '" value="' + esc(String(value)) + '" ' + (field.required ? 'required' : '') + '></label>';
@@ -8003,7 +8003,7 @@
             html += renderExtensionFieldWidget(fields[i], valueLookup[fields[i].code]);
         }
         if (canWrite) {
-            html += '<button type="submit">Save Extensions</button>';
+            html += '<div class="admin-form-actions"><button type="submit">Save Extensions</button></div>';
         }
         return html;
     }
@@ -10811,6 +10811,7 @@
                     return;
                 }
                 if (!loaded.ok) {
+                    ratesHydrated = false;
                     setTaxMessage(extractErrorMessage(response, loaded.message), true);
                     paintForm(stores, storesReady);
                     return;
@@ -10819,8 +10820,8 @@
                     setTaxMessage("", false);
                 }
                 paintRates(loaded.rates, loaded.notices);
-                paintForm(stores, storesReady);
                 ratesHydrated = true;
+                paintForm(stores, storesReady);
             }).catch(function (err) {
                 ratesHydrated = false;
                 setTaxMessage(extractErrorMessage(err, "Failed to load tax rates."), true);
@@ -11161,7 +11162,7 @@
             '<label>General email<input name="email_general" type="email" maxlength="254"></label>' +
             '<label>Sales email<input name="email_sales" type="email" maxlength="254"></label>' +
             '<label>Support email<input name="email_support" type="email" maxlength="254"></label>' +
-            '<button type="submit">Save Store Information</button>';
+            '<div class="admin-form-actions"><button type="submit">Save Store Information</button></div>';
         fillStoreIdentityForm(form, identity);
 
         form.addEventListener('submit', function (e) {
@@ -11974,7 +11975,7 @@
             '<label>Postcode<input name="postcode" maxlength="' + max.postcode + '" autocomplete="section-store postal-code"></label>' +
             '<label>Country (ISO-2)<input name="country" maxlength="' + max.country + '" required autocomplete="section-store country"></label>' +
             '<label>Phone (optional)<input name="phone" maxlength="' + max.phone + '" autocomplete="section-store tel"></label>' +
-            '<button type="submit">Save address</button>';
+            '<div class="admin-form-actions"><button type="submit">Save address</button></div>';
         fillStoreAddressRoleForm(form, addr);
 
         form.addEventListener("submit", function (e) {
@@ -12783,7 +12784,7 @@
             '<label>Language<input name="language" required></label>' +
             '<label>Currency<input name="currency" required></label>' +
             '<label><input type="checkbox" name="is_default"> Default store</label>' +
-            '<button type="submit">Save Store</button>';
+            '<div class="admin-form-actions"><button type="submit">Save Store</button></div>';
         if (storeInfoUI && storeInfoUI.applyGeneralStoreValues) {
             storeInfoUI.applyGeneralStoreValues({
                 code: form.elements.code,
@@ -12881,7 +12882,7 @@
             '<label>SMTP Password' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.password') + '<input name="password" type="password" value="' + esc(passwordValue) + '"></label>' +
             '<label>From Address' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.from') + '<input name="from" value="' + esc(valueOf(settings, 'mail.smtp.from', '')) + '"></label>' +
             '<label>Test Recipient<input name="test_to" type="email" placeholder="merchant@example.com"></label>' +
-            '<div class="settings-actions">' +
+            '<div class="admin-form-actions settings-actions">' +
             '<button type="submit">Save Email Settings</button>' +
             '<button type="button" id="settings-test-email" class="secondary">Send Test Email</button>' +
             '</div>';
@@ -12940,7 +12941,7 @@
             '<label>S3 Region' + renderFieldScopeBadge(fieldScopes, 'media.s3.region') + '<input name="s3_region" value="' + esc(valueOf(settings, 'media.s3.region', '')) + '"></label>' +
             '<label>S3 Base URL' + renderFieldScopeBadge(fieldScopes, 'media.s3.base_url') + '<input name="s3_base_url" value="' + esc(valueOf(settings, 'media.s3.base_url', '')) + '"></label>' +
             '<label><input type="checkbox" name="s3_public_acl" ' + (truthy(valueOf(settings, 'media.s3.public_acl', false)) ? 'checked' : '') + '> S3 Public ACL' + renderFieldScopeBadge(fieldScopes, 'media.s3.public_acl') + '</label>' +
-            '<button type="submit">Save Media Settings</button>';
+            '<div class="admin-form-actions"><button type="submit">Save Media Settings</button></div>';
 
         form.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -12964,7 +12965,7 @@
             '<label>Default Currency' + renderFieldScopeBadge(fieldScopes, 'default_currency') + '<input name="default_currency" value="' + esc(valueOf(settings, 'default_currency', 'EUR')) + '"></label>' +
             '<label>Display Format' + renderFieldScopeBadge(fieldScopes, 'currency.display_format') + '<input name="display_format" value="' + esc(valueOf(settings, 'currency.display_format', '{currency} {amount}')) + '"></label>' +
             '<small class="admin-form-hint">Use {currency} and {amount} placeholders, for example "{currency} {amount}" or "{amount} {currency}".</small>' +
-            '<button type="submit">Save Currency Settings</button>';
+            '<div class="admin-form-actions"><button type="submit">Save Currency Settings</button></div>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
             saveSettingsEntries('settings-currency-msg', {
@@ -12980,7 +12981,7 @@
             renderFormScopeNote(fieldScopes, ['tax.default_class', 'tax.included'], activeStoreID) +
             '<label>Default Tax Class' + renderFieldScopeBadge(fieldScopes, 'tax.default_class') + '<input name="default_class" value="' + esc(valueOf(settings, 'tax.default_class', 'standard')) + '"></label>' +
             '<label><input type="checkbox" name="tax_included" ' + (truthy(valueOf(settings, 'tax.included', false)) ? 'checked' : '') + '> Prices Include Tax' + renderFieldScopeBadge(fieldScopes, 'tax.included') + '</label>' +
-            '<button type="submit">Save Tax Settings</button>';
+            '<div class="admin-form-actions"><button type="submit">Save Tax Settings</button></div>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
             saveSettingsEntries('settings-tax-msg', {
@@ -13087,10 +13088,12 @@
             '<small class="admin-form-hint">Export paid-order VAT breakdown by shipping destination country for OSS return filing (external accounting).</small>' +
             '<label>OSS report from<input type="date" name="oss_from"></label>' +
             '<label>OSS report to<input type="date" name="oss_to"></label>' +
-            '<button type="button" id="oss-export-btn">Download OSS tax detail CSV</button>' +
-            '<button type="button" id="oss-summary-export-btn">Download OSS tax summary CSV</button>' +
-            '<button type="button" id="epr-export-btn">Download EPR packaging CSV</button>' +
-            '<button type="submit">Save Legal Settings</button>';
+            '<div class="admin-form-actions">' +
+            '<button type="submit">Save Legal Settings</button>' +
+            '<button type="button" id="oss-export-btn" class="secondary">Download OSS tax detail CSV</button>' +
+            '<button type="button" id="oss-summary-export-btn" class="secondary">Download OSS tax summary CSV</button>' +
+            '<button type="button" id="epr-export-btn" class="secondary">Download EPR packaging CSV</button>' +
+            '</div>';
         document.getElementById('epr-export-btn').addEventListener('click', function () {
             downloadEprReport(activeStoreID);
         });
@@ -14123,7 +14126,7 @@
                     for (var i = 0; i < next.length; i++) {
                         statusForm += '<option value="' + esc(next[i]) + '">' + esc(next[i]) + '</option>';
                     }
-                    statusForm += '</select></label> <button type="submit">Update</button></form>';
+                    statusForm += '</select></label><div class="admin-form-actions"><button type="submit">Update</button></div></form>';
                 }
 
                 var items = order.items || [];
@@ -14242,13 +14245,13 @@
                 html += '<form id="order-shipment-ship-form">' +
                     '<label>Tracking number <input name="tracking_number" required autocomplete="off"></label> ' +
                     '<label>Provider ref <input name="provider_ref" autocomplete="off"></label> ' +
-                    '<button type="submit">Mark shipped</button></form>' +
-                    '<p class="hint">Cancel is permanent for this order (no re-ship without database repair).</p>' +
-                    '<form id="order-shipment-cancel-form" style="margin-top:0.5rem">' +
-                    '<button type="submit">Cancel shipment</button></form>';
+                    '<div class="admin-form-actions"><button type="submit">Mark shipped</button></div></form>' +
+                    '<p class="admin-form-hint">Cancel is permanent for this order (no re-ship without database repair).</p>' +
+                    '<form id="order-shipment-cancel-form">' +
+                    '<div class="admin-form-actions"><button type="submit" class="admin-button-danger">Cancel shipment</button></div></form>';
             } else if (sh.status === "shipped") {
                 html += '<form id="order-shipment-deliver-form">' +
-                    '<button type="submit">Mark delivered</button></form>';
+                    '<div class="admin-form-actions"><button type="submit">Mark delivered</button></div></form>';
             } else if (sh.status === "cancelled") {
                 html += "<p>Shipment cancelled — cannot re-ship this order.</p>";
             }

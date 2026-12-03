@@ -3,6 +3,7 @@ package admin_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -192,6 +193,27 @@ func TestAdminHandler_StaticCSS(t *testing.T) {
 			t.Fatalf("admin.css missing list style %q", needle)
 		}
 	}
+	for _, needle := range []string{
+		".admin-form-actions,",
+		".admin-form-actions button,",
+		".admin-button-danger:focus-visible",
+		`#product-form > label:has([name="description"])`,
+		"#product-form > .product-media-field",
+		"#product-form label:has(:required)::before",
+		"#tax-rates-save",
+		"--pico-form-element-selected-background-color:",
+		"--pico-contrast-hover-background: var(--surface-wash)",
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("admin.css missing form style %q", needle)
+		}
+	}
+	if strings.Contains(body, ".admin-content button,") {
+		t.Fatal("button width must stay on .admin-form-actions, not every content button")
+	}
+	if strings.Contains(body, ".admin-content form :disabled") || strings.Contains(body, ".admin-content form label:has(:required)") {
+		t.Fatal("disabled dimming and required asterisks must stay on the forms this PR lays out")
+	}
 	if !strings.Contains(body, "admin-context-switcher") {
 		t.Fatalf("expected context switcher styles in CSS")
 	}
@@ -216,6 +238,31 @@ func TestAdminHandler_StaticCSS(t *testing.T) {
 	root := body[:strings.Index(body, `:root:not([data-theme="dark"])`)]
 	if !strings.Contains(root, "--admin-sidebar-width:") || !strings.Contains(root, "--admin-header-height:") {
 		t.Fatalf("expected shell geometry on plain :root, before the light-only selector")
+	}
+}
+
+func TestAdminForms_ActionBars(t *testing.T) {
+	js, err := os.ReadFile("dist/admin.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(js)
+	for _, needle := range []string{
+		`class="admin-form-actions"><button type="submit">' + (productID ? 'Save Product'`,
+		`class="admin-form-actions"><button type="submit">Save Store</button>`,
+		`class="admin-form-actions"><button type="submit">Save Store Information</button>`,
+		`class="admin-button-danger">Cancel shipment`,
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("admin.js missing form action markup %q", needle)
+		}
+	}
+	tax, err := os.ReadFile("dist/tax_rates_admin_ui.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(tax), `class="admin-form-actions"><button type="submit">Save rate</button>`) {
+		t.Fatal("tax rate save is not in .admin-form-actions")
 	}
 }
 

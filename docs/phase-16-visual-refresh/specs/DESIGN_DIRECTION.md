@@ -162,7 +162,7 @@ Pico color mapping is on the light selector so it overrides Pico’s theme block
 | `--pico-modal-overlay-background-color` | `--overlay` |
 | `--pico-border-radius` | `--radius-control` |
 
-Still Pico’s own greys, deferred: `--pico-form-element-selected-background-color`, the contrast-button ladder, and the grey strokes baked into Pico’s checkbox, chevron, and date icons. Forms pick those up in PR-1313. The dark scheme re-maps this table in PR-1315.
+PR-1313 maps `--pico-form-element-selected-background-color` to `--accent-soft`. Contrast buttons rest on `--text` with a `--surface-raised` label; hover fills `--surface-wash` and keeps `--text`. Chevron, date, time, search, and close icon strokes use the border color (`#7a8796`) inside the SVG data URI, so PR-1315 has to replace those URIs for dark mode. Invalid and valid icon strokes use `--danger` and `--success`. The checkbox mark stays white on the accent fill.
 
 ### Storefront — light (S3)
 

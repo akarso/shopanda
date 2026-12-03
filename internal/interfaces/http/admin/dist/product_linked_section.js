@@ -56,18 +56,18 @@
 
     function parentsTableHTML(rows) {
         rows = rows || [];
-        var html = '<table><thead><tr><th>Name</th><th>Slug</th><th>Type</th><th></th></tr></thead><tbody>';
+        var html = '<table class="admin-table"><thead><tr><th>Name</th><th>Slug</th><th>Type</th><th></th></tr></thead><tbody>';
         if (!rows.length) {
-            html += '<tr><td colspan="4">No parent allowlist rows.</td></tr>';
+            html += '<tr><td class="empty-state" colspan="4">No parent allowlist rows.</td></tr>';
         } else {
             for (var i = 0; i < rows.length; i++) {
                 html += parentRowHTML(rows[i]);
             }
         }
         html += '</tbody></table>';
-        html += '<form data-add-parent-form style="margin-top:0.5rem">' +
+        html += '<form data-add-parent-form>' +
             '<label>Parent product id <input name="parent_product_id" required></label> ' +
-            '<button type="submit">Add parent</button></form>' +
+            '<div class="admin-form-actions"><button type="submit">Add parent</button></div></form>' +
             '<p class="settings-scope-note">Paste a product id, or pick from the list below.</p>' +
             '<div data-linked-parent-picker></div>';
         return html;
@@ -75,23 +75,23 @@
 
     function categoriesTableHTML(rows, categoryOptions) {
         rows = rows || [];
-        var html = '<table><thead><tr><th>Name</th><th>Slug</th><th></th></tr></thead><tbody>';
+        var html = '<table class="admin-table"><thead><tr><th>Name</th><th>Slug</th><th></th></tr></thead><tbody>';
         if (!rows.length) {
-            html += '<tr><td colspan="3">No category rules.</td></tr>';
+            html += '<tr><td class="empty-state" colspan="3">No category rules.</td></tr>';
         } else {
             for (var i = 0; i < rows.length; i++) {
                 html += categoryRowHTML(rows[i]);
             }
         }
         html += '</tbody></table>';
-        html += '<form data-add-category-form style="margin-top:0.5rem">' +
+        html += '<form data-add-category-form>' +
             '<label>Category <select name="category_id"><option value="">Select…</option>';
         categoryOptions = categoryOptions || [];
         for (var j = 0; j < categoryOptions.length; j++) {
             var c = categoryOptions[j] || {};
             html += '<option value="' + esc(c.id || "") + '">' + esc(c.name || c.slug || c.id || "") + '</option>';
         }
-        html += '</select></label> <button type="submit">Add category</button></form>';
+        html += '</select></label><div class="admin-form-actions"><button type="submit">Add category</button></div></form>';
         return html;
     }
 
