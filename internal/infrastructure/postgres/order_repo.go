@@ -17,7 +17,8 @@ import (
 var _ order.OrderRepository = (*OrderRepo)(nil)
 
 const orderSelectColumns = `id, customer_id, contact_email, status, currency,
-	total_amount, total_currency, destination_country, tax_amount, store_credit_amount, language, created_at, updated_at`
+	total_amount, total_currency, destination_country, tax_amount, store_credit_amount, language, created_at, updated_at,
+	shipping_amount, shipping_tax_amount`
 
 // OrderRepo implements order.OrderRepository using PostgreSQL.
 // WithTx is adapter-only so checkout can save the order and write
@@ -62,8 +63,10 @@ func (r *OrderRepo) hydrateOrder(s orderScanner) (*order.Order, error) {
 	var totalCurrency string
 	var taxAmount sql.NullInt64
 	var storeCreditAmount int64
+	var shippingAmount, shippingTaxAmount int64
 	err := s.Scan(&o.ID, &o.CustomerID, &contactEmail, &status, &o.Currency,
-		&totalAmount, &totalCurrency, &destinationCountry, &taxAmount, &storeCreditAmount, &language, &o.CreatedAt, &o.UpdatedAt)
+		&totalAmount, &totalCurrency, &destinationCountry, &taxAmount, &storeCreditAmount, &language, &o.CreatedAt, &o.UpdatedAt,
+		&shippingAmount, &shippingTaxAmount)
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +99,12 @@ func (r *OrderRepo) hydrateOrder(s orderScanner) (*order.Order, error) {
 		return nil, fmt.Errorf("order_repo: store credit money: %w", err)
 	}
 	o.StoreCreditApplied = storeCredit
+	if o.ShippingAmount, err = shared.NewMoney(shippingAmount, totalCurrency); err != nil {
+		return nil, fmt.Errorf("order_repo: shipping money: %w", err)
+	}
+	if o.ShippingTaxAmount, err = shared.NewMoney(shippingTaxAmount, totalCurrency); err != nil {
+		return nil, fmt.Errorf("order_repo: shipping tax money: %w", err)
+	}
 	return &o, nil
 }
 
@@ -420,7 +429,8 @@ func (r *OrderRepo) ListPaidTaxSnapshots(ctx context.Context, from, to time.Time
 	if !to.After(from) {
 		return nil, fmt.Errorf("order_repo: list tax snapshots: to must be after from")
 	}
-	const q = `SELECT id, created_at, destination_country, currency, total_amount, COALESCE(tax_amount, 0)
+	// Taxable base includes shipping: tax_amount includes the shipping VAT (D7).
+	const q = `SELECT id, created_at, destination_country, currency, total_amount + shipping_amount, COALESCE(tax_amount, 0)
 		FROM orders
 		WHERE status = 'paid'
 		  AND destination_country IS NOT NULL
@@ -473,8 +483,9 @@ func (r *OrderRepo) Save(ctx context.Context, o *order.Order) error {
 
 func (r *OrderRepo) saveOn(ctx context.Context, exec orderExecer, o *order.Order) error {
 	const insertOrder = `INSERT INTO orders (id, customer_id, contact_email, status, currency,
-		total_amount, total_currency, destination_country, tax_amount, store_credit_amount, language, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`
+		total_amount, total_currency, destination_country, tax_amount, store_credit_amount, language, created_at, updated_at,
+		shipping_amount, shipping_tax_amount)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`
 	var destinationCountry interface{}
 	if strings.TrimSpace(o.DestinationCountry) != "" {
 		// Prefer ValidateDestinationCountry so UK→GB matches checkout; fall back
@@ -498,6 +509,7 @@ func (r *OrderRepo) saveOn(ctx context.Context, exec orderExecer, o *order.Order
 		o.TotalAmount.Amount(), o.TotalAmount.Currency(),
 		destinationCountry, taxAmount, o.StoreCreditApplied.Amount(), language,
 		o.CreatedAt, o.UpdatedAt,
+		o.ShippingAmount.Amount(), o.ShippingTaxAmount.Amount(),
 	)
 	if err != nil {
 		return fmt.Errorf("order_repo: insert order: %w", err)

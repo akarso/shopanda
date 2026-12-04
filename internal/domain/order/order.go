@@ -47,10 +47,17 @@ type Order struct {
 	// for legacy rows). Empty → callers fall back to the store language for
 	// order.line.display on email.
 	Language string
-	// TaxAmount is the VAT total applied at checkout (zero when unset).
+	// TaxAmount is the VAT total applied at checkout (zero when unset). It
+	// includes ShippingTaxAmount (OSS reports one tax total per order).
 	TaxAmount shared.Money
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// ShippingAmount is the net shipping charge (PR-1913, D7). Zero when the
+	// order ships nothing or the rate is free.
+	ShippingAmount shared.Money
+	// ShippingTaxAmount is the VAT on ShippingAmount at the order's main rate.
+	// It is part of TaxAmount, not added on top of it.
+	ShippingTaxAmount shared.Money
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // NewOrder creates an Order in pending status with validation.
@@ -116,6 +123,8 @@ func NewOrder(id, customerID, contactEmail, currency string, items []Item) (Orde
 		TotalAmount:        total,
 		StoreCreditApplied: taxZero,
 		TaxAmount:          taxZero,
+		ShippingAmount:     taxZero,
+		ShippingTaxAmount:  taxZero,
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}, nil
@@ -129,7 +138,11 @@ func (o *Order) ApplyStoreCredit(amount shared.Money) error {
 	if amount.IsNegative() {
 		return errors.New("order: store credit must be non-negative")
 	}
-	if amount.Amount() > o.TotalAmount.Amount() {
+	limit, err := o.StoreCreditLimit()
+	if err != nil {
+		return err
+	}
+	if amount.Amount() > limit.Amount() {
 		return errors.New("order: store credit exceeds order total")
 	}
 	o.StoreCreditApplied = amount
@@ -137,14 +150,61 @@ func (o *Order) ApplyStoreCredit(amount shared.Money) error {
 	return nil
 }
 
-// PayableAmount returns the amount still due after store credit.
-// Store credit applies to the line-item subtotal; tax remains payable unless covered by the remainder.
-func (o Order) PayableAmount() (shared.Money, error) {
-	due, err := o.TotalAmount.Add(o.TaxAmount)
+// StoreCreditLimit is the most store credit the order accepts: the goods
+// total plus shipping. Tax stays payable.
+func (o Order) StoreCreditLimit() (shared.Money, error) {
+	return o.TotalAmount.AddChecked(o.orZero(o.ShippingAmount))
+}
+
+// GrandTotal is what the order costs before store credit: goods total +
+// shipping + tax (tax already includes the shipping tax). The invoice total
+// equals this amount.
+func (o Order) GrandTotal() (shared.Money, error) {
+	due, err := o.TotalAmount.AddChecked(o.orZero(o.ShippingAmount))
 	if err != nil {
 		return shared.Money{}, err
 	}
-	return due.Sub(o.StoreCreditApplied)
+	return due.AddChecked(o.orZero(o.TaxAmount))
+}
+
+// PayableAmount returns the amount charged: GrandTotal minus store credit.
+// Store credit covers goods and shipping; tax remains payable.
+func (o Order) PayableAmount() (shared.Money, error) {
+	due, err := o.GrandTotal()
+	if err != nil {
+		return shared.Money{}, err
+	}
+	return due.Sub(o.orZero(o.StoreCreditApplied))
+}
+
+// SetShipping records the net shipping charge and its VAT (D7). Call it
+// before ApplyStoreCredit (the credit limit includes shipping). The caller
+// adds the shipping tax to the tax total passed to SetTaxSnapshot.
+func (o *Order) SetShipping(amount, taxAmount shared.Money) error {
+	if amount.Currency() != o.Currency || taxAmount.Currency() != o.Currency {
+		return errors.New("order: shipping currency mismatch")
+	}
+	if amount.IsNegative() || taxAmount.IsNegative() {
+		return errors.New("order: shipping amounts must be non-negative")
+	}
+	if amount.IsZero() && !taxAmount.IsZero() {
+		return errors.New("order: shipping tax without a shipping amount")
+	}
+	o.ShippingAmount = amount
+	o.ShippingTaxAmount = taxAmount
+	o.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
+// orZero returns m, or zero in the order currency when m is the zero Money
+// value (an Order built as a struct literal without that amount).
+func (o Order) orZero(m shared.Money) shared.Money {
+	if m.Currency() == "" {
+		if zero, err := shared.Zero(o.TotalAmount.Currency()); err == nil {
+			return zero
+		}
+	}
+	return m
 }
 
 // SetTaxSnapshot records the shipping destination and VAT total for OSS reporting.

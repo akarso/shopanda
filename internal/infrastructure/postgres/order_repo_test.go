@@ -861,3 +861,66 @@ func TestOrderRepo_ListCreatedSince(t *testing.T) {
 		t.Fatal("expected unknown after_id error")
 	}
 }
+
+// PR-1913: shipping amount and shipping tax persist; store credit may cover
+// shipping (migration 130 widens the credit check); the OSS taxable base
+// includes shipping.
+func TestOrderRepo_ShippingRoundTrip(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	t.Cleanup(func() {
+		db.Exec("DELETE FROM order_items")
+		db.Exec("DELETE FROM orders")
+	})
+	repo, err := postgres.NewOrderRepo(db)
+	if err != nil {
+		t.Fatalf("NewOrderRepo: %v", err)
+	}
+	ctx := context.Background()
+
+	o := mustNewOrder(t, "cust-1", "EUR") // goods 2000
+	if err := o.SetShipping(shared.MustNewMoney(500, "EUR"), shared.MustNewMoney(115, "EUR")); err != nil {
+		t.Fatalf("SetShipping: %v", err)
+	}
+	if err := o.SetTaxSnapshot("PL", shared.MustNewMoney(575, "EUR")); err != nil {
+		t.Fatalf("SetTaxSnapshot: %v", err)
+	}
+	if err := o.ApplyStoreCredit(shared.MustNewMoney(2400, "EUR")); err != nil {
+		t.Fatalf("ApplyStoreCredit: %v", err)
+	}
+	if err := repo.Save(ctx, &o); err != nil {
+		t.Fatalf("Save (credit above goods total must be allowed): %v", err)
+	}
+
+	got, err := repo.FindByID(ctx, o.ID)
+	if err != nil || got == nil {
+		t.Fatalf("FindByID: %v", err)
+	}
+	if got.ShippingAmount.Amount() != 500 || got.ShippingTaxAmount.Amount() != 115 || got.StoreCreditApplied.Amount() != 2400 {
+		t.Fatalf("shipping=%d shipping_tax=%d credit=%d, want 500/115/2400",
+			got.ShippingAmount.Amount(), got.ShippingTaxAmount.Amount(), got.StoreCreditApplied.Amount())
+	}
+	pay, err := got.PayableAmount()
+	if err != nil || pay.Amount() != 2000+500+575-2400 {
+		t.Fatalf("payable = %v (%v), want 675", pay, err)
+	}
+
+	if _, err := db.ExecContext(ctx, `UPDATE orders SET status = 'paid' WHERE id = $1`, o.ID); err != nil {
+		t.Fatalf("mark paid: %v", err)
+	}
+	rows, err := repo.ListPaidTaxSnapshots(ctx, o.CreatedAt.Add(-time.Hour), o.CreatedAt.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("ListPaidTaxSnapshots: %v", err)
+	}
+	if len(rows) != 1 || rows[0].SubtotalAmount != 2500 || rows[0].TaxAmount != 575 {
+		t.Fatalf("tax snapshot rows = %+v, want subtotal 2500 tax 575", rows)
+	}
+
+	// The DB refuses negative shipping and credit above goods + shipping.
+	if _, err := db.ExecContext(ctx, `UPDATE orders SET shipping_amount = -1 WHERE id = $1`, o.ID); err == nil {
+		t.Fatal("negative shipping_amount must be rejected")
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE orders SET store_credit_amount = 2501 WHERE id = $1`, o.ID); err == nil {
+		t.Fatal("store credit above goods + shipping must be rejected")
+	}
+}

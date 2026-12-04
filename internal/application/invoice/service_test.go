@@ -719,3 +719,68 @@ func TestHandleOrderPaid_IssuesAndRepairs(t *testing.T) {
 		t.Fatalf("published after repair = %d, want 2", published)
 	}
 }
+
+// PR-1913: the invoice carries a shipping line, and its total equals what
+// the order costs before store credit (goods + shipping + tax).
+func TestHandleOrderPaid_InvoiceIncludesShipping(t *testing.T) {
+	ord := paidOrder(t) // goods 2000
+	if err := ord.SetShipping(shared.MustNewMoney(500, "EUR"), shared.MustNewMoney(115, "EUR")); err != nil {
+		t.Fatalf("SetShipping: %v", err)
+	}
+	if err := ord.SetTaxSnapshot("PL", shared.MustNewMoney(460+115, "EUR")); err != nil {
+		t.Fatalf("SetTaxSnapshot: %v", err)
+	}
+	if err := ord.ApplyStoreCredit(shared.MustNewMoney(300, "EUR")); err != nil {
+		t.Fatalf("ApplyStoreCredit: %v", err)
+	}
+	orders := &fakeOrderRepo{orders: map[string]*order.Order{"ord-1": ord}}
+	invoices := &fakeInvoiceRepo{}
+	svc := newService(orders, invoices, &fakeRenderer{}, &fakeStorage{})
+
+	evt := event.New(order.EventOrderPaid, "test", order.OrderStatusChangedData{OrderID: "ord-1", OldStatus: "confirmed", NewStatus: "paid"})
+	if err := svc.HandleOrderPaid(context.Background(), evt); err != nil {
+		t.Fatalf("HandleOrderPaid: %v", err)
+	}
+	inv := invoices.saved
+	if inv == nil {
+		t.Fatal("expected invoice")
+	}
+	grand, err := ord.GrandTotal()
+	if err != nil {
+		t.Fatalf("GrandTotal: %v", err)
+	}
+	pay, err := ord.PayableAmount()
+	if err != nil {
+		t.Fatalf("PayableAmount: %v", err)
+	}
+	if !inv.TotalAmount().Equal(grand) || grand.Amount() != 3075 {
+		t.Fatalf("invoice total = %d, order total = %d, want 3075", inv.TotalAmount().Amount(), grand.Amount())
+	}
+	if inv.TotalAmount().Amount() != pay.Amount()+ord.StoreCreditApplied.Amount() {
+		t.Fatalf("invoice total %d != payable %d + credit %d", inv.TotalAmount().Amount(), pay.Amount(), ord.StoreCreditApplied.Amount())
+	}
+	items := inv.Items()
+	last := items[len(items)-1]
+	if !last.IsShipping() || last.UnitPrice.Amount() != 500 || last.Quantity != 1 {
+		t.Fatalf("last line = %+v, want shipping 1 × 500", last)
+	}
+	if inv.SubtotalAmount().Amount() != 2500 || inv.TaxAmount().Amount() != 575 {
+		t.Fatalf("subtotal=%d tax=%d, want 2500/575", inv.SubtotalAmount().Amount(), inv.TaxAmount().Amount())
+	}
+}
+
+func TestHandleOrderPaid_ZeroShippingAddsNoLine(t *testing.T) {
+	ord := paidOrder(t)
+	orders := &fakeOrderRepo{orders: map[string]*order.Order{"ord-1": ord}}
+	invoices := &fakeInvoiceRepo{}
+	svc := newService(orders, invoices, &fakeRenderer{}, &fakeStorage{})
+	evt := event.New(order.EventOrderPaid, "test", order.OrderStatusChangedData{OrderID: "ord-1", OldStatus: "confirmed", NewStatus: "paid"})
+	if err := svc.HandleOrderPaid(context.Background(), evt); err != nil {
+		t.Fatalf("HandleOrderPaid: %v", err)
+	}
+	for _, it := range invoices.saved.Items() {
+		if it.IsShipping() {
+			t.Fatal("zero shipping must not add a shipping line")
+		}
+	}
+}

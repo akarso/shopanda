@@ -1132,11 +1132,17 @@ func storefrontCheckoutConfirmationNotice(method payment.PaymentMethod) string {
 	return "Your order has been placed and manual payment instructions are ready."
 }
 
+// storefrontCheckoutDisplayTotal is the total shown where the shopper pays:
+// the amount charged (goods + shipping + tax − store credit, PR-1913).
 func storefrontCheckoutDisplayTotal(cctx *checkoutApp.Context, shippingCostText string) string {
 	if cctx == nil || cctx.Order == nil {
 		return shippingCostText
 	}
-	return formatStorefrontMoney(cctx.Order.TotalAmount.Amount(), cctx.Order.TotalAmount.Currency())
+	payable, err := cctx.Order.PayableAmount()
+	if err != nil {
+		return ""
+	}
+	return formatStorefrontMoney(payable.Amount(), payable.Currency())
 }
 
 func storefrontCheckoutErrorMessage(err error) string {

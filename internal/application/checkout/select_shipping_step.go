@@ -9,10 +9,11 @@ import (
 	"github.com/akarso/shopanda/internal/platform/id"
 )
 
-// SelectShippingStep calculates a shipping rate and creates a pending shipment.
-// Carts whose products are all virtual/downloadable skip the shipping method
-// requirement entirely (PR-1050). The requirement must already be stored under
-// ShippingRequiredMetaKey by ValidateCartStep.
+// SelectShippingStep creates the pending shipment for the created order at
+// the cost QuoteShippingStep priced (and CreateOrderStep charged). It needs
+// the order id, so it stays after create_order. Carts whose products are all
+// virtual/downloadable create no shipment (PR-1050). The requirement must
+// already be stored under ShippingRequiredMetaKey by ValidateCartStep.
 type SelectShippingStep struct {
 	providers *shipping.ProviderRegistry
 	shipments shipping.ShipmentRepository
@@ -56,7 +57,7 @@ func (s *SelectShippingStep) Execute(ctx context.Context, cctx *Context) error {
 
 	needsShipping, err := shippingRequiredFromMeta(cctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("select_shipping: %w", err)
 	}
 	if !needsShipping {
 		cctx.SetMeta("shipping_not_required", true)
@@ -64,22 +65,21 @@ func (s *SelectShippingStep) Execute(ctx context.Context, cctx *Context) error {
 		return nil
 	}
 
-	provider, err := s.providers.Resolve(cctx.Input.ShippingMethod)
+	quote, err := shippingQuoteFromMeta(cctx)
 	if err != nil {
+		return fmt.Errorf("select_shipping: %w", err)
+	}
+	if quote == nil || !quote.Required {
+		return fmt.Errorf("select_shipping: shipping not quoted (quote_shipping must run before create_order)")
+	}
+	if _, ok := s.providers.Get(quote.Method); !ok {
 		return apperror.Validation("selected shipping method is unavailable")
 	}
-
-	rate, err := provider.CalculateRate(
-		ctx,
-		cctx.Order.ID,
-		cctx.Currency,
-		cctx.Cart.TotalQuantity(),
-	)
-	if err != nil {
-		return fmt.Errorf("select_shipping: calculate rate: %w", err)
+	if !cctx.Order.ShippingAmount.Equal(quote.Amount) {
+		return fmt.Errorf("select_shipping: order shipping amount does not match the quote")
 	}
 
-	shipment, err := shipping.NewShipment(id.New(), cctx.Order.ID, provider.Method(), rate.Cost)
+	shipment, err := shipping.NewShipment(id.New(), cctx.Order.ID, quote.Method, quote.Amount)
 	if err != nil {
 		return fmt.Errorf("select_shipping: create shipment: %w", err)
 	}
@@ -96,11 +96,11 @@ func (s *SelectShippingStep) Execute(ctx context.Context, cctx *Context) error {
 func shippingRequiredFromMeta(cctx *Context) (bool, error) {
 	raw, ok := cctx.GetMeta(ShippingRequiredMetaKey)
 	if !ok {
-		return true, fmt.Errorf("select_shipping: shipping requirement not resolved (validate_cart must run first)")
+		return true, fmt.Errorf("shipping requirement not resolved (validate_cart must run first)")
 	}
 	needs, ok := raw.(bool)
 	if !ok {
-		return true, fmt.Errorf("select_shipping: shipping requirement meta has unexpected type %T", raw)
+		return true, fmt.Errorf("shipping requirement meta has unexpected type %T", raw)
 	}
 	return needs, nil
 }

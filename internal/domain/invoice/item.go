@@ -67,3 +67,21 @@ func (it Item) Validate(currency string) error {
 func (it Item) LineTotal() (shared.Money, error) {
 	return it.UnitPrice.MulChecked(int64(it.Quantity))
 }
+
+// ShippingVariantID marks the invoice line that carries the order's net
+// shipping charge (PR-1913). Real variant ids are UUIDs, so it cannot clash.
+const ShippingVariantID = "shipping"
+
+// NewShippingItem returns the invoice line for a positive net shipping
+// charge. Its VAT is part of the invoice tax amount.
+func NewShippingItem(amount shared.Money) (Item, error) {
+	if !amount.IsPositive() {
+		return Item{}, errors.New("invoice item: shipping amount must be positive")
+	}
+	return NewItem(ShippingVariantID, "SHIPPING", "Shipping", 1, amount)
+}
+
+// IsShipping reports whether the line is the shipping charge.
+func (it Item) IsShipping() bool {
+	return it.VariantID == ShippingVariantID
+}

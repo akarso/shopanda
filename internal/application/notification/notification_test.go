@@ -2550,3 +2550,56 @@ func TestEmailSendHandler_HandleWithMalformedAttachment(t *testing.T) {
 		t.Errorf("error = %q, want 'missing filename'", err)
 	}
 }
+
+// PR-1913: confirmation email totals include shipping and tax; Paid is the
+// charge after store credit.
+func TestHandleOrderPaid_TotalsIncludeShipping(t *testing.T) {
+	tmpl := mail.NewTemplates()
+	notification.RegisterTemplates(tmpl)
+	q := &mockQueue{}
+	custRepo := &mockCustomerRepo{
+		findByID: func(_ context.Context, id string) (*customer.Customer, error) {
+			c, _ := customer.NewCustomer("cust-1", "alice@example.com")
+			return &c, nil
+		},
+	}
+	item, err := order.NewItem("v1", "SKU-1", "Item", 2, shared.MustNewMoney(1000, "EUR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := order.NewOrder("ord-1", "cust-1", "", "EUR", []order.Item{item})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Language = "en"
+	if err := o.SetShipping(shared.MustNewMoney(500, "EUR"), shared.MustNewMoney(115, "EUR")); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.SetTaxSnapshot("PL", shared.MustNewMoney(575, "EUR")); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.ApplyStoreCredit(shared.MustNewMoney(75, "EUR")); err != nil {
+		t.Fatal(err)
+	}
+	ordRepo := &mockOrderRepo{
+		findByID: func(_ context.Context, id string) (*order.Order, error) { return &o, nil },
+	}
+	st, err := store.NewStore("store-1", "main", "Main", "EUR", "PL", "en", "shop.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := newTestService(t, tmpl, custRepo, ordRepo, q,
+		notification.WithStoreIdentity(nil, &defaultStoreStub{st: &st}),
+		notification.WithEmailTemplateOverrides(localeOverrideStub{
+			"en": {subject: "Order", body: "<p>{{.Data.Subtotal}}|{{.Data.Shipping}}|{{.Data.Tax}}|{{.Data.Total}}|{{.Data.Paid}}</p>"},
+		}),
+	)
+	evt := event.New(order.EventOrderPaid, "core.order", order.OrderStatusChangedData{OrderID: "ord-1", OldStatus: "pending", NewStatus: "paid"})
+	if err := svc.HandleOrderPaid(context.Background(), evt); err != nil {
+		t.Fatalf("HandleOrderPaid: %v", err)
+	}
+	body, _ := q.enqueued[0].Payload["body"].(string)
+	if want := "2000 EUR|500 EUR|575 EUR|3075 EUR|3000 EUR"; !strings.Contains(body, want) {
+		t.Fatalf("body = %q, want %q", body, want)
+	}
+}

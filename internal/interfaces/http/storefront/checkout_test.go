@@ -23,6 +23,8 @@ import (
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shared"
+	"github.com/akarso/shopanda/internal/domain/shipping"
+	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
 	credit "github.com/akarso/shopanda/internal/domain/storecredit"
 	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -477,6 +479,7 @@ func checkoutBuild(creditRepo *stubCheckoutStoreCreditRepo, withPayment bool) (*
 	steps := []checkoutApp.Step{
 		validateStep,
 		pricingStep,
+		freeShippingQuoteStep(),
 		reserveStep,
 		createOrderStep,
 	}
@@ -916,6 +919,7 @@ func TestCheckoutHandler_StartCheckout_ExplodeValidationReleasesReservations(t *
 	steps := []checkoutApp.Step{
 		checkoutApp.NewValidateCartStep(variants, products, components, cartApp.PermissiveStock()),
 		checkoutApp.NewRecalculatePricingStep(pipeline),
+		freeShippingQuoteStep(),
 		checkoutApp.NewReserveInventoryStep(reservations, products, variants, components),
 		checkoutApp.NewCreateOrderStep(orders, variants, nil, nil, products, components, prices).
 			WithReservations(reservations),
@@ -977,6 +981,7 @@ func checkoutMuxWithLeadingStep(step checkoutApp.Step) (*stubCheckoutCartRepo, *
 		step,
 		checkoutApp.NewValidateCartStep(variants, &mockStorefrontRepo{}, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock()),
 		checkoutApp.NewRecalculatePricingStep(pipeline),
+		freeShippingQuoteStep(),
 		checkoutApp.NewReserveInventoryStep(&stubCheckoutReservationRepo{}, &mockStorefrontRepo{}, variants, cartApp.EmptyBundleComponents()),
 		checkoutApp.NewCreateOrderStep(&stubCheckoutOrderRepo{}, variants, nil, nil, &mockStorefrontRepo{}, cartApp.EmptyBundleComponents(), prices),
 	}
@@ -1061,4 +1066,12 @@ func TestCheckoutHandler_StartCheckout_PluginUnavailable503(t *testing.T) {
 	if errBody["message"] != "cart port down" {
 		t.Fatalf("message = %v", errBody["message"])
 	}
+}
+
+// freeShippingQuoteStep is quote_shipping with a zero flat rate, so JSON
+// checkout tests that do not care about shipping keep their totals.
+func freeShippingQuoteStep() *checkoutApp.QuoteShippingStep {
+	reg := shipping.NewProviderRegistry()
+	reg.Register(flatrate.NewProvider(shared.MustNewMoney(0, "EUR")))
+	return checkoutApp.NewQuoteShippingStep(reg)
 }

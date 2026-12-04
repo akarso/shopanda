@@ -154,13 +154,21 @@ func (s *Service) GenerateFromOrder(ctx context.Context, input GenerateInput) (*
 	}
 
 	orderItems := ord.Items()
-	invoiceItems := make([]domainInvoice.Item, len(orderItems))
+	invoiceItems := make([]domainInvoice.Item, len(orderItems), len(orderItems)+1)
 	for i, oi := range orderItems {
 		ii, err := domainInvoice.NewItem(oi.VariantID, oi.SKU, oi.Name, oi.Quantity, oi.UnitPrice)
 		if err != nil {
 			return nil, fmt.Errorf("invoice: convert item %d: %w", i, err)
 		}
 		invoiceItems[i] = ii
+	}
+	// D7: shipping is a net line; its VAT is in the order tax amount.
+	if ord.ShippingAmount.IsPositive() {
+		ship, err := domainInvoice.NewShippingItem(ord.ShippingAmount)
+		if err != nil {
+			return nil, fmt.Errorf("invoice: shipping line: %w", err)
+		}
+		invoiceItems = append(invoiceItems, ship)
 	}
 
 	inv, err := domainInvoice.NewInvoice(
