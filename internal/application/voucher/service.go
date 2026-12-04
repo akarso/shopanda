@@ -201,6 +201,49 @@ func (s *Service) VoidForOrderItem(ctx context.Context, orderItemID string) ([]d
 	return s.vouchers.VoidForOrderItem(ctx, orderItemID, s.now())
 }
 
+// RefundVoid is the outcome of VoidForRefund.
+type RefundVoid struct {
+	// Voided were live with uses left and are now void. A voucher that was
+	// partly used keeps its redeemed_count.
+	Voided []domain.Voucher
+	// Redeemed were fully used; they are left as they are.
+	Redeemed []domain.Voucher
+}
+
+// VoidForRefund voids every voucher of the order that can still be used
+// (PR-1925, D5: the order was refunded in full). Fully redeemed vouchers
+// stay redeemed and are returned for the caller to report. Vouchers that
+// are already void are skipped, so a second call changes nothing.
+//
+// Call it on a service bound to a transaction that holds the order's unit
+// locks (assignment.LockAssignmentUnits), the same locks redeem and
+// IssueForOrder take, so a concurrent redeem cannot slip in between.
+func (s *Service) VoidForRefund(ctx context.Context, orderID string) (RefundVoid, error) {
+	var out RefundVoid
+	all, err := s.vouchers.ListByOrderID(ctx, orderID)
+	if err != nil {
+		return out, err
+	}
+	now := s.now()
+	for i := range all {
+		v := all[i]
+		if v.VoidedAt != nil {
+			continue
+		}
+		if v.RedeemedCount >= v.MaxRedemptions {
+			out.Redeemed = append(out.Redeemed, v)
+			continue
+		}
+		if err := s.vouchers.Void(ctx, v.ID, now); err != nil {
+			return RefundVoid{}, err
+		}
+		t := now
+		v.VoidedAt = &t
+		out.Voided = append(out.Voided, v)
+	}
+	return out, nil
+}
+
 // LinkCustomer stamps customer_id onto guest vouchers for the order.
 func (s *Service) LinkCustomer(ctx context.Context, orderID, customerID string) error {
 	return s.vouchers.LinkCustomer(ctx, orderID, customerID)

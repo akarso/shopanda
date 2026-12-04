@@ -8,6 +8,7 @@ import (
 	voucherapp "github.com/akarso/shopanda/internal/application/voucher"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/order"
+	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	domain "github.com/akarso/shopanda/internal/domain/voucher"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -139,6 +140,60 @@ func TestIssuer_IssuesForEnabledVirtual(t *testing.T) {
 	}
 	if n2 != 0 {
 		t.Fatalf("reissue = %d, want 0", n2)
+	}
+}
+
+type memPayments struct{ p *payment.Payment }
+
+func (m memPayments) FindByOrderID(context.Context, string) (*payment.Payment, error) {
+	return m.p, nil
+}
+
+// PR-1925: a paid order whose payment was refunded in full gets no new
+// codes (e.g. a retry after a return was rejected).
+func TestIssuer_RefundedPaymentRefused(t *testing.T) {
+	item, err := order.NewItem("var-1", "SKU-V", "Pass", 1, shared.MustNewMoney(1000, "EUR"))
+	if err != nil {
+		t.Fatalf("NewItem: %v", err)
+	}
+	o, err := order.NewOrder(id.New(), "cust-1", "", "EUR", []order.Item{item})
+	if err != nil {
+		t.Fatalf("NewOrder: %v", err)
+	}
+	if err := o.SetStatusFromDB(string(order.OrderStatusPaid)); err != nil {
+		t.Fatalf("SetStatusFromDB paid: %v", err)
+	}
+	py, err := payment.NewPayment(id.New(), o.ID, payment.MethodStripe, shared.MustNewMoney(1000, "EUR"))
+	if err != nil {
+		t.Fatalf("NewPayment: %v", err)
+	}
+	if err := py.Complete("pi_1"); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if err := py.Refund(); err != nil {
+		t.Fatalf("Refund: %v", err)
+	}
+	prodID := id.New()
+	p, err := catalog.NewProduct(prodID, "Pass", "pass")
+	if err != nil {
+		t.Fatalf("NewProduct: %v", err)
+	}
+	p.Type = catalog.TypeVirtual
+	variant, err := catalog.NewVariant("var-1", prodID, "SKU-V")
+	if err != nil {
+		t.Fatalf("NewVariant: %v", err)
+	}
+	settings := &domain.Settings{ProductID: prodID, Enabled: true, CodesPerUnit: 1, MaxRedemptions: 1}
+	repo := newMemVoucherRepo()
+	svc := voucherapp.NewService(repo, event.NewBus(logger.New("error")), nil).WithSettings(&memSettings{row: settings})
+	issuer := voucherapp.NewIssuer(&memOrders{o: &o}, &memVariants{v: &variant}, &memProducts{p: &p}, &memSettings{row: settings}, svc, nil).
+		WithPayments(memPayments{p: &py})
+	n, err := issuer.IssueForOrder(context.Background(), o.ID)
+	if err == nil || !apperror.Is(err, apperror.CodeValidation) || n != 0 {
+		t.Fatalf("n=%d err=%v, want refunded validation", n, err)
+	}
+	if len(repo.byID) != 0 {
+		t.Fatalf("vouchers = %d, want 0", len(repo.byID))
 	}
 }
 

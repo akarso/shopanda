@@ -426,7 +426,7 @@ Long-term: keyset `(created_at, id)` or SQL-level visibility predicates (post-10
 3. Look up `download_grants` by `order_item_id = '<orderUUID>/<variantID>'` (same mint as assignment unit ids). Bundle leaf grants use the **parent** line's order_item_id.
 4. Global defaults: `catalog.downloadable.default_expiry` / `default_download_limit` (env `SHOPANDA_CATALOG_DOWNLOADABLE_*`). Explicit `default_download_limit: 0` is rejected. Product overrides: `downloadable_grant_settings`.
 5. Guest orders issue grants with empty `customer_id` — `ListByCustomer` rejects empty id; list by order item until account-link rebind (follow-up).
-6. Approve/refund of a return **revokes** grants for those lines (same TX as assignment revoke). Operator consequence: refunded downloadables lose access.
+6. Approve/refund of a return **revokes** grants for those lines (same TX as assignment revoke). Operator consequence: refunded downloadables lose access. A full payment refund outside returns (admin or Stripe dashboard) revokes all grants of the order (PR-1925).
 7. If `order.paid` published but the async issuer failed, there is no durable outbox in this PR — re-deliver the payment webhook / admin paid update / `ApplyStatus(paid)` (they republish `order.paid` on already-completed/already-paid) or call `IssueForOrder`. UNIQUE + IssueIdempotent leave existing rows unchanged (including revoked — paid redelivery does **not** resurrect). Support re-issue is admin `POST /api/v1/admin/download-grants/{id}/reissue` (or the order/customer GUI). Delivery endpoint is PR-1077. Confirmation email on republish is claimed in `notification_dedupe` `(subject_key, kind=order_confirmed)` as `pending` before enqueue and marked `completed` after success (queue job-id alone is not enough on SQS/RabbitMQ); enqueue failure deletes the pending claim so a later paid signal can retry.
 
 ## Digital-goods tax class (PR-1076)
@@ -469,7 +469,7 @@ WHERE country = 'FR' AND class = 'digital' AND store_id = '' AND rate = 0;
 - Checkout snapshots `voucher_codes_per_unit` / `voucher_max_redemptions` onto order lines. `order.paid` issues from that snapshot (legacy rows fall back to live settings).
 - Issuance is idempotent on `(order_id, variant_id, seq)`. Code unique collisions retry inside a SAVEPOINT. Publish `voucher.issued` only after commit. Issue, redeem, and return void share per-unit advisory locks; issuance rechecks blocking returns inside the TX. If the async handler fails, `POST …/vouchers/reissue` creates missing codes (and republishes when created=0); `POST …/vouchers/resend-email` with `force` clears the dedupe claim and enqueues a **new** `email.send` job id (dedupe key stays the hashed id set).
 - Email dedupe `subject_key` is a fixed-length hash of the sorted id set (btree-safe for 100+ codes). Job ids are fresh UUIDs. Enqueue failure clears the pending claim for retry.
-- Return approve/refund voids unused live codes in the same TX as grant revoke. Redeemed live codes refuse approve/refund. Redeem refuses while the line is on a blocking return. Voucher lines (snapshot or any live code) are full-quantity only.
+- Return approve/refund voids unused live codes in the same TX as grant revoke. Redeemed live codes refuse approve/refund. A full payment refund outside returns voids every code with uses left and logs fully redeemed ones (`refund.full_refund.redeemed_vouchers`, PR-1925). Redeem refuses while the line is on a blocking return. Voucher lines (snapshot or any live code) are full-quantity only.
 - Guest claim / contact-email link stamps `vouchers.customer_id` in the same transaction as the order link.
 - Staff register: `GET /api/v1/admin/vouchers`, `…/lookup?code=`, redeem/unredeem (`vouchers.write`; unredeem requires a note). PDF downloads use authenticated `fetch` + blob (Bearer). GUI gates nav / order panel on `vouchers.read`.
 - Not a coupon and not store credit — codes are redeemed by staff, not at checkout.
@@ -718,6 +718,20 @@ A declined card fails the payment and the order (stock released, store credit re
 - If the success arrives before the decline compensation ran, the revive writes the compensation's restore entry (`checkout:payment-failed:<order id>`) itself, so the late compensation does not give the credit back.
 - Stripe refunds use the key `refund:<payment_intent>:<amount>` (full amount, so one per payment) until PR-1922 changes it.
 - Check: `SELECT status FROM payments WHERE order_id = '<order id>';`, `SELECT status, coupon_code, coupon_released_at FROM orders WHERE id = '<order id>';`, `SELECT status, quantity FROM reservations WHERE order_id = '<order id>';`
+
+### Full refund outside returns (PR-1925)
+
+A full refund from admin (`POST /api/v1/admin/orders/{id}/refund`) or from the Stripe dashboard (`charge.refunded` with the whole amount) marks the payment `refunded` and publishes `payment.refunded`. The handler (async) then, in one transaction:
+
+- revokes every download grant of the order (`expires_at = now`, event `download.grant.revoked`, reason `payment_refunded`);
+- voids every voucher that can still be used (event `voucher.voided`, reason `payment_refunded`); a partly used code keeps its `redeemed_count`;
+- leaves fully redeemed vouchers as they are.
+
+- **Log to watch (error level):** `refund.full_refund.redeemed_vouchers` with `order_id`, `payment_id`, `redeemed_codes` (used in full, still `redeemed`) and `partly_redeemed_codes` (now void). Staff follow up by hand. A change logs `refund.full_refund.revoked` (info) with counts.
+- A partial Stripe refund (`partial_refund_acknowledged`) and return refunds do not change the payment status, so nothing happens. Returns revoke their own lines as before; anything already revoked or void is skipped, so a repeated event changes nothing (the redeemed-voucher line is logged again).
+- The order status does not change (there is no refunded order status). The grant and voucher issuers refuse an order whose payment is `refunded`, so a later `order.paid` or a return reject/cancel retry does not issue again.
+- A handler error is logged by the bus as `event.async_handler.failed` (`event_name` `payment.refunded`); there is no retry queue, and a re-delivered webhook answers `already_processed` without publishing again. Revoke by hand then (admin download grants / vouchers).
+- Check: `SELECT status FROM payments WHERE order_id = '<order id>';`, `SELECT id, expires_at FROM download_grants WHERE order_item_id LIKE '<order id>/%';`, `SELECT code, redeemed_count, max_redemptions, voided_at FROM vouchers WHERE order_id = '<order id>';`
 
 ### Return refund failed or retried (PR-1921)
 

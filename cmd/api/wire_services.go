@@ -43,6 +43,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/pluginreport"
 	portsapp "github.com/akarso/shopanda/internal/application/ports"
 	appPricing "github.com/akarso/shopanda/internal/application/pricing"
+	refundApp "github.com/akarso/shopanda/internal/application/refund"
 	returnsApp "github.com/akarso/shopanda/internal/application/returns"
 	reviewsApp "github.com/akarso/shopanda/internal/application/reviews"
 	"github.com/akarso/shopanda/internal/application/rewrite"
@@ -812,6 +813,22 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	).WithPayments(repos.paymentRepo).
 		WithTxStarter(conn)
 	bus.OnAsync(order.EventOrderPaid, voucherIssuer.HandleOrderPaid)
+
+	// PR-1925 (F27, D5): a full refund outside the returns flow (admin
+	// refund, Stripe charge.refunded) revokes the order's download grants
+	// and voids its unused vouchers. Async like the order.paid handlers so
+	// an error never reaches the refund response; idempotent, so a repeated
+	// payment.refunded changes nothing.
+	fullRefundRevoker := refundApp.NewRevokeOnFullRefund(
+		repos.paymentRepo,
+		repos.orderRepo,
+		downloadGrantService,
+		voucherService,
+		conn,
+		bus,
+		log,
+	)
+	bus.OnAsync(payment.EventPaymentRefunded, fullRefundRevoker.HandlePaymentRefunded)
 
 	productAssignmentService := assignmentApp.NewService(repos.productAssignmentRepo)
 	assignmentFlow := assignmentApp.NewFlow(
