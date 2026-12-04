@@ -15418,7 +15418,20 @@
 
     // --- Init ---
 
+    function bindAdminThemeToggle() {
+        if (!window.ShopandaAdminTheme) {
+            return;
+        }
+        if (typeof window.ShopandaAdminTheme.bindAdminSkipLink === "function") {
+            window.ShopandaAdminTheme.bindAdminSkipLink();
+        }
+        if (typeof window.ShopandaAdminTheme.bindAdminThemeToggle === "function") {
+            window.ShopandaAdminTheme.bindAdminThemeToggle();
+        }
+    }
+
     function init() {
+        bindAdminThemeToggle();
         bindContextSwitcher();
         bindNavDrawer();
 
