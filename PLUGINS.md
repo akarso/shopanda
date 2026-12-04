@@ -145,7 +145,7 @@ Available today through `plugin.App`:
 | Queue | `RegisterQueue(jobs.Queue)` | `internal/domain/jobs` |
 | Payment | `RegisterPaymentProvider(payment.Provider)` | `internal/domain/payment` (multi by method) |
 | Media | `RegisterMediaStorage(media.Storage)` | `internal/domain/media` |
-| Tax | `RegisterTaxCalculator(tax.Calculator)` | `internal/domain/tax` |
+| Tax | `RegisterTaxCalculator(tax.Calculator)` | `internal/domain/tax` — tax each line's net amount (`PricingItem.NetTotal()` / `extapi.PricingLine.NetTotal()`: after line discounts and the line's cart discount share, PR-1910) |
 | Tax identifier types | `RegisterTaxIdentifierType` (`plugin.App` / `pluginsdk.Host` + `extapi.TaxIdentifierType`) | In-process catalog for store tax IDs (PR-1201); core seeds NIP/VAT/EIN/…; duplicate codes fail closed; registry freezes after `InitAll`. For every-EU coverage pass `Countries: extapi.EUMemberCountries()` (`Region` is UI grouping only) |
 | Shipping rates | `RegisterShippingRateProvider(shipping.Provider)` | `internal/domain/shipping` (multi by method) |
 | Shipment status (inbound) | `app.IntegrationShipmentStatusUpdater()` | `extapi.IntegrationShipmentStatusUpdater` — ship/deliver/cancel by order id (PR-1400); wired in serve |

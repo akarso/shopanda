@@ -70,7 +70,7 @@ C4Component
             Component(siteIdentityService, "SiteIdentityService", "Go", "PR-1222/1223: store branding CRUD, media URL resolve, store.logo backfill; SSR layout ResolvePublic")
             Component(cartService, "CartService", "Go", "Cart management with pricing integration")
             Component(checkoutWorkflow, "CheckoutWorkflow", "Go", "6-step ordered flow: validate → price → reserve → order → ship → pay")
-            Component(pricingPipeline, "PricingPipeline", "Go", "Step-based price calculation: BasePriceStep → plugin steps → FinalizeStep")
+            Component(pricingPipeline, "PricingPipeline", "Go", "Step-based price calculation: base → catalog/cart promotions → cart discount split → tax (on net line amounts) → finalize; plugin steps at declared positions")
             Component(compositionPipeline, "CompositionPipeline", "Go, Generics", "PDP and PLP response enrichment via plugin steps, including catalog offer price and availability")
             Component(importerService, "ProductImporter", "Go", "Bulk CSV product import with attribute mapping and validation")
             Component(exporterService, "ProductExporter", "Go", "Paginated product/variant export to CSV with dynamic attribute columns")

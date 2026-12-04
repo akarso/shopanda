@@ -118,6 +118,27 @@ func TestFlatRateCalculator_Exclusive(t *testing.T) {
 	}
 }
 
+func TestFlatRateCalculator_TaxesNetAfterCartDiscount(t *testing.T) {
+	calc := pluginsdk.AdaptTaxCalculator(taxdemo.NewFlatRateCalculator(2000))
+	pctx := taxPricingContext(t, "EUR", "DE", "exclusive", 10000)
+	cartAdj, err := pricing.NewAdjustment(pricing.AdjustmentDiscount, "promo.cart", shared.MustNewMoney(1000, "EUR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pctx.Adjustments = []pricing.Adjustment{cartAdj}
+	if err := pricing.NewCartDiscountSplitStep().Apply(context.Background(), &pctx); err != nil {
+		t.Fatalf("split: %v", err)
+	}
+
+	if err := calc.Calculate(context.Background(), &pctx); err != nil {
+		t.Fatalf("Calculate: %v", err)
+	}
+	// 9000 × 20% = 1800 (gross base would give 2000).
+	if got := pctx.Items[0].Adjustments[0].Amount.Amount(); got != 1800 {
+		t.Fatalf("tax amount = %d, want 1800", got)
+	}
+}
+
 func TestFlatRateCalculator_NoOpWithoutMeta(t *testing.T) {
 	calc := pluginsdk.AdaptTaxCalculator(taxdemo.NewFlatRateCalculator(2000))
 	pctx, err := pricing.NewPricingContext("EUR")

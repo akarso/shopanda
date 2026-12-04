@@ -488,6 +488,9 @@ classDiagram
     class BasePriceStep {
         -prices PriceRepository
     }
+    class CartDiscountSplitStep {
+        +Apply(ctx, *PricingContext) error
+    }
     class PostgresSearchEngine {
         -db *sql.DB
     }
@@ -773,6 +776,7 @@ classDiagram
     ConfigRepository <|.. PostgresConfigRepo : implements
     Templates --> Message : produces
     PricingStep <|.. BasePriceStep : implements
+    PricingStep <|.. CartDiscountSplitStep : implements
     SearchHandler --> SearchEngine : uses
     SchemaHandler --> AdminRegistry : reads schemas
     StorefrontHandler --> ThemeEngine : renders pages

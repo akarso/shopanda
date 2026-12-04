@@ -8,7 +8,7 @@
 | [PR-1903](PR-1903.md) | done | Cart closed at checkout |
 | [PR-1904](PR-1904.md) | done | Reservations held for the order, confirmed on paid |
 | [PR-1909](PR-1909.md) | done | Track B plan (D6, D7) |
-| [PR-1910](PR-1910.md) | planned | Cart discounts split onto lines; VAT on net |
+| [PR-1910](PR-1910.md) | done | Cart discounts split onto lines; VAT on net |
 | [PR-1911](PR-1911.md) | planned | Coupon code forwarded to checkout pricing |
 | [PR-1913](PR-1913.md) | planned | Shipping charged, with VAT |
 | [PR-1915](PR-1915.md) | planned | VAT rounded half-up |

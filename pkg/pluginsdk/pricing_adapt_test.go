@@ -88,3 +88,56 @@ func TestPricingContextView_ItemsIncludeLineAdjustments(t *testing.T) {
 		t.Errorf("GrandTotal() = %d, want 1050", got)
 	}
 }
+
+func TestPricingContextView_ItemsExposeCartDiscountShare(t *testing.T) {
+	pctx, err := pricing.NewPricingContext("EUR")
+	if err != nil {
+		t.Fatalf("NewPricingContext: %v", err)
+	}
+	a, _ := pricing.NewPricingItem("v1", 1, shared.MustNewMoney(333, "EUR"))
+	b, _ := pricing.NewPricingItem("v2", 1, shared.MustNewMoney(333, "EUR"))
+	c, _ := pricing.NewPricingItem("v3", 1, shared.MustNewMoney(333, "EUR"))
+	pctx.Items = []pricing.PricingItem{a, b, c}
+
+	step := &capturingPricingStep{}
+	domainStep := pluginsdk.AdaptPricingStep(step)
+
+	// Before the split: zero in the context currency, NetTotal == Total.
+	if err := domainStep.Apply(context.Background(), &pctx); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	before := step.got.Items()[0]
+	if !before.CartDiscount.IsZero() || before.CartDiscount.Currency() != "EUR" {
+		t.Fatalf("CartDiscount before split = %+v, want 0 EUR", before.CartDiscount)
+	}
+
+	cartAdj, _ := pricing.NewAdjustment(pricing.AdjustmentDiscount, "promo", shared.MustNewMoney(100, "EUR"))
+	pctx.Adjustments = []pricing.Adjustment{cartAdj}
+	if err := pricing.NewCartDiscountSplitStep().Apply(context.Background(), &pctx); err != nil {
+		t.Fatalf("split: %v", err)
+	}
+	if err := domainStep.Apply(context.Background(), &pctx); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	items := step.got.Items()
+	want := []int64{34, 33, 33}
+	for i, line := range items {
+		if line.CartDiscount.Amount() != want[i] {
+			t.Errorf("line %d CartDiscount = %d, want %d", i, line.CartDiscount.Amount(), want[i])
+		}
+		if line.Total.Amount() != 333 {
+			t.Errorf("line %d Total = %d, want 333 (unchanged)", i, line.Total.Amount())
+		}
+		net, err := line.NetTotal()
+		if err != nil {
+			t.Fatalf("NetTotal: %v", err)
+		}
+		if net.Amount() != 333-want[i] {
+			t.Errorf("line %d NetTotal = %d, want %d", i, net.Amount(), 333-want[i])
+		}
+	}
+	// Cart-level adjustment is still reported once.
+	if adjs := step.got.Adjustments(); len(adjs) != 1 || adjs[0].Amount.Amount() != 100 {
+		t.Errorf("Adjustments() = %+v, want one 100 discount", adjs)
+	}
+}
