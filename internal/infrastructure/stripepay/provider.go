@@ -147,10 +147,15 @@ type refundResponse struct {
 	Status string `json:"status"`
 }
 
-// Refund creates a Stripe refund against a PaymentIntent.
-func (p *Provider) Refund(ctx context.Context, providerRef string, amount int64, currency string) (payment.RefundResult, error) {
+// Refund creates a Stripe refund against a PaymentIntent. The idempotency
+// key is refund:<payment_intent>:<reference>, so a retry of one refund is
+// deduplicated by Stripe while two refunds of the same amount are not.
+func (p *Provider) Refund(ctx context.Context, providerRef string, amount int64, currency, reference string) (payment.RefundResult, error) {
 	if providerRef == "" {
 		return payment.RefundResult{}, fmt.Errorf("stripepay: provider ref must not be empty")
+	}
+	if reference == "" {
+		return payment.RefundResult{}, fmt.Errorf("stripepay: refund reference must not be empty")
 	}
 	if amount <= 0 {
 		return payment.RefundResult{}, fmt.Errorf("stripepay: refund amount must be > 0")
@@ -167,7 +172,7 @@ func (p *Provider) Refund(ctx context.Context, providerRef string, amount int64,
 	}
 	req.Header.Set("Authorization", "Bearer "+p.secretKey)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Idempotency-Key", fmt.Sprintf("refund:%s:%d", providerRef, amount))
+	req.Header.Set("Idempotency-Key", "refund:"+providerRef+":"+reference)
 
 	resp, err := p.client.Do(req)
 	if err != nil {

@@ -14,10 +14,12 @@ import (
 
 type amountRefunder struct {
 	amounts []int64
+	refs    []string
 }
 
-func (r *amountRefunder) Refund(_ context.Context, _ string, amount int64, _ string) (payment.RefundResult, error) {
+func (r *amountRefunder) Refund(_ context.Context, _ string, amount int64, _, reference string) (payment.RefundResult, error) {
 	r.amounts = append(r.amounts, amount)
+	r.refs = append(r.refs, reference)
 	return payment.RefundResult{ProviderRef: "re_net"}, nil
 }
 
@@ -119,5 +121,35 @@ func TestRefund_RejectedReturnFreesItsShare(t *testing.T) {
 	}
 	if got := returnAndRefund(t, svc, 3); got != 1000 || refunder.amounts[0] != 1000 {
 		t.Fatalf("full return after a rejected one = %d, want 1000", got)
+	}
+}
+
+// PR-1922 (F10): each return refund is named by its return id, so two returns
+// of the same value reach the provider as two refunds.
+func TestRefund_SameValueReturnsSendDistinctReferences(t *testing.T) {
+	svc, refunder := newNetRefundService(t)
+	ctx := context.Background()
+	var ids []string
+	for i := 0; i < 2; i++ {
+		ret, err := svc.RequestReturn(ctx, "o1", "c1", "damaged", []returnsApp.RequestLine{{VariantID: "v1", Quantity: 1}})
+		if err != nil {
+			t.Fatalf("RequestReturn: %v", err)
+		}
+		if _, err := svc.Approve(ctx, ret.ID); err != nil {
+			t.Fatalf("Approve: %v", err)
+		}
+		if _, err := svc.Receive(ctx, ret.ID); err != nil {
+			t.Fatalf("Receive: %v", err)
+		}
+		if _, err := svc.Refund(ctx, ret.ID); err != nil {
+			t.Fatalf("Refund: %v", err)
+		}
+		ids = append(ids, ret.ID)
+	}
+	if len(refunder.amounts) != 2 || refunder.amounts[0] != refunder.amounts[1] {
+		t.Fatalf("amounts = %v, want two equal refunds", refunder.amounts)
+	}
+	if len(refunder.refs) != 2 || refunder.refs[0] != ids[0] || refunder.refs[1] != ids[1] || ids[0] == ids[1] {
+		t.Fatalf("references = %v, want the return ids %v", refunder.refs, ids)
 	}
 }
