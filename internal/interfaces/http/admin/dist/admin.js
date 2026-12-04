@@ -4458,10 +4458,25 @@
             status: pick(raw, "status", "Status"),
             currency: pick(raw, "currency", "Currency"),
             total_amount: pick(raw, "total_amount", "TotalAmount"),
+            goods_amount: pick(raw, "goods_amount", "GoodsAmount"),
+            goods_tax_amount: pick(raw, "goods_tax_amount", "GoodsTaxAmount"),
+            shipping_amount: pick(raw, "shipping_amount", "ShippingAmount"),
+            shipping_tax_amount: pick(raw, "shipping_tax_amount", "ShippingTaxAmount"),
             created_at: pick(raw, "created_at", "CreatedAt"),
             updated_at: pick(raw, "updated_at", "UpdatedAt"),
-            items: normalizeOrderItems(pick(raw, "items", "Items"))
+            items: normalizeReturnItems(pick(raw, "items", "Items"))
         };
+    }
+
+    // Return lines carry their refund: net share and VAT share (PR-1926).
+    function normalizeReturnItems(items) {
+        var out = normalizeOrderItems(items);
+        for (var i = 0; i < out.length; i++) {
+            var it = items[i] || {};
+            out[i].refund_amount = pick(it, "refund_amount", "RefundAmount");
+            out[i].refund_tax_amount = pick(it, "refund_tax_amount", "RefundTaxAmount");
+        }
+        return out;
     }
 
     function normalizePayments(payments) {
@@ -6133,9 +6148,9 @@
                 }
 
                 var items = ret.items || [];
-                var itemsHtml = '<table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th></tr></thead><tbody>';
+                var itemsHtml = '<table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th><th>Refund</th><th>VAT</th></tr></thead><tbody>';
                 if (items.length === 0) {
-                    itemsHtml += emptyStateCell(4, "No items.");
+                    itemsHtml += emptyStateCell(6, "No items.");
                 } else {
                     for (var j = 0; j < items.length; j++) {
                         var it = items[j];
@@ -6144,10 +6159,21 @@
                             '<td>' + esc(it.sku || '') + '</td>' +
                             '<td>' + esc(String(it.quantity || 0)) + '</td>' +
                             '<td>' + formatMoney(Number(it.unit_price || 0), it.currency || ret.currency) + '</td>' +
+                            '<td>' + formatMoney(Number(it.refund_amount || 0), it.currency || ret.currency) + '</td>' +
+                            '<td>' + formatMoney(Number(it.refund_tax_amount || 0), it.currency || ret.currency) + '</td>' +
                             '</tr>';
                     }
                 }
                 itemsHtml += '</tbody></table>';
+
+                // Refund breakdown (PR-1926): goods net, their VAT, and the
+                // shipping refunded when this return completes a full order return.
+                var refundHtml = '<p><strong>Goods:</strong> ' + formatMoney(Number(ret.goods_amount || 0), ret.currency) + '</p>' +
+                    '<p><strong>VAT:</strong> ' + formatMoney(Number(ret.goods_tax_amount || 0), ret.currency) + '</p>';
+                if (Number(ret.shipping_amount || 0) > 0 || Number(ret.shipping_tax_amount || 0) > 0) {
+                    refundHtml += '<p><strong>Shipping:</strong> ' + formatMoney(Number(ret.shipping_amount || 0), ret.currency) + '</p>' +
+                        '<p><strong>Shipping VAT:</strong> ' + formatMoney(Number(ret.shipping_tax_amount || 0), ret.currency) + '</p>';
+                }
 
                 bodyBox.innerHTML =
                     '<article>' +
@@ -6159,7 +6185,8 @@
                     '<p><strong>Date:</strong> ' + esc(ret.created_at || '') + '</p>' +
                     '<div class="checkout-actions">' + actions + '</div>' +
                     '<h3>Items</h3>' + itemsHtml +
-                    '<p><strong>Total:</strong> ' + formatMoney(Number(ret.total_amount || 0), ret.currency) + '</p>' +
+                    refundHtml +
+                    '<p><strong>Refund total:</strong> ' + formatMoney(Number(ret.total_amount || 0), ret.currency) + '</p>' +
                     '</article>';
 
                 var buttons = bodyBox.querySelectorAll('.return-action');
