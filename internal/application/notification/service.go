@@ -594,8 +594,8 @@ func (s *Service) HandleOrderPaid(ctx context.Context, evt event.Event) error {
 	displayLang := s.orderDisplayLanguage(ctx, o, storeLang)
 	tmplItems := s.orderConfirmedItems(ctx, o, displayLang)
 
-	// Total is goods net + shipping + tax (the invoice total); Paid is what
-	// was charged after store credit (PR-1913). Subtotal is the goods total
+	// Total is goods net + shipping + fees + tax (the invoice total); Paid is
+	// what was charged after store credit (PR-1913, PR-1927). Subtotal is the goods total
 	// before discounts and Discount what the lines took off (PR-1917).
 	subtotal, err := o.Subtotal()
 	if err != nil {
@@ -623,6 +623,8 @@ func (s *Service) HandleOrderPaid(ctx context.Context, evt event.Event) error {
 		"HasDiscount": discount.IsPositive(),
 		"Shipping":    o.ShippingAmount.String(),
 		"HasShipping": o.ShippingAmount.IsPositive(),
+		"Fees":        o.FeeAmount.String(),
+		"HasFees":     o.FeeAmount.IsPositive(),
 		"Tax":         o.TaxAmount.String(),
 		"StoreCredit": o.StoreCreditApplied.String(),
 		"Total":       grand.String(),

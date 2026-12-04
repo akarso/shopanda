@@ -924,3 +924,83 @@ func TestOrderRepo_ShippingRoundTrip(t *testing.T) {
 		t.Fatal("store credit above goods + shipping must be rejected")
 	}
 }
+
+// PR-1927: fee_amount round-trips; store credit may cover fees; the OSS base
+// stays goods + shipping (fees are not taxed).
+func TestOrderRepo_FeeRoundTrip(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	t.Cleanup(func() {
+		db.Exec("DELETE FROM order_items")
+		db.Exec("DELETE FROM orders")
+	})
+	repo, err := postgres.NewOrderRepo(db)
+	if err != nil {
+		t.Fatalf("NewOrderRepo: %v", err)
+	}
+	ctx := context.Background()
+
+	o := mustNewOrder(t, "cust-1", "EUR") // goods 2000
+	if err := o.SetShipping(shared.MustNewMoney(500, "EUR"), shared.MustNewMoney(115, "EUR")); err != nil {
+		t.Fatalf("SetShipping: %v", err)
+	}
+	if err := o.SetFees(shared.MustNewMoney(300, "EUR")); err != nil {
+		t.Fatalf("SetFees: %v", err)
+	}
+	if err := o.SetTaxSnapshot("PL", shared.MustNewMoney(575, "EUR")); err != nil {
+		t.Fatalf("SetTaxSnapshot: %v", err)
+	}
+	if err := o.ApplyStoreCredit(shared.MustNewMoney(2700, "EUR")); err != nil {
+		t.Fatalf("ApplyStoreCredit: %v", err)
+	}
+	if err := repo.Save(ctx, &o); err != nil {
+		t.Fatalf("Save (credit above goods + shipping, within + fees, must be allowed): %v", err)
+	}
+
+	got, err := repo.FindByID(ctx, o.ID)
+	if err != nil || got == nil {
+		t.Fatalf("FindByID: %v", err)
+	}
+	if got.FeeAmount.Amount() != 300 || got.FeeAmount.Currency() != "EUR" {
+		t.Fatalf("fee = %v, want EUR 300", got.FeeAmount)
+	}
+	pay, err := got.PayableAmount()
+	if err != nil || pay.Amount() != 2000+500+300+575-2700 {
+		t.Fatalf("payable = %v (%v), want 675", pay, err)
+	}
+	many, err := repo.FindByIDs(ctx, []string{o.ID})
+	if err != nil || len(many) != 1 || many[o.ID] == nil || many[o.ID].FeeAmount.Amount() != 300 {
+		t.Fatalf("FindByIDs = %+v (%v), want fee 300", many, err)
+	}
+
+	if _, err := db.ExecContext(ctx, `UPDATE orders SET status = 'paid' WHERE id = $1`, o.ID); err != nil {
+		t.Fatalf("mark paid: %v", err)
+	}
+	rows, err := repo.ListPaidTaxSnapshots(ctx, o.CreatedAt.Add(-time.Hour), o.CreatedAt.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("ListPaidTaxSnapshots: %v", err)
+	}
+	if len(rows) != 1 || rows[0].SubtotalAmount != 2500 || rows[0].TaxAmount != 575 {
+		t.Fatalf("tax snapshot rows = %+v, want subtotal 2500 (fee untaxed) tax 575", rows)
+	}
+
+	if _, err := db.ExecContext(ctx, `UPDATE orders SET fee_amount = -1 WHERE id = $1`, o.ID); err == nil {
+		t.Fatal("negative fee_amount must be rejected")
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE orders SET store_credit_amount = 2801 WHERE id = $1`, o.ID); err == nil {
+		t.Fatal("store credit above goods + shipping + fees must be rejected")
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE orders SET store_credit_amount = 2800 WHERE id = $1`, o.ID); err != nil {
+		t.Fatalf("store credit equal to goods + shipping + fees must be allowed: %v", err)
+	}
+
+	// An order without fees reads back zero.
+	plain := mustNewOrder(t, "cust-1", "EUR")
+	if err := repo.Save(ctx, &plain); err != nil {
+		t.Fatalf("Save plain: %v", err)
+	}
+	gotPlain, err := repo.FindByID(ctx, plain.ID)
+	if err != nil || gotPlain == nil || !gotPlain.FeeAmount.IsZero() || gotPlain.FeeAmount.Currency() != "EUR" {
+		t.Fatalf("plain fee = %+v (%v), want EUR 0", gotPlain, err)
+	}
+}

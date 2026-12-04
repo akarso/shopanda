@@ -2677,3 +2677,75 @@ func TestHandleOrderPaid_TotalsShowDiscount(t *testing.T) {
 		}
 	}
 }
+
+// PR-1927: plugin pricing fees are in the email Total and Paid; the shipped
+// template shows a Fees row.
+func TestHandleOrderPaid_TotalsIncludeFees(t *testing.T) {
+	custRepo := &mockCustomerRepo{
+		findByID: func(_ context.Context, id string) (*customer.Customer, error) {
+			c, _ := customer.NewCustomer("cust-1", "alice@example.com")
+			return &c, nil
+		},
+	}
+	item, err := order.NewItem("v1", "SKU-1", "Item", 2, shared.MustNewMoney(1000, "EUR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := order.NewOrder("ord-1", "cust-1", "", "EUR", []order.Item{item})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Language = "en"
+	if err := o.SetShipping(shared.MustNewMoney(500, "EUR"), shared.MustNewMoney(115, "EUR")); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.SetFees(shared.MustNewMoney(300, "EUR")); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.SetTaxSnapshot("PL", shared.MustNewMoney(575, "EUR")); err != nil {
+		t.Fatal(err)
+	}
+	ordRepo := &mockOrderRepo{
+		findByID: func(_ context.Context, id string) (*order.Order, error) { return &o, nil },
+	}
+	st, err := store.NewStore("store-1", "main", "Main", "EUR", "PL", "en", "shop.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	evt := event.New(order.EventOrderPaid, "core.order", order.OrderStatusChangedData{OrderID: "ord-1", OldStatus: "pending", NewStatus: "paid"})
+
+	tmpl := mail.NewTemplates()
+	notification.RegisterTemplates(tmpl)
+	q := &mockQueue{}
+	svc := newTestService(t, tmpl, custRepo, ordRepo, q,
+		notification.WithStoreIdentity(nil, &defaultStoreStub{st: &st}),
+		notification.WithEmailTemplateOverrides(localeOverrideStub{
+			"en": {subject: "Order", body: "<p>{{.Data.Shipping}}|{{.Data.Fees}}|{{.Data.HasFees}}|{{.Data.Tax}}|{{.Data.Total}}|{{.Data.Paid}}</p>"},
+		}),
+	)
+	if err := svc.HandleOrderPaid(context.Background(), evt); err != nil {
+		t.Fatalf("HandleOrderPaid: %v", err)
+	}
+	body, _ := q.enqueued[0].Payload["body"].(string)
+	if want := "500 EUR|300 EUR|true|575 EUR|3375 EUR|3375 EUR"; !strings.Contains(body, want) {
+		t.Fatalf("body = %q, want %q", body, want)
+	}
+
+	bodyHTML, err := os.ReadFile("../../../templates/emails/order_confirmed.html")
+	if err != nil {
+		t.Fatalf("read real email template: %v", err)
+	}
+	tmpl2 := mail.NewTemplates()
+	tmpl2.Register("order_confirmed", "Order {{.Data.OrderID}} — Confirmation", string(bodyHTML))
+	q2 := &mockQueue{}
+	svc2 := newTestService(t, tmpl2, custRepo, ordRepo, q2, notification.WithStoreIdentity(nil, &defaultStoreStub{st: &st}))
+	if err := svc2.HandleOrderPaid(context.Background(), evt); err != nil {
+		t.Fatalf("HandleOrderPaid (default template): %v", err)
+	}
+	body2, _ := q2.enqueued[0].Payload["body"].(string)
+	for _, want := range []string{"Fees", "300 EUR", "3375 EUR"} {
+		if !strings.Contains(body2, want) {
+			t.Errorf("default body missing %q", want)
+		}
+	}
+}

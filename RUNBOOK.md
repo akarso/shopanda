@@ -724,6 +724,17 @@ Promotions and coupons now lower what the shopper pays (before PR-1917 the order
 - Check an order: `SELECT o.total_amount, o.discount_amount, i.variant_id, i.unit_price, i.quantity, i.discount_amount FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.id = '<order id>';`
 - Check return refunds: `SELECT r.id, r.status, i.variant_id, i.quantity, i.refund_amount FROM order_returns r JOIN order_return_items i ON i.return_id = r.id WHERE r.order_id = '<order id>';`
 
+### Plugin pricing fees on the order (PR-1927)
+
+Fees that plugin pricing steps add (`AdjustmentFee`) are now charged (before PR-1927 the cart showed them but the order dropped them).
+
+- The order stores `orders.fee_amount`: the pricing fee total (cart-level and line-level fees together). Charged amount = net goods + shipping + fees + tax − store credit. Store credit is capped at net goods + shipping + fees.
+- Core tax does not tax fees. A plugin that adds VAT for its fee adds a tax adjustment, which is part of `tax_amount`. The OSS taxable base stays net goods + shipping (fees not included).
+- The invoice has one "Fees" line (SKU `FEES`); invoice total = order total before store credit. Account pages, admin order view, confirmation email and order JSON (`fee_amount`) show the same numbers.
+- `create_order: pricing fee total … is negative` in logs: a plugin step added a negative fee; checkout refuses the order. Fix the plugin (use a discount adjustment instead).
+- Returns do not refund fees. Orders placed before migration 134 have `fee_amount = 0`.
+- Check an order: `SELECT total_amount, shipping_amount, fee_amount, tax_amount, store_credit_amount FROM orders WHERE id = '<order id>';`
+
 Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forward `ctx` vs detached compensate/persist).
 
 ### Stacked promotions and currency (PR-1914)
