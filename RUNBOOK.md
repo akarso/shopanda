@@ -680,6 +680,19 @@ Stock is subtracted when checkout reserves it. What happens next:
 - Logs: `inventory.order_reservations.confirmed` / `inventory.order_reservations.released` with `order_id` and a count.
 - Check a hold: `SELECT status, order_id, expires_at FROM reservations WHERE order_id = '<order id>';`
 
+### Shipping charge and VAT (PR-1913)
+
+Orders charge the selected shipping rate (before PR-1913 it was shown but not charged).
+
+- `quote_shipping` (after pricing, before stock is reserved) prices the rate. VAT on shipping uses the order's **main rate**: the VAT rate of the lines with the highest net value; a tie goes to the higher rate. A cart with nothing to ship (virtual/downloadable only) charges no shipping.
+- The order stores `shipping_amount` (net) and `shipping_tax_amount`. `tax_amount` already includes the shipping VAT, so OSS exports report one tax total; the OSS taxable base is goods + shipping.
+- Charged amount = goods + shipping + tax − store credit. Store credit can cover goods and shipping, not tax.
+- The invoice has a "Shipping" line (SKU `SHIPPING`); invoice total = goods + shipping + tax (before store credit). Account pages, admin order view, confirmation email and order JSON show the same numbers.
+- An unavailable shipping method now fails checkout before an order exists (`selected shipping method is unavailable`, 422).
+- `create_order: shipping not quoted` / `select_shipping: shipping not quoted` in logs means a custom wiring dropped the `quote_shipping` step: the core workflow always has it.
+- Orders placed before migration 130 have `shipping_amount = 0` (shipping was not charged).
+- Check an order: `SELECT total_amount, shipping_amount, shipping_tax_amount, tax_amount, store_credit_amount FROM orders WHERE id = '<order id>';`
+
 Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forward `ctx` vs detached compensate/persist).
 
 ## Event bus drain (SIGTERM)

@@ -289,7 +289,20 @@ func (s *CreateOrderStep) Execute(ctx context.Context, cctx *Context) (err error
 		return fmt.Errorf("create_order: %w", err)
 	}
 
-	if err := o.SetTaxSnapshot(cctx.Input.Address.Country, pctx.TaxTotal); err != nil {
+	// D7: the order carries its shipping charge and the shipping VAT; the
+	// order tax total includes the shipping tax (OSS).
+	shippingAmount, shippingTax, err := orderShippingCharge(cctx)
+	if err != nil {
+		return err
+	}
+	if err := o.SetShipping(shippingAmount, shippingTax); err != nil {
+		return fmt.Errorf("create_order: shipping: %w", err)
+	}
+	taxTotal, err := pctx.TaxTotal.AddChecked(shippingTax)
+	if err != nil {
+		return fmt.Errorf("create_order: tax total: %w", err)
+	}
+	if err := o.SetTaxSnapshot(cctx.Input.Address.Country, taxTotal); err != nil {
 		return fmt.Errorf("create_order: tax snapshot: %w", err)
 	}
 	// Persist only when WithLanguage set a value (do not invent "en" from an
@@ -316,6 +329,32 @@ func (s *CreateOrderStep) Execute(ctx context.Context, cctx *Context) (err error
 	cctx.SetMeta("created_order_id", o.ID)
 
 	return s.finishCreatedOrder(ctx, cctx, o.ID)
+}
+
+// orderShippingCharge returns the shipping amount and its VAT from the
+// quote_shipping quote. Without a quote the order charges no shipping, which
+// is only allowed when validate_cart found nothing to ship.
+func orderShippingCharge(cctx *Context) (shared.Money, shared.Money, error) {
+	zero, err := shared.Zero(cctx.Currency)
+	if err != nil {
+		return shared.Money{}, shared.Money{}, fmt.Errorf("create_order: %w", err)
+	}
+	quote, err := shippingQuoteFromMeta(cctx)
+	if err != nil {
+		return shared.Money{}, shared.Money{}, fmt.Errorf("create_order: %w", err)
+	}
+	if quote == nil {
+		if raw, ok := cctx.GetMeta(ShippingRequiredMetaKey); ok {
+			if needs, isBool := raw.(bool); !isBool || needs {
+				return shared.Money{}, shared.Money{}, fmt.Errorf("create_order: shipping not quoted (quote_shipping must run first)")
+			}
+		}
+		return zero, zero, nil
+	}
+	if !quote.Required {
+		return zero, zero, nil
+	}
+	return quote.Amount, quote.TaxAmount, nil
 }
 
 // orderCreatedPublishedMeta is set only when every cart→order snapshot and
@@ -1186,8 +1225,13 @@ func (s *CreateOrderStep) applyStoreCredit(ctx context.Context, cctx *Context, o
 	if balance.Amount() < applyAmount {
 		applyAmount = balance.Amount()
 	}
-	if o.TotalAmount.Amount() < applyAmount {
-		applyAmount = o.TotalAmount.Amount()
+	// Credit covers goods and shipping; tax stays payable.
+	limit, err := o.StoreCreditLimit()
+	if err != nil {
+		return nil, fmt.Errorf("create_order: store credit limit: %w", err)
+	}
+	if limit.Amount() < applyAmount {
+		applyAmount = limit.Amount()
 	}
 	if applyAmount <= 0 {
 		return nil, nil

@@ -81,7 +81,11 @@ classDiagram
         +string CustomerID
         +string Status
         +Money TotalAmount
+        +Money ShippingAmount
+        +Money ShippingTaxAmount
+        +Money TaxAmount
         +[]OrderItem Items
+        +PayableAmount() Money
     }
 
     class OrderItem {

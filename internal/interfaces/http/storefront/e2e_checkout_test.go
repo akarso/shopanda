@@ -254,7 +254,7 @@ func setupE2ECheckout(t *testing.T, seed func(variants *e2eVariantRepo, prices *
 	reserveStep := checkoutApp.NewReserveInventoryStep(reservations, &mockStorefrontRepo{}, variants, cartApp.EmptyBundleComponents())
 	createOrderStep := checkoutApp.NewCreateOrderStep(orders, variants, nil, nil, &mockStorefrontRepo{}, cartApp.EmptyBundleComponents(), prices)
 	workflow := checkoutApp.NewWorkflow([]checkoutApp.Step{
-		validateStep, pricingStep, reserveStep, createOrderStep,
+		validateStep, pricingStep, freeShippingQuoteStep(), reserveStep, createOrderStep,
 	}, bus, log)
 
 	checkoutSvc := checkoutApp.NewService(carts, carts, workflow, log)

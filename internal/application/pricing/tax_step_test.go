@@ -86,6 +86,10 @@ func TestTaxStep_Exclusive(t *testing.T) {
 	if adj.Code != "tax.DE.standard" {
 		t.Errorf("code = %q, want %q", adj.Code, "tax.DE.standard")
 	}
+	// PR-1913: the applied rate is recorded for the shipping main rate.
+	if got := adj.Meta[pricing.AdjustmentMetaRateBps]; got != 1900 {
+		t.Errorf("rate_bps meta = %v, want 1900", got)
+	}
 	// Item total unchanged in exclusive mode.
 	if pctx.Items[0].Total.Amount() != 10000 {
 		t.Errorf("item total = %d, want 10000", pctx.Items[0].Total.Amount())

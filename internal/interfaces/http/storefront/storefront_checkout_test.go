@@ -308,6 +308,7 @@ func newStorefrontCheckoutServiceWithProviders(carts *storefrontCartRepoStub, pr
 	workflow := checkoutApp.NewWorkflow([]checkoutApp.Step{
 		checkoutApp.NewValidateCartStep(variants, products, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock()),
 		checkoutApp.NewRecalculatePricingStep(pipeline),
+		checkoutApp.NewQuoteShippingStep(shippingReg),
 		checkoutApp.NewReserveInventoryStep(&storefrontCheckoutReservationRepoStub{}, products, variants, cartApp.EmptyBundleComponents()),
 		checkoutApp.NewCreateOrderStep(orders, variants, nil, nil, products, cartApp.EmptyBundleComponents(), prices),
 		checkoutApp.NewSelectShippingStep(shippingReg, shipments),
@@ -1654,7 +1655,16 @@ func TestStorefrontHandler_CheckoutFlow_Manual_OK(t *testing.T) {
 	if !strings.Contains(body, orders.saved.ID) {
 		t.Fatalf("confirmation page missing saved order id %q: %s", orders.saved.ID, body)
 	}
-	if !strings.Contains(body, "EUR 30.00") {
+	// PR-1913: the page total is the charge: goods 30.00 + flat shipping
+	// 5.00 (no VAT rates in this pipeline).
+	payable, err := orders.saved.PayableAmount()
+	if err != nil {
+		t.Fatalf("PayableAmount: %v", err)
+	}
+	if payable.Amount() != 3500 || orders.saved.ShippingAmount.Amount() != 500 {
+		t.Fatalf("payable = %d shipping = %d, want 3500 and 500", payable.Amount(), orders.saved.ShippingAmount.Amount())
+	}
+	if !strings.Contains(body, "EUR 35.00") {
 		t.Fatalf("confirmation page missing order total: %s", body)
 	}
 	if !strings.Contains(body, `href="/account/orders/`+orders.saved.ID+`"`) {
