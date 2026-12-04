@@ -261,3 +261,41 @@ func (r *CouponRepo) ReleaseOrderUse(ctx context.Context, orderID string) (bool,
 	}
 	return true, nil
 }
+
+// recountOrderUse counts again the coupon use a failed order gave back,
+// for a late payment (PR-1920), in the transaction r is bound to
+// (WithTx). The order row must already be locked by that transaction.
+// Nothing happens when the order has no coupon or its use was never given
+// back (order.failed not handled yet). When the coupon refuses the use
+// (used up, inactive or deleted) exhausted is true and the order keeps
+// coupon_released_at: the shopper already paid the discounted price, so
+// the caller does not fail the revive.
+func (r *CouponRepo) recountOrderUse(ctx context.Context, orderID string) (code string, counted, exhausted bool, err error) {
+	var couponCode sql.NullString
+	var released bool
+	err = r.queryRow(ctx,
+		`SELECT coupon_code, coupon_released_at IS NOT NULL FROM orders WHERE id = $1`,
+		orderID,
+	).Scan(&couponCode, &released)
+	if err != nil {
+		return "", false, false, fmt.Errorf("coupon_repo: recount use for order %s: %w", orderID, err)
+	}
+	if !couponCode.Valid || couponCode.String == "" {
+		return "", false, false, nil
+	}
+	code = couponCode.String
+	if !released {
+		return code, false, false, nil
+	}
+	ok, err := r.ConsumeUse(ctx, code)
+	if err != nil {
+		return code, false, false, err
+	}
+	if !ok {
+		return code, false, true, nil
+	}
+	if _, err := r.exec(ctx, `UPDATE orders SET coupon_released_at = NULL WHERE id = $1`, orderID); err != nil {
+		return code, false, false, fmt.Errorf("coupon_repo: recount use for order %s: %w", orderID, err)
+	}
+	return code, true, false, nil
+}

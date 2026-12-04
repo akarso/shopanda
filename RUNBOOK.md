@@ -686,6 +686,7 @@ Stock is subtracted when checkout reserves it. What happens next:
 - If a hold expired or was released before `create_order` could link it, checkout fails with a conflict ("reserved stock is no longer held") and the order is marked failed.
 - An admin cancel does not release stock at once (`order.cancelled` is not published); the hold returns after the 24 h window.
 - A card payment that completes after 24 h is not deducted again.
+- A payment that succeeds after its order failed (declined card, then a retry) holds the stock again as new `confirmed` reservations, or is refunded when the stock is gone — see "Late payment on a failed order (PR-1920)".
 - Logs: `inventory.order_reservations.confirmed` / `inventory.order_reservations.released` with `order_id` and a count.
 - Check a hold: `SELECT status, order_id, expires_at FROM reservations WHERE order_id = '<order id>';`
 
@@ -698,6 +699,25 @@ A coupon use is counted when checkout saves the order, not when the shopper appl
 - `order.failed` (unpaid checkout compensation, `payment.failed`) gives the use back once; `orders.coupon_released_at` records it, so a repeated `order.failed` changes nothing. Log: `checkout.coupon_use.released` with `order_id`.
 - An admin cancel does not give the use back (`order.cancelled` is not published). Editing a coupon in admin never changes `usage_count`.
 - Check: `SELECT code, usage_limit, usage_count, active FROM coupons WHERE code = 'SAVE10';` and `SELECT id, status, coupon_code, coupon_released_at FROM orders WHERE coupon_code = 'SAVE10';`
+
+### Late payment on a failed order (PR-1920)
+
+A declined card fails the payment and the order (stock released, store credit restored, coupon use given back). If the shopper retries on the same PaymentIntent and it succeeds, the success webhook (Stripe `payment_intent.succeeded` or the generic payment webhook) now does one of these:
+
+| Situation | Result | Webhook `status` |
+| --- | --- | --- |
+| Stock and store credit still available | Order revived: one transaction moves the payment to `completed`, the order back to `pending`, holds the stock again (`confirmed` reservations linked to the order), takes the store credit again (ledger key `checkout:late-payment:<payment id>`) and counts the coupon use again; then the order becomes `paid` and `order.paid` is published | `revived` |
+| Coupon used up meanwhile | Still revived (the shopper paid the discounted price); warn log `checkout.late_payment.coupon_exhausted` | `revived` |
+| Too little stock or store credit, or the order has ticket/unit assignment lines | Nothing is taken back; the full payment is refunded through the provider, payment `refunded`, `payment.refunded` published, order stays `failed` | `refunded` |
+| Provider has no refund API (e.g. manual) | Order stays `failed`, payment `completed`; refund by hand | `refund_unavailable` |
+| Repeated or concurrent success | Revived or refunded once | `already_processed` |
+
+- **Log to watch (error level):** `checkout.late_payment.refunded` with `order_id`, `payment_id`, `reason` and `refund_ref`. Also `checkout.late_payment.refund_failed` (provider error; the webhook answers 500 so the provider retries, and the retry refunds) and `checkout.late_payment.refund_unavailable` (refund by hand). A revive logs `checkout.late_payment.revived` (info).
+- A refund first marks the payment `completed` (claim), so a retry or a parallel webhook never revives it. A `completed` payment whose order is `failed` is refunded on the next success webhook.
+- A database error during the revive answers 500 and changes nothing; the provider retry tries again.
+- If the success arrives before the decline compensation ran, the revive writes the compensation's restore entry (`checkout:payment-failed:<order id>`) itself, so the late compensation does not give the credit back.
+- Stripe refunds use the key `refund:<payment_intent>:<amount>` (full amount, so one per payment) until PR-1922 changes it.
+- Check: `SELECT status FROM payments WHERE order_id = '<order id>';`, `SELECT status, coupon_code, coupon_released_at FROM orders WHERE id = '<order id>';`, `SELECT status, quantity FROM reservations WHERE order_id = '<order id>';`
 
 ### Shipping charge and VAT (PR-1913)
 

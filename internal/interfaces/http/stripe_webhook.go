@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/akarso/shopanda/internal/application/checkout"
 	orderapp "github.com/akarso/shopanda/internal/application/order"
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/infrastructure/stripepay"
@@ -21,6 +22,7 @@ type StripeWebhookHandler struct {
 	bus           *event.Bus
 	webhookSecret string
 	settler       *orderapp.PaymentSettler
+	late          *checkout.LatePayment
 }
 
 // NewStripeWebhookHandler creates a StripeWebhookHandler.
@@ -52,6 +54,17 @@ func (h *StripeWebhookHandler) WithPaymentSettler(settler *orderapp.PaymentSettl
 		return nil
 	}
 	h.settler = settler
+	return h
+}
+
+// WithLatePayment revives a failed order when payment_intent.succeeded
+// arrives for its failed payment, or refunds the payment (PR-1920). Nil
+// keeps already_processed for that case.
+func (h *StripeWebhookHandler) WithLatePayment(late *checkout.LatePayment) *StripeWebhookHandler {
+	if h == nil {
+		return nil
+	}
+	h.late = late
 	return h
 }
 
@@ -160,9 +173,29 @@ func (h *StripeWebhookHandler) handlePaymentIntent(w http.ResponseWriter, r *htt
 				return
 			}
 		}
-		if success && p.Status() == payment.StatusCompleted {
-			if err := settleOrderAfterPayment(r.Context(), h.bus, h.settler, "payment.stripe_webhook", p); err != nil {
+		// PR-1920: a retry on the same PaymentIntent succeeded after the
+		// decline. Revive the failed order or refund the payment.
+		if success && p.Status() == payment.StatusFailed && h.late != nil {
+			outcome, err := h.late.ReviveFailed(r.Context(), "payment.stripe_webhook", p, evt.Data.Object.ID)
+			if err != nil {
 				JSONError(w, err)
+				return
+			}
+			JSON(w, http.StatusOK, map[string]interface{}{
+				"status": string(outcome),
+			})
+			return
+		}
+		if success && p.Status() == payment.StatusCompleted {
+			outcome, err := settleCompletedPayment(r.Context(), h.bus, h.settler, h.late, "payment.stripe_webhook", p)
+			if err != nil {
+				JSONError(w, err)
+				return
+			}
+			if refundOutcome(outcome) {
+				JSON(w, http.StatusOK, map[string]interface{}{
+					"status": string(outcome),
+				})
 				return
 			}
 		}
@@ -210,8 +243,15 @@ func (h *StripeWebhookHandler) handlePaymentIntent(w http.ResponseWriter, r *htt
 		// Payment persist already succeeded — publish failures do not
 		// HTTP 500. An order persist error does, so Stripe retries and
 		// already_processed settles the order again.
-		if err := settleOrderAfterPayment(r.Context(), h.bus, h.settler, "payment.stripe_webhook", p); err != nil {
+		outcome, err := settleCompletedPayment(r.Context(), h.bus, h.settler, h.late, "payment.stripe_webhook", p)
+		if err != nil {
 			JSONError(w, err)
+			return
+		}
+		if refundOutcome(outcome) {
+			JSON(w, http.StatusOK, map[string]interface{}{
+				"status": string(outcome),
+			})
 			return
 		}
 	}

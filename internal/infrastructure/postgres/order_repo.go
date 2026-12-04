@@ -575,7 +575,9 @@ func (r *OrderRepo) UpdateStatusIf(ctx context.Context, o *order.Order, expected
 		return false, fmt.Errorf("order_repo: update status if: order must not be nil")
 	}
 	const q = `UPDATE orders SET status = $1, updated_at = $2 WHERE id = $3 AND status = $4`
-	res, err := r.db.ExecContext(ctx, q, string(o.Status()), o.UpdatedAt, o.ID, string(expected))
+	// execer: a tx-bound repo (WithTx) writes in the caller's transaction
+	// (PR-1920 late-payment revive).
+	res, err := r.execer().ExecContext(ctx, q, string(o.Status()), o.UpdatedAt, o.ID, string(expected))
 	if err != nil {
 		return false, fmt.Errorf("order_repo: update status if: %w", err)
 	}

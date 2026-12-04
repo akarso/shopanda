@@ -240,7 +240,9 @@ Use these transitions consistently:
 - move to `cancelled` when the order should not be fulfilled
 - move to `failed` when checkout or payment did not complete successfully
 
-Online checkout payments (manual payment, Stripe, and free orders) move the order to `paid` automatically once the payment settles. A payment that settles on a `failed` or `cancelled` order does not reopen it; the server logs `order.settle_payment.order_not_payable` for follow-up.
+Online checkout payments (manual payment, Stripe, and free orders) move the order to `paid` automatically once the payment settles. A payment that settles on a `cancelled` order does not reopen it; the server logs `order.settle_payment.order_not_payable` for follow-up.
+
+A declined card fails the order (stock, store credit and the coupon use are given back). If the shopper then retries and the payment succeeds, the order comes back: it takes its stock and store credit again and becomes `paid` as usual. If the stock or the store credit is no longer there, the payment is refunded in full automatically and the order stays `failed`; the server logs `checkout.late_payment.refunded`. Orders with ticket/unit assignment lines are always refunded in this case. If the coupon has been used up meanwhile, the order is still revived at the price the shopper paid.
 
 ### Update shipment / tracking
 

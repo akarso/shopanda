@@ -8,6 +8,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/storecredit"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -249,3 +250,107 @@ func (r *StoreCreditRepo) ListLedger(ctx context.Context, customerID, currency s
 }
 
 var _ storecredit.Repository = (*StoreCreditRepo)(nil)
+
+// retakeCreditTx takes store credit back for a late payment (PR-1920),
+// inside the caller's transaction. The account row is locked first, so a
+// concurrent compensation restore waits for this transaction.
+//
+// When the failed-payment restore entry (restore.Key) is missing, it is
+// written here first (balance + amount): a compensation that runs later
+// then finds its key and changes nothing, instead of giving the credit
+// back to an order that is paid again. The redeem entry carries
+// retake.Key (redeem entries normally have no key; this one guards the
+// revive). An existing retake entry is a no-op. Too little balance returns
+// *order.ReviveRefusedError.
+func retakeCreditTx(ctx context.Context, tx *sql.Tx, customerID, orderID string, amount shared.Money, restore, retake order.StoreCreditLedgerKey) error {
+	customerID = strings.TrimSpace(customerID)
+	if customerID == "" {
+		return &order.ReviveRefusedError{Reason: order.ReviveRefusedStoreCredit, Detail: "order has store credit but no customer"}
+	}
+	if strings.TrimSpace(restore.Key) == "" || strings.TrimSpace(retake.Key) == "" {
+		return fmt.Errorf("store_credit_repo: retake: idempotency keys must not be empty")
+	}
+	currency := amount.Currency()
+	const ensureAccount = `INSERT INTO store_credit_accounts (customer_id, currency, balance, updated_at)
+		VALUES ($1, $2, 0, now())
+		ON CONFLICT (customer_id, currency) DO NOTHING`
+	if _, err := tx.ExecContext(ctx, ensureAccount, customerID, currency); err != nil {
+		return fmt.Errorf("store_credit_repo: retake: ensure account: %w", err)
+	}
+	var balance int64
+	err := tx.QueryRowContext(ctx,
+		`SELECT balance FROM store_credit_accounts WHERE customer_id = $1 AND currency = $2 FOR UPDATE`,
+		customerID, currency,
+	).Scan(&balance)
+	if err != nil {
+		return fmt.Errorf("store_credit_repo: retake: lock account: %w", err)
+	}
+
+	hasKey := func(key string) (bool, error) {
+		var one int
+		err := tx.QueryRowContext(ctx,
+			`SELECT 1 FROM store_credit_ledger WHERE customer_id = $1 AND idempotency_key = $2`,
+			customerID, key,
+		).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	taken, err := hasKey(retake.Key)
+	if err != nil {
+		return fmt.Errorf("store_credit_repo: retake: check retake key: %w", err)
+	}
+	if taken {
+		return nil
+	}
+	restored, err := hasKey(restore.Key)
+	if err != nil {
+		return fmt.Errorf("store_credit_repo: retake: check restore key: %w", err)
+	}
+
+	const insertLedger = `INSERT INTO store_credit_ledger (id, customer_id, currency, amount, kind, order_id, note, idempotency_key, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6::uuid, $7, $8, $9)`
+	if !restored {
+		entry, err := storecredit.NewIssueEntry(id.New(), customerID, amount, restore.Note, restore.Key)
+		if err != nil {
+			return fmt.Errorf("store_credit_repo: retake: restore entry: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, insertLedger,
+			entry.ID, entry.CustomerID, entry.Currency, entry.Amount.Amount(), string(entry.Kind),
+			nil, entry.Note, entry.IdempotencyKey, entry.CreatedAt,
+		); err != nil {
+			return fmt.Errorf("store_credit_repo: retake: insert restore entry: %w", err)
+		}
+		if balance > math.MaxInt64-amount.Amount() {
+			return fmt.Errorf("store_credit_repo: retake: balance overflow")
+		}
+		balance += amount.Amount()
+	}
+
+	if balance < amount.Amount() {
+		return &order.ReviveRefusedError{
+			Reason: order.ReviveRefusedStoreCredit,
+			Detail: fmt.Sprintf("balance %d %s, needs %d", balance, currency, amount.Amount()),
+		}
+	}
+	entry, err := storecredit.NewRedeemEntry(id.New(), customerID, orderID, amount)
+	if err != nil {
+		return fmt.Errorf("store_credit_repo: retake: redeem entry: %w", err)
+	}
+	entry.Note = retake.Note
+	entry.IdempotencyKey = retake.Key
+	if _, err := tx.ExecContext(ctx, insertLedger,
+		entry.ID, entry.CustomerID, entry.Currency, entry.Amount.Amount(), string(entry.Kind),
+		entry.OrderID, entry.Note, entry.IdempotencyKey, entry.CreatedAt,
+	); err != nil {
+		return fmt.Errorf("store_credit_repo: retake: insert redeem entry: %w", err)
+	}
+	balance -= amount.Amount()
+	const updAccount = `UPDATE store_credit_accounts SET balance = $3, updated_at = now()
+		WHERE customer_id = $1 AND currency = $2`
+	if _, err := tx.ExecContext(ctx, updAccount, customerID, currency, balance); err != nil {
+		return fmt.Errorf("store_credit_repo: retake: update account: %w", err)
+	}
+	return nil
+}

@@ -104,6 +104,22 @@ func (p *Payment) Complete(providerRef string) error {
 	return nil
 }
 
+// CompleteAfterFailure transitions a failed payment to completed. Use it
+// only when the provider reports success for a payment that was failed
+// before (a retry on the same PaymentIntent, PR-1920). An empty
+// providerRef keeps the stored reference.
+func (p *Payment) CompleteAfterFailure(providerRef string) error {
+	if p.status != StatusFailed {
+		return errors.New("payment: can only complete a failed payment after failure")
+	}
+	p.status = StatusCompleted
+	if providerRef != "" {
+		p.ProviderRef = providerRef
+	}
+	p.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
 // Fail transitions a pending payment to failed.
 func (p *Payment) Fail() error {
 	if p.status != StatusPending {

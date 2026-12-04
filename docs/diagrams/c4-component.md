@@ -55,7 +55,7 @@ C4Component
             Component(voucherAdmin, "VoucherAdminHandler", "HTTP", "PR-1803–1806: voucher register list/lookup/redeem/unredeem/PDF/reissue (vouchers.*); product voucher-settings on products.write.")
             Component(addressHandler, "AddressHandler", "HTTP", "JSON CRUD for saved customer addresses (GET/POST/PUT/DELETE /api/v1/account/addresses)")
             Component(shippingHandler, "ShippingRatesHandler", "HTTP", "List shipping rates")
-            Component(webhookHandler, "PaymentWebhookHandler", "HTTP", "Handle payment callbacks (public)")
+            Component(webhookHandler, "PaymentWebhookHandler", "HTTP", "Handle payment callbacks (public). PR-1920: a success for a failed payment goes to checkout.LatePayment: revive the failed order (stock, store credit, coupon taken back in one transaction) or refund the payment")
             Component(storefrontHandler, "StorefrontHandler", "HTTP", "SSR storefront: catalog/PDP/PLP, cart, checkout (prefilled from default saved address), profile-side account pages incl. saved addresses + marketing preferences, and step-up-gated account email change with re-verification (optional, gated by frontend.StorefrontHTML — enabled and not mode=headless). Guest claim JSON is always mounted. Allowlisted catalog/CMS/home HTML is stored in cache.Cache (PR-1044 full-page cache); cart/account/checkout/admin are denylisted.")
             Component(storeAdmin, "StoreAdminHandler", "HTTP", "List, Create, Update stores (admin)")
             Component(storeIdentityAdmin, "StoreIdentityAdminHandler", "HTTP", "PR-1202: store identity, addresses, tax identifiers + types (admin, settings.*)")
