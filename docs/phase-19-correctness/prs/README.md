@@ -22,6 +22,7 @@
 | [PR-1922](PR-1922.md) | done | Refund idempotency key per refund |
 | [PR-1923](PR-1923.md) | done | Return quantities checked under the lock |
 | [PR-1924](PR-1924.md) | done | Webhook secret required |
+| [PR-1926](PR-1926.md) | done | Return refunds include line VAT; shipping on a full return |
 | [PR-1927](PR-1927.md) | done | Plugin fees reach the order |
 | [PR-1928](PR-1928.md) | done | Stripe payments (and all shipping methods) storable in the database |
 
