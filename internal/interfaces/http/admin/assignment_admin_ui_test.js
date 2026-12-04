@@ -47,6 +47,26 @@ test("assignmentTableHTML load more when hasMore", () => {
     assert.match(html, /data-offset="100"/);
 });
 
+test("assignmentTableHTML empty row and status badge", () => {
+    const empty = ui.assignmentTableHTML([], { canWrite: false });
+    assert.match(empty, /class="empty-state"/);
+    assert.match(empty, /colspan="7"/);
+    assert.match(empty, /No assignments\./);
+    const assigned = ui.assignmentTableHTML([{
+        id: "a1",
+        status: "assigned",
+        child_order_item_id: "o1/v1",
+        parent_order_item_id: "o2/v2"
+    }], { canWrite: false });
+    assert.match(assigned, /class="badge badge-success">assigned</);
+    assert.doesNotMatch(assigned, /badge-assigned/);
+    const revoked = ui.assignmentTableHTML([{
+        id: "a3",
+        status: "revoked"
+    }], { canWrite: false });
+    assert.match(revoked, /class="badge badge-danger">revoked</);
+});
+
 test("assignmentTableHTML escapes hostile reason", () => {
     const html = ui.assignmentTableHTML([{
         id: "a1",

@@ -1,5 +1,8 @@
 // voucher_admin_ui.js — Admin voucher register / redeem (PR-1806).
 (function (root) {
+    if (typeof ShopandaAdminStatus === "undefined" && typeof require === "function") {
+        require("./admin_status.js");
+    }
     function esc(s) {
         return String(s == null ? "" : s)
             .replace(/&/g, "&amp;")
@@ -24,9 +27,12 @@
                     esc(row.order_id) + '">Resend email</button> ';
             }
         }
+        var statusCell = (typeof ShopandaAdminStatus !== "undefined")
+            ? ShopandaAdminStatus.statusBadge(row.status || "")
+            : esc(row.status || "");
         return '<tr data-voucher-id="' + esc(row.id || "") + '">' +
             '<td><code>' + esc(row.code || "") + '</code></td>' +
-            '<td>' + esc(row.status || "") + '</td>' +
+            '<td>' + statusCell + '</td>' +
             '<td>' + esc(String(row.redeemed_count != null ? row.redeemed_count : 0)) + ' / ' +
             esc(String(row.max_redemptions != null ? row.max_redemptions : 0)) + '</td>' +
             '<td>' + esc(row.order_id || "") + '</td>' +
@@ -34,13 +40,17 @@
             '</tr>';
     }
 
-    function vouchersTableHTML(rows, canWrite) {
+    function vouchersTableHTML(rows, canWrite, opts) {
         rows = rows || [];
-        var html = '<table><thead><tr>' +
+        opts = opts || {};
+        var tableClass = opts.list === false ? "admin-table" : "admin-table admin-table-list";
+        var html = '<table class="' + tableClass + '"><thead><tr>' +
             '<th>Code</th><th>Status</th><th>Redemptions</th><th>Order</th><th></th>' +
             '</tr></thead><tbody>';
         if (!rows.length) {
-            html += '<tr><td colspan="5">No vouchers.</td></tr>';
+            html += (typeof ShopandaAdminStatus !== "undefined")
+                ? ShopandaAdminStatus.emptyStateCell(5, "No vouchers.")
+                : '<tr><td class="empty-state" colspan="5">No vouchers.</td></tr>';
         } else {
             for (var i = 0; i < rows.length; i++) {
                 html += voucherRowHTML(rows[i], canWrite);
