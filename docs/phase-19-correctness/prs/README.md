@@ -22,5 +22,6 @@
 | [PR-1923](PR-1923.md) | planned | Return quantities checked under the lock |
 | [PR-1924](PR-1924.md) | planned | Webhook secret required |
 | [PR-1927](PR-1927.md) | planned | Plugin fees reach the order |
+| [PR-1928](PR-1928.md) | done | Stripe payments (and all shipping methods) storable in the database |
 
 Tracks B–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts.

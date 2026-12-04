@@ -69,13 +69,14 @@ Migrations: PR-1913 uses 130, PR-1917 uses 131, PR-1912 uses 132.
 | PR-1925 | F27 | Full refund revokes download grants and voids unredeemed vouchers (D5) | planned |
 | PR-1926 | F35 | Return refunds include line VAT; shipping on a full return (D9) | planned |
 | [PR-1927](prs/PR-1927.md) | F36 | Plugin pricing fees reach the order and the charge | planned |
+| [PR-1928](prs/PR-1928.md) | F37 | Database accepts every payment and shipping method the domain accepts | done |
 
 Waves:
 
 1. PR-1920, PR-1922 → PR-1923 → PR-1924 (one after another; PR-1922 and PR-1923 both touch the returns service), PR-1927.
 2. PR-1921 (after PR-1922: same refund call), PR-1925, PR-1926 (after PR-1927: both touch order totals and create_order).
 
-Migrations: PR-1926 uses 133, PR-1927 uses 134; PR-1920 uses 135 only if it needs one.
+Migrations: PR-1926 uses 133, PR-1927 uses 134, PR-1928 uses 135 (PR-1920 needed none).
 
 ## Track D — Access control
 
