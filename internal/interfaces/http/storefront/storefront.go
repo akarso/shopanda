@@ -219,11 +219,12 @@ type StorefrontAssignmentLeaf struct {
 type StorefrontProductCard struct {
 	Name             string
 	Slug             string
-	Description      string
 	ImageURL         string
-	HasPrice         bool
 	PriceText        string
-	Availability     string
+	Availability     string // display label only
+	StockKnown       bool
+	InStock          bool
+	TitleTag         string // "h3" under a section title; empty renders h2
 	OmnibusLowest30d string
 	OmnibusCurrency  string
 	ShowOmnibus      bool
@@ -1904,11 +1905,11 @@ func storefrontCards(products []*catalog.Product, indexed []search.Product, curr
 		out = append(out, StorefrontProductCard{
 			Name:         product.Name,
 			Slug:         product.Slug,
-			Description:  product.Description,
 			ImageURL:     imageURLFromAttrs(product.Attributes),
-			HasPrice:     hasIndexedProduct,
 			PriceText:    priceText,
 			Availability: availability,
+			StockKnown:   hasIndexedProduct,
+			InStock:      hasIndexedProduct && indexedProduct.InStock,
 		})
 		card := &out[len(out)-1]
 		if indications != nil {

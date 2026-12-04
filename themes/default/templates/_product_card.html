@@ -1,0 +1,31 @@
+<article class="product-card">
+    <a class="product-card__media" href="/products/{{ .Slug }}">
+        {{ if .ImageURL }}
+        <img src="{{ .ImageURL }}" alt="{{ .Name }}">
+        {{ else }}
+        <span>{{ .Name }}</span>
+        {{ end }}
+    </a>
+    <div class="product-card__body">
+        {{ if eq .TitleTag "h3" }}
+        <h3><a href="/products/{{ .Slug }}">{{ .Name }}</a></h3>
+        {{ else }}
+        <h2><a href="/products/{{ .Slug }}">{{ .Name }}</a></h2>
+        {{ end }}
+        {{ if or .PriceText .StockKnown .ShowOmnibus }}
+        <div class="product-card__meta">
+            {{ if .PriceText }}
+            <strong class="product-card__price">{{ .PriceText }}</strong>
+            {{ end }}
+            {{ if and .StockKnown .InStock }}
+            <span class="product-card__badge product-card__badge--in">{{ .Availability }}</span>
+            {{ else if .StockKnown }}
+            <span class="product-card__badge product-card__badge--out">{{ .Availability }}</span>
+            {{ end }}
+            {{ if .ShowOmnibus }}
+            <span class="price-indication muted-note">Lowest in 30 days: {{ .OmnibusCurrency }} {{ .OmnibusLowest30d }}</span>
+            {{ end }}
+        </div>
+        {{ end }}
+    </div>
+</article>
