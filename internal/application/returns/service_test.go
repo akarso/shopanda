@@ -78,6 +78,8 @@ func (r *memReturnRepo) List(_ context.Context, offset, limit int) ([]domainRetu
 
 func (r *memReturnRepo) WithTx(*sql.Tx) domainReturns.Repository { return r }
 
+func (r *memReturnRepo) LockOrderForReturns(context.Context, string) (bool, error) { return true, nil }
+
 func (r *memReturnRepo) LockForRestock(ctx context.Context, id string) (*domainReturns.Return, error) {
 	return r.FindByID(ctx, id)
 }
@@ -207,7 +209,7 @@ type stubRefunder struct {
 	called bool
 }
 
-func (s *stubRefunder) Refund(context.Context, string, int64, string) (payment.RefundResult, error) {
+func (s *stubRefunder) Refund(context.Context, string, int64, string, string) (payment.RefundResult, error) {
 	s.called = true
 	return payment.RefundResult{ProviderRef: "re_123"}, nil
 }
@@ -906,6 +908,8 @@ func TestService_Receive_AlreadyRestockedUpdateRollsBack(t *testing.T) {
 	if _, err := svc.Approve(context.Background(), ret.ID); err != nil {
 		t.Fatalf("Approve: %v", err)
 	}
+	// RequestReturn commits its own transaction (PR-1923); count Receive only.
+	returnsCaptureCommits.Store(0)
 	got, err := svc.Receive(context.Background(), ret.ID)
 	if err != nil {
 		t.Fatalf("Receive: %v", err)

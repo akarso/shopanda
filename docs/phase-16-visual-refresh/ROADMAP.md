@@ -71,7 +71,7 @@ When Phase 16 ships:
 | PR | Title | Short description |
 | --- | --- | --- |
 | PR-1320 | Storefront foundation | Two-layer tokens with legacy aliases; self-hosted Newsreader; literal colors in `style.css` point at the tokens. **Done.** |
-| PR-1321 | Header, nav, footer | `_header.html`, `_nav.html`, `_footer.html`, account widget. |
+| PR-1321 | Header, nav, footer | Closed cart and account disclosures; menu disclosure under 640px; text nav vs labeled categories. **Done.** |
 | PR-1322 | Home + listing | `home.html`, `category.html`, `product_list.html`, product card. |
 | PR-1323 | Product page | `product.html`: gallery, price block, variant/options, add-to-cart, details. |
 | PR-1324 | Cart + checkout | `cart.html`, `checkout_*.html`: step indicator, summary, forms. |

@@ -1157,7 +1157,14 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	statsAdmin := admin.NewStatsAdminHandler(repos.statsRepo)
 	authHandler := storefront.NewAuthHandler(authService, cfg.RateLimit.TrustedProxies...)
 	adminMFAHandler := admin.NewAdminMFAHandler(mfaService)
-	webhookVerifier := webhook.NewHMACVerifier(cfg.Webhooks.Secrets)
+	var verifierOpts []webhook.Option
+	if cfg.Webhooks.AllowUnsignedManual {
+		verifierOpts = append(verifierOpts, webhook.AllowUnsignedManual())
+		log.Warn("payment.webhook.unsigned_manual_allowed", map[string]interface{}{
+			"message": "webhooks.allow_unsigned_manual is on: unsigned manual payment webhooks are accepted",
+		})
+	}
+	webhookVerifier := webhook.NewHMACVerifier(cfg.Webhooks.Secrets, verifierOpts...)
 	paymentWebhook := shophttp.NewPaymentWebhookHandler(repos.paymentRepo, bus, webhookVerifier).
 		WithPaymentSettler(paymentSettler)
 
@@ -1166,20 +1173,19 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	// The webhook secret is sourced exclusively from the
 	// SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET environment variable.
 	var stripeWebhook *shophttp.StripeWebhookHandler
-	webhookSecret := os.Getenv("SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET")
+	webhookSecret, err := stripeWebhookSecret(cfg.Payment.Stripe.Enabled, os.Getenv)
+	if err != nil {
+		return nil, err
+	}
 	if webhookSecret == "" && cfg.Payment.Stripe.WebhookSecret != "" {
 		log.Warn("payment.stripe.webhook_secret_ignored", map[string]interface{}{
 			"message": "Stripe webhook_secret in YAML is ignored; set SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET env var",
 		})
 	}
-	if cfg.Payment.Stripe.Enabled && webhookSecret != "" {
+	if webhookSecret != "" {
 		stripeWebhook = shophttp.NewStripeWebhookHandler(repos.paymentRepo, bus, webhookSecret).
 			WithPaymentSettler(paymentSettler)
 		log.Info("payment.stripe.webhook_handler_enabled", nil)
-	} else if cfg.Payment.Stripe.Enabled {
-		log.Warn("payment.stripe.no_webhook_secret", map[string]interface{}{
-			"message": "Stripe enabled but SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET not set; Stripe webhooks will not be handled",
-		})
 	}
 
 	// Refund handler: only available when the payment provider supports refunds.

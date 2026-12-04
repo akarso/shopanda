@@ -249,14 +249,17 @@ Admin `PUT /api/v1/admin/themes/active` persists a store-scoped code. This proce
 | `SHOPANDA_PAYMENT_STRIPE_ENABLED` | No | `false` | Enable the Stripe core plugin |
 | `SHOPANDA_PAYMENT_STRIPE_SECRET_KEY` | When enabled | empty | Stripe secret key (`sk_…`) |
 | `SHOPANDA_PAYMENT_STRIPE_PUBLISHABLE_KEY` | For SSR card confirm | empty | Stripe publishable key (`pk_…`) for Stripe.js on `/checkout/confirm` |
-| `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` | When enabled | empty | Stripe webhook signing secret (`whsec_…`) |
+| `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` | When enabled | empty | Stripe webhook signing secret (`whsec_…`). Stripe enabled without it: the API refuses to start |
 
 ### Webhooks
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `SHOPANDA_WEBHOOKS_SECRET_STRIPE` | No | empty | Stripe webhook secret |
-| `SHOPANDA_WEBHOOKS_SECRET_PAYPAL` | No | empty | Example provider-specific webhook secret |
+| `SHOPANDA_WEBHOOKS_SECRET_<PROVIDER>` | For each provider that sends webhooks to `/api/v1/payments/webhook/{provider}` | empty | HMAC secret for `X-Webhook-Signature`. A provider without one is refused (401) |
+| `SHOPANDA_WEBHOOKS_SECRET_MANUAL` | No | empty | Secret for `manual` provider webhooks |
+| `SHOPANDA_WEBHOOKS_ALLOW_UNSIGNED_MANUAL` | No | `false` | `webhooks.allow_unsigned_manual`: accept unsigned `manual` webhooks when no secret is set. Local demos only: anyone who knows a payment id can mark it paid |
+
+`stripe` is never handled on the generic `{provider}` route (404), even with `SHOPANDA_WEBHOOKS_SECRET_STRIPE` set; Stripe events go to `/api/v1/payments/webhook/stripe`, verified with `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET`.
 
 ### Rate Limiting
 

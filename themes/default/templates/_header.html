@@ -25,9 +25,9 @@
         </form>
 
         <div class="site-utility">
-            <div class="account-widget">
-                <a class="account-pill" href="{{ .Layout.AccountURL }}">{{ .Layout.AccountLabel }}</a>
-                {{ if .Layout.AccountSignedIn }}
+            {{ if .Layout.AccountSignedIn }}
+            <details class="account-widget">
+                <summary class="account-pill">{{ .Layout.AccountLabel }}</summary>
                 <div class="account-widget__panel">
                     {{ if .Layout.UseFragments }}{{ fragment "greeting" }}{{ else }}<strong class="account-greeting">{{ .Layout.AccountName }}</strong>{{ end }}
                     <div class="account-widget__actions">
@@ -42,23 +42,26 @@
                         {{ end }}
                     </div>
                 </div>
-                {{ else }}
-                <p class="muted-note">Sign in to view orders and profile.</p>
-                {{ end }}
+            </details>
+            {{ else }}
+            <div class="account-widget">
+                <a class="account-pill" href="{{ .Layout.AccountURL }}">{{ .Layout.AccountLabel }}</a>
             </div>
+            {{ end }}
 
+            {{ if .Layout.EnableCart }}
             <div class="cart-widget">
                 <a class="cart-pill" href="{{ .Layout.CartURL }}">
-                    {{ if .Layout.EnableCart }}
                     {{ if .Layout.UseFragments }}{{ fragment "cart-count" }}{{ else }}<span hx-get="/fragments/cart-count" hx-trigger="cart-updated from:body" hx-swap="innerHTML">{{ .Layout.CartLabel }}</span>{{ end }}
-                    {{ else }}
-                    {{ .Layout.CartLabel }}
-                    {{ end }}
                 </a>
-                {{ if .Layout.EnableCart }}
-                {{ if .Layout.UseFragments }}{{ fragment "mini-cart" "mini-cart" }}{{ else }}<div id="mini-cart" class="mini-cart-shell" hx-get="/fragments/mini-cart" hx-trigger="load, cart-updated from:body" hx-swap="innerHTML"><p class="muted-note">Loading cart…</p></div>{{ end }}
-                {{ end }}
+                <details class="cart-widget__details">
+                    <summary class="cart-widget__toggle" aria-label="Open mini-cart">Cart preview</summary>
+                    {{ if .Layout.UseFragments }}{{ fragment "mini-cart" "mini-cart" }}{{ else }}<div id="mini-cart" class="mini-cart-shell" hx-get="/fragments/mini-cart" hx-trigger="intersect" hx-swap="innerHTML"><p class="muted-note">Loading cart…</p></div>{{ end }}
+                </details>
             </div>
+            {{ else }}
+            <a class="cart-pill" href="{{ .Layout.CartURL }}">{{ .Layout.CartLabel }}</a>
+            {{ end }}
         </div>
     </div>
 
