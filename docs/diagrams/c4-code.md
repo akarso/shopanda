@@ -98,6 +98,7 @@ classDiagram
         +int Quantity
         +Money UnitPrice
         +Money DiscountAmount
+        +Money TaxAmount
         +LineTotal() Money
     }
 

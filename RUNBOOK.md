@@ -733,6 +733,16 @@ A full refund from admin (`POST /api/v1/admin/orders/{id}/refund`) or from the S
 - A handler error is logged by the bus as `event.async_handler.failed` (`event_name` `payment.refunded`); there is no retry queue, and a re-delivered webhook answers `already_processed` without publishing again. Revoke by hand then (admin download grants / vouchers).
 - Check: `SELECT status FROM payments WHERE order_id = '<order id>';`, `SELECT id, expires_at FROM download_grants WHERE order_item_id LIKE '<order id>/%';`, `SELECT code, redeemed_count, max_redemptions, voided_at FROM vouchers WHERE order_id = '<order id>';`
 
+### Return refund failed or retried (PR-1921)
+
+**Refund** on a received return calls the payment provider first and marks the return `refunded` only after the provider accepted the refund.
+
+- **Provider error** (network, 5xx, rejected): the admin call fails (500) and the return stays `received`. Press **Refund** again; the provider is called again.
+- **Provider accepted, database write failed:** the server logs `returns.refund.commit_failed_after_provider` (error, with `return_id`, `order_id`, `amount`) and the return stays `received`. Press **Refund** again: the provider gets the same refund reference (the return id; Stripe key `refund:<payment_intent>:<return id>`) and replays the earlier refund instead of paying twice, then the return is marked `refunded`. Stripe keeps idempotency keys for 24 hours: retry within that time, or check the Stripe dashboard before a later retry.
+- **Refund larger than the payment** (422 `refund exceeds the amount left on the payment`): the refund plus earlier refunded returns of the order would exceed the captured amount, for example when store credit paid part of the order. Nothing is sent. Refund the difference by hand (store credit is not given back by a return).
+- **Manual payments** (and stores without Stripe): nothing is sent; the return is marked `refunded` and the money is returned offline. Before PR-1921 a manual payment on a store with Stripe enabled was sent to Stripe and failed.
+- Check: `SELECT id, status, refunded_at FROM order_returns WHERE order_id = '<order id>';`
+
 ### Shipping charge and VAT (PR-1913)
 
 Orders charge the selected shipping rate (before PR-1913 it was shown but not charged).
@@ -753,10 +763,22 @@ Promotions and coupons now lower what the shopper pays (before PR-1917 the order
 - Each order line stores its discount: its catalog discounts plus its share of cart discounts (split by line value). `order_items.unit_price` stays the shelf price; the line net is `unit_price × quantity − discount_amount`.
 - `orders.total_amount` is the goods **net** total; `orders.discount_amount` is the sum of the line discounts. Charged amount = net goods + shipping + tax − store credit. Store credit is capped at net goods + shipping. The OSS base is net goods + shipping.
 - Invoice lines show unit price, discount and net (PDF column "Discount", "Net"); invoice total = order total before store credit.
-- A return refunds the returned share of the line net: net × returned units / line units, rounded half-up, fixed when the return is requested. The return that brings the line to all units returned gets exactly what is left, so all returns of a line refund the line net. Rejected or cancelled returns free their share. VAT is not part of the return refund (unchanged).
+- A return refunds the returned share of the line net: net × returned units / line units, rounded half-up, fixed when the return is requested. The return that brings the line to all units returned gets exactly what is left, so all returns of a line refund the line net. Rejected or cancelled returns free their share. Since PR-1926 the return also refunds the line VAT (see below).
 - Orders and returns placed before migration 131 have zero discounts and `refund_amount = unit_price × quantity` (what they refunded before).
 - Check an order: `SELECT o.total_amount, o.discount_amount, i.variant_id, i.unit_price, i.quantity, i.discount_amount FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.id = '<order id>';`
 - Check return refunds: `SELECT r.id, r.status, i.variant_id, i.quantity, i.refund_amount FROM order_returns r JOIN order_return_items i ON i.return_id = r.id WHERE r.order_id = '<order id>';`
+
+### VAT and shipping in return refunds (PR-1926)
+
+A return refund now includes the VAT paid on the returned units, and the shipping (with its VAT) when the whole order comes back (decision D9). Before PR-1926 only the line net was refunded.
+
+- Each order line stores its VAT (`order_items.tax_amount`, from the checkout pricing; an exploded bundle's VAT is split over its component lines by net value). A return line stores `refund_tax_amount`: line VAT × returned units / line units, rounded half-up, fixed when the return is requested; the return that brings the line to all units returned gets exactly what is left.
+- **Shipping:** the return that makes every order line fully returned (counting returns that still hold units, i.e. not rejected or cancelled) also refunds `shipping_amount` + `shipping_tax_amount` (`order_returns.shipping_refund_amount`, `shipping_tax_refund_amount`). Only one such return per order; if it is rejected or cancelled, the next completing return carries the shipping. A partial return refunds no shipping.
+- **Fees** (PR-1927) are never refunded by a return. VAT added on the cart rather than on a line (for example a plugin's VAT on its fee) is not refunded either.
+- Refund sent to the provider = Σ (`refund_amount` + `refund_tax_amount`) + shipping refund + shipping VAT refund (`total_amount` in the return JSON).
+- **Orders placed before migration 133** have no line VAT. When every line has 0 and the order's goods VAT (`tax_amount − shipping_tax_amount`) is positive, a new return spreads that goods VAT over the lines by line net (largest remainder); stored orders are not changed. If the goods VAT is larger than the goods net it is not spread and the return refunds net only. Returns requested before migration 133 keep `refund_tax_amount = 0` and no shipping refund; the last return of a line then gets all VAT left on that line.
+- A refund larger than what is left of the card payment is refused (PR-1921): with store credit on the order, a full return can exceed the capture. Refund the rest by hand.
+- Check: `SELECT r.id, r.status, r.shipping_refund_amount, r.shipping_tax_refund_amount, i.variant_id, i.quantity, i.refund_amount, i.refund_tax_amount FROM order_returns r JOIN order_return_items i ON i.return_id = r.id WHERE r.order_id = '<order id>';` and `SELECT variant_id, quantity, discount_amount, tax_amount FROM order_items WHERE order_id = '<order id>';`
 
 ### Plugin pricing fees on the order (PR-1927)
 

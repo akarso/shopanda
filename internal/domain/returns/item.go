@@ -20,7 +20,11 @@ type Item struct {
 	// net, fixed when the return is requested (PR-1917, D6). The zero value
 	// means unset; LineTotal then falls back to UnitPrice × Quantity.
 	RefundAmount shared.Money
-	CreatedAt    time.Time
+	// RefundTaxAmount is the VAT this line refunds: its share of the order
+	// line VAT, by the same rule as RefundAmount (PR-1926, D9). The zero
+	// value means none.
+	RefundTaxAmount shared.Money
+	CreatedAt       time.Time
 }
 
 // NewItem creates a return line item with validation.
@@ -63,7 +67,31 @@ func (i *Item) SetRefundAmount(amount shared.Money) error {
 	return nil
 }
 
-// LineTotal returns the amount this line refunds: RefundAmount, or
+// SetRefundTax records the VAT the line refunds. It must be non-negative and
+// in the unit price currency.
+func (i *Item) SetRefundTax(amount shared.Money) error {
+	if amount.Currency() != i.UnitPrice.Currency() {
+		return errors.New("return item: refund tax currency mismatch")
+	}
+	if amount.IsNegative() {
+		return errors.New("return item: refund tax must not be negative")
+	}
+	i.RefundTaxAmount = amount
+	return nil
+}
+
+// RefundTax returns the VAT the line refunds, or zero in the unit price
+// currency when none is set.
+func (i Item) RefundTax() shared.Money {
+	if i.RefundTaxAmount.Currency() == "" {
+		if zero, err := shared.Zero(i.UnitPrice.Currency()); err == nil {
+			return zero
+		}
+	}
+	return i.RefundTaxAmount
+}
+
+// LineTotal returns the net amount this line refunds: RefundAmount, or
 // unit_price * quantity when no refund amount was set.
 func (i Item) LineTotal() (shared.Money, error) {
 	if i.RefundAmount.Currency() != "" {
@@ -73,7 +101,9 @@ func (i Item) LineTotal() (shared.Money, error) {
 }
 
 // RefundShare returns the refund for returning qty units of an order line
-// whose net amount is lineNet over lineQty units (D6). prevQty and
+// whose net amount is lineNet over lineQty units (D6). The same rule splits
+// the line VAT (PR-1926): pass the line VAT as lineNet and the VAT earlier
+// returns take as prevRefund. prevQty and
 // prevRefund are the units and the amount earlier returns of the same line
 // already take. The share is lineNet × qty / lineQty rounded half-up, never
 // more than lineNet − prevRefund; the return that brings the returned units

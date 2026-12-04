@@ -876,6 +876,13 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 		if err := oi.SetDiscount(discount); err != nil {
 			return nil, false, orderLinesValidation(fmt.Sprintf("item %s: %v", ci.VariantID, err))
 		}
+		tax, err := pricingLineTax(pi)
+		if err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s tax: %v", ci.VariantID, err))
+		}
+		if err := oi.SetTax(tax); err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s: %v", ci.VariantID, err))
+		}
 		oi.Restockable = orderLineRestockable(product.Type)
 		// Dynamic stock is reserved on the leaves. The parent line must not
 		// be restocked on return. Fixed-stock bundles and every other type
@@ -964,7 +971,68 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 	if err := splitExplodedDiscount(merged, pi); err != nil {
 		return nil, false, orderLinesValidation(fmt.Sprintf("exploded discount %s: %v", ci.VariantID, err))
 	}
+	if err := splitExplodedTax(merged, pi); err != nil {
+		return nil, false, orderLinesValidation(fmt.Sprintf("exploded tax %s: %v", ci.VariantID, err))
+	}
 	return merged, true, nil
+}
+
+// pricingLineTax is the line's VAT from pricing (PR-1926, D9): the sum of its
+// tax adjustments, the same amounts FinalizeStep adds to TaxTotal. Tax
+// adjustments on the cart (not on a line) stay on the order tax total only.
+func pricingLineTax(pi pricing.PricingItem) (shared.Money, error) {
+	total, err := shared.Zero(pi.Total.Currency())
+	if err != nil {
+		return shared.Money{}, err
+	}
+	for _, adj := range pi.Adjustments {
+		if adj.Type != pricing.AdjustmentTax {
+			continue
+		}
+		if adj.Amount.Currency() != total.Currency() {
+			return shared.Money{}, fmt.Errorf("tax currency mismatch")
+		}
+		total, err = total.AddChecked(adj.Amount)
+		if err != nil {
+			return shared.Money{}, err
+		}
+	}
+	return total, nil
+}
+
+// splitExplodedTax spreads the parent line's VAT over the component lines
+// in proportion to their net value (largest remainder, as the discount), so
+// the parts sum exactly to the parent VAT. Call after splitExplodedDiscount.
+func splitExplodedTax(lines []order.Item, pi pricing.PricingItem) error {
+	tax, err := pricingLineTax(pi)
+	if err != nil {
+		return err
+	}
+	if tax.IsZero() {
+		return nil
+	}
+	weights := make([]int64, len(lines))
+	for i := range lines {
+		net, err := lines[i].LineTotal()
+		if err != nil {
+			return err
+		}
+		weights[i] = net.Amount()
+	}
+	shares, err := pricing.SplitByWeight(tax.Amount(), weights)
+	if err != nil {
+		return err
+	}
+	for i, share := range shares {
+		m, err := shared.NewMoney(share, tax.Currency())
+		if err != nil {
+			return err
+		}
+		if err := lines[i].SetTax(m); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // pricingLineDiscount is the line's discount from pricing (D6): its catalog
@@ -1072,6 +1140,13 @@ func mergeOrderItems(groups [][]order.Item) ([]order.Item, error) {
 					return nil, orderLinesValidation(fmt.Sprintf("variant %s discount: %v", item.VariantID, err))
 				}
 				if err := merged[i].SetDiscount(discount); err != nil {
+					return nil, orderLinesValidation(fmt.Sprintf("variant %s: %v", item.VariantID, err))
+				}
+				tax, err := merged[i].Tax().AddChecked(item.Tax())
+				if err != nil {
+					return nil, orderLinesValidation(fmt.Sprintf("variant %s tax: %v", item.VariantID, err))
+				}
+				if err := merged[i].SetTax(tax); err != nil {
 					return nil, orderLinesValidation(fmt.Sprintf("variant %s: %v", item.VariantID, err))
 				}
 				continue
