@@ -90,6 +90,32 @@ func (r *stubCheckoutCartRepo) MarkRecoveryEmailSent(_ context.Context, _ string
 }
 func (r *stubCheckoutCartRepo) ClearRecoveryEmailSent(context.Context, string, time.Time) error { return nil }
 
+func (r *stubCheckoutCartRepo) CloseForCheckout(_ context.Context, cartID string, expectedVersion int) (int, error) {
+	stored, ok := r.carts[cartID]
+	if !ok {
+		return 0, cart.ErrCheckoutStatusConflict
+	}
+	next := *stored // callers may hold the stored pointer; swap, do not mutate
+	v, err := testutil.CloseCartForCheckout(&next, expectedVersion)
+	if err == nil {
+		r.carts[cartID] = &next
+	}
+	return v, err
+}
+
+func (r *stubCheckoutCartRepo) ReopenAfterCheckout(_ context.Context, cartID string, expectedVersion int) (int, error) {
+	stored, ok := r.carts[cartID]
+	if !ok {
+		return 0, cart.ErrCheckoutStatusConflict
+	}
+	next := *stored // callers may hold the stored pointer; swap, do not mutate
+	v, err := testutil.ReopenCartAfterCheckout(&next, expectedVersion)
+	if err == nil {
+		r.carts[cartID] = &next
+	}
+	return v, err
+}
+
 // stubCheckoutVariantRepo ────────────────────────────────────────────────
 
 type stubCheckoutVariantRepo struct {
@@ -462,7 +488,7 @@ func checkoutBuild(creditRepo *stubCheckoutStoreCreditRepo, withPayment bool) (*
 
 	workflow := checkoutApp.NewWorkflow(steps, bus, log)
 
-	svc := checkoutApp.NewService(carts, workflow, log)
+	svc := checkoutApp.NewService(carts, carts, workflow, log)
 	handler := storefront.NewCheckoutHandler(svc, nil)
 
 	mux := http.NewServeMux()
@@ -894,7 +920,7 @@ func TestCheckoutHandler_StartCheckout_ExplodeValidationReleasesReservations(t *
 		checkoutApp.NewCreateOrderStep(orders, variants, nil, nil, products, components, prices).
 			WithReservations(reservations),
 	}
-	svc := checkoutApp.NewService(carts, checkoutApp.NewWorkflow(steps, bus, log), log)
+	svc := checkoutApp.NewService(carts, carts, checkoutApp.NewWorkflow(steps, bus, log), log)
 	mux := http.NewServeMux()
 	mux.Handle("POST /api/v1/checkout", storefront.NewCheckoutHandler(svc, nil).StartCheckout())
 
@@ -954,7 +980,7 @@ func checkoutMuxWithLeadingStep(step checkoutApp.Step) (*stubCheckoutCartRepo, *
 		checkoutApp.NewReserveInventoryStep(&stubCheckoutReservationRepo{}, &mockStorefrontRepo{}, variants, cartApp.EmptyBundleComponents()),
 		checkoutApp.NewCreateOrderStep(&stubCheckoutOrderRepo{}, variants, nil, nil, &mockStorefrontRepo{}, cartApp.EmptyBundleComponents(), prices),
 	}
-	svc := checkoutApp.NewService(carts, checkoutApp.NewWorkflow(steps, bus, log), log)
+	svc := checkoutApp.NewService(carts, carts, checkoutApp.NewWorkflow(steps, bus, log), log)
 	mux := http.NewServeMux()
 	mux.Handle("POST /api/v1/checkout", storefront.NewCheckoutHandler(svc, nil).StartCheckout())
 	return carts, variants, prices, mux

@@ -85,6 +85,7 @@ Env: `SHOPANDA_HTTP_CORS_ALLOWED_ORIGINS=https://www.example.com,http://127.0.0.
 - Login returns a JWT. Send `Authorization: Bearer <token>`.
 - `/api/v1/*` is not CSRF-checked. CSRF is for HTML `/account/` and `/checkout/` forms, and for `/storefront/*` JSON.
 - Headless clients store `cart_id` themselves. The SSR cart cookie is not used.
+- `POST /api/v1/checkout` closes the cart (`checked_out`) before it places the order. Drop the stored `cart_id` after a successful checkout and create a new cart: reusing it fails with `422` (checkout: "cart is not active"; adding items is refused too). Two checkouts of the same cart at once: one wins, the other gets `409`. If checkout fails before the order is saved, the cart is reopened and the same `cart_id` can be retried; once an order exists the cart stays closed.
 - Cookie session (`shopanda_storefront_session`) is for the HTML storefront. Do not turn on CORS credentials to reuse it from another origin.
 
 ## Same-origin storefront JS (hybrid)

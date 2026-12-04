@@ -313,7 +313,7 @@ func newStorefrontCheckoutServiceWithProviders(carts *storefrontCartRepoStub, pr
 		checkoutApp.NewSelectShippingStep(shippingReg, shipments),
 		checkoutApp.NewInitiatePaymentStep(payRegistry, payments),
 	}, bus, log)
-	return checkoutApp.NewService(carts, workflow, log), shippingProvider, payRegistry, orders, shipments
+	return checkoutApp.NewService(carts, carts, workflow, log), shippingProvider, payRegistry, orders, shipments
 }
 
 func TestStorefrontHandler_CheckoutAddress_GuestCanAccessAddressForm(t *testing.T) {
@@ -540,6 +540,32 @@ func TestStorefrontHandler_CheckoutFlow_Manual_GuestOK(t *testing.T) {
 	}
 	if strings.Contains(confirmBody, `id="view-order"`) {
 		t.Fatalf("guest confirmation should not link to an account order page: %s", confirmBody)
+	}
+
+	// PR-1903: checkout closes the cart; F5 / a double submit of the confirm
+	// form must not place a second order, and the shopper sees a new cart.
+	if stored := carts.carts[currentCart.ID]; stored == nil || stored.IsActive() {
+		t.Fatalf("cart after checkout = %+v, want checked_out", stored)
+	}
+	firstOrderID := orders.saved.ID
+	resubmit := httptest.NewRecorder()
+	resubmitReq := httptest.NewRequest("POST", "/checkout/confirm", strings.NewReader(confirmForm.Encode()))
+	resubmitReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resubmitReq.AddCookie(csrfCookie)
+	resubmitReq.AddCookie(&http.Cookie{Name: "shopanda_storefront_cart", Value: currentCart.ID})
+	router.ServeHTTP(resubmit, resubmitReq)
+	if resubmit.Code == http.StatusSeeOther && resubmit.Header().Get("Location") == "/checkout/confirm" {
+		t.Fatal("resubmitted confirm placed an order again")
+	}
+	if orders.saved.ID != firstOrderID {
+		t.Fatalf("second order saved: %s (first %s)", orders.saved.ID, firstOrderID)
+	}
+	countRec := httptest.NewRecorder()
+	countReq := httptest.NewRequest(http.MethodGet, "/fragments/cart-count", nil)
+	countReq.AddCookie(&http.Cookie{Name: "shopanda_storefront_cart", Value: currentCart.ID})
+	router.ServeHTTP(countRec, countReq)
+	if got := strings.TrimSpace(countRec.Body.String()); got != "Cart (0)" {
+		t.Fatalf("cart count after checkout = %q, want Cart (0)", got)
 	}
 }
 
@@ -928,7 +954,7 @@ func TestStorefrontHandler_CheckoutConfirm_UnavailableReturns503(t *testing.T) {
 	prices.set("var-1", "EUR", 1500)
 	log := logger.NewWithWriter(io.Discard, "error")
 	workflow := checkoutApp.NewWorkflow([]checkoutApp.Step{failingCheckoutStep{err: apperror.Unavailable("cart port down")}}, event.NewBus(log), log)
-	checkoutSvc := checkoutApp.NewService(carts, workflow, log)
+	checkoutSvc := checkoutApp.NewService(carts, carts, workflow, log)
 	shippingProvider := flatrate.NewProvider(shared.MustNewMoney(500, "EUR"))
 	payRegistry := testPaymentRegistry(manualpay.NewProvider())
 	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
@@ -1894,7 +1920,7 @@ func TestStorefrontHandler_CheckoutConfirm_SanitizesServerErrors(t *testing.T) {
 	prices.set("var-1", "EUR", 1500)
 	log := logger.NewWithWriter(io.Discard, "error")
 	workflow := checkoutApp.NewWorkflow([]checkoutApp.Step{failingCheckoutStep{err: errors.New("db credentials leaked")}}, event.NewBus(log), log)
-	checkoutSvc := checkoutApp.NewService(carts, workflow, log)
+	checkoutSvc := checkoutApp.NewService(carts, carts, workflow, log)
 	shippingProvider := flatrate.NewProvider(shared.MustNewMoney(500, "EUR"))
 	payRegistry := testPaymentRegistry(manualpay.NewProvider())
 	authSvc, repo := newStorefrontAuthService(t)
