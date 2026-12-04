@@ -56,8 +56,11 @@ type Order struct {
 	// ShippingTaxAmount is the VAT on ShippingAmount at the order's main rate.
 	// It is part of TaxAmount, not added on top of it.
 	ShippingTaxAmount shared.Money
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// CouponCode is the coupon whose use checkout consumed for this order
+	// (PR-1912). Empty when the order used no coupon.
+	CouponCode string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 // NewOrder creates an Order in pending status with validation.

@@ -10,6 +10,7 @@
 | [PR-1909](PR-1909.md) | done | Track B plan (D6, D7) |
 | [PR-1910](PR-1910.md) | planned | Cart discounts split onto lines; VAT on net |
 | [PR-1911](PR-1911.md) | done | Coupon code forwarded to checkout pricing |
+| [PR-1912](PR-1912.md) | done | Coupon usage counted at order creation; released on failure |
 | [PR-1913](PR-1913.md) | done | Shipping charged, with VAT |
 | [PR-1915](PR-1915.md) | done | VAT rounded half-up |
 | [PR-1916](PR-1916.md) | done | Coupon-bound cart promotions; case-insensitive lookup |

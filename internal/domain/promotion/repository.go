@@ -43,3 +43,16 @@ type CouponRepository interface {
 	// Delete removes a coupon by ID.
 	Delete(ctx context.Context, id string) error
 }
+
+// CouponUsageRepository counts coupon uses atomically (PR-1912).
+type CouponUsageRepository interface {
+	// ConsumeUse adds one use to the active coupon with this code when its
+	// usage limit allows it (UsageLimit 0 = unlimited). It returns false when
+	// the coupon is unknown, inactive or used up; nothing is changed then.
+	ConsumeUse(ctx context.Context, code string) (bool, error)
+
+	// ReleaseOrderUse gives back the use a failed order consumed. It is
+	// idempotent: it returns false when the order consumed no use, is not
+	// failed, or its use was already released.
+	ReleaseOrderUse(ctx context.Context, orderID string) (bool, error)
+}

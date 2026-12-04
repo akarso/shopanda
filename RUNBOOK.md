@@ -680,6 +680,16 @@ Stock is subtracted when checkout reserves it. What happens next:
 - Logs: `inventory.order_reservations.confirmed` / `inventory.order_reservations.released` with `order_id` and a count.
 - Check a hold: `SELECT status, order_id, expires_at FROM reservations WHERE order_id = '<order id>';`
 
+### Coupon usage limits (PR-1912)
+
+A coupon use is counted when checkout saves the order, not when the shopper applies the code.
+
+- `create_order` adds one use (`coupons.usage_count + 1`) in the same transaction that saves the order, only while the coupon is active and under its limit (`usage_limit` 0 = unlimited). If not, no order is saved and checkout fails with a conflict ("coupon is no longer available"); store credit and reserved stock are given back. Concurrent checkouts cannot pass the limit.
+- The order stores the code in `orders.coupon_code`.
+- `order.failed` (unpaid checkout compensation, `payment.failed`) gives the use back once; `orders.coupon_released_at` records it, so a repeated `order.failed` changes nothing. Log: `checkout.coupon_use.released` with `order_id`.
+- An admin cancel does not give the use back (`order.cancelled` is not published). Editing a coupon in admin never changes `usage_count`.
+- Check: `SELECT code, usage_limit, usage_count, active FROM coupons WHERE code = 'SAVE10';` and `SELECT id, status, coupon_code, coupon_released_at FROM orders WHERE coupon_code = 'SAVE10';`
+
 ### Shipping charge and VAT (PR-1913)
 
 Orders charge the selected shipping rate (before PR-1913 it was shown but not charged).
