@@ -18,7 +18,7 @@ var _ order.OrderRepository = (*OrderRepo)(nil)
 
 const orderSelectColumns = `id, customer_id, contact_email, status, currency,
 	total_amount, total_currency, destination_country, tax_amount, store_credit_amount, language, created_at, updated_at,
-	shipping_amount, shipping_tax_amount, discount_amount`
+	shipping_amount, shipping_tax_amount, discount_amount, coupon_code`
 
 // OrderRepo implements order.OrderRepository using PostgreSQL.
 // WithTx is adapter-only so checkout can save the order and write
@@ -64,12 +64,14 @@ func (r *OrderRepo) hydrateOrder(s orderScanner) (*order.Order, error) {
 	var taxAmount sql.NullInt64
 	var storeCreditAmount int64
 	var shippingAmount, shippingTaxAmount, discountAmount int64
+	var couponCode sql.NullString
 	err := s.Scan(&o.ID, &o.CustomerID, &contactEmail, &status, &o.Currency,
 		&totalAmount, &totalCurrency, &destinationCountry, &taxAmount, &storeCreditAmount, &language, &o.CreatedAt, &o.UpdatedAt,
-		&shippingAmount, &shippingTaxAmount, &discountAmount)
+		&shippingAmount, &shippingTaxAmount, &discountAmount, &couponCode)
 	if err != nil {
 		return nil, err
 	}
+	o.CouponCode = strings.TrimSpace(couponCode.String)
 	o.ContactEmail = strings.TrimSpace(contactEmail.String)
 	o.DestinationCountry = strings.TrimSpace(destinationCountry.String)
 	o.Language = strings.TrimSpace(language.String)
@@ -487,8 +489,8 @@ func (r *OrderRepo) Save(ctx context.Context, o *order.Order) error {
 func (r *OrderRepo) saveOn(ctx context.Context, exec orderExecer, o *order.Order) error {
 	const insertOrder = `INSERT INTO orders (id, customer_id, contact_email, status, currency,
 		total_amount, total_currency, destination_country, tax_amount, store_credit_amount, language, created_at, updated_at,
-		shipping_amount, shipping_tax_amount, discount_amount)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`
+		shipping_amount, shipping_tax_amount, discount_amount, coupon_code)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`
 	var destinationCountry interface{}
 	if strings.TrimSpace(o.DestinationCountry) != "" {
 		// Prefer ValidateDestinationCountry so UK→GB matches checkout; fall back
@@ -507,12 +509,16 @@ func (r *OrderRepo) saveOn(ctx context.Context, exec orderExecer, o *order.Order
 	if lang := strings.TrimSpace(o.Language); lang != "" {
 		language = lang
 	}
+	var couponCode interface{}
+	if code := strings.TrimSpace(o.CouponCode); code != "" {
+		couponCode = code
+	}
 	_, err := exec.ExecContext(ctx, insertOrder,
 		o.ID, o.CustomerID, strings.TrimSpace(o.ContactEmail), string(o.Status()), o.Currency,
 		o.TotalAmount.Amount(), o.TotalAmount.Currency(),
 		destinationCountry, taxAmount, o.StoreCreditApplied.Amount(), language,
 		o.CreatedAt, o.UpdatedAt,
-		o.ShippingAmount.Amount(), o.ShippingTaxAmount.Amount(), orderDiscountAmount(o),
+		o.ShippingAmount.Amount(), o.ShippingTaxAmount.Amount(), orderDiscountAmount(o), couponCode,
 	)
 	if err != nil {
 		return fmt.Errorf("order_repo: insert order: %w", err)

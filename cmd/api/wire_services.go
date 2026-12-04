@@ -939,6 +939,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithOrderReservations(repos.reservationRepo).
 		WithStockEventPublishing(bus, log).
 		WithAssignmentFlow(assignmentFlow, conn).
+		WithCouponUsage(repos.couponRepo, conn).
 		WithVoucherSettings(repos.voucherSettingsRepo)
 	selectShippingStep := checkoutApp.NewSelectShippingStep(shippingReg, repos.shippingRepo)
 	// Settled money marks the order paid (pending/confirmed → paid) and
@@ -990,6 +991,10 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	orderReservationHandler.SetEventPublishing(repos.variantRepo, bus)
 	bus.OnAsync(order.EventOrderPaid, orderReservationHandler.HandleOrderPaid)
 	bus.OnAsync(order.EventOrderFailed, orderReservationHandler.HandleOrderFailed)
+	// PR-1912: create_order counts one coupon use with the order; order.failed
+	// gives it back once (idempotent in the repository).
+	couponUseReleaser := checkoutApp.NewCouponUseReleaser(repos.couponRepo, log)
+	bus.OnAsync(order.EventOrderFailed, couponUseReleaser.HandleOrderFailed)
 	checkoutService := checkoutApp.NewService(repos.cartRepo, repos.cartRepo, checkoutWorkflow, log)
 	checkoutHandler := storefront.NewCheckoutHandler(checkoutService, extensionApp.AsValueAPI(extensionValueService))
 

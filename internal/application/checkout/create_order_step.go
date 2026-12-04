@@ -72,6 +72,9 @@ type CreateOrderStep struct {
 	bus               *event.Bus
 	log               logger.Logger
 	vouchers          voucherSettingsFinder
+	// coupons counts the cart coupon's use in the order-save transaction
+	// (PR-1912). Nil skips counting.
+	coupons couponUsageBinder
 }
 
 type assignmentTxBeginner interface {
@@ -585,26 +588,39 @@ func (s *CreateOrderStep) persistOrder(ctx context.Context, cctx *Context, o *or
 	if err != nil {
 		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, err)
 	}
-	if len(lines) == 0 {
+	couponCode := s.couponToConsume(cctx)
+	if len(lines) == 0 && couponCode == "" {
 		if err := s.orders.Save(ctx, o); err != nil {
 			return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: save: %w", err))
 		}
 		return nil
 	}
 	binder, canBindOrder := s.orders.(orderTxBinder)
-	if s.assignments == nil || s.tx == nil || !canBindOrder || !s.assignments.BindsTx() {
+	if len(lines) > 0 && (s.assignments == nil || s.tx == nil || !canBindOrder || !s.assignments.BindsTx()) {
 		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: assignment writes require a shared transaction"))
+	}
+	if s.tx == nil || !canBindOrder {
+		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: coupon usage requires a shared transaction"))
 	}
 	tx, err := s.tx.BeginTx(ctx, nil)
 	if err != nil {
-		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: begin assignment tx: %w", err))
+		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: begin order tx: %w", err))
 	}
 	defer tx.Rollback()
+	// PR-1912: count the coupon use first, in the same transaction, so a
+	// used-up coupon saves no order and a failed save gives the use back.
+	if couponCode != "" {
+		if err := s.consumeCoupon(ctx, tx, o, couponCode); err != nil {
+			return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, err)
+		}
+	}
 	if err := binder.WithTx(tx).Save(ctx, o); err != nil {
 		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: save: %w", err))
 	}
-	if err := s.assignments.WithTx(tx).RecordPurchase(ctx, cctx.CustomerID, o.ID, lines); err != nil {
-		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: assignment: %w", err))
+	if len(lines) > 0 {
+		if err := s.assignments.WithTx(tx).RecordPurchase(ctx, cctx.CustomerID, o.ID, lines); err != nil {
+			return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: assignment: %w", err))
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: commit: %w", err))
