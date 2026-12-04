@@ -2,20 +2,10 @@
 
 {{ define "content" }}
 <section class="checkout-shell">
-    <div class="page-intro">
-        <span class="eyebrow">Checkout</span>
-        <h1>Payment</h1>
-        <p>Choose a payment method and place the order.</p>
-    </div>
+    <h1>Payment</h1>
 
     {{slot_container "checkout.progress"}}
-    <ol class="checkout-progress" aria-label="Checkout progress">
-        {{ range .Progress }}
-        <li class="checkout-progress__step{{ if .Current }} checkout-progress__step--current{{ end }}{{ if .Complete }} checkout-progress__step--complete{{ end }}">
-            <span>{{ .Label }}</span>
-        </li>
-        {{ end }}
-    </ol>
+    {{ template "_checkout_progress.html" . }}
     {{/slot_container}}
 
     <div class="checkout-grid">
@@ -36,7 +26,7 @@
                 {{ end }}
                 {{ if gt (len .PaymentMethods) 1 }}
                 <fieldset class="checkout-payment-options">
-                    <legend class="eyebrow">Payment Method</legend>
+                    <legend>Payment method</legend>
                     {{ range .PaymentMethods }}
                     <label class="checkout-payment-option">
                         <input type="radio" name="payment_method" value="{{ .Method }}"{{ if .Selected }} checked{{ end }}>
@@ -55,7 +45,6 @@
                 <input type="hidden" name="payment_method" value="{{ .Payment.Method }}">
                 <div class="checkout-payment-card">
                     <div>
-                        <span class="eyebrow">Payment Method</span>
                         <h2>{{ .Payment.Label }}</h2>
                     </div>
                     <ul class="checkout-payment-card__notes">
@@ -75,7 +64,7 @@
 
         {{slot_container "checkout.summary"}}
         <aside class="checkout-summary-panel">
-            <span class="eyebrow">Review</span>
+            <h2>Review</h2>
             <div class="checkout-summary-panel__totals">
                 <span>Subtotal</span>
                 <strong>{{ .Summary.SubtotalText }}</strong>

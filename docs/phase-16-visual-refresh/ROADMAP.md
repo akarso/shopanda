@@ -74,7 +74,7 @@ When Phase 16 ships:
 | PR-1321 | Header, nav, footer | Closed cart and account disclosures; menu disclosure under 640px; text nav vs labeled categories. **Done.** |
 | PR-1322 | Home + listing | `home.html`, `category.html`, `product_list.html`, product card. **Done.** |
 | PR-1323 | Product page | `product.html`: gallery, price block, variant/options, add-to-cart, details. **Done.** |
-| PR-1324 | Cart + checkout | `cart.html`, `checkout_*.html`: step indicator, summary, forms. |
+| PR-1324 | Cart + checkout | `cart.html`, `checkout_*.html`: step indicator, summary, forms. **Done.** |
 | PR-1325 | Account area | `account_*.html`, `_account_nav.html`. |
 | PR-1326 | Storefront accessibility + responsive | Contrast, focus, keyboard, 390px/900px breakpoints, `page.html`, storefront dark scheme (D7). |
 

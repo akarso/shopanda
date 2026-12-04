@@ -1,12 +1,8 @@
 {{ define "title" }}Shopping Cart{{ end }}
 
 {{ define "content" }}
-<section id="cart-page" class="cart-page">
-    <div class="page-intro">
-        <span class="eyebrow">Basket</span>
-        <h1>Shopping Cart</h1>
-        <p>{{ .Summary.TotalQuantity }} item(s) ready for checkout.</p>
-    </div>
+<section id="cart-page" class="cart-page{{ if .Items }} cart-page--filled{{ end }}">
+    <h1>Shopping Cart</h1>
 
     {{ if .Items }}
     {{slot_container "cart.items"}}
@@ -15,7 +11,7 @@
         <article class="cart-row">
             <div class="cart-row__details">
                 <h2>{{ if .ProductSlug }}<a href="/products/{{ .ProductSlug }}">{{ .ProductName }}</a>{{ else }}{{ .ProductName }}{{ end }}</h2>
-                <p>{{ if .VariantName }}{{ .VariantName }} · {{ end }}{{ .VariantSKU }}</p>
+                {{ if or .VariantName .VariantSKU }}<p>{{ if .VariantName }}{{ .VariantName }}{{ end }}{{ if and .VariantName .VariantSKU }} · {{ end }}{{ .VariantSKU }}</p>{{ end }}
                 {{ if .Extensions }}
                 <ul class="cart-row__extensions">
                     {{ range .Extensions }}
@@ -28,7 +24,7 @@
             <form class="cart-row__qty" action="/cart/update" method="post" hx-post="/cart/update" hx-target="#cart-page" hx-select="#cart-page" hx-swap="outerHTML">
                 <input type="hidden" name="variant_id" value="{{ .VariantID }}">
                 <label class="sr-only" for="qty-{{ .VariantID }}">Quantity for {{ .ProductName }}</label>
-                <input id="qty-{{ .VariantID }}" name="quantity" type="number" min="1" value="{{ .Quantity }}">
+                <input id="qty-{{ .VariantID }}" name="quantity" type="number" min="1" step="1" value="{{ .Quantity }}">
                 <button type="submit">Update</button>
             </form>
             <div class="cart-row__total">{{ .LineTotalText }}</div>
@@ -43,15 +39,7 @@
 
     {{slot_container "cart.summary"}}
     <aside class="cart-summary">
-        <span class="eyebrow">Summary</span>
-        <div>
-            <span>Distinct items</span>
-            <strong>{{ .Summary.ItemCount }}</strong>
-        </div>
-        <div>
-            <span>Total quantity</span>
-            <strong>{{ .Summary.TotalQuantity }}</strong>
-        </div>
+        <h2>Summary</h2>
         <div>
             <span>Subtotal</span>
             <strong>{{ .Summary.SubtotalText }}</strong>
@@ -63,11 +51,9 @@
     </aside>
     {{/slot_container}}
     {{ else }}
-    <section class="page-intro listing-empty">
-        <span class="eyebrow">Nothing to show</span>
+    <section class="listing-empty">
         <h2>{{ .EmptyMessage }}</h2>
-        <p>Add a product to start your order.</p>
-        <a class="button-link" href="/products">Browse all products</a>
+        <a class="button-link" href="/products">Browse products</a>
     </section>
     {{ end }}
 </section>

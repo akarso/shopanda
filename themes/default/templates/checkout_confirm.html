@@ -4,14 +4,13 @@
 <section class="checkout-shell">
     <div class="page-intro checkout-confirmation">
         {{ if .Confirmation }}
-        <span class="eyebrow">Checkout</span>
         {{ if and .StripePending .StripeClientSecret .StripePublishableKey }}
         <h1>Complete Payment</h1>
         {{ else }}
         <h1>Order Placed</h1>
         {{ end }}
-        {{ if .Confirmation.OrderID }}<p>Order #{{ .Confirmation.OrderID }}</p>{{ end }}
-        {{ if .Confirmation.TotalText }}<p>{{ .Confirmation.TotalText }}</p>{{ end }}
+        {{ if .Confirmation.TotalText }}<p class="checkout-confirmation__total">{{ .Confirmation.TotalText }}</p>{{ end }}
+        {{ if .Confirmation.OrderID }}<p class="muted-note">Reference {{ .Confirmation.OrderID }}</p>{{ end }}
         <p>{{ .Confirmation.Notice }}</p>
         {{ if .ErrorMessage }}
         <p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>
@@ -90,8 +89,8 @@
             {{ range .Confirmation.Items }}
             <li>
                 <div>
-                    <strong>{{ .Name }}</strong>
-                    <span>{{ .SKU }} · Qty {{ .Quantity }}</span>
+                    <strong>{{ if .ProductName }}{{ .ProductName }}{{ else }}{{ .Name }}{{ end }}</strong>
+                    <span>{{ if and .ProductName .Name (ne .ProductName .Name) }}{{ .Name }} · {{ end }}Qty {{ .Quantity }}</span>
                     {{ if .Extensions }}
                     <ul class="cart-row__extensions">
                         {{ range .Extensions }}
@@ -119,7 +118,6 @@
             <a class="chip" href="{{ .Confirmation.ContinueURL }}">Continue Shopping</a>
         </div>
         {{ else }}
-        <span class="eyebrow">Checkout</span>
         <h1>Confirmation unavailable</h1>
         <p>We could not load the order confirmation details for this page.</p>
         {{ end }}
