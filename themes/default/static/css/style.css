@@ -825,6 +825,12 @@ input {
     cursor: not-allowed;
 }
 
+.cart-row__remove button {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+}
+
 .product-detail-card__cart input,
 .cart-row__qty input {
     padding: 0.75rem 0.9rem;
@@ -838,6 +844,30 @@ input {
     gap: 1rem;
     padding: 1rem;
     margin-top: 1rem;
+}
+
+.cart-page > h1,
+.checkout-shell > h1,
+.cart-summary > h2,
+.checkout-summary-panel > h2,
+.checkout-confirmation__total {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 600;
+}
+
+.cart-page--filled {
+    grid-template-columns: minmax(0, 1.4fr) minmax(16rem, 0.7fr);
+    align-items: start;
+}
+
+.cart-page--filled > h1 {
+    grid-column: 1 / -1;
+}
+
+.checkout-confirmation__total {
+    font-size: var(--font-size-2xl);
+    font-variant-numeric: tabular-nums;
 }
 
 .cart-table {
@@ -986,19 +1016,31 @@ input {
     margin: 0;
     padding: 0;
     list-style: none;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.75rem;
+    display: flex;
+    gap: 0.5rem;
 }
 
 .checkout-progress__step {
-    padding: 0.85rem 1rem;
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0.55rem 0.4rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border);
     background: var(--surface-raised);
     color: var(--muted);
     font-weight: 600;
+    font-size: 0.85rem;
     text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.checkout-progress__step span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .checkout-progress__step--complete {
@@ -1290,7 +1332,7 @@ code {
     .account-orders-table__head,
     .account-orders-table__row,
     .checkout-grid,
-    .checkout-progress,
+    .cart-page--filled,
     .checkout-form__grid,
     .payment-card-preview__row {
         grid-template-columns: 1fr;

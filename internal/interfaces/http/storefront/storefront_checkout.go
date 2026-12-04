@@ -18,6 +18,7 @@ import (
 
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
 	"github.com/akarso/shopanda/internal/domain/cart"
+	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/theme"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -608,7 +609,57 @@ func (h *StorefrontHandler) attachCheckoutConfirmItemsChecked(ctx context.Contex
 		}
 		return
 	}
+	h.fillConfirmProductNames(ctx, orderID, items)
 	conf.Items = items
+}
+
+// fillConfirmProductNames sets the live catalog title on confirmation lines.
+// Account and returns keep the snapshot name. A missing row leaves ProductName
+// empty so the template falls back to that snapshot. The title can disagree
+// with the invoice after a catalog rename; the order line itself is unchanged.
+func (h *StorefrontHandler) fillConfirmProductNames(ctx context.Context, orderID string, items []StorefrontAccountOrderItem) {
+	if h == nil || h.variants == nil || h.repo == nil || len(items) == 0 {
+		return
+	}
+	ids := make([]string, len(items))
+	for i := range items {
+		ids[i] = items[i].VariantID
+	}
+	variants, err := catalog.LookupVariants(ctx, h.variants, ids)
+	if err != nil {
+		if h.log != nil {
+			h.log.Error("storefront.checkout.confirm_product_titles_failed", err, map[string]interface{}{
+				"order_id": orderID,
+			})
+		}
+		return
+	}
+	productIDs := make([]string, 0, len(variants))
+	for _, variant := range variants {
+		if variant != nil && variant.ProductID != "" {
+			productIDs = append(productIDs, variant.ProductID)
+		}
+	}
+	products, err := catalog.LookupProducts(ctx, h.repo, productIDs)
+	if err != nil {
+		if h.log != nil {
+			h.log.Error("storefront.checkout.confirm_product_titles_failed", err, map[string]interface{}{
+				"order_id": orderID,
+			})
+		}
+		return
+	}
+	for i := range items {
+		variant := variants[items[i].VariantID]
+		if variant == nil {
+			continue
+		}
+		product := products[variant.ProductID]
+		if product == nil || product.Name == "" {
+			continue
+		}
+		items[i].ProductName = product.Name
+	}
 }
 
 // setConfirmViewOrderURLIfOwner sets ViewOrderURL only when the order belongs
@@ -1101,8 +1152,7 @@ func storefrontCheckoutPaymentView(provider payment.Provider) StorefrontCheckout
 	if provider == nil {
 		view.IsManual = true
 		view.Instructions = []string{
-			"Place the order to receive bank transfer instructions on the confirmation page.",
-			"Orders stay server-rendered and work without client-side orchestration.",
+			"Place the order. The confirmation page has the bank transfer details.",
 		}
 		return view
 	}
@@ -1112,14 +1162,12 @@ func storefrontCheckoutPaymentView(provider payment.Provider) StorefrontCheckout
 		view.Label = "Stripe"
 		view.IsStripe = true
 		view.Instructions = []string{
-			"Stripe creates a payment intent when you place the order.",
-			"Enter your card on the next page to confirm payment with Stripe.",
+			"Place the order, then enter your card on the next page.",
 		}
 	default:
 		view.IsManual = true
 		view.Instructions = []string{
-			"Place the order to receive bank transfer instructions on the confirmation page.",
-			"Orders stay server-rendered and work without client-side orchestration.",
+			"Place the order. The confirmation page has the bank transfer details.",
 		}
 	}
 	return view

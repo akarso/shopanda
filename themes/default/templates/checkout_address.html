@@ -2,20 +2,10 @@
 
 {{ define "content" }}
 <section class="checkout-shell">
-    <div class="page-intro">
-        <span class="eyebrow">Checkout</span>
-        <h1>Address</h1>
-        <p>Confirm who this order is for before continuing to payment{{ if ne .PrimaryAction "/checkout/payment" }} and shipping{{ end }}.</p>
-    </div>
+    <h1>Address</h1>
 
     {{slot_container "checkout.progress"}}
-    <ol class="checkout-progress" aria-label="Checkout progress">
-        {{ range .Progress }}
-        <li class="checkout-progress__step{{ if .Current }} checkout-progress__step--current{{ end }}{{ if .Complete }} checkout-progress__step--complete{{ end }}">
-            <span>{{ .Label }}</span>
-        </li>
-        {{ end }}
-    </ol>
+    {{ template "_checkout_progress.html" . }}
     {{/slot_container}}
 
     <div class="checkout-grid">
@@ -71,7 +61,7 @@
 
         {{slot_container "checkout.summary"}}
         <aside class="checkout-summary-panel">
-            <span class="eyebrow">Order Summary</span>
+            <h2>Order summary</h2>
             <ul class="checkout-summary-panel__items">
                 {{ range .Items }}
                 <li>
