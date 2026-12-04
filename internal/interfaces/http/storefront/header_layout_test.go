@@ -18,7 +18,7 @@ import (
 func TestStorefrontHeader_Disclosure(t *testing.T) {
 	body := renderThemeHome(t, loadDefaultTheme(t))
 	for _, needle := range []string{
-		`<details class="site-nav-disclosure">`,
+		`<details class="site-nav-disclosure" open>`,
 		`class="site-nav-disclosure__summary"`,
 		`Menu</summary>`,
 		`icons.svg?v=`,
