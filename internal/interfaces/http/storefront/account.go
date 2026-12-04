@@ -158,6 +158,7 @@ type accountOrder struct {
 	DiscountAmount int64  `json:"discount_amount"`
 	TotalAmount    int64  `json:"total_amount"` // goods net total (PR-1917)
 	ShippingAmount int64  `json:"shipping_amount"`
+	FeeAmount      int64  `json:"fee_amount"`
 	TaxAmount      int64  `json:"tax_amount"`
 	CreatedAt      string `json:"created_at"`
 }
@@ -254,6 +255,7 @@ func toAccountOrders(orders []order.Order) []accountOrder {
 			DiscountAmount: orders[i].DiscountAmount.Amount(),
 			TotalAmount:    orders[i].TotalAmount.Amount(),
 			ShippingAmount: orders[i].ShippingAmount.Amount(),
+			FeeAmount:      orders[i].FeeAmount.Amount(),
 			TaxAmount:      orders[i].TaxAmount.Amount(),
 			CreatedAt:      orders[i].CreatedAt.UTC().Format(time.RFC3339),
 		})

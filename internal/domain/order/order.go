@@ -62,6 +62,11 @@ type Order struct {
 	// ShippingTaxAmount is the VAT on ShippingAmount at the order's main rate.
 	// It is part of TaxAmount, not added on top of it.
 	ShippingTaxAmount shared.Money
+	// FeeAmount is the total of the fee adjustments plugin pricing steps
+	// added (PR-1927): cart-level and line-level, as pricing FeesTotal. Core
+	// tax does not tax fees; a tax a plugin adds for its fee is a tax
+	// adjustment and already part of TaxAmount.
+	FeeAmount shared.Money
 	// CouponCode is the coupon whose use checkout consumed for this order
 	// (PR-1912). Empty when the order used no coupon.
 	CouponCode string
@@ -139,6 +144,7 @@ func NewOrder(id, customerID, contactEmail, currency string, items []Item) (Orde
 		TaxAmount:          taxZero,
 		ShippingAmount:     taxZero,
 		ShippingTaxAmount:  taxZero,
+		FeeAmount:          taxZero,
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}, nil
@@ -171,16 +177,25 @@ func (o Order) Subtotal() (shared.Money, error) {
 }
 
 // StoreCreditLimit is the most store credit the order accepts: the goods
-// net total plus shipping. Tax stays payable.
+// net total plus shipping plus fees. Tax stays payable.
 func (o Order) StoreCreditLimit() (shared.Money, error) {
-	return o.TotalAmount.AddChecked(o.orZero(o.ShippingAmount))
+	return o.netBeforeTax()
+}
+
+// netBeforeTax is goods net total + shipping + fees.
+func (o Order) netBeforeTax() (shared.Money, error) {
+	sum, err := o.TotalAmount.AddChecked(o.orZero(o.ShippingAmount))
+	if err != nil {
+		return shared.Money{}, err
+	}
+	return sum.AddChecked(o.orZero(o.FeeAmount))
 }
 
 // GrandTotal is what the order costs before store credit: goods net total +
-// shipping + tax (tax already includes the shipping tax). The invoice total
-// equals this amount.
+// shipping + fees + tax (tax already includes the shipping tax). The invoice
+// total equals this amount.
 func (o Order) GrandTotal() (shared.Money, error) {
-	due, err := o.TotalAmount.AddChecked(o.orZero(o.ShippingAmount))
+	due, err := o.netBeforeTax()
 	if err != nil {
 		return shared.Money{}, err
 	}
@@ -188,7 +203,7 @@ func (o Order) GrandTotal() (shared.Money, error) {
 }
 
 // PayableAmount returns the amount charged: GrandTotal minus store credit.
-// Store credit covers goods and shipping; tax remains payable.
+// Store credit covers goods, shipping and fees; tax remains payable.
 func (o Order) PayableAmount() (shared.Money, error) {
 	due, err := o.GrandTotal()
 	if err != nil {
@@ -212,6 +227,20 @@ func (o *Order) SetShipping(amount, taxAmount shared.Money) error {
 	}
 	o.ShippingAmount = amount
 	o.ShippingTaxAmount = taxAmount
+	o.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
+// SetFees records the total of the pricing fee adjustments (PR-1927). Call
+// it before ApplyStoreCredit (the credit limit includes fees).
+func (o *Order) SetFees(amount shared.Money) error {
+	if amount.Currency() != o.Currency {
+		return errors.New("order: fee currency mismatch")
+	}
+	if amount.IsNegative() {
+		return errors.New("order: fee amount must be non-negative")
+	}
+	o.FeeAmount = amount
 	o.UpdatedAt = time.Now().UTC()
 	return nil
 }

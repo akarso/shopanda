@@ -21,6 +21,6 @@
 | [PR-1922](PR-1922.md) | planned | Refund idempotency key per refund |
 | [PR-1923](PR-1923.md) | planned | Return quantities checked under the lock |
 | [PR-1924](PR-1924.md) | planned | Webhook secret required |
-| [PR-1927](PR-1927.md) | planned | Plugin fees reach the order |
+| [PR-1927](PR-1927.md) | done | Plugin fees reach the order |
 
 Tracks B–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts.

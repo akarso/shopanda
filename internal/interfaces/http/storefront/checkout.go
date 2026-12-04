@@ -57,6 +57,7 @@ type checkoutOrderResponse struct {
 	TotalAmount        int64             `json:"total_amount"`
 	ShippingAmount     int64             `json:"shipping_amount"`
 	ShippingTaxAmount  int64             `json:"shipping_tax_amount"`
+	FeeAmount          int64             `json:"fee_amount"`
 	TaxAmount          int64             `json:"tax_amount"`
 	GrandTotal         int64             `json:"grand_total"`
 	StoreCreditApplied int64             `json:"store_credit_applied"`
@@ -137,6 +138,7 @@ func (h *CheckoutHandler) StartCheckout() http.HandlerFunc {
 				TotalAmount:        cctx.Order.TotalAmount.Amount(),
 				ShippingAmount:     orderResp.ShippingAmount,
 				ShippingTaxAmount:  orderResp.ShippingTaxAmount,
+				FeeAmount:          orderResp.FeeAmount,
 				TaxAmount:          orderResp.TaxAmount,
 				GrandTotal:         orderResp.GrandTotal,
 				StoreCreditApplied: cctx.Order.StoreCreditApplied.Amount(),

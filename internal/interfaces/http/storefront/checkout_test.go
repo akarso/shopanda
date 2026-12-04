@@ -454,6 +454,12 @@ func checkoutSetup() (*stubCheckoutCartRepo, *stubCheckoutVariantRepo, *stubChec
 }
 
 func checkoutBuild(creditRepo *stubCheckoutStoreCreditRepo, withPayment bool) (*stubCheckoutCartRepo, *stubCheckoutVariantRepo, *stubCheckoutPriceRepo, *stubCheckoutStoreCreditRepo, *http.ServeMux) {
+	return checkoutBuildWithPricing(creditRepo, withPayment)
+}
+
+// checkoutBuildWithPricing is checkoutBuild with extra pricing steps between
+// base price and finalize (e.g. a plugin fee step).
+func checkoutBuildWithPricing(creditRepo *stubCheckoutStoreCreditRepo, withPayment bool, extra ...pricing.PricingStep) (*stubCheckoutCartRepo, *stubCheckoutVariantRepo, *stubCheckoutPriceRepo, *stubCheckoutStoreCreditRepo, *http.ServeMux) {
 	carts := newStubCheckoutCartRepo()
 	variants := newStubCheckoutVariantRepo()
 	prices := newStubCheckoutPriceRepo()
@@ -466,10 +472,10 @@ func checkoutBuild(creditRepo *stubCheckoutStoreCreditRepo, withPayment bool) (*
 	log := checkoutTestLogger()
 	bus := event.NewBus(log)
 
-	pipeline := pricing.NewPipeline(
-		appPricing.NewBasePriceStepLegacy(prices),
-		pricing.NewFinalizeStep(),
-	)
+	pricingSteps := []pricing.PricingStep{appPricing.NewBasePriceStepLegacy(prices)}
+	pricingSteps = append(pricingSteps, extra...)
+	pricingSteps = append(pricingSteps, pricing.NewFinalizeStep())
+	pipeline := pricing.NewPipeline(pricingSteps...)
 
 	validateStep := checkoutApp.NewValidateCartStep(variants, &mockStorefrontRepo{}, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock())
 	pricingStep := checkoutApp.NewRecalculatePricingStep(pipeline)

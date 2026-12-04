@@ -3,6 +3,13 @@ package extapi
 import "context"
 
 // AdjustmentType classifies a price adjustment.
+//
+// AdjustmentFee (cart-level via AddAdjustment or line-level via
+// AddItemAdjustment) adds to Fees() and GrandTotal(). Checkout charges the
+// fee total as the order's fee amount (PR-1927). Core tax does not tax fees:
+// a step that needs VAT on its fee adds a matching AdjustmentTax, which goes
+// into the order tax total. The fee total must not be negative (checkout
+// refuses the order); use AdjustmentDiscount to lower a price.
 type AdjustmentType string
 
 const (
