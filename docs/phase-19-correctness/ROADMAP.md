@@ -26,7 +26,7 @@ Fix the defects in [`AUDIT.md`](AUDIT.md). Money and stock first, then payments/
 | PR | Finding | Responsibility | Status |
 | --- | --- | --- | --- |
 | [PR-1901](prs/PR-1901.md) | F34 | Make the inventory and search test packages compile | done |
-| [PR-1902](prs/PR-1902.md) | F01 | Mark the order paid when payment settles | planned |
+| [PR-1902](prs/PR-1902.md) | F01 | Mark the order paid when payment settles | done |
 | [PR-1903](prs/PR-1903.md) | F02 | Close the cart at checkout; a parallel checkout is rejected | planned |
 | [PR-1904](prs/PR-1904.md) | F03 | Hold reservations for the order; confirm on paid; release on fail/cancel | planned |
 
