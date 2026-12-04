@@ -648,12 +648,21 @@ func (s *Service) Receive(ctx context.Context, returnID string) (*domainReturns.
 	return locked, nil
 }
 
-// Refund transitions received → refunded and issues a provider refund when configured.
+// Refund sends the provider refund and then commits received → refunded.
 //
-// PR-1072: parent gate re-checks; status transition runs first; revoke +
-// Update share one transaction. Revoke is idempotent so a return approved
-// before assignment wiring, or a child rebound outside Flow, still ends
-// revoked.
+// PR-1921 (F09): the provider is called first, with the return id as the
+// refund reference (PR-1922), and the return is marked refunded only after it
+// succeeds. A provider failure leaves the return received and returns the
+// error so the admin can retry. When the provider succeeded but the commit
+// fails, a retry calls the provider again with the same reference (the
+// provider replays the earlier refund) and then commits.
+//
+// Manual payments (and stores without a refunder) send nothing: the return
+// is marked refunded and the money is handled offline.
+//
+// PR-1072: parent gate re-checks; revoke + Update share one transaction.
+// Revoke is idempotent so a return approved before assignment wiring, or a
+// child rebound outside Flow, still ends revoked.
 func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.Return, error) {
 	ret, err := s.loadReturn(ctx, returnID)
 	if err != nil {
@@ -677,21 +686,30 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 	if err := s.assertParentsReturnable(ctx, ret.OrderID, ret.Items()); err != nil {
 		return nil, err
 	}
+	// Refusals the commit would raise are checked before money moves; the
+	// in-transaction check stays the authority.
+	if s.vouchers != nil {
+		if err := assertNoRedeemedVouchersOnReturn(ctx, s.vouchers, ret); err != nil {
+			return nil, err
+		}
+	}
 
+	// The transition is checked in memory before the provider call; nothing
+	// is stored until the provider has accepted the refund.
 	now := time.Now().UTC()
 	if err := ret.MarkRefunded(now); err != nil {
 		return nil, apperror.Validation(err.Error())
 	}
-	if err := s.persistReturnWithAssignmentRevoke(ctx, ret, assignmentapp.RevokeReasonReturnRefunded, "refund"); err != nil {
+	// Each line refunds its share of the order line net (PR-1917).
+	total, err := ret.TotalAmount()
+	if err != nil {
+		return nil, fmt.Errorf("returns: total amount: %w", err)
+	}
+	if err := s.assertWithinCapture(ctx, ret, p, total); err != nil {
 		return nil, err
 	}
 
-	if s.refunder != nil && p.ProviderRef != "" {
-		// Each line refunds its share of the order line net (PR-1917).
-		total, err := ret.TotalAmount()
-		if err != nil {
-			return nil, fmt.Errorf("returns: total amount: %w", err)
-		}
+	if s.sendsProviderRefund(p) {
 		// The return id names the refund: a retry keeps the provider
 		// idempotency key, another return of the same value gets its own.
 		if _, err := s.refunder.Refund(ctx, p.ProviderRef, total.Amount(), total.Currency(), ret.ID); err != nil {
@@ -699,8 +717,56 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 		}
 	}
 
+	if err := s.persistReturnWithAssignmentRevoke(ctx, ret, assignmentapp.RevokeReasonReturnRefunded, "refund"); err != nil {
+		if s.sendsProviderRefund(p) {
+			s.log.Error("returns.refund.commit_failed_after_provider", err, map[string]interface{}{
+				"return_id": ret.ID,
+				"order_id":  ret.OrderID,
+				"amount":    total.Amount(),
+			})
+		}
+		return nil, err
+	}
+
 	s.publish(ctx, domainReturns.EventReturnRefunded, *ret)
 	return ret, nil
+}
+
+// sendsProviderRefund reports whether the refund goes through the payment
+// provider. Manual payments are settled offline; without a refunder (or a
+// provider reference) nothing can be sent.
+func (s *Service) sendsProviderRefund(p *payment.Payment) bool {
+	return s.refunder != nil && p.ProviderRef != "" && p.Method != payment.MethodManual
+}
+
+// assertWithinCapture refuses a refund that, with the refunds already made by
+// other returns of the order, would exceed the captured payment amount
+// (PR-1921). The payment row does not track refunded amounts, so earlier
+// refunds are the other refunded returns of the order (one payment per
+// order).
+func (s *Service) assertWithinCapture(ctx context.Context, ret *domainReturns.Return, p *payment.Payment, total shared.Money) error {
+	if total.Currency() != p.Amount.Currency() {
+		return apperror.Validation("refund currency does not match the payment")
+	}
+	list, err := s.returns.FindByOrderID(ctx, ret.OrderID)
+	if err != nil {
+		return fmt.Errorf("returns: list order returns: %w", err)
+	}
+	var earlier int64
+	for _, other := range list {
+		if other.ID == ret.ID || other.Status() != domainReturns.StatusRefunded {
+			continue
+		}
+		t, err := other.TotalAmount()
+		if err != nil {
+			return fmt.Errorf("returns: earlier refund amount: %w", err)
+		}
+		earlier += t.Amount()
+	}
+	if total.Amount() > p.Amount.Amount()-earlier {
+		return apperror.Validation("refund exceeds the amount left on the payment")
+	}
+	return nil
 }
 
 // Get loads a return by ID.
