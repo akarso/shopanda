@@ -62,7 +62,7 @@ Migrations: PR-1913 uses 130, PR-1917 uses 131, PR-1912 uses 132.
 | --- | --- | --- | --- |
 | [PR-1919](prs/PR-1919.md) | — | Track C plan: decisions D5, D8, D9; findings F35, F36; specs | done |
 | [PR-1920](prs/PR-1920.md) | F08 | Late payment on a failed order: revive it or refund automatically (D8) | done |
-| PR-1921 | F09 | Refund: call the provider before marking refunded; retryable | planned |
+| [PR-1921](prs/PR-1921.md) | F09 | Refund: call the provider before marking refunded; retryable | done |
 | [PR-1922](prs/PR-1922.md) | F10 | Refund idempotency key per refund, not per amount | done |
 | [PR-1923](prs/PR-1923.md) | F11 | Re-check return quantities under the lock | done |
 | [PR-1924](prs/PR-1924.md) | F26 | Require a webhook secret for non-manual providers | done |

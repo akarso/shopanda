@@ -280,6 +280,8 @@ On the order detail page, the **Invoices** panel lists issued invoices for that 
 
 A return refunds what the customer paid for the returned units, not the shelf price: the line's net amount (after discounts) shared by units, rounded to the cent. When the last units of a line come back, the refund is exactly what is left, so returning every unit refunds the full line net. The return shows this refund amount when it is requested.
 
+**Refund** sends the money through the payment provider (Stripe) first; the return becomes **refunded** only when the provider has accepted it. If the provider fails, the return stays **received** and you can press **Refund** again; a retry never pays twice. A refund larger than what is left of the card payment (for example when store credit paid part of the order) is refused; return the difference by hand. For manual payments nothing is sent: the return is marked refunded and you return the money yourself.
+
 ### Payment transactions
 
 Open **Sales → Transactions** at `/admin/sales/transactions` for a read-only ledger of payment events (useful for reconciliation and support).

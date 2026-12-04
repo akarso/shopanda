@@ -719,6 +719,16 @@ A declined card fails the payment and the order (stock released, store credit re
 - Stripe refunds use the key `refund:<payment_intent>:<amount>` (full amount, so one per payment) until PR-1922 changes it.
 - Check: `SELECT status FROM payments WHERE order_id = '<order id>';`, `SELECT status, coupon_code, coupon_released_at FROM orders WHERE id = '<order id>';`, `SELECT status, quantity FROM reservations WHERE order_id = '<order id>';`
 
+### Return refund failed or retried (PR-1921)
+
+**Refund** on a received return calls the payment provider first and marks the return `refunded` only after the provider accepted the refund.
+
+- **Provider error** (network, 5xx, rejected): the admin call fails (500) and the return stays `received`. Press **Refund** again; the provider is called again.
+- **Provider accepted, database write failed:** the server logs `returns.refund.commit_failed_after_provider` (error, with `return_id`, `order_id`, `amount`) and the return stays `received`. Press **Refund** again: the provider gets the same refund reference (the return id; Stripe key `refund:<payment_intent>:<return id>`) and replays the earlier refund instead of paying twice, then the return is marked `refunded`. Stripe keeps idempotency keys for 24 hours: retry within that time, or check the Stripe dashboard before a later retry.
+- **Refund larger than the payment** (422 `refund exceeds the amount left on the payment`): the refund plus earlier refunded returns of the order would exceed the captured amount, for example when store credit paid part of the order. Nothing is sent. Refund the difference by hand (store credit is not given back by a return).
+- **Manual payments** (and stores without Stripe): nothing is sent; the return is marked `refunded` and the money is returned offline. Before PR-1921 a manual payment on a store with Stripe enabled was sent to Stripe and failed.
+- Check: `SELECT id, status, refunded_at FROM order_returns WHERE order_id = '<order id>';`
+
 ### Shipping charge and VAT (PR-1913)
 
 Orders charge the selected shipping rate (before PR-1913 it was shown but not charged).
