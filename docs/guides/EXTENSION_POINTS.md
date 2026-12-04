@@ -145,10 +145,11 @@ func NewPipeline(steps ...PricingStep) Pipeline
 func (p Pipeline) Execute(ctx context.Context, pctx *PricingContext) error
 ```
 
-Plugin-facing: `app.RegisterPricingStep(step, position...)` (`internal/platform/plugin/pricing_steps.go`) — `position` is `before:<anchor>`, `after:<anchor>`, or `replace:<anchor>` against `CoreStepCatalog = []string{"base", "catalog_promotions", "cart_promotions", "tax", "finalize"}` (default `after:base` if omitted). Actual merge happens in `internal/application/pricing/position.go`'s `MergePluginSteps`.
+Plugin-facing: `app.RegisterPricingStep(step, position...)` (`internal/platform/plugin/pricing_steps.go`) — `position` is `before:<anchor>`, `after:<anchor>`, or `replace:<anchor>` against `CoreStepCatalog = []string{"base", "catalog_promotions", "cart_promotions", "cart_discount_split", "tax", "finalize"}` (default `after:base` if omitted). Actual merge happens in `internal/application/pricing/position.go`'s `MergePluginSteps`.
 
 - Fixed, non-generic pipeline over exactly one type, `PricingContext` — this is the only same-request mechanism with a `replace:` position (a plugin can swap out a core step entirely, e.g. a custom tax calculation replacing core tax).
 - **Use for:** fees, discounts, custom promotion pricing adjustments.
+- **Cart discounts and tax base (PR-1910):** `cart_discount_split` splits the cart-level discount adjustments across lines by line value (largest remainder, exact sum, earlier line wins ties) into `PricingItem.CartDiscount` / `extapi.PricingLine.CartDiscount`, capping the sum at the cart value. Core tax taxes each line's `NetTotal()` (Total − line discounts − CartDiscount, ≥ 0); a replacement tax calculator should do the same. Add cart-level discounts at `after:cart_promotions` (or `before:cart_discount_split`): one added at `before:tax` runs after the split, so it is counted in `Discounts()` but not in any line's net or tax base. `Items()[i].Total` keeps its meaning (line total before discounts).
 - Consumed from `internal/application/cart/service.go` and `internal/application/checkout/recalculate_pricing_step.go` — the same pipeline runs on every cart mutation *and* again inside checkout, so a pricing step must be idempotent across both call sites.
 
 ### Checkout workflow — `internal/application/checkout`

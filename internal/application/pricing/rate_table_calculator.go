@@ -40,7 +40,8 @@ func NewRateTableTaxCalculator(rates tax.RateRepository, defaultClass string) *R
 	return &RateTableCalculator{rates: rates, defaultClass: defaultClass}
 }
 
-// Calculate applies tax for every item in the pricing context.
+// Calculate applies tax for every item in the pricing context, on each
+// item's NetTotal (after line discounts and its CartDiscount share).
 func (c *RateTableCalculator) Calculate(ctx context.Context, pctx *domain.PricingContext) error {
 	_, hasCountry := pctx.Meta["tax_country"]
 	_, hasMode := pctx.Meta["tax_mode"]
@@ -107,7 +108,14 @@ func (c *RateTableCalculator) Calculate(ctx context.Context, pctx *domain.Pricin
 			continue
 		}
 
-		taxAmount, err := tax.Calculate(item.Total, *rate, mode)
+		// Tax base is the line after its own discounts and its share of
+		// cart discounts (D6). Inclusive mode still removes the tax from
+		// Total, so Total + included tax stays the shelf price.
+		base, err := item.NetTotal()
+		if err != nil {
+			return fmt.Errorf("tax calculator: variant %s: net total: %w", item.VariantID, err)
+		}
+		taxAmount, err := tax.Calculate(base, *rate, mode)
 		if err != nil {
 			return fmt.Errorf("tax calculator: variant %s: %w", item.VariantID, err)
 		}

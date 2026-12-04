@@ -80,3 +80,32 @@ func TestMainTaxRateBps_RejectsBadMeta(t *testing.T) {
 		t.Fatal("want error for non-numeric rate meta")
 	}
 }
+
+// A line's discount lowers its weight: 3000 at 23% with 2000 off (net 1000)
+// loses to 2000 at 8%, and a cart-discount share counts the same way.
+func TestMainTaxRateBps_UsesNetAfterDiscounts(t *testing.T) {
+	a := taxedItem(t, "a", 3000, 2300, true)
+	disc, err := pricing.NewAdjustment(pricing.AdjustmentDiscount, "promo.a", shared.MustNewMoney(2000, "EUR"))
+	if err != nil {
+		t.Fatalf("NewAdjustment: %v", err)
+	}
+	a.Adjustments = append(a.Adjustments, disc)
+	b := taxedItem(t, "b", 2000, 800, true)
+	got, err := pricing.MainTaxRateBps([]pricing.PricingItem{a, b})
+	if err != nil {
+		t.Fatalf("MainTaxRateBps: %v", err)
+	}
+	if got != 800 {
+		t.Fatalf("line discount: main rate = %d, want 800", got)
+	}
+
+	c := taxedItem(t, "c", 3000, 2300, true)
+	c.CartDiscount = shared.MustNewMoney(2000, "EUR")
+	got, err = pricing.MainTaxRateBps([]pricing.PricingItem{c, taxedItem(t, "d", 2000, 800, true)})
+	if err != nil {
+		t.Fatalf("MainTaxRateBps: %v", err)
+	}
+	if got != 800 {
+		t.Fatalf("cart discount share: main rate = %d, want 800", got)
+	}
+}

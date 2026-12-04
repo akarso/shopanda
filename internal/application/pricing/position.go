@@ -22,6 +22,7 @@ var CoreStepCatalog = []string{
 	"base",
 	"catalog_promotions",
 	"cart_promotions",
+	"cart_discount_split",
 	"tax",
 	"finalize",
 }

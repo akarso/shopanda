@@ -567,13 +567,9 @@ Register through the plugin app:
 app.RegisterPricingStep(myPricingStep{})
 ```
 
-Current order in `main.go`:
+Core order (`cmd/api/wire_services.go`): `base` → `catalog_promotions` → `cart_promotions` → `cart_discount_split` → `tax` → `finalize`. Plugin steps go where their position says (`before:` / `after:` / `replace:` a core step; default `after:base`), so they run before the final totals are locked in.
 
-1. core pricing steps
-2. plugin pricing steps
-3. `pricing.NewFinalizeStep()`
-
-That means plugin steps run before the final totals are locked in.
+`cart_discount_split` (PR-1910) gives each line its share of the cart-level discounts (`CartDiscount`); `tax` then taxes each line's `NetTotal()`. A plugin that adds a cart-level discount should run at `after:cart_promotions` so the discount is split and taxed correctly.
 
 ### Composition pipelines
 

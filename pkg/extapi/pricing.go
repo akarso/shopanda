@@ -5,6 +5,9 @@ const (
 	PricingStepBase              = "base"
 	PricingStepCatalogPromotions = "catalog_promotions"
 	PricingStepCartPromotions    = "cart_promotions"
+	// PricingStepCartDiscountSplit splits cart-level discounts onto lines
+	// (PricingLine.CartDiscount) before tax.
+	PricingStepCartDiscountSplit = "cart_discount_split"
 	PricingStepTax               = "tax"
 	PricingStepFinalize          = "finalize"
 )
@@ -13,6 +16,7 @@ var pricingStepCatalog = []string{
 	PricingStepBase,
 	PricingStepCatalogPromotions,
 	PricingStepCartPromotions,
+	PricingStepCartDiscountSplit,
 	PricingStepTax,
 	PricingStepFinalize,
 }

@@ -187,3 +187,10 @@ func TestMergePluginSteps_ReplaceUnknownCoreStep(t *testing.T) {
 		t.Fatal("expected error when replace target missing from core pipeline")
 	}
 }
+
+func TestResolveAnchor_CartDiscountSplit(t *testing.T) {
+	anchor, err := apppricing.ResolveAnchor("cart_discount_split")
+	if err != nil || anchor != "cart_discount_split" {
+		t.Fatalf("ResolveAnchor = %q, %v", anchor, err)
+	}
+}

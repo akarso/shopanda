@@ -23,7 +23,7 @@ SHOPANDA_PLUGINS_TAXDEMO_FLAT_RATE_BPS=1900
 
 ## Behavior
 
-When enabled, the plugin registers a flat-rate `tax.Calculator` and replaces the core `tax` pricing step with `taxdemo.flat_tax`. Tax still uses the standard `PricingContext.Meta` keys (`tax_country`, `tax_mode`); the configured basis-points rate applies to every line instead of the rate table.
+When enabled, the plugin registers a flat-rate `tax.Calculator` and replaces the core `tax` pricing step with `taxdemo.flat_tax`. Tax still uses the standard `PricingContext.Meta` keys (`tax_country`, `tax_mode`); the configured basis-points rate applies to every line instead of the rate table. Like core tax, it taxes each line's `NetTotal()` (after line discounts and the line's `CartDiscount` share from the core `cart_discount_split` step, PR-1910).
 
 **Operator trap:** `taxdemo` (and most flat/external calculators) **ignore** `Meta["tax_classes"]`. Downloadable → `digital` wiring from PR-1076 only affects the core rate-table calculator. Enabling `taxdemo` means digital vs standard class Meta has no effect on the charged rate.
 
