@@ -693,6 +693,18 @@ Orders charge the selected shipping rate (before PR-1913 it was shown but not ch
 - Orders placed before migration 130 have `shipping_amount = 0` (shipping was not charged).
 - Check an order: `SELECT total_amount, shipping_amount, shipping_tax_amount, tax_amount, store_credit_amount FROM orders WHERE id = '<order id>';`
 
+### Discounts on the order, invoice and refunds (PR-1917)
+
+Promotions and coupons now lower what the shopper pays (before PR-1917 the order charged the full price plus VAT on the discounted amount).
+
+- Each order line stores its discount: its catalog discounts plus its share of cart discounts (split by line value). `order_items.unit_price` stays the shelf price; the line net is `unit_price × quantity − discount_amount`.
+- `orders.total_amount` is the goods **net** total; `orders.discount_amount` is the sum of the line discounts. Charged amount = net goods + shipping + tax − store credit. Store credit is capped at net goods + shipping. The OSS base is net goods + shipping.
+- Invoice lines show unit price, discount and net (PDF column "Discount", "Net"); invoice total = order total before store credit.
+- A return refunds the returned share of the line net: net × returned units / line units, rounded half-up, fixed when the return is requested. The return that brings the line to all units returned gets exactly what is left, so all returns of a line refund the line net. Rejected or cancelled returns free their share. VAT is not part of the return refund (unchanged).
+- Orders and returns placed before migration 131 have zero discounts and `refund_amount = unit_price × quantity` (what they refunded before).
+- Check an order: `SELECT o.total_amount, o.discount_amount, i.variant_id, i.unit_price, i.quantity, i.discount_amount FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.id = '<order id>';`
+- Check return refunds: `SELECT r.id, r.status, i.variant_id, i.quantity, i.refund_amount FROM order_returns r JOIN order_return_items i ON i.return_id = r.id WHERE r.order_id = '<order id>';`
+
 Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forward `ctx` vs detached compensate/persist).
 
 ## Event bus drain (SIGTERM)

@@ -160,6 +160,10 @@ func (s *Service) GenerateFromOrder(ctx context.Context, input GenerateInput) (*
 		if err != nil {
 			return nil, fmt.Errorf("invoice: convert item %d: %w", i, err)
 		}
+		// D6: the line shows its gross unit price, its discount and its net.
+		if err := ii.SetDiscount(oi.Discount()); err != nil {
+			return nil, fmt.Errorf("invoice: convert item %d: %w", i, err)
+		}
 		invoiceItems[i] = ii
 	}
 	// D7: shipping is a net line; its VAT is in the order tax amount.

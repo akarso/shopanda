@@ -32,11 +32,33 @@
         {{end}}
       </td>
       <td align="center" style="padding: 8px;">{{.Qty}}</td>
-      <td align="right" style="padding: 8px;">{{.Price}}</td>
+      <td align="right" style="padding: 8px;">{{.Price}}{{if .HasDiscount}}<div style="color: #666666; font-size: 12px;">Discount -{{.Discount}}</div>{{end}}</td>
     </tr>
     {{end}}
   </tbody>
   <tfoot>
+    {{if .Data.Subtotal}}
+    <tr style="border-top: 2px solid #eaeaea;">
+      <td colspan="2" align="right" style="padding: 8px;">Subtotal</td>
+      <td align="right" style="padding: 8px;">{{.Data.Subtotal}}</td>
+    </tr>
+    {{if .Data.HasDiscount}}
+    <tr>
+      <td colspan="2" align="right" style="padding: 8px;">Discount</td>
+      <td align="right" style="padding: 8px;">-{{.Data.Discount}}</td>
+    </tr>
+    {{end}}
+    {{if .Data.HasShipping}}
+    <tr>
+      <td colspan="2" align="right" style="padding: 8px;">Shipping</td>
+      <td align="right" style="padding: 8px;">{{.Data.Shipping}}</td>
+    </tr>
+    {{end}}
+    <tr>
+      <td colspan="2" align="right" style="padding: 8px;">Tax</td>
+      <td align="right" style="padding: 8px;">{{.Data.Tax}}</td>
+    </tr>
+    {{end}}
     <tr style="border-top: 2px solid #eaeaea;">
       <td colspan="2" align="right" style="padding: 8px;"><strong>Total</strong></td>
       <td align="right" style="padding: 8px;"><strong>{{.Data.Total}}</strong></td>

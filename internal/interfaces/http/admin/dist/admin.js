@@ -4361,6 +4361,15 @@
         return Number((o && o.total_amount) || 0);
     }
 
+    // Goods total before discounts (PR-1917). total_amount is the net goods
+    // total; older payloads without subtotal_amount fall back to it.
+    function orderSubtotal(o) {
+        if (o && o.subtotal_amount !== undefined && o.subtotal_amount !== null) {
+            return Number(o.subtotal_amount);
+        }
+        return Number((o && o.total_amount) || 0);
+    }
+
     function normalizeOrder(raw) {
         if (!raw) {
             return null;
@@ -4370,6 +4379,8 @@
             customer_id: pick(raw, "customer_id", "CustomerID"),
             status: pick(raw, "status", "Status"),
             currency: pick(raw, "currency", "Currency"),
+            subtotal_amount: pick(raw, "subtotal_amount", "SubtotalAmount"),
+            discount_amount: pick(raw, "discount_amount", "DiscountAmount"),
             total_amount: pick(raw, "total_amount", "TotalAmount"),
             shipping_amount: pick(raw, "shipping_amount", "ShippingAmount"),
             tax_amount: pick(raw, "tax_amount", "TaxAmount"),
@@ -4395,6 +4406,7 @@
                 name: pick(it, "name", "Name"),
                 quantity: pick(it, "quantity", "Quantity"),
                 unit_price: pick(it, "unit_price", "UnitPrice"),
+                discount_amount: pick(it, "discount_amount", "DiscountAmount"),
                 currency: pick(it, "currency", "Currency"),
                 extensions: normalizeOrderItemExtensions(pick(it, "extensions", "Extensions"))
             });
@@ -14231,14 +14243,15 @@
                 }
 
                 var items = order.items || [];
-                var itemsHtml = '<table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th><th>Line Total</th><th>Extensions</th></tr></thead><tbody>';
+                var itemsHtml = '<table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th><th>Discount</th><th>Line Total</th><th>Extensions</th></tr></thead><tbody>';
                 if (items.length === 0) {
-                    itemsHtml += emptyStateCell(6, "No items.");
+                    itemsHtml += emptyStateCell(7, "No items.");
                 } else {
                     for (var j = 0; j < items.length; j++) {
                         var it = items[j];
                         var qty = Number(it.quantity || 0);
                         var unit = Number(it.unit_price || 0);
+                        var lineDiscount = Number(it.discount_amount || 0);
                         var extList = it.extensions || [];
                         var extHtml = "—";
                         if (extList.length > 0) {
@@ -14255,7 +14268,8 @@
                             '<td>' + esc(it.sku || '') + '</td>' +
                             '<td>' + esc(String(qty)) + '</td>' +
                             '<td>' + formatMoney(unit, it.currency || order.currency) + '</td>' +
-                            '<td>' + formatMoney(unit * qty, it.currency || order.currency) + '</td>' +
+                            '<td>' + (lineDiscount > 0 ? '-' + formatMoney(lineDiscount, it.currency || order.currency) : '—') + '</td>' +
+                            '<td>' + formatMoney(unit * qty - lineDiscount, it.currency || order.currency) + '</td>' +
                             '<td>' + extHtml + '</td>' +
                             '</tr>';
                     }
@@ -14270,7 +14284,10 @@
                     '<p><strong>Customer:</strong> ' + esc(order.customer_id || '') + '</p>' +
                     '<p><strong>Date:</strong> ' + esc(order.created_at || '') + '</p>' +
                     '<h3>Items</h3>' + itemsHtml +
-                    '<p><strong>Subtotal:</strong> ' + formatMoney(Number(order.total_amount || 0), order.currency) + '</p>' +
+                    '<p><strong>Subtotal:</strong> ' + formatMoney(orderSubtotal(order), order.currency) + '</p>' +
+                    (Number(order.discount_amount || 0) > 0
+                        ? '<p><strong>Discount:</strong> -' + formatMoney(Number(order.discount_amount), order.currency) + '</p>'
+                        : '') +
                     '<p><strong>Shipping:</strong> ' + formatMoney(Number(order.shipping_amount || 0), order.currency) + '</p>' +
                     '<p><strong>Tax:</strong> ' + formatMoney(Number(order.tax_amount || 0), order.currency) + '</p>' +
                     '<p><strong>Total:</strong> ' + formatMoney(orderGrandTotal(order), order.currency) + '</p>' +

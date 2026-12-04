@@ -188,21 +188,28 @@ func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r
 	}
 
 	page := StorefrontAccountOrderDetailPageData{
-		Layout:       h.layoutDataBestEffort(w, r),
-		Theme:        h.themeMeta(),
-		AccountNav:   storefrontAccountNav("orders"),
-		CSRFToken:    httpshared.CSRFToken(r),
-		OrderID:      o.ID,
-		DateText:     o.CreatedAt.UTC().Format("2006-01-02"),
-		Status:       storefrontAccountOrderStatus(o.Status()),
-		TotalText:    storefrontOrderTotalText(o),
-		SubtotalText: formatStorefrontMoney(o.TotalAmount.Amount(), o.TotalAmount.Currency()),
-		TaxText:      formatStorefrontMoney(o.TaxAmount.Amount(), o.TaxAmount.Currency()),
-		Items:        items,
-		BackURL:      "/account/orders",
-		ReturnsURL:   "/account/returns",
+		Layout:     h.layoutDataBestEffort(w, r),
+		Theme:      h.themeMeta(),
+		AccountNav: storefrontAccountNav("orders"),
+		CSRFToken:  httpshared.CSRFToken(r),
+		OrderID:    o.ID,
+		DateText:   o.CreatedAt.UTC().Format("2006-01-02"),
+		Status:     storefrontAccountOrderStatus(o.Status()),
+		TotalText:  storefrontOrderTotalText(o),
+		TaxText:    formatStorefrontMoney(o.TaxAmount.Amount(), o.TaxAmount.Currency()),
+		Items:      items,
+		BackURL:    "/account/orders",
+		ReturnsURL: "/account/returns",
 	}
 
+	if subtotal, err := o.Subtotal(); err == nil {
+		page.SubtotalText = formatStorefrontMoney(subtotal.Amount(), subtotal.Currency())
+	} else {
+		page.SubtotalText = formatStorefrontMoney(o.TotalAmount.Amount(), o.TotalAmount.Currency())
+	}
+	if o.DiscountAmount.IsPositive() {
+		page.DiscountText = "-" + formatStorefrontMoney(o.DiscountAmount.Amount(), o.DiscountAmount.Currency())
+	}
 	if o.ShippingAmount.IsPositive() {
 		page.ShippingText = formatStorefrontMoney(o.ShippingAmount.Amount(), o.ShippingAmount.Currency())
 	}

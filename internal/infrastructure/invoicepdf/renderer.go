@@ -109,6 +109,12 @@ func (r *Renderer) Render(inv invoice.Invoice, seller invoice.SellerBlock) ([]by
 			return nil, fmt.Errorf("invoicepdf: line total: %w", err)
 		}
 		unit := formatMoney(item.UnitPrice.Amount(), cur)
+		// Empty when the line has no discount, so undiscounted invoices
+		// read as before.
+		discount := ""
+		if d := item.Discount(); d.IsPositive() {
+			discount = "-" + formatMoney(d.Amount(), cur)
+		}
 		total := formatMoney(lt.Amount(), cur)
 		if !tableStarted {
 			// Reserve space for header + at least one text line so the header
@@ -120,7 +126,7 @@ func (r *Renderer) Render(inv invoice.Invoice, seller invoice.SellerBlock) ([]by
 			tableStarted = true
 		}
 		pdf.SetFont(fontFamily, "", 9)
-		if err := writeItemRow(pdf, item.Name, item.SKU, item.Quantity, unit, total); err != nil {
+		if err := writeItemRow(pdf, item.Name, item.SKU, item.Quantity, unit, discount, total); err != nil {
 			return nil, err
 		}
 	}
@@ -163,13 +169,15 @@ func writeWrapped(pdf *fpdf.Fpdf, text string, lineHt float64) {
 }
 
 const (
-	colName  = 60.0
-	colSKU   = 30.0
-	colQty   = 20.0
-	colUnit  = 35.0
-	colTotal = 35.0
-	rowLine  = 5.0
-	headerH  = 8.0
+	// Columns sum to 180 mm. Total is the line net (after its discount).
+	colName     = 50.0
+	colSKU      = 30.0
+	colQty      = 14.0
+	colUnit     = 28.0
+	colDiscount = 28.0
+	colTotal    = 30.0
+	rowLine     = 5.0
+	headerH     = 8.0
 )
 
 func writeTableHeader(pdf *fpdf.Fpdf) {
@@ -178,7 +186,8 @@ func writeTableHeader(pdf *fpdf.Fpdf) {
 	pdf.CellFormat(colSKU, headerH, "SKU", "1", 0, "", false, 0, "")
 	pdf.CellFormat(colQty, headerH, "Qty", "1", 0, "C", false, 0, "")
 	pdf.CellFormat(colUnit, headerH, "Unit Price", "1", 0, "R", false, 0, "")
-	pdf.CellFormat(colTotal, headerH, "Total", "1", 0, "R", false, 0, "")
+	pdf.CellFormat(colDiscount, headerH, "Discount", "1", 0, "R", false, 0, "")
+	pdf.CellFormat(colTotal, headerH, "Net", "1", 0, "R", false, 0, "")
 	pdf.Ln(headerH)
 }
 
@@ -208,7 +217,7 @@ func ensureSpace(pdf *fpdf.Fpdf, need float64) error {
 
 // writeItemRow draws one invoice line. Quantity and amounts stay on the first
 // fragment only; overflow continues as name/SKU text (not a second priced row).
-func writeItemRow(pdf *fpdf.Fpdf, name, sku string, qty int, unitPrice, lineTotal string) error {
+func writeItemRow(pdf *fpdf.Fpdf, name, sku string, qty int, unitPrice, discount, lineTotal string) error {
 	name = strings.TrimSpace(name)
 	sku = strings.TrimSpace(sku)
 	nameLines := pdf.SplitText(name, colName-1)
@@ -259,7 +268,7 @@ func writeItemRow(pdf *fpdf.Fpdf, name, sku string, qty int, unitPrice, lineTota
 		nameChunk := sliceLines(nameLines, offset, chunk)
 		skuChunk := sliceLines(skuLines, offset, chunk)
 		if first {
-			drawItemChunk(pdf, nameChunk, skuChunk, fmt.Sprintf("%d", qty), unitPrice, lineTotal, chunkH)
+			drawItemChunk(pdf, nameChunk, skuChunk, fmt.Sprintf("%d", qty), unitPrice, discount, lineTotal, chunkH)
 			first = false
 		} else {
 			drawItemContinuation(pdf, nameChunk, skuChunk, chunkH)
@@ -283,13 +292,14 @@ func sliceLines(lines []string, offset, n int) []string {
 	return out
 }
 
-func drawItemChunk(pdf *fpdf.Fpdf, nameLines, skuLines []string, qty, unitPrice, lineTotal string, rowH float64) {
+func drawItemChunk(pdf *fpdf.Fpdf, nameLines, skuLines []string, qty, unitPrice, discount, lineTotal string, rowH float64) {
 	x, y := pdf.GetXY()
 	pdf.Rect(x, y, colName, rowH, "D")
 	pdf.Rect(x+colName, y, colSKU, rowH, "D")
 	pdf.Rect(x+colName+colSKU, y, colQty, rowH, "D")
 	pdf.Rect(x+colName+colSKU+colQty, y, colUnit, rowH, "D")
-	pdf.Rect(x+colName+colSKU+colQty+colUnit, y, colTotal, rowH, "D")
+	pdf.Rect(x+colName+colSKU+colQty+colUnit, y, colDiscount, rowH, "D")
+	pdf.Rect(x+colName+colSKU+colQty+colUnit+colDiscount, y, colTotal, rowH, "D")
 
 	for i, line := range nameLines {
 		pdf.SetXY(x+1, y+float64(i)*rowLine)
@@ -302,6 +312,7 @@ func drawItemChunk(pdf *fpdf.Fpdf, nameLines, skuLines []string, qty, unitPrice,
 	pdf.SetXY(x+colName+colSKU, y)
 	pdf.CellFormat(colQty, rowH, qty, "", 0, "C", false, 0, "")
 	pdf.CellFormat(colUnit, rowH, unitPrice, "", 0, "R", false, 0, "")
+	pdf.CellFormat(colDiscount, rowH, discount, "", 0, "R", false, 0, "")
 	pdf.CellFormat(colTotal, rowH, lineTotal, "", 0, "R", false, 0, "")
 	pdf.SetXY(x, y+rowH)
 }
@@ -315,7 +326,8 @@ func drawItemContinuation(pdf *fpdf.Fpdf, nameLines, skuLines []string, rowH flo
 	pdf.Rect(x+colName, y, colSKU, rowH, "D")
 	pdf.Rect(x+colName+colSKU, y, colQty, rowH, "D")
 	pdf.Rect(x+colName+colSKU+colQty, y, colUnit, rowH, "D")
-	pdf.Rect(x+colName+colSKU+colQty+colUnit, y, colTotal, rowH, "D")
+	pdf.Rect(x+colName+colSKU+colQty+colUnit, y, colDiscount, rowH, "D")
+	pdf.Rect(x+colName+colSKU+colQty+colUnit+colDiscount, y, colTotal, rowH, "D")
 	for i, line := range nameLines {
 		pdf.SetXY(x+1, y+float64(i)*rowLine)
 		pdf.CellFormat(colName-2, rowLine, line, "", 0, "", false, 0, "")

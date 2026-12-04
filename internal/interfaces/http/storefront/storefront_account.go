@@ -73,6 +73,9 @@ type StorefrontAccountOrderItem struct {
 	VariantID     string
 	Quantity      int
 	UnitPriceText string
+	// DiscountText is the line discount; empty when the line has none.
+	DiscountText string
+	// LineTotalText is the line net (after its discount).
 	LineTotalText string
 	// Extensions is the shopper-facing display list (stored public rows plus
 	// order.line.display enrich), not the email code→value override map.
@@ -112,8 +115,9 @@ type StorefrontAccountOrderDetailPageData struct {
 	OrderID          string
 	DateText         string
 	Status           string
-	TotalText        string // goods + shipping + tax (the invoice total)
-	SubtotalText     string // goods total
+	TotalText        string // goods net + shipping + tax (the invoice total)
+	SubtotalText     string // goods total before discounts
+	DiscountText     string // empty when the order has no discount
 	ShippingText     string // empty when the order charged no shipping
 	TaxText          string // includes the shipping VAT
 	Items            []StorefrontAccountOrderItem
