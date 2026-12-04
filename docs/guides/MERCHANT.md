@@ -261,6 +261,7 @@ On the order detail page, open the **Refund** section when the payment provider 
 - Only **full** refunds of the captured Stripe amount are supported in admin.
 - If the button is disabled, read the eligibility message (wrong provider, already refunded, missing permission, etc.).
 - Manual refunds outside Stripe must be recorded in your payment provider.
+- A full refund (from admin or from the Stripe dashboard) ends the order's digital goods: download links stop working and voucher codes that can still be used are voided. Voucher codes already used in full stay as they are; the server logs `refund.full_refund.redeemed_vouchers` with the order id and the codes so you can follow up (a partly used code is voided and listed there too). A partial refund in the Stripe dashboard changes nothing. The order status stays as it is.
 
 ### View and download invoices
 
