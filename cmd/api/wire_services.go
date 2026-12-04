@@ -1158,8 +1158,17 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	authHandler := storefront.NewAuthHandler(authService, cfg.RateLimit.TrustedProxies...)
 	adminMFAHandler := admin.NewAdminMFAHandler(mfaService)
 	webhookVerifier := webhook.NewHMACVerifier(cfg.Webhooks.Secrets)
+	// PR-1920: a success for a failed payment revives the failed order
+	// (stock, store credit, coupon taken back in one transaction) or
+	// refunds the payment through the provider.
+	lateRevivals, err := postgres.NewLatePaymentRepo(conn)
+	if err != nil {
+		return nil, fmt.Errorf("late payment repo: %w", err)
+	}
+	latePayment := checkoutApp.NewLatePayment(repos.paymentRepo, repos.orderRepo, lateRevivals, paymentSettler, payRegistry.Refunder, bus, log)
 	paymentWebhook := shophttp.NewPaymentWebhookHandler(repos.paymentRepo, bus, webhookVerifier).
-		WithPaymentSettler(paymentSettler)
+		WithPaymentSettler(paymentSettler).
+		WithLatePayment(latePayment)
 
 	// Stripe-specific webhook handler: verifies Stripe-Signature and parses
 	// Stripe event types (payment_intent.succeeded / payment_failed).
@@ -1174,7 +1183,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	}
 	if cfg.Payment.Stripe.Enabled && webhookSecret != "" {
 		stripeWebhook = shophttp.NewStripeWebhookHandler(repos.paymentRepo, bus, webhookSecret).
-			WithPaymentSettler(paymentSettler)
+			WithPaymentSettler(paymentSettler).
+			WithLatePayment(latePayment)
 		log.Info("payment.stripe.webhook_handler_enabled", nil)
 	} else if cfg.Payment.Stripe.Enabled {
 		log.Warn("payment.stripe.no_webhook_secret", map[string]interface{}{

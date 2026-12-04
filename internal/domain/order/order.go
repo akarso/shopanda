@@ -331,6 +331,19 @@ func (o *Order) Fail() error {
 	return nil
 }
 
+// ReopenForLatePayment transitions a failed order back to pending so a
+// late payment can settle it (PR-1920). Use it only when the provider
+// reports success for the order's failed payment and the order's stock and
+// store credit were taken again; SettlePayment then moves it to paid.
+func (o *Order) ReopenForLatePayment() error {
+	if o.status != OrderStatusFailed {
+		return errors.New("order: can only reopen a failed order for a late payment")
+	}
+	o.status = OrderStatusPending
+	o.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
 // SetStatusFromDB restores the status when loading from persistence.
 func (o *Order) SetStatusFromDB(s string) error {
 	status := OrderStatus(s)
