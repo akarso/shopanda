@@ -156,6 +156,7 @@ input {
 .hero-panel h1,
 .hero-panel h2,
 .feature-grid h2,
+.product-detail-card__body h1,
 .product-detail-card__body h2 {
     font-family: var(--font-display);
     font-weight: 600;
@@ -163,6 +164,7 @@ input {
 
 .page-intro h1,
 .hero-panel h1,
+.product-detail-card__body h1,
 .checkout-confirmation h1 {
     font-size: var(--font-size-2xl);
     line-height: 1.15;
@@ -752,16 +754,43 @@ input {
     overflow: hidden;
 }
 
+.product-detail-card:not(:has(.product-detail-card__media)) {
+    grid-template-columns: minmax(0, 1fr);
+}
+
 .product-detail-card__media {
     display: grid;
-    place-items: center;
-    min-height: 280px;
-    background: var(--accent-soft);
-    color: var(--text);
+    padding: 0;
+    aspect-ratio: 4 / 5;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--surface-muted);
+}
+
+.product-detail-card__media img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.product-detail-card__body h1 {
+    margin: 0;
+}
+
+.product-detail-card__offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.product-detail-card__price {
+    margin: 0;
     font-family: var(--font-display);
     font-weight: 600;
     font-size: var(--font-size-2xl);
-    text-align: center;
+    font-variant-numeric: tabular-nums;
 }
 
 .product-detail-card__meta,
@@ -789,6 +818,11 @@ input {
     background: var(--accent);
     color: var(--accent-contrast);
     padding: 0.8rem 1rem;
+}
+
+.product-detail-card__cart button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
 }
 
 .product-detail-card__cart input,
@@ -1276,6 +1310,10 @@ code {
 
     .product-listing--list .product-card__media {
         flex-basis: auto;
+        aspect-ratio: 16 / 9;
+    }
+
+    .product-detail-card__media {
         aspect-ratio: 16 / 9;
     }
 

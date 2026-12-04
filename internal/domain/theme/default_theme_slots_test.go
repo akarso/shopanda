@@ -736,6 +736,147 @@ process.stdout.write(JSON.stringify({
 }));
 `
 
+func TestDefaultTheme_OutOfStockAssignmentKeepsAddDisabled(t *testing.T) {
+	engine, err := themeapp.Load(defaultThemeDir(t), theme.WithSlotSource(nil))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	var page bytes.Buffer
+	if err := engine.Render(&page, "product", map[string]interface{}{
+		"Layout": map[string]interface{}{
+			"SiteName": "Shopanda", "Nav": []interface{}{},
+			"Assets": map[string]interface{}{},
+		},
+		"Product": map[string]interface{}{
+			"ID": "kit-1", "Name": "Kit", "Slug": "kit", "Status": "active", "Type": "bundle",
+		},
+		"NeedsAssignmentStamp": true,
+		"StockKnown":           true,
+		"InStock":              false,
+		"Availability":         "Out of stock",
+		"Blocks":               []interface{}{},
+		"CartForm": map[string]interface{}{
+			"Action": "/cart/add", "VariantID": "var-kit", "Quantity": 1, "RedirectTo": "/products/kit",
+		},
+	}); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	body := page.String()
+	if !strings.Contains(body, `data-out-of-stock="1"`) || !strings.Contains(body, `disabled>Add to cart</button>`) {
+		t.Fatal("out-of-stock assignment page did not start with Add disabled")
+	}
+	dir := t.TempDir()
+	scriptPath := filepath.Join(dir, "assignment.js")
+	if err := os.WriteFile(scriptPath, []byte(extractInlineScript(t, body)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.js")
+	if err := os.WriteFile(runner, []byte(outOfStockAssignmentRunner), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", runner, scriptPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	var got struct {
+		StartDisabled bool `json:"startDisabled"`
+		AfterDefer    bool `json:"afterDefer"`
+		AfterCard     bool `json:"afterCard"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("decode %s: %v", out, err)
+	}
+	if !got.StartDisabled || !got.AfterDefer || !got.AfterCard {
+		t.Fatalf("out of stock add = %+v, want it to stay disabled after Assign later and after a card", got)
+	}
+}
+
+const outOfStockAssignmentRunner = `
+const fs = require("fs");
+const script = fs.readFileSync(process.argv[2], "utf8");
+function el(attrs) {
+  const node = {
+    attrs: Object.assign({}, attrs),
+    children: [],
+    listeners: {},
+    disabled: !!(attrs && attrs.disabled),
+    required: false,
+    value: (attrs && attrs.value) || "",
+    checked: false,
+    textContent: "",
+    options: [],
+    getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null; },
+    setAttribute(name, value) { this.attrs[name] = String(value); },
+    addEventListener(type, fn) {
+      this.listeners[type] = this.listeners[type] || [];
+      this.listeners[type].push(fn);
+    },
+    dispatch(type) { (this.listeners[type] || []).forEach(function (fn) { fn(); }); },
+    appendChild(child) { this.children.push(child); this.options.push(child); },
+    closest() { return this.form; },
+    querySelector(sel) { return find(this, sel, true); },
+    querySelectorAll(sel) { return find(this, sel, false); },
+  };
+  return node;
+}
+function matches(node, sel) {
+  if (sel === "[data-assignment-child]") return Object.prototype.hasOwnProperty.call(node.attrs, "data-assignment-child");
+  if (sel === "[data-assignment-deferred]") return Object.prototype.hasOwnProperty.call(node.attrs, "data-assignment-deferred");
+  if (sel === "[data-assignment-unit]") return Object.prototype.hasOwnProperty.call(node.attrs, "data-assignment-unit");
+  if (sel === "[data-assignment-choice]:checked") return Object.prototype.hasOwnProperty.call(node.attrs, "data-assignment-choice") && node.checked;
+  if (sel === 'button[type="submit"]') return node.attrs && node.attrs.type === "submit";
+  return false;
+}
+function find(node, sel, first) {
+  const found = [];
+  function walk(current) {
+    for (const child of current.children) {
+      if (matches(child, sel)) { found.push(child); if (first) return; }
+      walk(child);
+      if (first && found.length) return;
+    }
+  }
+  walk(node);
+  return first ? (found[0] || null) : found;
+}
+const form = el({"data-out-of-stock": "1"});
+const root = el({"data-assignment-child": "kit-1"});
+const defer = el({"data-assignment-choice": "", value: "defer"});
+const unit = el({"data-assignment-choice": "", value: "unit"});
+const deferred = el({"data-assignment-deferred": "", disabled: true, value: "true"});
+const select = el({"data-assignment-unit": "", disabled: true, value: ""});
+const button = el({type: "submit", disabled: true});
+root.appendChild(defer);
+root.appendChild(unit);
+root.appendChild(deferred);
+root.appendChild(select);
+form.appendChild(root);
+form.appendChild(button);
+root.form = form;
+form.form = form;
+button.form = form;
+const document = {
+  querySelectorAll(sel) { return sel === "[data-assignment-child]" ? [root] : []; },
+  getElementById() { return el({}); },
+  createElement() { return el({}); },
+};
+global.document = document;
+eval(script);
+const startDisabled = button.disabled;
+defer.checked = true;
+root.dispatch("change");
+const afterDefer = button.disabled;
+defer.checked = false;
+unit.checked = true;
+select.value = "ord-1/card";
+root.dispatch("change");
+process.stdout.write(JSON.stringify({
+  startDisabled: startDisabled,
+  afterDefer: afterDefer,
+  afterCard: button.disabled,
+}));
+`
+
 func extractInlineScript(t *testing.T, page string) string {
 	t.Helper()
 	start := strings.Index(page, "<script")

@@ -205,6 +205,11 @@ type StorefrontProductPageData struct {
 	Layout                    StorefrontLayoutData
 	Theme                     theme.Theme
 	CartForm                  *StorefrontCartFormData
+	ImageURL                  string
+	PriceText                 string
+	Availability              string // display label only
+	StockKnown                bool
+	InStock                   bool
 	NeedsAssignmentStamp      bool
 	AssignmentAssignLaterOnly bool
 	AssignmentLeaves          []StorefrontAssignmentLeaf
@@ -859,12 +864,18 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		form := h.cartFormForProduct(r, product)
 		h.applyConfigurableSellPrice(r, form, ctx)
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
+		imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(product, form, ctx)
 		layout := h.layoutForCacheablePage(w, r, nil)
 		page := StorefrontProductPageData{
 			ProductContext:            ctx,
 			Layout:                    layout,
 			Theme:                     h.themeMeta(),
 			CartForm:                  form,
+			ImageURL:                  imageURL,
+			PriceText:                 priceText,
+			Availability:              availability,
+			StockKnown:                stockKnown,
+			InStock:                   inStock,
 			NeedsAssignmentStamp:      needsStamp,
 			AssignmentAssignLaterOnly: assignLaterOnly,
 			AssignmentLeaves:          assignmentLeaves,
@@ -875,10 +886,67 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 	})
 }
 
+// storefrontProductPurchaseSummary is the photo, price, and stock the buy box shows.
+// A configurable range clears the cart-form price; storefrontSellPriceText copies
+// the 30-day sell_price back so the offer row matches Omnibus.
+// HideCatalogPrice drops the price and the stock badge after a failed bound-price load.
+func storefrontProductPurchaseSummary(product *catalog.Product, form *StorefrontCartFormData, ctx *composition.ProductContext) (imageURL, priceText, availability string, stockKnown, inStock bool) {
+	if product != nil {
+		imageURL = imageURLFromAttrs(product.Attributes)
+	}
+	if form != nil && !form.HideCatalogPrice {
+		priceText = form.PriceText
+	}
+	if ctx == nil || (form != nil && form.HideCatalogPrice) {
+		return imageURL, priceText, "", false, false
+	}
+	if priceText == "" {
+		priceText = storefrontSellPriceText(ctx)
+	}
+	offer, ok := composition.OfferFromMeta(ctx.Meta)
+	if !ok {
+		return imageURL, priceText, "", false, false
+	}
+	stockKnown = true
+	inStock = offer.InStock
+	availability = "Out of stock"
+	if inStock {
+		availability = "In stock"
+	}
+	if priceText == "" && offer.Amount != nil {
+		currency := offer.Currency
+		if currency == "" {
+			currency = ctx.Currency
+		}
+		priceText = formatStorefrontMoney(*offer.Amount, currency)
+	}
+	return imageURL, priceText, availability, stockKnown, inStock
+}
+
+// storefrontSellPriceText is the range string the 30-day block kept after
+// applyConfigurableSellPrice cleared the cart form. The buy box shows that
+// same string, so the regulatory line and the offer row cannot name different money.
+func storefrontSellPriceText(ctx *composition.ProductContext) string {
+	if ctx == nil {
+		return ""
+	}
+	for _, block := range ctx.Blocks {
+		if block.Type != "price_indication" || block.Data == nil {
+			continue
+		}
+		sell, _ := block.Data["sell_price"].(string)
+		if strings.TrimSpace(sell) != "" {
+			return sell
+		}
+	}
+	return ""
+}
+
 // applyConfigurableSellPrice replaces a single first-variant price with the
 // price of the bound variants. A range keeps the 30-day line and names the
-// range as the current price. That from/to string is not also printed
-// beside Add. A failed price load removes that block.
+// range as the current price. The cart form field is cleared so a theme that
+// prints CartForm.PriceText does not repeat it; the page buy box copies the
+// same sell_price string back. A failed price load removes that block.
 func (h *StorefrontHandler) applyConfigurableSellPrice(r *http.Request, form *StorefrontCartFormData, ctx *composition.ProductContext) {
 	if ctx == nil {
 		return

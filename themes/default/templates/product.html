@@ -1,31 +1,28 @@
 {{ define "title" }}{{ .Product.Name }}{{ end }}
 {{ define "content" }}
-<section class="page-intro">
-    <p class="eyebrow">Product detail</p>
-    <h1>{{ .Product.Name }}</h1>
-    <p>Server-rendered product pages now inherit the shared storefront shell and bundled theme CSS.</p>
-</section>
-
 <section class="product-detail-card">
     {{slot_container "pdp.gallery"}}
-    <div class="product-detail-card__media" aria-hidden="true">
-        <span>{{ .Product.Name }}</span>
+    {{ if .ImageURL }}
+    <div class="product-detail-card__media">
+        <img src="{{ .ImageURL }}" alt="{{ .Product.Name }}">
     </div>
+    {{ end }}
     {{/slot_container}}
     {{slot_container "pdp.info"}}
     <div class="product-detail-card__body">
+        <h1>{{ .Product.Name }}</h1>
+        {{ if or .PriceText .StockKnown }}
+        <div class="product-detail-card__offer">
+            {{ if .PriceText }}<p class="product-detail-card__price">{{ .PriceText }}</p>{{ end }}
+            {{ if and .StockKnown .InStock }}<span class="product-card__badge product-card__badge--in">{{ .Availability }}</span>{{ else if .StockKnown }}<span class="product-card__badge product-card__badge--out">{{ .Availability }}</span>{{ end }}
+        </div>
+        {{ end }}
         {{layout_blocks "pdp.info"}}
         {{block "meta"}}
-        <div class="product-detail-card__meta">
-            <span class="status-pill">{{ .Product.Status }}</span>
-            <span>Slug: /products/{{ .Product.Slug }}</span>
-        </div>
         {{/block}}
         {{block "description"}}
         {{ if .Product.Description }}
         <p>{{ .Product.Description }}</p>
-        {{ else }}
-        <p>No merchandising description has been added yet.</p>
         {{ end }}
         {{/block}}
         {{block "composition"}}
@@ -69,37 +66,17 @@
         {{ end }}
         {{/block}}
         {{block "detail_grid"}}
-        <dl class="detail-grid">
-            <div>
-                <dt>Store</dt>
-                <dd>{{ .Layout.SiteName }}</dd>
-            </div>
-            <div>
-                <dt>Currency</dt>
-                <dd>{{ if .Currency }}{{ .Currency }}{{ else }}Not resolved{{ end }}</dd>
-            </div>
-            <div>
-                <dt>Country</dt>
-                <dd>{{ if .Country }}{{ .Country }}{{ else }}Not resolved{{ end }}</dd>
-            </div>
-            <div>
-                <dt>Composition blocks</dt>
-                <dd>{{ len .Blocks }}</dd>
-            </div>
-        </dl>
         {{/block}}
         {{block "actions"}}
         {{slot . "pdp.actions" "before"}}
         <div class="product-detail-card__actions">
             {{slot . "pdp.actions" "prepend"}}
-            <a class="button-link" href="/">Back to home</a>
             {{ if .CartForm }}
             {{ if .CartForm.Unavailable }}
             <p class="muted-note">This product is not for sale.</p>
             {{ else }}
-            <form class="product-detail-card__cart" action="{{ .CartForm.Action }}" method="post" hx-post="{{ .CartForm.Action }}" hx-target="#product-cart-status" hx-swap="innerHTML" hx-on::before-request="document.getElementById('product-cart-status').textContent = ''" hx-on::before-swap="if (event.detail.xhr.status >= 200 && event.detail.xhr.status < 300) { event.detail.shouldSwap = false; } else { event.detail.shouldSwap = true; event.detail.target = document.getElementById('product-cart-status'); }" hx-on::after-request="if (this.shopandaFinishAssignmentAdd) { this.shopandaFinishAssignmentAdd(event.detail.xhr.status); } if (event.detail.xhr.status >= 200 && event.detail.xhr.status < 300) { document.getElementById('product-cart-status').textContent = 'Added to cart.'; htmx.trigger(document.body, 'cart-updated'); }">
+            <form class="product-detail-card__cart"{{ if and .StockKnown (not .InStock) }} data-out-of-stock="1"{{ end }} action="{{ .CartForm.Action }}" method="post" hx-post="{{ .CartForm.Action }}" hx-target="#product-cart-status" hx-swap="innerHTML" hx-on::before-request="document.getElementById('product-cart-status').textContent = ''" hx-on::before-swap="if (event.detail.xhr.status >= 200 && event.detail.xhr.status < 300) { event.detail.shouldSwap = false; } else { event.detail.shouldSwap = true; event.detail.target = document.getElementById('product-cart-status'); }" hx-on::after-request="if (this.shopandaFinishAssignmentAdd) { this.shopandaFinishAssignmentAdd(event.detail.xhr.status); } if (event.detail.xhr.status >= 200 && event.detail.xhr.status < 300) { document.getElementById('product-cart-status').textContent = 'Added to cart.'; htmx.trigger(document.body, 'cart-updated'); }">
                 {{ if or .CartForm.Options .CartForm.Combinations }}
-                {{ if .CartForm.PriceText }}<p class="product-detail-card__price">{{ .CartForm.PriceText }}</p>{{ end }}
                 <input type="hidden" name="product_id" value="{{ .CartForm.ProductID }}">
                 {{ end }}
                 {{ if .CartForm.Combinations }}
@@ -121,7 +98,9 @@
                 {{ else }}
                 <input type="hidden" name="variant_id" value="{{ .CartForm.VariantID }}">
                 {{ end }}
-                <input type="hidden" name="quantity" value="{{ .CartForm.Quantity }}">
+                <label>Quantity
+                    <input type="number" name="quantity" min="1" step="1" value="{{ .CartForm.Quantity }}" required>
+                </label>
                 <input type="hidden" name="redirect_to" value="{{ .CartForm.RedirectTo }}">
                 {{ range .CartForm.ExtensionFields }}
                 <label>{{ .Label }}
@@ -198,7 +177,7 @@
                     <p class="muted-note" data-assignment-list-status role="status"></p>
                 </fieldset>
                 {{ end }}
-                <button type="submit"{{ if $needsStamp }} disabled{{ end }}>Add to cart</button>
+                <button type="submit"{{ if or $needsStamp (and .StockKnown (not .InStock)) }} disabled{{ end }}>Add to cart</button>
                 <span id="product-cart-status" class="muted-note product-detail-card__cart-status" role="status" aria-live="polite"></span>
                 {{ if $needsStamp }}
                 <script{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }}>
@@ -261,7 +240,8 @@
                                         if (!rootReady(other)) { ready = false; }
                                     });
                                 }
-                                add.disabled = !ready;
+                                var outOfStock = form && form.getAttribute("data-out-of-stock") === "1";
+                                add.disabled = !ready || outOfStock;
                             }
                         }
                         root.addEventListener("change", apply);
