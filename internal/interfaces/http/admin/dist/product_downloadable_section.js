@@ -44,23 +44,23 @@
 
     function filesTableHTML(rows) {
         rows = rows || [];
-        var html = '<table><thead><tr><th>Label</th><th>Filename</th><th>Position</th><th>Asset id</th><th></th></tr></thead><tbody>';
+        var html = '<table class="admin-table"><thead><tr><th>Label</th><th>Filename</th><th>Position</th><th>Asset id</th><th></th></tr></thead><tbody>';
         if (!rows.length) {
-            html += '<tr><td colspan="5">No files attached. A downloadable product needs at least one file before it can be Active.</td></tr>';
+            html += '<tr><td class="empty-state" colspan="5">No files attached. A downloadable product needs at least one file before it can be Active.</td></tr>';
         } else {
             for (var i = 0; i < rows.length; i++) {
                 html += fileRowHTML(rows[i]);
             }
         }
         html += '</tbody></table>';
-        html += '<form data-attach-file-form style="margin-top:0.5rem">' +
+        html += '<form data-attach-file-form>' +
             '<label>Asset id <input name="asset_id" required></label> ' +
             '<label>Position <input name="position" type="number" min="0" value="0"></label> ' +
             '<label>Label <input name="label"></label> ' +
-            '<button type="submit">Attach</button></form>' +
-            '<form data-private-upload-form style="margin-top:0.75rem">' +
+            '<div class="admin-form-actions"><button type="submit">Attach</button></div></form>' +
+            '<form data-private-upload-form>' +
             '<label>Upload private file <input type="file" name="file" required></label> ' +
-            '<button type="submit">Upload &amp; attach</button></form>' +
+            '<div class="admin-form-actions"><button type="submit">Upload &amp; attach</button></div></form>' +
             '<p class="settings-scope-note">Upload always sets private_download=1. Or paste an existing private asset id above.</p>';
         return html;
     }
@@ -73,8 +73,8 @@
             '<form data-grant-settings-form>' +
             '<label>Expiry days <input name="expiry_days" type="number" min="1" max="3650" value="' + esc(expiry) + '" placeholder="global default"></label> ' +
             '<label>Download limit <input name="download_limit" type="number" min="1" max="10000" value="' + esc(limit) + '" placeholder="global default"></label> ' +
-            '<button type="submit">Save overrides</button> ' +
-            '<button type="button" data-clear-grant-settings>Clear overrides</button>' +
+            '<div class="admin-form-actions"><button type="submit">Save overrides</button>' +
+            '<button type="button" class="secondary" data-clear-grant-settings>Clear overrides</button></div>' +
             '</form>';
     }
 

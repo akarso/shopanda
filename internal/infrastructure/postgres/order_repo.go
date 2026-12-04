@@ -530,6 +530,24 @@ func (r *OrderRepo) saveOn(ctx context.Context, exec orderExecer, o *order.Order
 	return nil
 }
 
+// UpdateStatusIf writes status and updated_at only when the stored row
+// still has status expected. Returns true when this call made the change.
+func (r *OrderRepo) UpdateStatusIf(ctx context.Context, o *order.Order, expected order.OrderStatus) (bool, error) {
+	if o == nil {
+		return false, fmt.Errorf("order_repo: update status if: order must not be nil")
+	}
+	const q = `UPDATE orders SET status = $1, updated_at = $2 WHERE id = $3 AND status = $4`
+	res, err := r.db.ExecContext(ctx, q, string(o.Status()), o.UpdatedAt, o.ID, string(expected))
+	if err != nil {
+		return false, fmt.Errorf("order_repo: update status if: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("order_repo: update status if rows affected: %w", err)
+	}
+	return n == 1, nil
+}
+
 // UpdateStatus updates only the status and updated_at of an existing order.
 // FailIfPending sets status to failed only when the stored row is still
 // pending. Returns true when this call made the transition.

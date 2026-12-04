@@ -468,14 +468,14 @@
                 return;
             }
             var products = normalizeProducts(productsRaw);
-            var html = '<div style="margin-bottom:1rem"><button id="new-product-btn">New Product</button></div>';
-            html += '<table class="admin-table"><thead><tr>';
+            var html = '<div class="admin-toolbar"><button type="button" id="new-product-btn" class="admin-toolbar-primary">New Product</button></div>';
+            html += '<table class="admin-table admin-table-list"><thead><tr>';
             for (var i = 0; i < grid.columns.length; i++) {
                 html += '<th scope="col">' + esc(grid.columns[i].label || grid.columns[i].name) + '</th>';
             }
             html += '<th scope="col">Action</th></tr></thead><tbody>';
             if (products.length === 0) {
-                html += '<tr><td colspan="' + (grid.columns.length+1) + '">No products.</td></tr>';
+                html += emptyStateCell(grid.columns.length + 1, "No products.");
             } else {
                 for (var j = 0; j < products.length; j++) {
                     var p = products[j];
@@ -489,6 +489,15 @@
                         if (col.name === "type") {
                             var typeRaw = val == null ? "" : String(val);
                             html += '<td data-product-type-cell="' + esc(typeRaw) + '">' + esc(typeRaw) + '</td>';
+                            continue;
+                        }
+                        if (col.name === "id") {
+                            var idRaw = val == null ? "" : String(val);
+                            html += '<td class="truncate" title="' + esc(idRaw) + '"><span>' + esc(idRaw) + '</span></td>';
+                            continue;
+                        }
+                        if (col.name === "status") {
+                            html += '<td>' + statusBadge(val) + '</td>';
                             continue;
                         }
                         html += '<td>' + esc(val == null ? '' : val) + '</td>';
@@ -651,18 +660,20 @@
             deleteButtons[i].addEventListener('click', function () {
                 var categoryID = this.getAttribute('data-category-delete');
                 var categoryName = this.getAttribute('data-category-name') || categoryID;
-                if (!window.confirm('Delete ' + categoryName + '?')) {
-                    return;
-                }
-                api('/admin/categories/' + encodeURIComponent(categoryID), { method: 'DELETE' }).then(function (body) {
-                    if (body && body.error) {
-                        setMessage(body.error.message || 'Failed to delete category.', true);
+                confirmAdmin('Delete ' + categoryName + '?').then(function (confirmed) {
+                    if (!confirmed) {
                         return;
                     }
-                    setMessage('Category deleted.', false);
-                    reload();
-                }).catch(function (err) {
-                    setMessage(extractErrorMessage(err, 'Failed to delete category.'), true);
+                    api('/admin/categories/' + encodeURIComponent(categoryID), { method: 'DELETE' }).then(function (body) {
+                        if (body && body.error) {
+                            setMessage(body.error.message || 'Failed to delete category.', true);
+                            return;
+                        }
+                        setMessage('Category deleted.', false);
+                        reload();
+                    }).catch(function (err) {
+                        setMessage(extractErrorMessage(err, 'Failed to delete category.'), true);
+                    });
                 });
             });
         }
@@ -868,17 +879,19 @@
                 var deleteBtn = document.getElementById('delete-category-btn');
                 if (deleteBtn) {
                     deleteBtn.addEventListener('click', function () {
-                        if (!window.confirm('Delete ' + (category.name || category.slug || category.id) + '?')) {
-                            return;
-                        }
-                        api('/admin/categories/' + encodeURIComponent(categoryID), { method: 'DELETE' }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete category.') + '</p>';
+                        confirmAdmin('Delete ' + (category.name || category.slug || category.id) + '?').then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigateTo('/admin/catalog/categories');
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete category.')) + '</p>';
+                            api('/admin/categories/' + encodeURIComponent(categoryID), { method: 'DELETE' }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete category.') + '</p>';
+                                    return;
+                                }
+                                navigateTo('/admin/catalog/categories');
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete category.')) + '</p>';
+                            });
                         });
                     });
                 }
@@ -1030,9 +1043,9 @@
         html += '</div>';
         html += '<table class="admin-table"><thead><tr><th scope="col">Name</th><th scope="col">Slug</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead><tbody>';
         if (assignedProducts.length === 0) {
-            html += '<tr><td colspan="4">No products assigned.</td></tr>';
+            html += emptyStateCell(4, "No products assigned.");
         } else if (filteredAssignedProducts.length === 0) {
-            html += '<tr><td colspan="4">No assigned products match this filter.</td></tr>';
+            html += emptyStateCell(4, "No assigned products match this filter.");
         } else {
             for (var j = 0; j < filteredAssignedProducts.length; j++) {
                 var assigned = filteredAssignedProducts[j] || {};
@@ -1344,7 +1357,7 @@
                 html += renderSchemaField(schema.fields[i], product, translations, !!productID);
             }
             html += renderProductMediaField(product);
-            html += '<button type="submit">' + (productID ? 'Save Product' : 'Create Product') + '</button>';
+            html += '<div class="admin-form-actions"><button type="submit">' + (productID ? 'Save Product' : 'Create Product') + '</button></div>';
             form.innerHTML = html;
 
             if (typeSectionsHost) {
@@ -1790,17 +1803,20 @@
                 btn.setAttribute("data-bound", "1");
                 btn.addEventListener("click", function () {
                     var assetID = btn.getAttribute("data-remove-file") || "";
-                    if (!assetID || !window.confirm("Remove this file attachment?")) { return; }
-                    api("/admin/products/" + encodeURIComponent(productID) + "/downloadable-files/" + encodeURIComponent(assetID), {
-                        method: "DELETE"
-                    }).then(function (body) {
-                        if (body && body.error) {
-                            window.alert(body.error.message || "Failed to remove");
-                            return;
-                        }
-                        load();
-                    }).catch(function () {
-                        window.alert("Failed to remove");
+                    if (!assetID) { return; }
+                    confirmAdmin("Remove this file attachment?").then(function (confirmed) {
+                        if (!confirmed) { return; }
+                        api("/admin/products/" + encodeURIComponent(productID) + "/downloadable-files/" + encodeURIComponent(assetID), {
+                            method: "DELETE"
+                        }).then(function (body) {
+                            if (body && body.error) {
+                                window.alert(body.error.message || "Failed to remove");
+                                return;
+                            }
+                            load();
+                        }).catch(function () {
+                            window.alert("Failed to remove");
+                        });
                     });
                 });
             });
@@ -1818,28 +1834,37 @@
                         ""
                     );
                     if (!newID) { return; }
-                    var globalRetarget = window.confirm(
-                        "Allow global_retarget? Required when other products still attach this asset. " +
-                        "OK moves every download grant on this blob to the new asset. " +
-                        "Cancel sends without the flag (422 if the asset is shared)."
-                    );
-                    api("/admin/products/" + encodeURIComponent(productID) + "/downloadable-files", {
-                        method: "PUT",
-                        body: JSON.stringify({
-                            old_asset_id: oldID,
-                            asset_id: newID.trim(),
-                            position: position,
-                            label: label,
-                            global_retarget: globalRetarget
-                        })
-                    }).then(function (body) {
-                        if (body && body.error) {
-                            window.alert(body.error.message || "Failed to replace");
+                    confirmAdmin(
+                        "Replace this file. Retarget globally moves every download grant on this blob to the new asset. Without retarget, a shared asset is refused.",
+                        {
+                            raw: true,
+                            danger: false,
+                            cancelLabel: "Without retarget",
+                            confirmLabel: "Retarget globally"
+                        }
+                    ).then(function (choice) {
+                        if (choice !== "confirm" && choice !== "cancel") {
                             return;
                         }
-                        load();
-                    }).catch(function () {
-                        window.alert("Failed to replace");
+                        var globalRetarget = choice === "confirm";
+                        api("/admin/products/" + encodeURIComponent(productID) + "/downloadable-files", {
+                            method: "PUT",
+                            body: JSON.stringify({
+                                old_asset_id: oldID,
+                                asset_id: newID.trim(),
+                                position: position,
+                                label: label,
+                                global_retarget: globalRetarget
+                            })
+                        }).then(function (body) {
+                            if (body && body.error) {
+                                window.alert(body.error.message || "Failed to replace");
+                                return;
+                            }
+                            load();
+                        }).catch(function () {
+                            window.alert("Failed to replace");
+                        });
                     });
                 });
             });
@@ -1871,17 +1896,21 @@
             if (clearBtn && !clearBtn.getAttribute("data-bound")) {
                 clearBtn.setAttribute("data-bound", "1");
                 clearBtn.addEventListener("click", function () {
-                    if (!window.confirm("Clear product grant overrides (use global defaults)?")) { return; }
-                    api("/admin/products/" + encodeURIComponent(productID) + "/downloadable-grant-settings", {
-                        method: "DELETE"
-                    }).then(function (body) {
-                        if (body && body.error) {
-                            window.alert(body.error.message || "Failed to clear settings");
+                    confirmAdmin("Clear product grant overrides (use global defaults)?").then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        load();
-                    }).catch(function () {
-                        window.alert("Failed to clear settings");
+                        api("/admin/products/" + encodeURIComponent(productID) + "/downloadable-grant-settings", {
+                            method: "DELETE"
+                        }).then(function (body) {
+                            if (body && body.error) {
+                                window.alert(body.error.message || "Failed to clear settings");
+                                return;
+                            }
+                            load();
+                        }).catch(function () {
+                            window.alert("Failed to clear settings");
+                        });
                     });
                 });
             }
@@ -2123,18 +2152,20 @@
             root.querySelectorAll("[data-revoke-id]").forEach(function (btn) {
                 btn.addEventListener("click", function () {
                     var id = btn.getAttribute("data-revoke-id");
-                    if (!window.confirm("Revoke this assignment?")) {
-                        return;
-                    }
-                    api("/admin/assignments/" + encodeURIComponent(id) + "/revoke", { method: "POST", body: "{}" }).then(function (body) {
-                        if (body && body.error) {
-                            setMsg(body.error.message || "Revoke failed", true);
+                    confirmAdmin("Revoke this assignment?").then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        setMsg("Assignment revoked.");
-                        refreshLookups();
-                    }).catch(function () {
-                        setMsg("Revoke failed", true);
+                        api("/admin/assignments/" + encodeURIComponent(id) + "/revoke", { method: "POST", body: "{}" }).then(function (body) {
+                            if (body && body.error) {
+                                setMsg(body.error.message || "Revoke failed", true);
+                                return;
+                            }
+                            setMsg("Assignment revoked.");
+                            refreshLookups();
+                        }).catch(function () {
+                            setMsg("Revoke failed", true);
+                        });
                     });
                 });
             });
@@ -2251,30 +2282,38 @@
                 assignForm.addEventListener("submit", function (e) {
                     e.preventDefault();
                     var force = !!assignForm.elements.force.checked;
-                    if (force && !window.confirm("Force assign even when order/eligibility checks would refuse?")) {
+                    function submitAssignment() {
+                        var payload = {
+                            child_unit_id: (assignForm.elements.child_unit_id.value || "").trim(),
+                            parent_unit_id: (assignForm.elements.parent_unit_id.value || "").trim(),
+                            force: force,
+                            reason: (assignForm.elements.reason.value || "").trim()
+                        };
+                        api("/admin/assignments", { method: "POST", body: JSON.stringify(payload) }).then(function (body) {
+                            if (body && body.error) {
+                                setMsg(body.error.message || "Assign failed", true);
+                                return;
+                            }
+                            setMsg("Assignment saved.");
+                            if (!lastParentQuery && payload.parent_unit_id) {
+                                lastParentQuery = { unit: payload.parent_unit_id, status: "assigned" };
+                            }
+                            if (!lastChildUnit && payload.child_unit_id) {
+                                lastChildUnit = payload.child_unit_id;
+                            }
+                            refreshLookups();
+                        }).catch(function () {
+                            setMsg("Assign failed", true);
+                        });
+                    }
+                    if (!force) {
+                        submitAssignment();
                         return;
                     }
-                    var payload = {
-                        child_unit_id: (assignForm.elements.child_unit_id.value || "").trim(),
-                        parent_unit_id: (assignForm.elements.parent_unit_id.value || "").trim(),
-                        force: force,
-                        reason: (assignForm.elements.reason.value || "").trim()
-                    };
-                    api("/admin/assignments", { method: "POST", body: JSON.stringify(payload) }).then(function (body) {
-                        if (body && body.error) {
-                            setMsg(body.error.message || "Assign failed", true);
-                            return;
+                    confirmAdmin("Force assign even when order/eligibility checks would refuse?", { danger: false }).then(function (confirmed) {
+                        if (confirmed) {
+                            submitAssignment();
                         }
-                        setMsg("Assignment saved.");
-                        if (!lastParentQuery && payload.parent_unit_id) {
-                            lastParentQuery = { unit: payload.parent_unit_id, status: "assigned" };
-                        }
-                        if (!lastChildUnit && payload.child_unit_id) {
-                            lastChildUnit = payload.child_unit_id;
-                        }
-                        refreshLookups();
-                    }).catch(function () {
-                        setMsg("Assign failed", true);
                     });
                 });
             }
@@ -2354,42 +2393,40 @@
             typeEl.setAttribute("data-product-type-switch-bound", "1");
             typeEl.addEventListener("change", function () {
                 var api = productTypeSectionsAPI();
-                var resolved;
-                if (api && api.resolveTypeChange) {
-                    resolved = api.resolveTypeChange({
-                        confirmOnChange: !!opts.confirmOnChange,
-                        previousType: previousType,
-                        nextType: typeEl.value,
-                        confirmFn: function (message) { return window.confirm(message); }
-                    });
-                } else {
-                    resolved = resolveTypeChangeFallback({
-                        confirmOnChange: !!opts.confirmOnChange,
-                        previousType: previousType,
-                        nextType: typeEl.value,
-                        confirmFn: function (message) { return window.confirm(message); }
-                    });
+                var args = {
+                    confirmOnChange: !!opts.confirmOnChange,
+                    previousType: previousType,
+                    nextType: typeEl.value,
+                    confirmFn: function (message) { return confirmAdmin(message, { danger: false }); }
+                };
+                var resolved = api && api.resolveTypeChange
+                    ? api.resolveTypeChange(args)
+                    : resolveTypeChangeFallback(args);
+                function apply(decision) {
+                    if (!decision) {
+                        return;
+                    }
+                    typeEl.value = decision.type;
+                    previousType = decision.previousType;
+                    syncProductTypeSections(root || document, currentType());
                 }
-                typeEl.value = resolved.type;
-                previousType = resolved.previousType;
-                syncProductTypeSections(root || document, currentType());
+                if (resolved && typeof resolved.then === "function") {
+                    resolved.then(apply);
+                    return;
+                }
+                apply(resolved);
             });
         }
     }
 
     function resolveTypeChangeFallback(opts) {
+        var api = productTypeSectionsAPI();
+        if (api && api.resolveTypeChange) {
+            return api.resolveTypeChange(opts);
+        }
         opts = opts || {};
         var previous = String(opts.previousType || "simple");
         var next = String(opts.nextType || "simple");
-        if (opts.confirmOnChange && next !== previous) {
-            var ok = typeof opts.confirmFn === "function" ? opts.confirmFn(
-                "Changing type can alter shipping (virtual/downloadable skip physical shipping) and which type-specific panels apply. Continue?"
-            ) : true;
-            if (!ok) {
-                return { type: previous, previousType: previous, cancelled: true };
-            }
-            return { type: next, previousType: next, cancelled: false };
-        }
         return { type: next, previousType: previous, cancelled: false };
     }
 
@@ -2768,7 +2805,7 @@
         }
 
         if (field.type === "textarea") {
-            return '<label>' + label + '<textarea name="' + esc(name) + '" ' + (field.required ? 'required' : '') + '>' + esc(String(value)) + '</textarea></label>';
+            return '<label>' + label + '<textarea name="' + esc(name) + '" rows="4" ' + (field.required ? 'required' : '') + '>' + esc(String(value)) + '</textarea></label>';
         }
         if (field.type === "number") {
             return '<label>' + label + '<input type="number" name="' + esc(name) + '" value="' + esc(String(value)) + '" ' + (field.required ? 'required' : '') + '></label>';
@@ -3002,7 +3039,7 @@
             : renderProductFieldScopeBadge('global');
         var priceHeader = currency ? ('Price (minor units, ' + esc(currency) + ')' + priceScopeBadge) : ('Price' + priceScopeBadge);
         var colCount = 5 + (hasExtensions ? 1 : 0);
-        var html = '<table><thead><tr><th scope="col">SKU</th><th scope="col">Name</th><th scope="col">Weight</th><th scope="col">' + priceHeader + '</th><th scope="col">Action</th>';
+        var html = '<table class="admin-table"><thead><tr><th scope="col">SKU</th><th scope="col">Name</th><th scope="col">Weight</th><th scope="col">' + priceHeader + '</th><th scope="col">Action</th>';
         if (hasExtensions) {
             html += '<th scope="col">Extensions</th>';
         }
@@ -3629,11 +3666,11 @@
 
     function renderMenuItemsEditor(items, categories, pages) {
         var sorted = sortMenuItems(items);
-        var html = '<table><thead><tr>' +
+        var html = '<table class="admin-table"><thead><tr>' +
             '<th>Label</th><th>Link type</th><th>Target</th><th>Parent</th><th>Position</th><th>Active</th><th></th>' +
             '</tr></thead><tbody id="menu-items-body">';
         if (sorted.length === 0) {
-            html += '<tr><td colspan="7">No menu items yet.</td></tr>';
+            html += emptyStateCell(7, "No menu items yet.");
         } else {
             for (var i = 0; i < sorted.length; i++) {
                 var item = sorted[i];
@@ -3767,12 +3804,12 @@
             }
 
             var menus = normalizeMenus(body && body.data);
-            var html = '<table><thead><tr>' +
+            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Title</th><th>Code</th><th>Status</th><th>Updated</th>' +
                 '</tr></thead><tbody>';
 
             if (menus.length === 0) {
-                html += '<tr><td colspan="4">No menus found.</td></tr>';
+                html += emptyStateCell(4, "No menus found.");
             } else {
                 for (var i = 0; i < menus.length; i++) {
                     var menu = menus[i];
@@ -3780,8 +3817,7 @@
                     html += "<tr>" +
                         '<td><a href="' + editHref + '" data-link>' + esc(menu.title || menu.code || menu.id || "") + "</a></td>" +
                         "<td>" + esc(menu.code || "") + "</td>" +
-                        '<td><span class="badge badge-' + esc(menu.is_active ? "active" : "draft") + '">' +
-                        esc(menu.is_active ? "active" : "inactive") + "</span></td>" +
+                        "<td>" + statusBadge(menu.is_active ? "active" : "inactive") + "</td>" +
                         "<td>" + esc(menu.updated_at ? String(menu.updated_at).substring(0, 10) : "") + "</td>" +
                         "</tr>";
                 }
@@ -3893,12 +3929,12 @@
                 "<a class=\"button\" href=\"/admin/content/blocks/new\" data-link id=\"new-block-btn\">New Block</a> " +
                 "<a class=\"button\" href=\"/admin/content/home-blocks\" data-link id=\"home-block-placements-btn\">Home page blocks</a>" +
                 "</div>";
-            html += "<table><thead><tr>" +
+            html += "<table class='admin-table admin-table-list'><thead><tr>" +
                 "<th>Title</th><th>Type</th><th>Status</th><th>Updated</th>" +
                 "</tr></thead><tbody>";
 
             if (blocks.length === 0) {
-                html += "<tr><td colspan=\"4\">No content blocks found.</td></tr>";
+                html += emptyStateCell(4, "No content blocks found.");
             } else {
                 for (var i = 0; i < blocks.length; i++) {
                     var block = blocks[i];
@@ -3906,8 +3942,7 @@
                     html += "<tr>" +
                         "<td><a href=\"" + editHref + "\" data-link>" + esc(block.title || block.id || "") + "</a></td>" +
                         "<td>" + esc(formatBlockTypeLabel(block.block_type)) + "</td>" +
-                        "<td><span class=\"badge badge-" + esc(block.is_active ? "active" : "draft") + "\">" +
-                        esc(block.is_active ? "active" : "inactive") + "</span></td>" +
+                        "<td>" + statusBadge(block.is_active ? "active" : "inactive") + "</td>" +
                         "<td>" + esc(block.updated_at ? String(block.updated_at).substring(0, 10) : "") + "</td>" +
                         "</tr>";
                 }
@@ -4019,17 +4054,19 @@
                 var deleteBtn = document.getElementById("delete-block-btn");
                 if (deleteBtn) {
                     deleteBtn.addEventListener("click", function () {
-                        if (!window.confirm("Delete " + (block.title || block.id) + "?")) {
-                            return;
-                        }
-                        api("/admin/content-blocks/" + encodeURIComponent(blockID), { method: "DELETE" }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = "<p role=\"alert\">" + esc(body.error.message || "Failed to delete block.") + "</p>";
+                        confirmAdmin("Delete " + (block.title || block.id) + "?").then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigateTo("/admin/content/blocks");
-                        }).catch(function (err) {
-                            msg.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to delete block.")) + "</p>";
+                            api("/admin/content-blocks/" + encodeURIComponent(blockID), { method: "DELETE" }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = "<p role=\"alert\">" + esc(body.error.message || "Failed to delete block.") + "</p>";
+                                    return;
+                                }
+                                navigateTo("/admin/content/blocks");
+                            }).catch(function (err) {
+                                msg.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to delete block.")) + "</p>";
+                            });
                         });
                     });
                 }
@@ -5033,45 +5070,54 @@
         container.innerHTML =
             '<h2>Dashboard</h2>' +
             '<div class="stats-cards">' +
-            '  <article class="stat-card" id="stat-orders"><header>Orders Today</header><p>—</p></article>' +
-            '  <article class="stat-card" id="stat-revenue"><header>Revenue Today</header><p>—</p></article>' +
+            '  <article class="stat-card stat-card-primary" id="stat-orders"><header>Orders Today</header><p>—</p></article>' +
+            '  <article class="stat-card stat-card-primary" id="stat-revenue"><header>Revenue Today</header><p>—</p></article>' +
             '  <article class="stat-card" id="stat-products"><header>Total Products</header><p>—</p></article>' +
             '  <article class="stat-card" id="stat-lowstock"><header>Low Stock</header><p>—</p></article>' +
             '</div>' +
-            '<h3>Recent Orders</h3>' +
-            '<table id="recent-orders"><thead><tr>' +
+            '<h3 class="admin-section-title">Recent Orders</h3>' +
+            '<table class="admin-table admin-table-list" id="recent-orders"><thead><tr>' +
             '<th>ID</th><th>Customer</th><th>Total</th><th>Status</th><th>Date</th>' +
-            '</tr></thead><tbody><tr><td colspan="5">Loading…</td></tr></tbody></table>';
+            '</tr></thead><tbody>' + adminSkeletonRows(5, 3) + '</tbody></table>';
 
         api("/admin/stats/overview").then(function (body) {
-            if (!body || !body.data) return;
+            if (!body || !body.data) {
+                container.innerHTML = '<h2>Dashboard</h2>' + adminAlertHTML("Failed to load dashboard data.", "danger");
+                return;
+            }
             var d = body.data;
 
             setStat("stat-orders", d.orders_today);
             setStat("stat-revenue", formatMoney(d.revenue_today.amount, d.revenue_today.currency));
             setStat("stat-products", d.total_products);
             setStat("stat-lowstock", d.low_stock_count);
+            var lowCard = document.getElementById("stat-lowstock");
+            if (lowCard) {
+                lowCard.classList.toggle("stat-card-attention", Number(d.low_stock_count) > 0);
+            }
 
             var tbody = document.querySelector("#recent-orders tbody");
             if (!d.recent_orders || d.recent_orders.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5">No orders yet.</td></tr>';
+                tbody.innerHTML = emptyStateCell(5, "No orders yet.");
                 return;
             }
             var rows = "";
             for (var i = 0; i < d.recent_orders.length; i++) {
                 var o = d.recent_orders[i];
+                var orderID = o.id || "";
+                var customerID = o.customer_id || "";
                 rows +=
                     "<tr>" +
-                    "<td>" + esc(o.id.substring(0, 8)) + "</td>" +
-                    "<td>" + esc(o.customer_id.substring(0, 8)) + "</td>" +
-                    "<td>" + formatMoney(o.total_amount, o.currency) + "</td>" +
-                    "<td><span class=\"badge badge-" + esc(o.status) + "\">" + esc(o.status) + "</span></td>" +
-                    "<td>" + esc(o.created_at.substring(0, 10)) + "</td>" +
+                    '<td class="truncate" title="' + esc(orderID) + '"><span>' + esc(orderID) + "</span></td>" +
+                    '<td class="truncate" title="' + esc(customerID) + '"><span>' + esc(customerID) + "</span></td>" +
+                    '<td class="num">' + formatMoney(o.total_amount, o.currency) + "</td>" +
+                    "<td>" + statusBadge(o.status) + "</td>" +
+                    "<td>" + esc(o.created_at ? String(o.created_at).substring(0, 10) : "") + "</td>" +
                     "</tr>";
             }
             tbody.innerHTML = rows;
         }).catch(function () {
-            container.innerHTML = '<h2>Dashboard</h2><p role="alert">Failed to load dashboard data.</p>';
+            container.innerHTML = '<h2>Dashboard</h2>' + adminAlertHTML("Failed to load dashboard data.", "danger");
         });
     }
 
@@ -5156,14 +5202,14 @@
     function renderOrdersGrid(container) {
         container.innerHTML =
             '<h2>Orders</h2>' +
-            '<label>Status Filter<select id="orders-status-filter">' +
+            '<div class="admin-toolbar"><label>Status Filter<select id="orders-status-filter">' +
             '<option value="">All</option>' +
             '<option value="pending">pending</option>' +
             '<option value="confirmed">confirmed</option>' +
             '<option value="paid">paid</option>' +
             '<option value="cancelled">cancelled</option>' +
             '<option value="failed">failed</option>' +
-            '</select></label>' +
+            '</select></label></div>' +
             '<div id="orders-grid"></div>';
 
         var grid = document.getElementById("orders-grid");
@@ -5183,21 +5229,21 @@
                 orders = filtered;
             }
 
-            var html = '<table><thead><tr>' +
+            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th scope="col">ID</th><th scope="col">Customer</th><th scope="col">Total</th><th scope="col">Status</th><th scope="col">Payment</th><th scope="col">Date</th><th scope="col">Action</th>' +
                 '</tr></thead><tbody>';
 
             if (orders.length === 0) {
-                html += '<tr><td colspan="7">No orders found.</td></tr>';
+                html += emptyStateCell(7, "No orders found.");
             } else {
                 for (var j = 0; j < orders.length; j++) {
                     var o = orders[j];
                     html += '<tr>' +
-                        '<td>' + esc(o.id) + '</td>' +
-                        '<td>' + esc(o.customer_id || '') + '</td>' +
-                        '<td>' + formatMoney(Number(o.total_amount || 0), o.currency) + '</td>' +
-                        '<td><span class="badge badge-' + esc(o.status) + '">' + esc(o.status) + '</span></td>' +
-                        '<td>' + esc(derivePaymentStatus(o.status)) + '</td>' +
+                        '<td class="truncate" title="' + esc(o.id) + '"><span>' + esc(o.id) + '</span></td>' +
+                        '<td class="truncate" title="' + esc(o.customer_id || '') + '"><span>' + esc(o.customer_id || '') + '</span></td>' +
+                        '<td class="num">' + formatMoney(Number(o.total_amount || 0), o.currency) + '</td>' +
+                        '<td>' + statusBadge(o.status) + '</td>' +
+                        '<td>' + statusBadge(derivePaymentStatus(o.status)) + '</td>' +
                         '<td>' + esc(o.created_at ? String(o.created_at).substring(0, 10) : '') + '</td>' +
                         '<td><a href="/admin/orders/' + esc(o.id) + '" data-link>View</a></td>' +
                         '</tr>';
@@ -5376,10 +5422,10 @@
                 var groups = normalizeCustomerGroups(body && body.data && body.data.groups);
                 var html = '<div style="margin-bottom:1rem"><a class="button" href="/admin/customers/groups/new" data-link id="new-customer-group-btn">New group</a></div>' +
                     '<p class="settings-scope-note">Group-specific variant prices are managed via the B2B group price API. See <code>plugins/b2b/README.md#group-prices</code>.</p>' +
-                    '<table><thead><tr><th>Name</th><th>Code</th><th>Description</th><th>Updated</th></tr></thead><tbody>';
+                    '<table class="admin-table admin-table-list"><thead><tr><th>Name</th><th>Code</th><th>Description</th><th>Updated</th></tr></thead><tbody>';
 
                 if (groups.length === 0) {
-                    html += '<tr><td colspan="4">No customer groups defined.</td></tr>';
+                    html += emptyStateCell(4, "No customer groups defined.");
                 } else {
                     for (var i = 0; i < groups.length; i++) {
                         var group = groups[i];
@@ -5474,21 +5520,23 @@
                 var deleteBtn = document.getElementById("delete-customer-group-btn");
                 if (deleteBtn) {
                     deleteBtn.onclick = function () {
-                        if (!window.confirm("Delete customer group " + (group.name || group.code || group.id) + "?")) {
-                            return;
-                        }
-                        apiDelete("/admin/customer-groups/" + encodeURIComponent(groupID)).then(function (body) {
-                            if (body && body.error) {
-                                if (isCustomerGroupsForbidden(body)) {
-                                    msg.innerHTML = '<p role="alert">Your account does not have permission to manage customer groups.</p>';
-                                    return;
-                                }
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || "Failed to delete customer group.") + "</p>";
+                        confirmAdmin("Delete customer group " + (group.name || group.code || group.id) + "?").then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigateTo("/admin/customers/groups");
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to delete customer group.")) + "</p>";
+                            apiDelete("/admin/customer-groups/" + encodeURIComponent(groupID)).then(function (body) {
+                                if (body && body.error) {
+                                    if (isCustomerGroupsForbidden(body)) {
+                                        msg.innerHTML = '<p role="alert">Your account does not have permission to manage customer groups.</p>';
+                                        return;
+                                    }
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || "Failed to delete customer group.") + "</p>";
+                                    return;
+                                }
+                                navigateTo("/admin/customers/groups");
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to delete customer group.")) + "</p>";
+                            });
                         });
                     };
                 }
@@ -5597,7 +5645,7 @@
                     if (members.length === 0) {
                         html += '<p class="settings-scope-note">No members in this group yet (checked first 100 customers).</p>';
                     } else {
-                        html += '<table><thead><tr><th>Customer</th><th>Email</th><th>Action</th></tr></thead><tbody>';
+                        html += '<table class="admin-table"><thead><tr><th>Customer</th><th>Email</th><th>Action</th></tr></thead><tbody>';
                         for (var i = 0; i < members.length; i++) {
                             var member = members[i];
                             var memberName = ((member.customer.first_name || "") + " " + (member.customer.last_name || "")).trim();
@@ -5646,22 +5694,27 @@
                     for (var r = 0; r < removeButtons.length; r++) {
                         removeButtons[r].onclick = function () {
                             var customerID = this.getAttribute("data-customer-id");
-                            if (!customerID || !window.confirm("Remove this customer from the group?")) {
+                            if (!customerID) {
                                 return;
                             }
-                            apiDelete("/admin/customers/" + encodeURIComponent(customerID) + "/customer-group").then(function (body) {
-                                if (body && body.error) {
-                                    if (isCustomerGroupsForbidden(body)) {
-                                        membersMsg.innerHTML = '<p role="alert">Your account does not have permission to manage customer groups.</p>';
-                                        return;
-                                    }
-                                    membersMsg.innerHTML = '<p role="alert">' + esc(body.error.message || "Failed to remove customer from group.") + "</p>";
+                            confirmAdmin("Remove this customer from the group?").then(function (confirmed) {
+                                if (!confirmed) {
                                     return;
                                 }
-                                membersMsg.innerHTML = "<p>Customer removed from group.</p>";
-                                loadMembers();
-                            }).catch(function (err) {
-                                membersMsg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to remove customer from group.")) + "</p>";
+                                apiDelete("/admin/customers/" + encodeURIComponent(customerID) + "/customer-group").then(function (body) {
+                                    if (body && body.error) {
+                                        if (isCustomerGroupsForbidden(body)) {
+                                            membersMsg.innerHTML = '<p role="alert">Your account does not have permission to manage customer groups.</p>';
+                                            return;
+                                        }
+                                        membersMsg.innerHTML = '<p role="alert">' + esc(body.error.message || "Failed to remove customer from group.") + "</p>";
+                                        return;
+                                    }
+                                    membersMsg.innerHTML = "<p>Customer removed from group.</p>";
+                                    loadMembers();
+                                }).catch(function (err) {
+                                    membersMsg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to remove customer from group.")) + "</p>";
+                                });
                             });
                         };
                     }
@@ -5805,12 +5858,12 @@
             }
 
             var customers = normalizeCustomers(customersRaw);
-            var html = '<table><thead><tr>' +
+            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Verified</th><th>Created</th>' +
                 '</tr></thead><tbody>';
 
             if (customers.length === 0) {
-                html += '<tr><td colspan="6">No customers found.</td></tr>';
+                html += emptyStateCell(6, "No customers found.");
             } else {
                 for (var i = 0; i < customers.length; i++) {
                     var customer = customers[i];
@@ -5819,7 +5872,7 @@
                         '<td><a href="/admin/customers/' + esc(customer.id || '') + '" data-link>' + esc(fullName || customer.email || customer.id || '') + '</a></td>' +
                         '<td>' + esc(customer.email || '') + '</td>' +
                         '<td>' + esc(customer.role || '') + '</td>' +
-                        '<td><span class="badge badge-' + esc(customer.status || 'unknown') + '">' + esc(customer.status || 'unknown') + '</span></td>' +
+                        '<td>' + statusBadge(customer.status || 'unknown') + '</td>' +
                         '<td>' + esc(customer.email_verified_at ? 'Verified' : 'Pending') + '</td>' +
                         '<td>' + esc(customer.created_at ? String(customer.created_at).substring(0, 10) : '') + '</td>' +
                         '</tr>';
@@ -5845,7 +5898,7 @@
         var rolesGrid = document.getElementById('users-roles-roles-grid');
         var roleDefs = adminRoleDefinitions();
         var rolesHtml = '<p class="settings-scope-note">Role capabilities reflect the current core RBAC model.</p>' +
-            '<table><thead><tr><th>Role</th><th>Permissions</th></tr></thead><tbody>';
+            '<table class="admin-table"><thead><tr><th>Role</th><th>Permissions</th></tr></thead><tbody>';
 
         for (var i = 0; i < roleDefs.length; i++) {
             var roleDef = roleDefs[i];
@@ -5877,12 +5930,12 @@
                 }
             }
 
-            var usersHtml = '<table><thead><tr>' +
+            var usersHtml = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Verified</th>' +
                 '</tr></thead><tbody>';
 
             if (adminUsers.length === 0) {
-                usersHtml += '<tr><td colspan="5">No admin users found in the current customer page.</td></tr>';
+                usersHtml += emptyStateCell(5, "No admin users found in the current customer page.");
             } else {
                 for (var k = 0; k < adminUsers.length; k++) {
                     var user = adminUsers[k];
@@ -5891,7 +5944,7 @@
                         '<td>' + esc(fullName || user.email || user.id || '') + '</td>' +
                         '<td>' + esc(user.email || '') + '</td>' +
                         '<td>' + esc(user.role || '') + '</td>' +
-                        '<td><span class="badge badge-' + esc(user.status || 'unknown') + '">' + esc(user.status || 'unknown') + '</span></td>' +
+                        '<td>' + statusBadge(user.status || 'unknown') + '</td>' +
                         '<td>' + esc(user.email_verified_at ? 'Verified' : 'Pending') + '</td>' +
                         '</tr>';
                 }
@@ -5963,7 +6016,7 @@
                 grid.innerHTML = '<p>No audit entries yet.</p>';
                 return;
             }
-            var html = '<table><thead><tr>' +
+            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Time</th><th>Admin</th><th>Action</th><th>Resource</th><th>Scope</th><th>Result</th>' +
                 '</tr></thead><tbody>';
             for (var i = 0; i < entries.length; i++) {
@@ -5995,11 +6048,11 @@
                 return;
             }
             var returns = normalizeReturns(body && body.data && body.data.returns ? body.data.returns : []);
-            var html = '<table><thead><tr>' +
+            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>ID</th><th>Order</th><th>Customer</th><th>Status</th><th>Total</th><th>Date</th><th>Action</th>' +
                 '</tr></thead><tbody>';
             if (returns.length === 0) {
-                html += '<tr><td colspan="7">No returns found.</td></tr>';
+                html += emptyStateCell(7, "No returns found.");
             } else {
                 for (var i = 0; i < returns.length; i++) {
                     var ret = returns[i];
@@ -6007,8 +6060,8 @@
                         '<td>' + esc(ret.id || '') + '</td>' +
                         '<td>' + esc(ret.order_id || '') + '</td>' +
                         '<td>' + esc(ret.customer_id || '') + '</td>' +
-                        '<td><span class="badge badge-' + esc(ret.status || '') + '">' + esc(ret.status || '') + '</span></td>' +
-                        '<td>' + formatMoney(Number(ret.total_amount || 0), ret.currency) + '</td>' +
+                        '<td>' + statusBadge(ret.status || '') + '</td>' +
+                        '<td class="num">' + formatMoney(Number(ret.total_amount || 0), ret.currency) + '</td>' +
                         '<td>' + esc(ret.created_at ? String(ret.created_at).substring(0, 10) : '') + '</td>' +
                         '<td><a href="/admin/sales/returns/' + esc(ret.id || '') + '" data-link>View</a></td>' +
                         '</tr>';
@@ -6053,9 +6106,9 @@
                 }
 
                 var items = ret.items || [];
-                var itemsHtml = '<table><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th></tr></thead><tbody>';
+                var itemsHtml = '<table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th></tr></thead><tbody>';
                 if (items.length === 0) {
-                    itemsHtml += '<tr><td colspan="4">No items.</td></tr>';
+                    itemsHtml += emptyStateCell(4, "No items.");
                 } else {
                     for (var j = 0; j < items.length; j++) {
                         var it = items[j];
@@ -6073,7 +6126,7 @@
                     '<article>' +
                     '<p><strong>Return ID:</strong> ' + esc(ret.id) + '</p>' +
                     '<p><strong>Order:</strong> <a href="/admin/orders/' + esc(ret.order_id || '') + '" data-link>' + esc(ret.order_id || '') + '</a></p>' +
-                    '<p><strong>Status:</strong> <span class="badge badge-' + esc(ret.status) + '">' + esc(ret.status) + '</span></p>' +
+                    '<p><strong>Status:</strong> ' + statusBadge(ret.status) + '</p>' +
                     '<p><strong>Reason:</strong> ' + esc(ret.reason || '') + '</p>' +
                     '<p><strong>Customer:</strong> ' + esc(ret.customer_id || '') + '</p>' +
                     '<p><strong>Date:</strong> ' + esc(ret.created_at || '') + '</p>' +
@@ -6109,13 +6162,13 @@
     function renderTransactionsGrid(container) {
         container.innerHTML =
             '<h2>Transactions</h2>' +
-            '<label>Status Filter<select id="payments-status-filter">' +
+            '<div class="admin-toolbar"><label>Status Filter<select id="payments-status-filter">' +
             '<option value="">All</option>' +
             '<option value="pending">pending</option>' +
             '<option value="completed">completed</option>' +
             '<option value="refunded">refunded</option>' +
             '<option value="failed">failed</option>' +
-            '</select></label>' +
+            '</select></label></div>' +
             '<div id="payments-grid"></div>';
 
         var grid = document.getElementById('payments-grid');
@@ -6133,11 +6186,11 @@
                     return;
                 }
                 var payments = normalizePayments(body && body.data && body.data.payments ? body.data.payments : []);
-                var html = '<table><thead><tr>' +
+                var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                     '<th>ID</th><th>Order</th><th>Method</th><th>Status</th><th>Amount</th><th>Provider ref</th><th>Date</th><th>Action</th>' +
                     '</tr></thead><tbody>';
                 if (payments.length === 0) {
-                    html += '<tr><td colspan="8">No transactions found.</td></tr>';
+                    html += emptyStateCell(8, "No transactions found.");
                 } else {
                     for (var i = 0; i < payments.length; i++) {
                         var pay = payments[i];
@@ -6145,8 +6198,8 @@
                             '<td>' + esc(pay.id || '') + '</td>' +
                             '<td><a href="/admin/orders/' + esc(pay.order_id || '') + '" data-link>' + esc(pay.order_id || '') + '</a></td>' +
                             '<td>' + esc(pay.method || '') + '</td>' +
-                            '<td><span class="badge badge-' + esc(pay.status || '') + '">' + esc(pay.status || '') + '</span></td>' +
-                            '<td>' + formatMoney(Number(pay.amount || 0), pay.currency) + '</td>' +
+                            '<td>' + statusBadge(pay.status || '') + '</td>' +
+                            '<td class="num">' + formatMoney(Number(pay.amount || 0), pay.currency) + '</td>' +
                             '<td>' + esc(pay.provider_ref || '—') + '</td>' +
                             '<td>' + esc(pay.created_at ? String(pay.created_at).substring(0, 10) : '') + '</td>' +
                             '<td><a href="/admin/orders/' + esc(pay.order_id || '') + '" data-link>View order</a></td>' +
@@ -6181,12 +6234,12 @@
             }
 
             var html = '<div style="margin-bottom:1rem"><a class="button" href="/admin/marketing/promotions/new" data-link id="new-promotion-btn">New Promotion</a></div>';
-            html += '<table><thead><tr>' +
+            html += '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Name</th><th>Type</th><th>Discount</th><th>Status</th><th>Updated</th>' +
                 '</tr></thead><tbody>';
 
             if (promotionsRaw.length === 0) {
-                html += '<tr><td colspan="5">No promotions found.</td></tr>';
+                html += emptyStateCell(5, "No promotions found.");
             } else {
                 for (var i = 0; i < promotionsRaw.length; i++) {
                     var promo = promotionsRaw[i];
@@ -6196,7 +6249,7 @@
                         '<td><a href="' + editHref + '" data-link>' + esc(promo.name || promo.id || '') + '</a></td>' +
                         '<td>' + esc(promo.type || '') + '</td>' +
                         '<td>' + discount + '</td>' +
-                        '<td><span class="badge badge-' + esc(promo.active ? 'active' : 'draft') + '">' + esc(promo.active ? 'active' : 'inactive') + '</span></td>' +
+                        '<td>' + statusBadge(promo.active ? 'active' : 'inactive') + '</td>' +
                         '<td>' + esc(promo.updated_at ? String(promo.updated_at).substring(0, 10) : '') + '</td>' +
                         '</tr>';
                 }
@@ -6275,7 +6328,7 @@
 
     function renderPromotionTierRows(tiers) {
         var rows = Array.isArray(tiers) && tiers.length > 0 ? tiers : defaultPromotionTiers();
-        var html = '<table class="promotion-tiers-table"><thead><tr><th>Min quantity</th><th>Discount %</th><th></th></tr></thead><tbody>';
+        var html = '<table class="admin-table promotion-tiers-table"><thead><tr><th>Min quantity</th><th>Discount %</th><th></th></tr></thead><tbody>';
         for (var i = 0; i < rows.length; i++) {
             html += renderPromotionTierRow(rows[i], i);
         }
@@ -6745,17 +6798,19 @@
                 var deleteBtn = document.getElementById('delete-promotion-btn');
                 if (deleteBtn) {
                     deleteBtn.addEventListener('click', function () {
-                        if (!window.confirm('Delete this promotion? Linked coupons will also be removed.')) {
-                            return;
-                        }
-                        api('/admin/promotions/' + encodeURIComponent(promotionID), { method: 'DELETE' }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete promotion.') + '</p>';
+                        confirmAdmin('Delete this promotion? Linked coupons will also be removed.').then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigate('/admin/marketing/promotions');
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete promotion.')) + '</p>';
+                            api('/admin/promotions/' + encodeURIComponent(promotionID), { method: 'DELETE' }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete promotion.') + '</p>';
+                                    return;
+                                }
+                                navigate('/admin/marketing/promotions');
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete promotion.')) + '</p>';
+                            });
                         });
                     });
                 }
@@ -6800,12 +6855,12 @@
             }
 
             var html = '<div style="margin-bottom:1rem"><a class="button" href="/admin/marketing/coupons/new" data-link id="new-coupon-btn">New Coupon</a></div>';
-            html += '<table><thead><tr>' +
+            html += '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Code</th><th>Promotion</th><th>Usage</th><th>Status</th><th>Updated</th>' +
                 '</tr></thead><tbody>';
 
             if (couponsRaw.length === 0) {
-                html += '<tr><td colspan="5">No coupons found.</td></tr>';
+                html += emptyStateCell(5, "No coupons found.");
             } else {
                 for (var i = 0; i < couponsRaw.length; i++) {
                     var coupon = couponsRaw[i];
@@ -6815,7 +6870,7 @@
                         '<td><a href="' + editHref + '" data-link>' + esc(coupon.code || coupon.id || '') + '</a></td>' +
                         '<td>' + esc(coupon.promotion_name || coupon.promotion_id || '—') + '</td>' +
                         '<td>' + esc(usageText) + '</td>' +
-                        '<td><span class="badge badge-' + esc(coupon.active ? 'active' : 'draft') + '">' + esc(coupon.active ? 'active' : 'inactive') + '</span></td>' +
+                        '<td>' + statusBadge(coupon.active ? 'active' : 'inactive') + '</td>' +
                         '<td>' + esc(coupon.updated_at ? String(coupon.updated_at).substring(0, 10) : '') + '</td>' +
                         '</tr>';
                 }
@@ -6904,17 +6959,19 @@
                 var deleteBtn = document.getElementById('delete-coupon-btn');
                 if (deleteBtn) {
                     deleteBtn.addEventListener('click', function () {
-                        if (!window.confirm('Delete this coupon?')) {
-                            return;
-                        }
-                        api('/admin/coupons/' + encodeURIComponent(couponID), { method: 'DELETE' }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete coupon.') + '</p>';
+                        confirmAdmin('Delete this coupon?').then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigate('/admin/marketing/coupons');
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete coupon.')) + '</p>';
+                            api('/admin/coupons/' + encodeURIComponent(couponID), { method: 'DELETE' }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete coupon.') + '</p>';
+                                    return;
+                                }
+                                navigate('/admin/marketing/coupons');
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete coupon.')) + '</p>';
+                            });
                         });
                     });
                 }
@@ -6999,9 +7056,9 @@
                 '<a class="button" href="/admin/catalog/attribute-groups/new" data-link id="new-attribute-group-btn">New Group</a>' +
                 '</div>';
 
-            html += '<h3>Attribute Groups</h3><table><thead><tr><th>Code</th><th>Label</th><th>Attributes</th></tr></thead><tbody>';
+            html += '<h3>Attribute Groups</h3><table class="admin-table admin-table-list"><thead><tr><th>Code</th><th>Label</th><th>Attributes</th></tr></thead><tbody>';
             if (groups.length === 0) {
-                html += '<tr><td colspan="3">No groups defined.</td></tr>';
+                html += emptyStateCell(3, "No groups defined.");
             } else {
                 for (var g = 0; g < groups.length; g++) {
                     var group = groups[g];
@@ -7022,7 +7079,7 @@
                 html += '<option value="' + esc(groups[gi].code || '') + '">' + esc(groups[gi].label || groups[gi].code || '') + '</option>';
             }
             html += '</select></label>';
-            html += '<table style="margin-top:1rem"><thead><tr>' +
+            html += '<table class="admin-table admin-table-list" style="margin-top:1rem"><thead><tr>' +
                 '<th>Code</th><th>Label</th><th>Type</th><th>Required</th>' +
                 '<th>Adv. search</th><th>Layered nav</th><th>Promo rules</th><th>Groups</th>' +
                 '</tr></thead><tbody id="attributes-table-body">';
@@ -7048,7 +7105,7 @@
                         '</tr>';
                 }
                 if (rows === '') {
-                    rows = '<tr><td colspan="8">No attributes found.</td></tr>';
+                    rows = emptyStateCell(8, "No attributes found.");
                 }
                 return rows;
             }
@@ -7163,17 +7220,19 @@
                 var deleteBtn = document.getElementById('delete-attribute-btn');
                 if (deleteBtn) {
                     deleteBtn.addEventListener('click', function () {
-                        if (!window.confirm('Delete this attribute? It will be removed from all groups.')) {
-                            return;
-                        }
-                        api('/admin/attributes/' + encodeURIComponent(attributeCode), { method: 'DELETE' }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete attribute.') + '</p>';
+                        confirmAdmin('Delete this attribute? It will be removed from all groups.').then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigate('/admin/catalog/attributes');
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete attribute.')) + '</p>';
+                            api('/admin/attributes/' + encodeURIComponent(attributeCode), { method: 'DELETE' }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete attribute.') + '</p>';
+                                    return;
+                                }
+                                navigate('/admin/catalog/attributes');
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete attribute.')) + '</p>';
+                            });
                         });
                     });
                 }
@@ -7284,17 +7343,19 @@
                 var deleteBtn = document.getElementById('delete-attribute-group-btn');
                 if (deleteBtn) {
                     deleteBtn.addEventListener('click', function () {
-                        if (!window.confirm('Delete this attribute group?')) {
-                            return;
-                        }
-                        api('/admin/attribute-groups/' + encodeURIComponent(groupCode), { method: 'DELETE' }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete attribute group.') + '</p>';
+                        confirmAdmin('Delete this attribute group?').then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigate('/admin/catalog/attributes');
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete attribute group.')) + '</p>';
+                            api('/admin/attribute-groups/' + encodeURIComponent(groupCode), { method: 'DELETE' }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete attribute group.') + '</p>';
+                                    return;
+                                }
+                                navigate('/admin/catalog/attributes');
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete attribute group.')) + '</p>';
+                            });
                         });
                     });
                 }
@@ -7338,7 +7399,7 @@
     function renderInventoryGrid(container) {
         container.innerHTML =
             '<h2>Inventory</h2>' +
-            '<form id="inventory-search-form" style="margin-bottom:1rem">' +
+            '<form id="inventory-search-form" class="admin-toolbar">' +
             '<label>Search SKU or product <input name="search" placeholder="SKU or product name"></label> ' +
             '<button type="submit">Search</button>' +
             '</form>' +
@@ -7365,24 +7426,24 @@
                     return;
                 }
 
-                var html = '<table><thead><tr>' +
+                var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                     '<th>SKU</th><th>Product</th><th>Variant</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Status</th><th>Adjust</th>' +
                     '</tr></thead><tbody>';
                 if (items.length === 0) {
-                    html += '<tr><td colspan="8">No variants found.</td></tr>';
+                    html += emptyStateCell(8, "No variants found.");
                 } else {
                     for (var i = 0; i < items.length; i++) {
                         var item = items[i];
                         var status = item.low_stock
-                            ? '<span class="badge badge-draft">low stock</span>'
-                            : (item.quantity > 0 ? '<span class="badge badge-active">in stock</span>' : '<span class="badge badge-draft">out of stock</span>');
+                            ? statusBadge("low-stock", "low stock")
+                            : (item.quantity > 0 ? statusBadge("in-stock", "in stock") : statusBadge("out-of-stock", "out of stock"));
                         html += '<tr data-variant-id="' + esc(item.variant_id || '') + '">' +
                             '<td>' + esc(item.sku || '') + '</td>' +
                             '<td>' + esc(item.product_name || '') + '</td>' +
                             '<td>' + esc(item.variant_name || '') + '</td>' +
-                            '<td>' + esc(String(item.quantity || 0)) + '</td>' +
-                            '<td>' + esc(String(item.reserved || 0)) + '</td>' +
-                            '<td>' + esc(String(item.available || 0)) + '</td>' +
+                            '<td class="num">' + esc(String(item.quantity || 0)) + '</td>' +
+                            '<td class="num">' + esc(String(item.reserved || 0)) + '</td>' +
+                            '<td class="num">' + esc(String(item.available || 0)) + '</td>' +
                             '<td>' + status + '</td>' +
                             '<td><input type="number" min="0" class="inventory-qty-input" value="' + esc(String(item.quantity || 0)) + '" style="width:5rem"> ' +
                             '<button type="button" class="inventory-save-btn">Save</button></td>' +
@@ -7538,7 +7599,7 @@
                     return;
                 }
 
-                var html = '<table><thead><tr>' +
+                var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                     "<th scope=\"col\">SKU</th><th scope=\"col\">Product</th><th scope=\"col\">Variant</th>" +
                     "<th scope=\"col\">Price (" + esc(currency) + ", minor units)</th><th scope=\"col\">Scope</th>";
                 if (canWrite) {
@@ -7678,16 +7739,7 @@
     }
 
     function renderReviewStatusBadge(status) {
-        var value = String(status || "").toLowerCase();
-        var badgeClass = "badge-draft";
-        if (value === "pending") {
-            badgeClass = "badge-pending";
-        } else if (value === "approved") {
-            badgeClass = "badge-paid";
-        } else if (value === "rejected") {
-            badgeClass = "badge-cancelled";
-        }
-        return '<span class="badge ' + badgeClass + '">' + esc(value || "unknown") + "</span>";
+        return statusBadge(status);
     }
 
     function renderReviewRatingStars(rating) {
@@ -7761,14 +7813,14 @@
                 }
                 var reviews = normalizeReviews(body && body.data && body.data.reviews);
                 reviews = filterReviewsByProduct(reviews, productFilter);
-                var html = '<table class="admin-table"><thead><tr>' +
+                var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                     '<th scope="col">Rating</th><th scope="col">Title</th><th scope="col">Product</th><th scope="col">Reviewer</th><th scope="col">Status</th><th scope="col">Submitted</th>';
                 if (canWrite) {
                     html += '<th scope="col">Actions</th>';
                 }
                 html += "</tr></thead><tbody>";
                 if (reviews.length === 0) {
-                    html += '<tr><td colspan="' + (canWrite ? "7" : "6") + '">No reviews found.</td></tr>';
+                    html += emptyStateCell(canWrite ? 7 : 6, "No reviews found.");
                 } else {
                     for (var i = 0; i < reviews.length; i++) {
                         var review = reviews[i];
@@ -7800,7 +7852,7 @@
                 }
                 html += "</tbody></table>";
                 if (listState.offset > 0 || reviews.length >= listState.limit) {
-                    html += '<div style="margin-top:0.75rem">' +
+                    html += '<div class="admin-pagination">' +
                         '<button type="button" id="reviews-prev-page"' + (listState.offset > 0 ? "" : " disabled") + ">Previous</button> " +
                         '<button type="button" id="reviews-next-page"' + (reviews.length >= listState.limit ? "" : " disabled") + ">Next</button>" +
                         "</div>";
@@ -7832,10 +7884,12 @@
                     var rejectButtons = grid.querySelectorAll(".review-reject-btn");
                     for (var k = 0; k < rejectButtons.length; k++) {
                         rejectButtons[k].addEventListener("click", function (e) {
-                            if (!window.confirm("Reject this review? It will be hidden from the storefront.")) {
-                                return;
-                            }
-                            moderateReview(e.target.getAttribute("data-review-id"), "reject", setMessage, loadReviews);
+                            confirmAdmin("Reject this review? It will be hidden from the storefront.").then(function (confirmed) {
+                                if (!confirmed) {
+                                    return;
+                                }
+                                moderateReview(e.target.getAttribute("data-review-id"), "reject", setMessage, loadReviews);
+                            });
                         });
                     }
                 }
@@ -8003,7 +8057,7 @@
             html += renderExtensionFieldWidget(fields[i], valueLookup[fields[i].code]);
         }
         if (canWrite) {
-            html += '<button type="submit">Save Extensions</button>';
+            html += '<div class="admin-form-actions"><button type="submit">Save Extensions</button></div>';
         }
         return html;
     }
@@ -8177,11 +8231,11 @@
                     html += "<option value=\"" + esc(opt.value) + "\"" + (opt.value === scopeFilter ? " selected" : "") + ">" + esc(opt.label) + "</option>";
                 }
                 html += "</select></label>";
-                html += "<table style=\"margin-top:1rem\"><thead><tr>" +
+                html += "<table class='admin-table admin-table-list' style=\"margin-top:1rem\"><thead><tr>" +
                     "<th>Code</th><th>Label</th><th>Type</th><th>Scope</th><th>Visibility</th><th>Storage</th>" +
                     "</tr></thead><tbody>";
                 if (fields.length === 0) {
-                    html += "<tr><td colspan=\"6\">No extension fields defined.</td></tr>";
+                    html += emptyStateCell(6, "No extension fields defined.");
                 } else {
                     for (var i = 0; i < fields.length; i++) {
                         var field = fields[i] || {};
@@ -8376,17 +8430,19 @@
                 var deleteBtn = document.getElementById("delete-extension-field-btn");
                 if (deleteBtn) {
                     deleteBtn.addEventListener("click", function () {
-                        if (!window.confirm("Delete extension field \"" + fieldCode + "\"? Existing values may become orphaned.")) {
-                            return;
-                        }
-                        api("/admin/extensions/fields/" + encodeURIComponent(fieldCode), { method: "DELETE" }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = "<p role=\"alert\">" + esc(body.error.message || "Failed to delete extension field.") + "</p>";
+                        confirmAdmin("Delete extension field \"" + fieldCode + "\"? Existing values may become orphaned.").then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigateTo("/admin/settings/extension-fields");
-                        }).catch(function (err) {
-                            msg.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to delete extension field.")) + "</p>";
+                            api("/admin/extensions/fields/" + encodeURIComponent(fieldCode), { method: "DELETE" }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = "<p role=\"alert\">" + esc(body.error.message || "Failed to delete extension field.") + "</p>";
+                                    return;
+                                }
+                                navigateTo("/admin/settings/extension-fields");
+                            }).catch(function (err) {
+                                msg.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to delete extension field.")) + "</p>";
+                            });
                         });
                     });
                 }
@@ -8497,12 +8553,12 @@
 
             var pages = normalizePages(pagesRaw);
             var html = '<div style="margin-bottom:1rem"><a class="button" href="/admin/content/pages/new" data-link id="new-page-btn">New Page</a></div>';
-            html += '<table><thead><tr>' +
+            html += '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Title</th><th>Slug</th><th>Language</th><th>Status</th><th>Updated</th>' +
                 '</tr></thead><tbody>';
 
             if (pages.length === 0) {
-                html += '<tr><td colspan="5">No pages found.</td></tr>';
+                html += emptyStateCell(5, "No pages found.");
             } else {
                 for (var i = 0; i < pages.length; i++) {
                     var page = pages[i];
@@ -8511,7 +8567,7 @@
                         '<td><a href="' + editHref + '" data-link>' + esc(page.title || page.slug || page.id || '') + '</a></td>' +
                         '<td>' + esc(page.slug || '') + '</td>' +
                         '<td>' + esc(page.language || '—') + '</td>' +
-                        '<td><span class="badge badge-' + esc(page.is_active ? 'active' : 'draft') + '">' + esc(page.is_active ? 'active' : 'draft') + '</span></td>' +
+                        '<td>' + statusBadge(page.is_active ? 'active' : 'draft') + '</td>' +
                         '<td>' + esc(page.updated_at ? String(page.updated_at).substring(0, 10) : '') + '</td>' +
                         '</tr>';
                 }
@@ -8593,17 +8649,19 @@
                 var deleteBtn = document.getElementById('delete-page-btn');
                 if (deleteBtn) {
                     deleteBtn.addEventListener('click', function () {
-                        if (!window.confirm('Delete ' + (page.title || page.slug || page.id) + '?')) {
-                            return;
-                        }
-                        api('/admin/pages/' + encodeURIComponent(pageID), { method: 'DELETE' }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete page.') + '</p>';
+                        confirmAdmin('Delete ' + (page.title || page.slug || page.id) + '?').then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigateTo('/admin/content/pages');
-                        }).catch(function (err) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete page.')) + '</p>';
+                            api('/admin/pages/' + encodeURIComponent(pageID), { method: 'DELETE' }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete page.') + '</p>';
+                                    return;
+                                }
+                                navigateTo('/admin/content/pages');
+                            }).catch(function (err) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete page.')) + '</p>';
+                            });
                         });
                     });
                 }
@@ -8665,12 +8723,12 @@
             }
 
             var stores = normalizeStores(storesRaw);
-            var html = '<table><thead><tr>' +
+            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Name</th><th>Code</th><th>Domain</th><th>Language</th><th>Currency</th><th>Default</th>' +
                 '</tr></thead><tbody>';
 
             if (stores.length === 0) {
-                html += '<tr><td colspan="6">No stores found.</td></tr>';
+                html += emptyStateCell(6, "No stores found.");
             } else {
                 for (var i = 0; i < stores.length; i++) {
                     var store = stores[i];
@@ -8709,12 +8767,12 @@
             }
 
             var stores = normalizeStores(storesRaw);
-            var html = '<table><thead><tr>' +
+            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Store</th><th>Domain</th><th>Language</th><th>Default</th>' +
                 '</tr></thead><tbody>';
 
             if (stores.length === 0) {
-                html += '<tr><td colspan="4">No store domains found.</td></tr>';
+                html += emptyStateCell(4, "No store domains found.");
             } else {
                 for (var i = 0; i < stores.length; i++) {
                     var store = stores[i];
@@ -8751,12 +8809,12 @@
             }
 
             var stores = normalizeStores(storesRaw);
-            var html = '<table><thead><tr>' +
+            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Store</th><th>Language</th><th>Domain</th><th>Default</th>' +
                 '</tr></thead><tbody>';
 
             if (stores.length === 0) {
-                html += '<tr><td colspan="4">No store languages found.</td></tr>';
+                html += emptyStateCell(4, "No store languages found.");
             } else {
                 for (var i = 0; i < stores.length; i++) {
                     var store = stores[i];
@@ -8793,12 +8851,12 @@
             }
 
             var stores = normalizeStores(storesRaw);
-            var html = '<table><thead><tr>' +
+            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Store</th><th>Currency</th><th>Language</th><th>Domain</th><th>Default</th>' +
                 '</tr></thead><tbody>';
 
             if (stores.length === 0) {
-                html += '<tr><td colspan="5">No store currencies found.</td></tr>';
+                html += emptyStateCell(5, "No store currencies found.");
             } else {
                 for (var i = 0; i < stores.length; i++) {
                     var store = stores[i];
@@ -8923,7 +8981,7 @@
                     if (ledger.length === 0) {
                         html += "<p class=\"settings-scope-note\">No store credit activity yet.</p>";
                     } else {
-                        html += "<table><thead><tr><th>Date</th><th>Kind</th><th>Amount</th><th>Note</th><th>Order</th></tr></thead><tbody>";
+                        html += "<table class='admin-table'><thead><tr><th>Date</th><th>Kind</th><th>Amount</th><th>Note</th><th>Order</th></tr></thead><tbody>";
                         for (var i = 0; i < ledger.length; i++) {
                             var entry = ledger[i];
                             html += "<tr>" +
@@ -9025,7 +9083,7 @@
                 '<p><strong>Name:</strong> ' + esc(fullName || customer.email || customer.id || '') + '</p>' +
                 '<p><strong>Email:</strong> ' + esc(customer.email || '') + '</p>' +
                 '<p><strong>Role:</strong> ' + esc(customer.role || '') + '</p>' +
-                '<p><strong>Status:</strong> <span class="badge badge-' + esc(customer.status || 'unknown') + '">' + esc(customer.status || 'unknown') + '</span></p>' +
+                '<p><strong>Status:</strong> ' + statusBadge(customer.status || 'unknown') + '</p>' +
                 '<p><strong>Email Verification:</strong> ' + esc(customer.email_verified_at ? 'Verified' : 'Pending') + '</p>' +
                 '<p><strong>Created:</strong> ' + esc(customer.created_at ? String(customer.created_at).substring(0, 10) : '') + '</p>' +
                 '<p><strong>Updated:</strong> ' + esc(customer.updated_at ? String(customer.updated_at).substring(0, 10) : '') + '</p>' +
@@ -9148,12 +9206,12 @@
             '<p class="admin-form-hint">Configure geographic zones, weight-based rates, and optional free-shipping thresholds. Prices use minor currency units (e.g. 500 = €5.00).</p>' +
             '<p><button type="button" id="shipping-zone-create-toggle">Add zone</button></p>' +
             '<div id="shipping-zone-create-form" hidden></div>' +
-            '<table><thead><tr>' +
+            '<table class="admin-table admin-table-list"><thead><tr>' +
             '<th>Name</th><th>Countries</th><th>Priority</th><th>Active</th><th>Free shipping</th><th>Actions</th>' +
             '</tr></thead><tbody>';
 
         if (zones.length === 0) {
-            html += '<tr><td colspan="6">No shipping zones yet.</td></tr>';
+            html += emptyStateCell(6, "No shipping zones yet.");
         } else {
             for (var i = 0; i < zones.length; i++) {
                 var zone = zones[i];
@@ -9230,18 +9288,20 @@
         for (var d = 0; d < deleteButtons.length; d++) {
             deleteButtons[d].addEventListener('click', function () {
                 var zoneID = this.getAttribute('data-zone-id');
-                if (!window.confirm('Delete this shipping zone and all of its rate tiers?')) {
-                    return;
-                }
-                api('/admin/shipping/zones/' + encodeURIComponent(zoneID), { method: 'DELETE' }).then(function (body) {
-                    if (body && body.error) {
-                        setShippingZonesMessage(msgEl, body.error.message || 'Failed to delete shipping zone.', true);
+                confirmAdmin('Delete this shipping zone and all of its rate tiers?').then(function (confirmed) {
+                    if (!confirmed) {
                         return;
                     }
-                    setShippingZonesMessage(msgEl, 'Shipping zone deleted.', false);
-                    loadShippingZonesPanel();
-                }).catch(function (err) {
-                    setShippingZonesMessage(msgEl, extractErrorMessage(err, 'Failed to delete shipping zone.'), true);
+                    api('/admin/shipping/zones/' + encodeURIComponent(zoneID), { method: 'DELETE' }).then(function (body) {
+                        if (body && body.error) {
+                            setShippingZonesMessage(msgEl, body.error.message || 'Failed to delete shipping zone.', true);
+                            return;
+                        }
+                        setShippingZonesMessage(msgEl, 'Shipping zone deleted.', false);
+                        loadShippingZonesPanel();
+                    }).catch(function (err) {
+                        setShippingZonesMessage(msgEl, extractErrorMessage(err, 'Failed to delete shipping zone.'), true);
+                    });
                 });
             });
         }
@@ -9339,9 +9399,9 @@
 
             var html = '' +
                 '<p class="admin-form-hint">Weight values are in kilograms. Max weight 0 means no upper limit.</p>' +
-                '<table><thead><tr><th>Min kg</th><th>Max kg</th><th>Price</th><th>Actions</th></tr></thead><tbody>';
+                '<table class="admin-table"><thead><tr><th>Min kg</th><th>Max kg</th><th>Price</th><th>Actions</th></tr></thead><tbody>';
             if (rates.length === 0) {
-                html += '<tr><td colspan="4">No rate tiers yet.</td></tr>';
+                html += emptyStateCell(4, "No rate tiers yet.");
             } else {
                 for (var i = 0; i < rates.length; i++) {
                     var rate = rates[i];
@@ -9393,20 +9453,22 @@
             for (var d = 0; d < deleteRateButtons.length; d++) {
                 deleteRateButtons[d].addEventListener('click', function () {
                     var rateID = this.getAttribute('data-rate-id');
-                    if (!window.confirm('Delete this rate tier?')) {
-                        return;
-                    }
-                    api('/admin/shipping/zones/' + encodeURIComponent(zone.id) + '/rates/' + encodeURIComponent(rateID), {
-                        method: 'DELETE'
-                    }).then(function (resp) {
-                        if (resp && resp.error) {
-                            setShippingZonesMessage(msgEl, resp.error.message || 'Failed to delete rate tier.', true);
+                    confirmAdmin('Delete this rate tier?').then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        setShippingZonesMessage(msgEl, 'Rate tier deleted.', false);
-                        renderShippingZoneRatesPanel(host, msgEl, zone);
-                    }).catch(function (err) {
-                        setShippingZonesMessage(msgEl, extractErrorMessage(err, 'Failed to delete rate tier.'), true);
+                        api('/admin/shipping/zones/' + encodeURIComponent(zone.id) + '/rates/' + encodeURIComponent(rateID), {
+                            method: 'DELETE'
+                        }).then(function (resp) {
+                            if (resp && resp.error) {
+                                setShippingZonesMessage(msgEl, resp.error.message || 'Failed to delete rate tier.', true);
+                                return;
+                            }
+                            setShippingZonesMessage(msgEl, 'Rate tier deleted.', false);
+                            renderShippingZoneRatesPanel(host, msgEl, zone);
+                        }).catch(function (err) {
+                            setShippingZonesMessage(msgEl, extractErrorMessage(err, 'Failed to delete rate tier.'), true);
+                        });
                     });
                 });
             }
@@ -9519,11 +9581,11 @@
                 grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load email templates.")) + "</p>";
                 return;
             }
-            var html = '<table><thead><tr>' +
+            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 "<th>Template</th><th>Name</th><th>Source</th><th>Locales</th><th>Writable</th>" +
                 "</tr></thead><tbody>";
             if (items.length === 0) {
-                html += '<tr><td colspan="5">No templates registered.</td></tr>';
+                html += emptyStateCell(5, "No templates registered.");
             } else {
                 for (var i = 0; i < items.length; i++) {
                     var item = items[i] || {};
@@ -10045,36 +10107,38 @@
                         return;
                     }
                     var locLabel = ui.formatLocaleLabel(baseline.locale);
-                    if (!window.confirm("Revert " + templateName + " (" + locLabel + ") to the file/builtin template?")) {
-                        return;
-                    }
-                    var hadDb = baseline.source === "db";
-                    var localeAtStart = baseline.locale;
-                    var qs = localeAtStart ? ("?locale=" + encodeURIComponent(localeAtStart)) : "";
-                    writing = true;
-                    var writeTicket = session.beginWrite();
-                    ui.setWriteControlsLocked(collectFields(), true);
-                    syncTestSendEnabled(collectFields());
-                    var statusHTML = "<p>" + esc(ui.revertMessage(hadDb)) + "</p>";
-                    apiDelete("/admin/email-templates/" + encodeURIComponent(templateName) + qs).then(function (body) {
-                        var outcome = session.settleWrite(writeTicket);
-                        writing = false;
-                        if (outcome !== "apply") {
+                    confirmAdmin("Revert " + templateName + " (" + locLabel + ") to the file/builtin template?").then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        if (body && body.error) {
+                        var hadDb = baseline.source === "db";
+                        var localeAtStart = baseline.locale;
+                        var qs = localeAtStart ? ("?locale=" + encodeURIComponent(localeAtStart)) : "";
+                        writing = true;
+                        var writeTicket = session.beginWrite();
+                        ui.setWriteControlsLocked(collectFields(), true);
+                        syncTestSendEnabled(collectFields());
+                        var statusHTML = "<p>" + esc(ui.revertMessage(hadDb)) + "</p>";
+                        apiDelete("/admin/email-templates/" + encodeURIComponent(templateName) + qs).then(function (body) {
+                            var outcome = session.settleWrite(writeTicket);
+                            writing = false;
+                            if (outcome !== "apply") {
+                                return;
+                            }
+                            if (body && body.error) {
+                                unlockForm();
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Revert failed.")) + "</p>";
+                                return;
+                            }
+                            loadLocale(localeAtStart, statusHTML);
+                        }).catch(function (err) {
+                            writing = false;
+                            if (session.settleWrite(writeTicket) !== "apply") {
+                                return;
+                            }
                             unlockForm();
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Revert failed.")) + "</p>";
-                            return;
-                        }
-                        loadLocale(localeAtStart, statusHTML);
-                    }).catch(function (err) {
-                        writing = false;
-                        if (session.settleWrite(writeTicket) !== "apply") {
-                            return;
-                        }
-                        unlockForm();
-                        msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Revert failed.")) + "</p>";
+                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Revert failed.")) + "</p>";
+                        });
                     });
                 });
             }
@@ -10451,61 +10515,61 @@
                     if (!code || !ticket.isCurrent(adminScope.store_id)) {
                         return;
                     }
-                    if (!window.confirm(
-                        "Activate theme \"" + code + "\" for the current store? " +
-                        "This saves the selection for that store. On this process the live storefront also reloads unless another store is configured as the default."
-                    )) {
-                        return;
-                    }
-                    activateGen += 1;
-                    var gen = activateGen;
-                    activateInFlight = code;
-                    setThemesMessage("", false);
-                    setActivatingState(code);
-                    api("/admin/themes/active", {
-                        method: "PUT",
-                        body: JSON.stringify({ code: code })
-                    }).then(function (body) {
-                        if (!isCurrentActivate(gen)) {
+                    confirmAdmin("Activate theme \"" + code + "\" for the current store? " +
+                        "This saves the selection for that store. On this process the live storefront also reloads unless another store is configured as the default.", { danger: false }).then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        if (body && body.error && body.error.code === "forbidden") {
-                            activateInFlight = "";
-                            revokeAllPreviews();
-                            container.innerHTML = "<h2>Themes</h2><p role=\"alert\">Your account does not have settings access.</p>";
-                            return;
-                        }
-                        if (body && body.error) {
-                            activateInFlight = "";
-                            setThemesMessage(extractErrorMessage(body, "Failed to activate theme."), true);
-                            setActivatingState("");
-                            return;
-                        }
-                        var putActive = body && body.data && body.data.active
-                            ? body.data.active
-                            : { code: code, warning: "" };
-                        applyLocalActive(putActive);
-                        setThemesMessage("Theme activated.", false);
-                        return refreshCatalog({
-                            gen: gen,
-                            successMessage: "Theme activated."
-                        });
-                    }).catch(function (err) {
-                        if (!isCurrentActivate(gen)) {
-                            return;
-                        }
-                        // api() already navigated away on 401; do not follow up with GET.
-                        if (err && err.message === "unauthorized") {
-                            activateInFlight = "";
-                            return;
-                        }
-                        // PUT may have committed; trust the clicked code until refresh says otherwise.
-                        applyLocalActive(code);
-                        setThemesMessage("Network error after activate. Confirming current theme…", false);
-                        return refreshCatalog({
-                            gen: gen,
-                            successMessage: "Theme status confirmed.",
-                            refreshFailMessage: "Could not confirm theme status. The Active badge shows the last known selection; reload the page if unsure."
+                        activateGen += 1;
+                        var gen = activateGen;
+                        activateInFlight = code;
+                        setThemesMessage("", false);
+                        setActivatingState(code);
+                        api("/admin/themes/active", {
+                            method: "PUT",
+                            body: JSON.stringify({ code: code })
+                        }).then(function (body) {
+                            if (!isCurrentActivate(gen)) {
+                                return;
+                            }
+                            if (body && body.error && body.error.code === "forbidden") {
+                                activateInFlight = "";
+                                revokeAllPreviews();
+                                container.innerHTML = "<h2>Themes</h2><p role=\"alert\">Your account does not have settings access.</p>";
+                                return;
+                            }
+                            if (body && body.error) {
+                                activateInFlight = "";
+                                setThemesMessage(extractErrorMessage(body, "Failed to activate theme."), true);
+                                setActivatingState("");
+                                return;
+                            }
+                            var putActive = body && body.data && body.data.active
+                                ? body.data.active
+                                : { code: code, warning: "" };
+                            applyLocalActive(putActive);
+                            setThemesMessage("Theme activated.", false);
+                            return refreshCatalog({
+                                gen: gen,
+                                successMessage: "Theme activated."
+                            });
+                        }).catch(function (err) {
+                            if (!isCurrentActivate(gen)) {
+                                return;
+                            }
+                            // api() already navigated away on 401; do not follow up with GET.
+                            if (err && err.message === "unauthorized") {
+                                activateInFlight = "";
+                                return;
+                            }
+                            // PUT may have committed; trust the clicked code until refresh says otherwise.
+                            applyLocalActive(code);
+                            setThemesMessage("Network error after activate. Confirming current theme…", false);
+                            return refreshCatalog({
+                                gen: gen,
+                                successMessage: "Theme status confirmed.",
+                                refreshFailMessage: "Could not confirm theme status. The Active badge shows the last known selection; reload the page if unsure."
+                            });
                         });
                     });
                 });
@@ -10753,14 +10817,16 @@
                 if (!rateID || taxWriteLock || !ratesHydrated) {
                     return;
                 }
-                if (!window.confirm("Remove this tax rate? Deleting a standard rate leaves its digital row.")) {
-                    return;
-                }
-                runTaxWrite("remove", function () {
-                    return api("/admin/tax-rates/" + encodeURIComponent(rateID), { method: "DELETE" });
-                }, function (response, listResult) {
-                    return taxRatesUI.afterDelete(response, listResult);
-                }, "Failed to remove tax rate.");
+                confirmAdmin("Remove this tax rate? Deleting a standard rate leaves its digital row.").then(function (confirmed) {
+                    if (!confirmed) {
+                        return;
+                    }
+                    runTaxWrite("remove", function () {
+                        return api("/admin/tax-rates/" + encodeURIComponent(rateID), { method: "DELETE" });
+                    }, function (response, listResult) {
+                        return taxRatesUI.afterDelete(response, listResult);
+                    }, "Failed to remove tax rate.");
+                });
             });
         }
         var taxLoadInFlight = false;
@@ -10811,6 +10877,7 @@
                     return;
                 }
                 if (!loaded.ok) {
+                    ratesHydrated = false;
                     setTaxMessage(extractErrorMessage(response, loaded.message), true);
                     paintForm(stores, storesReady);
                     return;
@@ -10819,8 +10886,8 @@
                     setTaxMessage("", false);
                 }
                 paintRates(loaded.rates, loaded.notices);
-                paintForm(stores, storesReady);
                 ratesHydrated = true;
+                paintForm(stores, storesReady);
             }).catch(function (err) {
                 ratesHydrated = false;
                 setTaxMessage(extractErrorMessage(err, "Failed to load tax rates."), true);
@@ -11161,7 +11228,7 @@
             '<label>General email<input name="email_general" type="email" maxlength="254"></label>' +
             '<label>Sales email<input name="email_sales" type="email" maxlength="254"></label>' +
             '<label>Support email<input name="email_support" type="email" maxlength="254"></label>' +
-            '<button type="submit">Save Store Information</button>';
+            '<div class="admin-form-actions"><button type="submit">Save Store Information</button></div>';
         fillStoreIdentityForm(form, identity);
 
         form.addEventListener('submit', function (e) {
@@ -11339,9 +11406,9 @@
         }
 
         var html = '<p class="settings-scope-note">Types suggested for store country <strong>' + esc(country || '—') + '</strong>. Use Add other for non-local identifiers.</p>';
-        html += '<table><thead><tr><th>Type</th><th>Value</th><th></th></tr></thead><tbody>';
+        html += '<table class="admin-table"><thead><tr><th>Type</th><th>Value</th><th></th></tr></thead><tbody>';
         if (!taxIDs || taxIDs.length === 0) {
-            html += '<tr><td colspan="3">No tax identifiers yet.</td></tr>';
+            html += emptyStateCell(3, "No tax identifiers yet.");
         } else {
             for (var k = 0; k < taxIDs.length; k++) {
                 var row = taxIDs[k];
@@ -11458,12 +11525,7 @@
                 var existing = storeInfoUI && storeInfoUI.existingTaxValue
                     ? storeInfoUI.existingTaxValue(taxIDs, typ)
                     : null;
-                if (storeInfoUI && storeInfoUI.shouldConfirmTaxOverwrite &&
-                    storeInfoUI.shouldConfirmTaxOverwrite(existing, value)) {
-                    if (!window.confirm('Replace existing ' + typ + ' value? This overwrites the stored identifier.')) {
-                        return;
-                    }
-                }
+                function saveTaxIdentifier() {
                 withStoreTaxPanelBusy(submitBtn, 'Saving…', function () {
                     if (!storeInfoScopeMatches(ticket.storeID)) {
                         setSettingsMessage('store-tax-msg', 'Store scope changed; save cancelled.', true);
@@ -11488,6 +11550,17 @@
                         setSettingsMessage('store-tax-msg', extractErrorMessage(err, 'Failed to save tax identifier.'), true);
                     });
                 });
+                }
+                if (!(storeInfoUI && storeInfoUI.shouldConfirmTaxOverwrite &&
+                    storeInfoUI.shouldConfirmTaxOverwrite(existing, value))) {
+                    saveTaxIdentifier();
+                    return;
+                }
+                confirmAdmin('Replace existing ' + typ + ' value? This overwrites the stored identifier.').then(function (confirmed) {
+                    if (confirmed) {
+                        saveTaxIdentifier();
+                    }
+                });
             });
         }
 
@@ -11495,7 +11568,11 @@
         for (var d = 0; d < deletes.length; d++) {
             deletes[d].addEventListener('click', function (evt) {
                 var typ = evt.currentTarget.getAttribute('data-tax-delete');
-                if (!typ || !window.confirm('Delete tax identifier ' + typ + '?')) {
+                if (!typ) {
+                    return;
+                }
+                confirmAdmin('Delete tax identifier ' + typ + '?').then(function (confirmed) {
+                if (!confirmed) {
                     return;
                 }
                 if (!storeInfoScopeMatches(ticket.storeID)) {
@@ -11523,6 +11600,7 @@
                         }
                         setSettingsMessage('store-tax-msg', extractErrorMessage(err, 'Failed to delete tax identifier.'), true);
                     });
+                });
                 });
             });
         }
@@ -11974,7 +12052,7 @@
             '<label>Postcode<input name="postcode" maxlength="' + max.postcode + '" autocomplete="section-store postal-code"></label>' +
             '<label>Country (ISO-2)<input name="country" maxlength="' + max.country + '" required autocomplete="section-store country"></label>' +
             '<label>Phone (optional)<input name="phone" maxlength="' + max.phone + '" autocomplete="section-store tel"></label>' +
-            '<button type="submit">Save address</button>';
+            '<div class="admin-form-actions"><button type="submit">Save address</button></div>';
         fillStoreAddressRoleForm(form, addr);
 
         form.addEventListener("submit", function (e) {
@@ -12201,11 +12279,11 @@
                 return;
             }
 
-            var html = "<table><thead><tr>" +
+            var html = "<table class='admin-table admin-table-list'><thead><tr>" +
                 "<th>Plugin</th><th>Key</th><th>Method</th><th>Path</th><th>Status</th><th>Completed</th><th>Created</th>" +
                 "</tr></thead><tbody>";
             if (records.length === 0) {
-                html += "<tr><td colspan=\"7\">No idempotency records yet.</td></tr>";
+                html += emptyStateCell(7, "No idempotency records yet.");
             } else {
                 for (var i = 0; i < records.length; i++) {
                     var record = records[i];
@@ -12218,8 +12296,7 @@
                         "<td>" + esc(record.method || "") + "</td>" +
                         "<td>" + esc(record.path || "") + "</td>" +
                         "<td>" + esc(String(record.status_code || "")) + "</td>" +
-                        "<td><span class=\"badge badge-" + esc(record.completed ? "active" : "draft") + "\">" +
-                        esc(record.completed ? "yes" : "no") + "</span></td>" +
+                        "<td>" + statusBadge(record.completed ? "active" : "inactive", record.completed ? "yes" : "no") + "</td>" +
                         "<td>" + esc(record.created_at ? String(record.created_at).substring(0, 19) : "") + "</td>" +
                         "</tr>";
                 }
@@ -12317,12 +12394,12 @@
 
             var endpoints = normalizeWebhookEndpoints(body && body.data && body.data.endpoints);
             var html = "<div style=\"margin-bottom:1rem\"><a class=\"button\" href=\"/admin/integrations/webhooks/new\" data-link id=\"new-webhook-btn\">New webhook</a></div>";
-            html += "<table><thead><tr>" +
+            html += "<table class='admin-table admin-table-list'><thead><tr>" +
                 "<th>URL</th><th>Events</th><th>Status</th><th>Updated</th>" +
                 "</tr></thead><tbody>";
 
             if (endpoints.length === 0) {
-                html += "<tr><td colspan=\"4\">No webhook endpoints configured.</td></tr>";
+                html += emptyStateCell(4, "No webhook endpoints configured.");
             } else {
                 for (var i = 0; i < endpoints.length; i++) {
                     var endpoint = endpoints[i];
@@ -12331,8 +12408,7 @@
                     html += "<tr>" +
                         "<td><a href=\"" + editHref + "\" data-link>" + esc(endpoint.url || endpoint.id || "") + "</a></td>" +
                         "<td>" + esc(eventsText || "—") + "</td>" +
-                        "<td><span class=\"badge badge-" + esc(endpoint.active ? "active" : "draft") + "\">" +
-                        esc(endpoint.active ? "active" : "inactive") + "</span></td>" +
+                        "<td>" + statusBadge(endpoint.active ? "active" : "inactive") + "</td>" +
                         "<td>" + esc(endpoint.updated_at ? String(endpoint.updated_at).substring(0, 10) : "") + "</td>" +
                         "</tr>";
                 }
@@ -12431,17 +12507,19 @@
                 var deleteBtn = document.getElementById("delete-webhook-btn");
                 if (deleteBtn) {
                     deleteBtn.onclick = function () {
-                        if (!window.confirm("Delete webhook endpoint " + (endpoint.url || endpoint.id) + "?")) {
-                            return;
-                        }
-                        api("/admin/webhooks/" + encodeURIComponent(webhookID), { method: "DELETE" }).then(function (body) {
-                            if (body && body.error) {
-                                msg.innerHTML = "<p role=\"alert\">" + esc(body.error.message || "Failed to delete webhook.") + "</p>";
+                        confirmAdmin("Delete webhook endpoint " + (endpoint.url || endpoint.id) + "?").then(function (confirmed) {
+                            if (!confirmed) {
                                 return;
                             }
-                            navigateTo("/admin/integrations/webhooks");
-                        }).catch(function (err) {
-                            msg.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to delete webhook.")) + "</p>";
+                            api("/admin/webhooks/" + encodeURIComponent(webhookID), { method: "DELETE" }).then(function (body) {
+                                if (body && body.error) {
+                                    msg.innerHTML = "<p role=\"alert\">" + esc(body.error.message || "Failed to delete webhook.") + "</p>";
+                                    return;
+                                }
+                                navigateTo("/admin/integrations/webhooks");
+                            }).catch(function (err) {
+                                msg.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to delete webhook.")) + "</p>";
+                            });
                         });
                     };
                 }
@@ -12785,7 +12863,7 @@
             '<label>Language<input name="language" required></label>' +
             '<label>Currency<input name="currency" required></label>' +
             '<label><input type="checkbox" name="is_default"> Default store</label>' +
-            '<button type="submit">Save Store</button>';
+            '<div class="admin-form-actions"><button type="submit">Save Store</button></div>';
         if (storeInfoUI && storeInfoUI.applyGeneralStoreValues) {
             storeInfoUI.applyGeneralStoreValues({
                 code: form.elements.code,
@@ -12852,10 +12930,10 @@
         }
 
         var html = '<p class="settings-scope-note">Review the assigned language and default currency for each store.</p>' +
-            '<table><thead><tr><th>Store</th><th>Language</th><th>Currency</th><th>Domain</th></tr></thead><tbody>';
+            '<table class="admin-table admin-table-list"><thead><tr><th>Store</th><th>Language</th><th>Currency</th><th>Domain</th></tr></thead><tbody>';
 
         if (!stores || stores.length === 0) {
-            html += '<tr><td colspan="4">No stores found.</td></tr>';
+            html += emptyStateCell(4, "No stores found.");
         } else {
             for (var i = 0; i < stores.length; i++) {
                 var store = stores[i];
@@ -12883,7 +12961,7 @@
             '<label>SMTP Password' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.password') + '<input name="password" type="password" value="' + esc(passwordValue) + '"></label>' +
             '<label>From Address' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.from') + '<input name="from" value="' + esc(valueOf(settings, 'mail.smtp.from', '')) + '"></label>' +
             '<label>Test Recipient<input name="test_to" type="email" placeholder="merchant@example.com"></label>' +
-            '<div class="settings-actions">' +
+            '<div class="admin-form-actions settings-actions">' +
             '<button type="submit">Save Email Settings</button>' +
             '<button type="button" id="settings-test-email" class="secondary">Send Test Email</button>' +
             '</div>';
@@ -12942,7 +13020,7 @@
             '<label>S3 Region' + renderFieldScopeBadge(fieldScopes, 'media.s3.region') + '<input name="s3_region" value="' + esc(valueOf(settings, 'media.s3.region', '')) + '"></label>' +
             '<label>S3 Base URL' + renderFieldScopeBadge(fieldScopes, 'media.s3.base_url') + '<input name="s3_base_url" value="' + esc(valueOf(settings, 'media.s3.base_url', '')) + '"></label>' +
             '<label><input type="checkbox" name="s3_public_acl" ' + (truthy(valueOf(settings, 'media.s3.public_acl', false)) ? 'checked' : '') + '> S3 Public ACL' + renderFieldScopeBadge(fieldScopes, 'media.s3.public_acl') + '</label>' +
-            '<button type="submit">Save Media Settings</button>';
+            '<div class="admin-form-actions"><button type="submit">Save Media Settings</button></div>';
 
         form.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -12966,7 +13044,7 @@
             '<label>Default Currency' + renderFieldScopeBadge(fieldScopes, 'default_currency') + '<input name="default_currency" value="' + esc(valueOf(settings, 'default_currency', 'EUR')) + '"></label>' +
             '<label>Display Format' + renderFieldScopeBadge(fieldScopes, 'currency.display_format') + '<input name="display_format" value="' + esc(valueOf(settings, 'currency.display_format', '{currency} {amount}')) + '"></label>' +
             '<small class="admin-form-hint">Use {currency} and {amount} placeholders, for example "{currency} {amount}" or "{amount} {currency}".</small>' +
-            '<button type="submit">Save Currency Settings</button>';
+            '<div class="admin-form-actions"><button type="submit">Save Currency Settings</button></div>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
             saveSettingsEntries('settings-currency-msg', {
@@ -12982,7 +13060,7 @@
             renderFormScopeNote(fieldScopes, ['tax.default_class', 'tax.included'], activeStoreID) +
             '<label>Default Tax Class' + renderFieldScopeBadge(fieldScopes, 'tax.default_class') + '<input name="default_class" value="' + esc(valueOf(settings, 'tax.default_class', 'standard')) + '"></label>' +
             '<label><input type="checkbox" name="tax_included" ' + (truthy(valueOf(settings, 'tax.included', false)) ? 'checked' : '') + '> Prices Include Tax' + renderFieldScopeBadge(fieldScopes, 'tax.included') + '</label>' +
-            '<button type="submit">Save Tax Settings</button>';
+            '<div class="admin-form-actions"><button type="submit">Save Tax Settings</button></div>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
             saveSettingsEntries('settings-tax-msg', {
@@ -13089,10 +13167,12 @@
             '<small class="admin-form-hint">Export paid-order VAT breakdown by shipping destination country for OSS return filing (external accounting).</small>' +
             '<label>OSS report from<input type="date" name="oss_from"></label>' +
             '<label>OSS report to<input type="date" name="oss_to"></label>' +
-            '<button type="button" id="oss-export-btn">Download OSS tax detail CSV</button>' +
-            '<button type="button" id="oss-summary-export-btn">Download OSS tax summary CSV</button>' +
-            '<button type="button" id="epr-export-btn">Download EPR packaging CSV</button>' +
-            '<button type="submit">Save Legal Settings</button>';
+            '<div class="admin-form-actions">' +
+            '<button type="submit">Save Legal Settings</button>' +
+            '<button type="button" id="oss-export-btn" class="secondary">Download OSS tax detail CSV</button>' +
+            '<button type="button" id="oss-summary-export-btn" class="secondary">Download OSS tax summary CSV</button>' +
+            '<button type="button" id="epr-export-btn" class="secondary">Download EPR packaging CSV</button>' +
+            '</div>';
         document.getElementById('epr-export-btn').addEventListener('click', function () {
             downloadEprReport(activeStoreID);
         });
@@ -13138,7 +13218,7 @@
         if (!el) {
             return;
         }
-        el.innerHTML = '<p' + (isError ? ' role="alert"' : '') + '>' + esc(message) + '</p>';
+        ShopandaAdminFeedback.applySettingsMessage(el, message, isError);
     }
 
     function renderSelectOptions(values, selected) {
@@ -13284,18 +13364,20 @@
                     });
                 }
                 card.querySelector(".media-delete-btn").addEventListener("click", function () {
-                    if (!window.confirm('Delete ' + (asset.filename || asset.id) + '?')) {
-                        return;
-                    }
-                    api('/admin/media/' + encodeURIComponent(asset.id), { method: 'DELETE' }).then(function (body) {
-                        if (body && body.error) {
-                            showMessage(body.error.message || 'Delete failed.', true);
+                    confirmAdmin('Delete ' + (asset.filename || asset.id) + '?').then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        showMessage('Deleted ' + (asset.filename || asset.id) + '.', false);
-                        reload();
-                    }).catch(function (err) {
-                        showMessage(extractErrorMessage(err, 'Delete failed.'), true);
+                        api('/admin/media/' + encodeURIComponent(asset.id), { method: 'DELETE' }).then(function (body) {
+                            if (body && body.error) {
+                                showMessage(body.error.message || 'Delete failed.', true);
+                                return;
+                            }
+                            showMessage('Deleted ' + (asset.filename || asset.id) + '.', false);
+                            reload();
+                        }).catch(function (err) {
+                            showMessage(extractErrorMessage(err, 'Delete failed.'), true);
+                        });
                     });
                 });
             })(cards[j]);
@@ -13596,21 +13678,25 @@
                 if (!canWrite) { return; }
                 var orderID = btn.getAttribute("data-resend-order-vouchers-email") || "";
                 if (!orderID || btn.disabled) { return; }
-                if (!window.confirm("Resend the voucher pack email to the buyer?")) { return; }
-                btn.disabled = true;
-                api("/admin/orders/" + encodeURIComponent(orderID) + "/vouchers/resend-email", {
-                    method: "POST",
-                    body: JSON.stringify({ force: true })
-                }).then(function (body) {
-                    btn.disabled = false;
-                    if (body && body.error) {
-                        window.alert(body.error.message || "Failed to resend email");
+                confirmAdmin("Resend the voucher pack email to the buyer?", { danger: false }).then(function (confirmed) {
+                    if (!confirmed) {
                         return;
                     }
-                    window.alert("Voucher email queued.");
-                }).catch(function () {
-                    btn.disabled = false;
-                    window.alert("Failed to resend email");
+                    btn.disabled = true;
+                    api("/admin/orders/" + encodeURIComponent(orderID) + "/vouchers/resend-email", {
+                        method: "POST",
+                        body: JSON.stringify({ force: true })
+                    }).then(function (body) {
+                        btn.disabled = false;
+                        if (body && body.error) {
+                            window.alert(body.error.message || "Failed to resend email");
+                            return;
+                        }
+                        window.alert("Voucher email queued.");
+                    }).catch(function () {
+                        btn.disabled = false;
+                        window.alert("Failed to resend email");
+                    });
                 });
             });
         });
@@ -13690,7 +13776,7 @@
                     return;
                 }
                 var rows = (res && res.vouchers) || [];
-                body.innerHTML = ui ? ui.vouchersTableHTML(rows, canWrite) : "";
+                body.innerHTML = ui ? ui.vouchersTableHTML(rows, canWrite, { list: false }) : "";
                 bindVoucherActions(mountEl, load);
             });
         }
@@ -13897,7 +13983,7 @@
                 return;
             }
 
-            var html = '<table><thead><tr><th>Invoice #</th><th>Created</th><th>Action</th></tr></thead><tbody>';
+            var html = '<table class="admin-table"><thead><tr><th>Invoice #</th><th>Created</th><th>Action</th></tr></thead><tbody>';
             for (var i = 0; i < invoices.length; i++) {
                 var inv = invoices[i];
                 var filename = "invoice-" + String(inv.invoice_number || inv.id || "download") + ".pdf";
@@ -14062,35 +14148,37 @@
                 refundBtn.onclick = function () {
                     var amount = Number(payment.amount || 0);
                     var confirmLabel = formatMoney(amount, payment.currency || order.currency);
-                    if (!window.confirm("Issue a full refund of " + confirmLabel + " to the customer's payment method? This action cannot be undone from admin.")) {
-                        return;
-                    }
-
-                    refundBtn.disabled = true;
-                    refundMsg.innerHTML = "<p>Issuing refund…</p>";
-
-                    api("/admin/orders/" + encodeURIComponent(order.id) + "/refund", {
-                        method: "POST",
-                        body: JSON.stringify({ amount: amount })
-                    }).then(function (body) {
-                        if (body && body.error) {
-                            if (body.error.code === "forbidden") {
-                                refundMsg.innerHTML = '<p role="alert">Your account does not have permission to issue refunds.</p>';
-                            } else {
-                                refundMsg.innerHTML = '<p role="alert">' + esc(body.error.message || "Refund failed.") + "</p>";
-                            }
-                            refundBtn.disabled = false;
+                    confirmAdmin("Issue a full refund of " + confirmLabel + " to the customer's payment method? This action cannot be undone from admin.").then(function (confirmed) {
+                        if (!confirmed) {
                             return;
                         }
-                        refundMsg.innerHTML = "<p>Refund issued successfully.</p>";
-                        mountOrderRefundPanel(mountEl, order);
-                    }).catch(function (err) {
-                        if (err && err.error && err.error.code === "forbidden") {
-                            refundMsg.innerHTML = '<p role="alert">Your account does not have permission to issue refunds.</p>';
-                        } else {
-                            refundMsg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Refund failed.")) + "</p>";
-                        }
-                        refundBtn.disabled = false;
+
+                        refundBtn.disabled = true;
+                        refundMsg.innerHTML = "<p>Issuing refund…</p>";
+
+                        api("/admin/orders/" + encodeURIComponent(order.id) + "/refund", {
+                            method: "POST",
+                            body: JSON.stringify({ amount: amount })
+                        }).then(function (body) {
+                            if (body && body.error) {
+                                if (body.error.code === "forbidden") {
+                                    refundMsg.innerHTML = '<p role="alert">Your account does not have permission to issue refunds.</p>';
+                                } else {
+                                    refundMsg.innerHTML = '<p role="alert">' + esc(body.error.message || "Refund failed.") + "</p>";
+                                }
+                                refundBtn.disabled = false;
+                                return;
+                            }
+                            refundMsg.innerHTML = "<p>Refund issued successfully.</p>";
+                            mountOrderRefundPanel(mountEl, order);
+                        }).catch(function (err) {
+                            if (err && err.error && err.error.code === "forbidden") {
+                                refundMsg.innerHTML = '<p role="alert">Your account does not have permission to issue refunds.</p>';
+                            } else {
+                                refundMsg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Refund failed.")) + "</p>";
+                            }
+                            refundBtn.disabled = false;
+                        });
                     });
                 };
             });
@@ -14125,13 +14213,13 @@
                     for (var i = 0; i < next.length; i++) {
                         statusForm += '<option value="' + esc(next[i]) + '">' + esc(next[i]) + '</option>';
                     }
-                    statusForm += '</select></label> <button type="submit">Update</button></form>';
+                    statusForm += '</select></label><div class="admin-form-actions"><button type="submit">Update</button></div></form>';
                 }
 
                 var items = order.items || [];
-                var itemsHtml = '<table><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th><th>Line Total</th><th>Extensions</th></tr></thead><tbody>';
+                var itemsHtml = '<table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th><th>Line Total</th><th>Extensions</th></tr></thead><tbody>';
                 if (items.length === 0) {
-                    itemsHtml += '<tr><td colspan="6">No items.</td></tr>';
+                    itemsHtml += emptyStateCell(6, "No items.");
                 } else {
                     for (var j = 0; j < items.length; j++) {
                         var it = items[j];
@@ -14163,7 +14251,7 @@
                 bodyBox.innerHTML =
                     '<article>' +
                     '<p><strong>Order ID:</strong> ' + esc(order.id) + '</p>' +
-                    '<p><strong>Status:</strong> <span class="badge badge-' + esc(order.status) + '">' + esc(order.status) + '</span></p>' +
+                    '<p><strong>Status:</strong> ' + statusBadge(order.status) + '</p>' +
                     statusForm +
                     '<p><strong>Customer:</strong> ' + esc(order.customer_id || '') + '</p>' +
                     '<p><strong>Date:</strong> ' + esc(order.created_at || '') + '</p>' +
@@ -14232,7 +14320,7 @@
                 mountEl.innerHTML = "<p>No shipment for this order (digital or not created).</p>";
                 return;
             }
-            var html = '<p><strong>Status:</strong> <span class="badge badge-' + esc(sh.status || "") + '">' + esc(sh.status || "") + "</span></p>" +
+            var html = '<p><strong>Status:</strong> ' + statusBadge(sh.status || "") + "</p>" +
                 "<p><strong>Method:</strong> " + esc(sh.method || "") + "</p>";
             if (sh.tracking_number) {
                 html += "<p><strong>Tracking:</strong> " + esc(sh.tracking_number) + "</p>";
@@ -14244,13 +14332,13 @@
                 html += '<form id="order-shipment-ship-form">' +
                     '<label>Tracking number <input name="tracking_number" required autocomplete="off"></label> ' +
                     '<label>Provider ref <input name="provider_ref" autocomplete="off"></label> ' +
-                    '<button type="submit">Mark shipped</button></form>' +
-                    '<p class="hint">Cancel is permanent for this order (no re-ship without database repair).</p>' +
-                    '<form id="order-shipment-cancel-form" style="margin-top:0.5rem">' +
-                    '<button type="submit">Cancel shipment</button></form>';
+                    '<div class="admin-form-actions"><button type="submit">Mark shipped</button></div></form>' +
+                    '<p class="admin-form-hint">Cancel is permanent for this order (no re-ship without database repair).</p>' +
+                    '<form id="order-shipment-cancel-form">' +
+                    '<div class="admin-form-actions"><button type="submit" class="admin-button-danger">Cancel shipment</button></div></form>';
             } else if (sh.status === "shipped") {
                 html += '<form id="order-shipment-deliver-form">' +
-                    '<button type="submit">Mark delivered</button></form>';
+                    '<div class="admin-form-actions"><button type="submit">Mark delivered</button></div></form>';
             } else if (sh.status === "cancelled") {
                 html += "<p>Shipment cancelled — cannot re-ship this order.</p>";
             }
@@ -14309,10 +14397,12 @@
             if (cancelForm) {
                 cancelForm.addEventListener("submit", function (e) {
                     e.preventDefault();
-                    if (!window.confirm("Cancel this shipment permanently? You cannot mark it shipped again for this order.")) {
-                        return;
-                    }
-                    putStatus({ status: "cancelled" }, cancelForm.querySelector('button[type="submit"]'));
+                    confirmAdmin("Cancel this shipment permanently? You cannot mark it shipped again for this order.").then(function (confirmed) {
+                        if (!confirmed) {
+                            return;
+                        }
+                        putStatus({ status: "cancelled" }, cancelForm.querySelector('button[type="submit"]'));
+                    });
                 });
             }
         }
@@ -14349,6 +14439,27 @@
         return "pending";
     }
 
+    function adminAlertHTML(message, tone) {
+        return ShopandaAdminFeedback.adminAlertHTML(message, tone);
+    }
+
+    function adminSkeletonRows(cols, count) {
+        var html = "";
+        var n = count || 3;
+        for (var i = 0; i < n; i++) {
+            html += '<tr class="admin-skeleton"><td colspan="' + cols + '"><span></span></td></tr>';
+        }
+        return html;
+    }
+
+    function confirmAdmin(message, options) {
+        return ShopandaAdminFeedback.confirmAdmin(message, options);
+    }
+
+    function showAdminToast(message, tone) {
+        ShopandaAdminFeedback.showAdminToast(message, tone);
+    }
+
     function setStat(id, value) {
         var el = document.getElementById(id);
         if (el) el.querySelector("p").textContent = value;
@@ -14364,6 +14475,18 @@
         var d = document.createElement("div");
         d.appendChild(document.createTextNode(str));
         return d.innerHTML;
+    }
+
+    function statusTone(status) {
+        return ShopandaAdminStatus.statusTone(status);
+    }
+
+    function statusBadge(status, label) {
+        return ShopandaAdminStatus.statusBadge(status, label);
+    }
+
+    function emptyStateCell(colspan, message) {
+        return ShopandaAdminStatus.emptyStateCell(colspan, message);
     }
 
     // --- Jobs ---
@@ -14493,24 +14616,23 @@
 
     // renderJobsMoreControl shows a "Load more" button only when the most
     // recently fetched page came back full — a short page means there's
-    // nothing further to fetch. This is a minimal offset-based control
-    // (append-only, no page numbers); no pagination pattern exists
-    // elsewhere in this file to match instead.
+    // nothing further to fetch. Reviews use Previous/Next (.admin-pagination).
+    // Jobs stay append-only because the queue is consumed from the top.
     function renderJobsMoreControl(moreBox, lastPageLength, loadMore) {
         if (lastPageLength < JOBS_PAGE_SIZE) {
             moreBox.innerHTML = "";
             return;
         }
-        moreBox.innerHTML = '<button type="button" id="jobs-load-more">Load more</button>';
+        moreBox.innerHTML = '<div class="admin-pagination"><button type="button" id="jobs-load-more">Load more</button></div>';
         document.getElementById("jobs-load-more").addEventListener("click", loadMore);
     }
 
     function renderJobsTable(grid, msg, jobList, canWrite, reload) {
-        var html = "<table><thead><tr>" +
+        var html = "<table class='admin-table admin-table-list'><thead><tr>" +
             "<th>ID</th><th>Type</th><th>Status</th><th>Attempts</th><th>Run at</th><th>Action</th>" +
             "</tr></thead><tbody>";
         if (jobList.length === 0) {
-            html += '<tr><td colspan="6">No jobs found.</td></tr>';
+            html += emptyStateCell(6, "No jobs found.");
         } else {
             for (var i = 0; i < jobList.length; i++) {
                 var job = jobList[i];
@@ -14523,7 +14645,7 @@
                 html += "<tr>" +
                     "<td>" + esc(job.id || "") + "</td>" +
                     "<td>" + esc(job.type || "") + "</td>" +
-                    '<td><span class="badge badge-' + esc(job.status || "") + '">' + esc(job.status || "") + "</span></td>" +
+                    "<td>" + statusBadge(job.status || "") + "</td>" +
                     "<td>" + esc(String(job.attempts != null ? job.attempts : 0)) + "</td>" +
                     "<td>" + esc(formatJobTimestamp(job.run_at)) + "</td>" +
                     "<td>" + actions + "</td>" +
@@ -14596,7 +14718,7 @@
         var html = "<dl>" +
             "<dt>ID</dt><dd>" + esc(job.id || "") + "</dd>" +
             "<dt>Type</dt><dd>" + esc(job.type || "") + "</dd>" +
-            '<dt>Status</dt><dd><span class="badge badge-' + esc(job.status || "") + '">' + esc(job.status || "") + "</span></dd>" +
+            "<dt>Status</dt><dd>" + statusBadge(job.status || "") + "</dd>" +
             "<dt>Attempts</dt><dd>" + esc(String(job.attempts != null ? job.attempts : 0)) +
             " / " + esc(String(job.max_retries != null ? job.max_retries : 0)) + "</dd>" +
             "<dt>Run at</dt><dd>" + esc(formatJobTimestamp(job.run_at)) + "</dd>" +
@@ -14715,11 +14837,11 @@
     }
 
     function renderSchedulesTable(grid, msg, scheduleList, canWrite, reload) {
-        var html = "<table><thead><tr>" +
+        var html = "<table class='admin-table admin-table-list'><thead><tr>" +
             "<th>Name</th><th>Spec</th><th>Next run</th><th>Enabled</th><th>Actions</th>" +
             "</tr></thead><tbody>";
         if (scheduleList.length === 0) {
-            html += '<tr><td colspan="5">No scheduled tasks registered.</td></tr>';
+            html += emptyStateCell(5, "No scheduled tasks registered.");
         } else {
             for (var i = 0; i < scheduleList.length; i++) {
                 var sched = scheduleList[i];
@@ -14733,7 +14855,7 @@
                     "<td>" + esc(sched.name || "") + "</td>" +
                     "<td title=\"" + esc(sched.spec || "") + "\">" + esc(describeCronSpec(sched.spec)) + "</td>" +
                     "<td>" + esc(formatJobTimestamp(sched.next_run)) + "</td>" +
-                    '<td><span class="badge badge-' + (sched.enabled ? "done" : "cancelled") + '">' + (sched.enabled ? "enabled" : "disabled") + "</span></td>" +
+                    "<td>" + statusBadge(sched.enabled ? "enabled" : "disabled") + "</td>" +
                     "<td>" + actions + "</td>" +
                     "</tr>";
             }
@@ -14746,19 +14868,21 @@
             triggerButtons[t].addEventListener("click", function () {
                 var btn = this;
                 var name = btn.getAttribute("data-name");
-                if (!window.confirm('Trigger schedule "' + name + '" now? This runs its task immediately.')) {
-                    return;
-                }
-                withButtonBusy(btn, "Triggering…", function () {
-                    return api("/admin/schedules/" + encodeURIComponent(name) + "/trigger", { method: "POST" }).then(function (res) {
-                        if (res && res.error) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(res, "Trigger failed.")) + "</p>";
-                            return;
-                        }
-                        msg.innerHTML = "<p>Triggered.</p>";
-                        reload();
-                    }).catch(function () {
-                        msg.innerHTML = '<p role="alert">Trigger failed.</p>';
+                confirmAdmin('Trigger schedule "' + name + '" now? This runs its task immediately.', { danger: false }).then(function (confirmed) {
+                    if (!confirmed) {
+                        return;
+                    }
+                    withButtonBusy(btn, "Triggering…", function () {
+                        return api("/admin/schedules/" + encodeURIComponent(name) + "/trigger", { method: "POST" }).then(function (res) {
+                            if (res && res.error) {
+                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(res, "Trigger failed.")) + "</p>";
+                                return;
+                            }
+                            msg.innerHTML = "<p>Triggered.</p>";
+                            reload();
+                        }).catch(function () {
+                            msg.innerHTML = '<p role="alert">Trigger failed.</p>';
+                        });
                     });
                 });
             });
@@ -14912,7 +15036,7 @@
             var processed = run.processed_count || 0;
             var pct = total > 0 ? Math.round((processed / total) * 100) : (run.status === "processing" ? 0 : 100);
             progressBox.innerHTML =
-                '<p>Run <code>' + esc(run.id) + '</code> — <span class="badge badge-' + esc(run.status) + '">' + esc(run.status) + '</span></p>' +
+                '<p>Run <code>' + esc(run.id) + '</code> — ' + statusBadge(run.status) + '</p>' +
                 '<div class="reindex-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" aria-live="polite" aria-label="Reindex progress">' +
                 '<div class="reindex-progress-fill" style="width:' + pct + '%"></div></div>' +
                 '<p>' + esc(String(processed)) + ' / ' + esc(String(total)) + ' processed</p>' +
@@ -15015,18 +15139,18 @@
     }
 
     function renderReindexHistoryTable(container, runList) {
-        var html = "<table><thead><tr>" +
+        var html = "<table class='admin-table admin-table-list'><thead><tr>" +
             "<th>ID</th><th>Scope</th><th>Status</th><th>Progress</th><th>Started</th><th>Finished</th>" +
             "</tr></thead><tbody>";
         if (runList.length === 0) {
-            html += '<tr><td colspan="6">No reindex runs yet.</td></tr>';
+            html += emptyStateCell(6, "No reindex runs yet.");
         } else {
             for (var i = 0; i < runList.length; i++) {
                 var run = runList[i];
                 html += "<tr>" +
                     "<td>" + esc(run.id || "") + "</td>" +
                     "<td>" + esc(run.scope || "") + "</td>" +
-                    '<td><span class="badge badge-' + esc(run.status || "") + '">' + esc(run.status || "") + "</span></td>" +
+                    "<td>" + statusBadge(run.status || "") + "</td>" +
                     "<td>" + esc(String(run.processed_count != null ? run.processed_count : 0)) + " / " + esc(String(run.total_count != null ? run.total_count : 0)) + "</td>" +
                     "<td>" + esc(formatJobTimestamp(run.started_at)) + "</td>" +
                     "<td>" + esc(formatJobTimestamp(run.finished_at)) + "</td>" +
@@ -15127,7 +15251,7 @@
 
         function renderStats(snap) {
             var l2 = (snap && snap.l2) || {};
-            var approx = l2.approximate ? ' <span class="badge badge-approximate">approximate</span>' : "";
+            var approx = l2.approximate ? " " + statusBadge("approximate") : "";
             statsCards.innerHTML =
                 '<article class="stat-card"><header>L2 backend</header><p>' + esc(l2.backend || "—") + "</p></article>" +
                 '<article class="stat-card"><header>L2 keys</header><p>' + esc(formatCacheCount(l2.keys)) + approx + "</p></article>" +
@@ -15138,9 +15262,9 @@
             if (l1 == null) {
                 l1Box.innerHTML = '<p role="alert">Failed to load L1 stats.</p>';
             } else {
-                var html = "<table><thead><tr><th>Name</th><th>Entries</th><th>Hits</th><th>Misses</th></tr></thead><tbody>";
+                var html = "<table class='admin-table'><thead><tr><th>Name</th><th>Entries</th><th>Hits</th><th>Misses</th></tr></thead><tbody>";
                 if (l1.length === 0) {
-                    html += '<tr><td colspan="4">No L1 stores registered in this process.</td></tr>';
+                    html += emptyStateCell(4, "No L1 stores registered in this process.");
                 } else {
                     for (var i = 0; i < l1.length; i++) {
                         var row = l1[i];
@@ -15169,10 +15293,10 @@
                 '<article class="stat-card"><header>Keys purged (tag)</header><p>' + esc(formatCacheCount(purges.tag_invalidation)) + "</p></article>" +
                 '<article class="stat-card"><header>Keys purged (URL)</header><p>' + esc(formatCacheCount(purges.manual_url)) + "</p></article>" +
                 "</div>" +
-                "<table><thead><tr><th>Route</th><th>Hits</th><th>Misses</th><th>Bypasses</th><th>Hit rate</th></tr></thead><tbody>";
+                "<table class='admin-table'><thead><tr><th>Route</th><th>Hits</th><th>Misses</th><th>Bypasses</th><th>Hit rate</th></tr></thead><tbody>";
             var routes = Array.isArray(fpc.routes) ? fpc.routes : [];
             if (routes.length === 0) {
-                fpcHtml += '<tr><td colspan="5">No FPC requests recorded yet in this process.</td></tr>';
+                fpcHtml += emptyStateCell(5, "No FPC requests recorded yet in this process.");
             } else {
                 for (var ri = 0; ri < routes.length; ri++) {
                     var rr = routes[ri] || {};

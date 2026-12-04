@@ -218,6 +218,18 @@ func (o *Order) MarkPaid() error {
 	return nil
 }
 
+// SettlePayment transitions the order from pending or confirmed to paid.
+// Use it when money settles (checkout payment, $0 checkout, payment
+// webhook). MarkPaid stays the admin confirmed → paid transition.
+func (o *Order) SettlePayment() error {
+	if o.status != OrderStatusPending && o.status != OrderStatusConfirmed {
+		return errors.New("order: can only settle payment on a pending or confirmed order")
+	}
+	o.status = OrderStatusPaid
+	o.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
 // Cancel transitions the order to cancelled.
 // Only pending or confirmed orders may be cancelled.
 func (o *Order) Cancel() error {

@@ -47,7 +47,7 @@
         if (rows.length === 0) {
             return "<p>No tax rates stored yet.</p>";
         }
-        var html = "<table><thead><tr><th>Country</th><th>Class</th><th>Store</th><th>Rate (bps)</th>";
+        var html = "<table class='admin-table admin-table-list'><thead><tr><th>Country</th><th>Class</th><th>Store</th><th>Rate (bps)</th>";
         if (canWrite) {
             html += "<th></th>";
         }
@@ -91,7 +91,7 @@
     function formHTML(canWrite, stores, storesReady, listReady) {
         if (listReady === false) {
             var blocked = '<p role="alert">The rate list did not load. Saving and removing are unavailable until the list loads.</p>' +
-                '<button type="button" id="tax-rates-reload">Reload rates</button>';
+                '<div class="admin-form-actions"><button type="button" id="tax-rates-reload">Reload rates</button></div>';
             if (!canWrite) {
                 blocked += '<p class="theme-card-meta">Read only — settings.write required</p>';
             }
@@ -118,7 +118,7 @@
             '</select></label> ' +
             '<label>Store <select name="store_id">' + options + "</select></label> " +
             '<label>Rate (bps) <input name="rate" inputmode="numeric" required></label> ' +
-            '<button type="submit">Save rate</button>' +
+            '<div class="admin-form-actions"><button type="submit">Save rate</button></div>' +
             "</form>";
     }
 
