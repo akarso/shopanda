@@ -249,6 +249,7 @@ classDiagram
     Variant "1" --> "1" Price : priced by
     Variant "1" --> "1" Stock : tracked by
     Variant "1" --> "*" Reservation : reserved in
+    Order "0..1" --> "*" Reservation : holds for payment window
     Product "*" --> "*" Category : categorized in
     Product "*" --> "*" Collection : grouped in
     Category "0..1" --> "*" Category : parent of

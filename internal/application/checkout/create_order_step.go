@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	assignmentapp "github.com/akarso/shopanda/internal/application/assignment"
 	catalogapp "github.com/akarso/shopanda/internal/application/catalog"
@@ -63,11 +64,14 @@ type CreateOrderStep struct {
 	components   catalog.BundleComponentRepository
 	prices       pricing.PriceRepository
 	reservations inventory.ReservationRepository
-	assignments  *assignmentapp.Flow
-	tx           assignmentTxBeginner
-	bus          *event.Bus
-	log          logger.Logger
-	vouchers     voucherSettingsFinder
+	// orderReservations links this checkout's holds to the saved order
+	// (PR-1904). Nil skips linking.
+	orderReservations inventory.OrderReservationRepository
+	assignments       *assignmentapp.Flow
+	tx                assignmentTxBeginner
+	bus               *event.Bus
+	log               logger.Logger
+	vouchers          voucherSettingsFinder
 }
 
 type assignmentTxBeginner interface {
@@ -85,6 +89,17 @@ func (s *CreateOrderStep) WithReservations(reservations inventory.ReservationRep
 		return nil
 	}
 	s.reservations = reservations
+	return s
+}
+
+// WithOrderReservations links the checkout's reservations to the order once
+// it is saved and moves their expiry to inventory.OrderPaymentWindow, so the
+// 15-minute sweep does not return sold stock (PR-1904). Nil skips linking.
+func (s *CreateOrderStep) WithOrderReservations(reservations inventory.OrderReservationRepository) *CreateOrderStep {
+	if s == nil {
+		return nil
+	}
+	s.orderReservations = reservations
 	return s
 }
 
@@ -344,9 +359,10 @@ func metaBool(cctx *Context, key string) bool {
 	return done
 }
 
-// finishCreatedOrder runs the cart→order extension snapshot then publishes
-// order.created. Publish uses a detached timeout so a canceled request
-// context cannot skip OnAsync (webhooks / RegisterOnEvent).
+// finishCreatedOrder links the checkout's reservations to the order, runs
+// the cart→order extension snapshot, then publishes order.created. Publish
+// uses a detached timeout so a canceled request context cannot skip OnAsync
+// (webhooks / RegisterOnEvent).
 //
 // Snapshot failure still attempts publish so listeners are not left with
 // order.failed and no preceding order.created. The snapshot error is
@@ -377,7 +393,13 @@ func (s *CreateOrderStep) finishCreatedOrder(ctx context.Context, cctx *Context,
 		cctx.Order = o
 	}
 
-	snapErr := s.snapshotCartExtensions(ctx, cctx, o)
+	// Linking and the snapshot are both part of the resumable finish. A
+	// failure in either still publishes order.created (see above) and is
+	// returned so the workflow resume, then compensation, runs.
+	snapErr := errors.Join(
+		s.linkOrderReservations(ctx, cctx, orderID),
+		s.snapshotCartExtensions(ctx, cctx, o),
+	)
 
 	if !orderCreatedEmitted(cctx) {
 		pubCtx, pubCancel := detachedTimeout(ctx, compensateTimeout)
@@ -404,6 +426,76 @@ func (s *CreateOrderStep) finishCreatedOrder(ctx context.Context, cctx *Context,
 	}
 	cctx.SetMeta(orderCreatedPublishedMeta, true)
 	return nil
+}
+
+// reservationsLinkedMeta is set once the checkout's holds are linked to the
+// created order. A resume skips linking when it is set.
+const reservationsLinkedMeta = "reservations_linked"
+
+// ReservationNoLongerHeldMessage is returned when a hold expired or was
+// released before the order could take it over. Its stock is back on sale,
+// so the order must not go ahead on it.
+const ReservationNoLongerHeldMessage = "reserved stock is no longer held; please check out again"
+
+// linkOrderReservations links the holds ReserveInventoryStep recorded to the
+// saved order and moves their expiry to now + inventory.OrderPaymentWindow.
+// Linking is idempotent (the repository re-links holds already on this
+// order), so a resume after a partial failure is safe. A hold that is no
+// longer active returns a conflict: its stock was already returned, so the
+// workflow resume fails the same way and compensation fails the order
+// (order.failed then releases the holds that were linked).
+func (s *CreateOrderStep) linkOrderReservations(ctx context.Context, cctx *Context, orderID string) error {
+	if s == nil || s.orderReservations == nil || cctx == nil || metaBool(cctx, reservationsLinkedMeta) {
+		return nil
+	}
+	ids := heldReservationIDs(cctx)
+	if len(ids) == 0 {
+		cctx.SetMeta(reservationsLinkedMeta, true)
+		return nil
+	}
+	lctx, cancel := detachedTimeout(ctx, compensateTimeout)
+	defer cancel()
+	expiresAt := time.Now().UTC().Add(inventory.OrderPaymentWindow)
+	linked, err := s.orderReservations.LinkToOrder(lctx, orderID, ids, expiresAt)
+	if err != nil {
+		return fmt.Errorf("create_order: link reservations to order %s: %w", orderID, err)
+	}
+	if linked != len(ids) {
+		return apperror.Wrap(apperror.CodeConflict, ReservationNoLongerHeldMessage, fmt.Errorf(
+			"create_order: %d of %d reservations for order %s are no longer active",
+			len(ids)-linked, len(ids), orderID,
+		))
+	}
+	cctx.SetMeta(reservationsLinkedMeta, true)
+	return nil
+}
+
+// heldReservationIDs returns the distinct reservation ids ReserveInventoryStep
+// recorded: the hold list, or the bare id list when holds are absent.
+func heldReservationIDs(cctx *Context) []string {
+	var ids []string
+	if holds := reservationHoldsFromMeta(cctx); len(holds) > 0 {
+		ids = make([]string, 0, len(holds))
+		for _, hold := range holds {
+			ids = append(ids, hold.ID)
+		}
+	} else if raw, ok := cctx.GetMeta("reservations"); ok {
+		ids, _ = raw.([]string)
+	}
+	seen := make(map[string]struct{}, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, rid := range ids {
+		rid = strings.TrimSpace(rid)
+		if rid == "" {
+			continue
+		}
+		if _, dup := seen[rid]; dup {
+			continue
+		}
+		seen[rid] = struct{}{}
+		out = append(out, rid)
+	}
+	return out
 }
 
 func (s *CreateOrderStep) snapshotCartExtensions(ctx context.Context, cctx *Context, o *order.Order) error {
