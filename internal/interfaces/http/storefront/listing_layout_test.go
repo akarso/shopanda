@@ -118,10 +118,14 @@ func TestStorefrontListing_ProductCard(t *testing.T) {
 	if strings.Contains(narrow, "listing-toolbar__group") {
 		t.Fatal("narrow layout must not stack listing toolbar groups into full-width controls")
 	}
-	tablet := cssText[strings.Index(cssText, "@media (max-width: 900px)"):]
-	tablet = tablet[:strings.Index(tablet[1:], "@media")+1]
-	if strings.Contains(tablet, ".listing-toolbar") {
-		t.Fatal("tablet layout must keep view and sort on one wrapping row")
+	gridAt := strings.Index(cssText, ".site-header__bar,")
+	gridEnd := strings.Index(cssText[gridAt:], "display: grid;")
+	if gridAt < 0 || gridEnd < 0 || strings.Contains(cssText[gridAt:gridAt+gridEnd], ".listing-toolbar") {
+		t.Fatal("listing toolbar must not share the grid display rule")
+	}
+	flexAt := strings.Index(cssText, ".listing-toolbar {")
+	if flexAt < 0 || !strings.Contains(cssText[flexAt:flexAt+180], "display: flex;") {
+		t.Fatal("listing toolbar display must be flex")
 	}
 }
 
@@ -132,10 +136,9 @@ func TestStorefrontListing_CarouselOmitsEmptyPrice(t *testing.T) {
 			Type:          "product_carousel",
 			CarouselTitle: "Featured",
 			Products: []storefront.StorefrontProductCard{{
-				Name:        "Headphones",
-				Slug:        "headphones",
-				Description: "Over-ear",
-				TitleTag:    "h3",
+				Name:     "Headphones",
+				Slug:     "headphones",
+				TitleTag: "h3",
 			}},
 		}},
 	})
@@ -143,8 +146,8 @@ func TestStorefrontListing_CarouselOmitsEmptyPrice(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := buf.String()
-	if strings.Contains(body, "Check price") || strings.Contains(body, "Over-ear") {
-		t.Fatalf("carousel card invented a price or printed the description:\n%s", body)
+	if strings.Contains(body, "Check price") {
+		t.Fatalf("carousel card invented a price:\n%s", body)
 	}
 	if !strings.Contains(body, "<h3><a href=\"/products/headphones\">Headphones</a></h3>") {
 		t.Fatalf("carousel card heading:\n%s", body)

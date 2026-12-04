@@ -219,11 +219,8 @@ type StorefrontAssignmentLeaf struct {
 type StorefrontProductCard struct {
 	Name             string
 	Slug             string
-	Description      string
 	ImageURL         string
-	HasPrice         bool
 	PriceText        string
-	ShowPriceLine    bool   // listing cards prompt "Check price" when PriceText is empty; carousel cards do not
 	Availability     string // display label only
 	StockKnown       bool
 	InStock          bool
@@ -1906,16 +1903,13 @@ func storefrontCards(products []*catalog.Product, indexed []search.Product, curr
 			}
 		}
 		out = append(out, StorefrontProductCard{
-			Name:          product.Name,
-			Slug:          product.Slug,
-			Description:   product.Description,
-			ImageURL:      imageURLFromAttrs(product.Attributes),
-			HasPrice:      hasIndexedProduct,
-			PriceText:     priceText,
-			ShowPriceLine: true,
-			Availability:  availability,
-			StockKnown:    hasIndexedProduct,
-			InStock:       hasIndexedProduct && indexedProduct.InStock,
+			Name:         product.Name,
+			Slug:         product.Slug,
+			ImageURL:     imageURLFromAttrs(product.Attributes),
+			PriceText:    priceText,
+			Availability: availability,
+			StockKnown:   hasIndexedProduct,
+			InStock:      hasIndexedProduct && indexedProduct.InStock,
 		})
 		card := &out[len(out)-1]
 		if indications != nil {

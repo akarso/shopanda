@@ -12,12 +12,10 @@
         {{ else }}
         <h2><a href="/products/{{ .Slug }}">{{ .Name }}</a></h2>
         {{ end }}
-        {{ if or .ShowPriceLine .PriceText .StockKnown .ShowOmnibus }}
+        {{ if or .PriceText .StockKnown .ShowOmnibus }}
         <div class="product-card__meta">
             {{ if .PriceText }}
             <strong class="product-card__price">{{ .PriceText }}</strong>
-            {{ else if .ShowPriceLine }}
-            <a class="product-card__price" href="/products/{{ .Slug }}">Check price</a>
             {{ end }}
             {{ if and .StockKnown .InStock }}
             <span class="product-card__badge product-card__badge--in">{{ .Availability }}</span>
