@@ -4361,6 +4361,15 @@
         return Number((o && o.total_amount) || 0);
     }
 
+    // Goods total before discounts (PR-1917). total_amount is the net goods
+    // total; older payloads without subtotal_amount fall back to it.
+    function orderSubtotal(o) {
+        if (o && o.subtotal_amount !== undefined && o.subtotal_amount !== null) {
+            return Number(o.subtotal_amount);
+        }
+        return Number((o && o.total_amount) || 0);
+    }
+
     function normalizeOrder(raw) {
         if (!raw) {
             return null;
@@ -4370,6 +4379,8 @@
             customer_id: pick(raw, "customer_id", "CustomerID"),
             status: pick(raw, "status", "Status"),
             currency: pick(raw, "currency", "Currency"),
+            subtotal_amount: pick(raw, "subtotal_amount", "SubtotalAmount"),
+            discount_amount: pick(raw, "discount_amount", "DiscountAmount"),
             total_amount: pick(raw, "total_amount", "TotalAmount"),
             shipping_amount: pick(raw, "shipping_amount", "ShippingAmount"),
             tax_amount: pick(raw, "tax_amount", "TaxAmount"),
@@ -4395,6 +4406,7 @@
                 name: pick(it, "name", "Name"),
                 quantity: pick(it, "quantity", "Quantity"),
                 unit_price: pick(it, "unit_price", "UnitPrice"),
+                discount_amount: pick(it, "discount_amount", "DiscountAmount"),
                 currency: pick(it, "currency", "Currency"),
                 extensions: normalizeOrderItemExtensions(pick(it, "extensions", "Extensions"))
             });
@@ -6289,7 +6301,7 @@
             return '';
         }
         if (promo.action_type === 'fixed') {
-            return esc(String(promo.action_amount || 0)) + ' minor units';
+            return esc(String(promo.action_amount || 0)) + ' minor units' + (promo.currency ? ' ' + esc(promo.currency) : ' (no currency: not applied)');
         }
         if (promo.action_type === 'tiered') {
             var tiers = promo.action_tiers || [];
@@ -6373,19 +6385,19 @@
         return tiers;
     }
 
-    function buildPromotionConditionsJSON(promoType, conditionType, conditionValue) {
+    function buildPromotionConditionsJSON(promoType, conditionType, conditionValue, currency) {
         if (conditionType === 'min_quantity') {
             return { type: 'min_quantity', value: conditionValue || 0 };
         }
         if (conditionType === 'min_cart_total') {
-            return { type: 'min_cart_total', value: conditionValue || 0 };
+            return { type: 'min_cart_total', value: conditionValue || 0, currency: currency || '' };
         }
         return { type: 'always' };
     }
 
     function buildPromotionActionsJSON(actionType, fields) {
         if (actionType === 'fixed') {
-            return { type: 'fixed', amount: fields.action_amount || 0 };
+            return { type: 'fixed', amount: fields.action_amount || 0, currency: fields.currency || '' };
         }
         if (actionType === 'tiered') {
             return { type: 'tiered', tiers: fields.action_tiers || [] };
@@ -6396,6 +6408,10 @@
         return { type: 'percentage', percentage: fields.action_percentage || 0 };
     }
 
+    function readPromotionCurrency(form) {
+        return form.elements.currency ? String(form.elements.currency.value || '').trim().toUpperCase() : '';
+    }
+
     function syncPromotionAdvancedJSON(form) {
         if (!form.elements.conditions_json || !form.elements.actions_json) {
             return;
@@ -6403,17 +6419,19 @@
         var promoType = form.elements.type.value;
         var conditionType = form.elements.condition_type.value;
         var conditionValue = parseInt(form.elements.condition_value.value, 10) || 0;
+        var currency = readPromotionCurrency(form);
         var actionType = form.elements.action_type.value;
         var tiersEditor = document.getElementById('promotion-tiers-editor');
         var tiers = tiersEditor ? readPromotionTiersFromEditor(tiersEditor) : [];
         form.elements.conditions_json.value = JSON.stringify(
-            buildPromotionConditionsJSON(promoType, conditionType, conditionValue),
+            buildPromotionConditionsJSON(promoType, conditionType, conditionValue, currency),
             null,
             2
         );
         form.elements.actions_json.value = JSON.stringify(
             buildPromotionActionsJSON(actionType, {
                 action_amount: parseInt(form.elements.action_amount.value, 10) || 0,
+                currency: currency,
                 action_percentage: parseInt(form.elements.action_percentage.value, 10) || 0,
                 action_tiers: tiers,
                 action_buy_qty: parseInt(form.elements.action_buy_qty.value, 10) || 0,
@@ -6485,6 +6503,7 @@
         var conditionType = form.elements.condition_type.value;
         var actionType = form.elements.action_type.value;
         var conditionValueWrap = document.getElementById('promotion-condition-value-wrap');
+        var currencyWrap = document.getElementById('promotion-currency-wrap');
         var percentageWrap = document.getElementById('promotion-percentage-wrap');
         var fixedWrap = document.getElementById('promotion-fixed-wrap');
         var tieredWrap = document.getElementById('promotion-tiered-wrap');
@@ -6513,6 +6532,9 @@
 
         if (conditionValueWrap) {
             conditionValueWrap.style.display = (conditionType === 'min_quantity' || conditionType === 'min_cart_total') ? '' : 'none';
+        }
+        if (currencyWrap) {
+            currencyWrap.style.display = (conditionType === 'min_cart_total' || actionType === 'fixed') ? '' : 'none';
         }
         if (percentageWrap) {
             percentageWrap.style.display = actionType === 'percentage' ? '' : 'none';
@@ -6659,6 +6681,7 @@
             action_type: form.elements.action_type.value,
             action_percentage: parseInt(form.elements.action_percentage.value, 10) || 0,
             action_amount: parseInt(form.elements.action_amount.value, 10) || 0,
+            currency: readPromotionCurrency(form),
             active: form.elements.active.checked,
             coupon_bound: form.elements.coupon_bound.checked
         };
@@ -6694,11 +6717,12 @@
             : defaultPromotionTiers();
         var conditionsJSON = promotion && promotion.conditions
             ? JSON.stringify(promotion.conditions, null, 2)
-            : JSON.stringify(buildPromotionConditionsJSON(type, conditionType, promotion ? promotion.condition_value : 0), null, 2);
+            : JSON.stringify(buildPromotionConditionsJSON(type, conditionType, promotion ? promotion.condition_value : 0, promotion ? promotion.currency : ''), null, 2);
         var actionsJSON = promotion && promotion.actions
             ? JSON.stringify(promotion.actions, null, 2)
             : JSON.stringify(buildPromotionActionsJSON(actionType, {
                 action_amount: promotion ? promotion.action_amount : 0,
+                currency: promotion ? promotion.currency : '',
                 action_percentage: promotion ? promotion.action_percentage : 10,
                 action_tiers: tiers,
                 action_buy_qty: promotion ? promotion.action_buy_qty : 2,
@@ -6731,6 +6755,10 @@
             '<label>Threshold<input name="condition_value" type="number" min="0" value="' + esc(promotion ? String(promotion.condition_value || 0) : '0') + '"></label>' +
             '<p class="hint">For min_cart_total use minor currency units (e.g. 5000 = $50.00).</p>' +
             '</div></fieldset>' +
+            '<div id="promotion-currency-wrap">' +
+            '<label>Currency<input name="currency" maxlength="3" placeholder="EUR" value="' + esc(promotion ? String(promotion.currency || '') : '') + '"></label>' +
+            '<p class="hint">Required for a fixed amount or a minimum cart total. The promotion applies only to carts in this currency.</p>' +
+            '</div>' +
             '<fieldset><legend>Discount</legend>' +
             '<label>Discount type<select name="action_type">' +
             '<option value="percentage"' + (actionType === 'percentage' ? ' selected' : '') + '>Percentage</option>' +
@@ -14231,14 +14259,15 @@
                 }
 
                 var items = order.items || [];
-                var itemsHtml = '<table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th><th>Line Total</th><th>Extensions</th></tr></thead><tbody>';
+                var itemsHtml = '<table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th><th>Discount</th><th>Line Total</th><th>Extensions</th></tr></thead><tbody>';
                 if (items.length === 0) {
-                    itemsHtml += emptyStateCell(6, "No items.");
+                    itemsHtml += emptyStateCell(7, "No items.");
                 } else {
                     for (var j = 0; j < items.length; j++) {
                         var it = items[j];
                         var qty = Number(it.quantity || 0);
                         var unit = Number(it.unit_price || 0);
+                        var lineDiscount = Number(it.discount_amount || 0);
                         var extList = it.extensions || [];
                         var extHtml = "—";
                         if (extList.length > 0) {
@@ -14255,7 +14284,8 @@
                             '<td>' + esc(it.sku || '') + '</td>' +
                             '<td>' + esc(String(qty)) + '</td>' +
                             '<td>' + formatMoney(unit, it.currency || order.currency) + '</td>' +
-                            '<td>' + formatMoney(unit * qty, it.currency || order.currency) + '</td>' +
+                            '<td>' + (lineDiscount > 0 ? '-' + formatMoney(lineDiscount, it.currency || order.currency) : '—') + '</td>' +
+                            '<td>' + formatMoney(unit * qty - lineDiscount, it.currency || order.currency) + '</td>' +
                             '<td>' + extHtml + '</td>' +
                             '</tr>';
                     }
@@ -14270,7 +14300,10 @@
                     '<p><strong>Customer:</strong> ' + esc(order.customer_id || '') + '</p>' +
                     '<p><strong>Date:</strong> ' + esc(order.created_at || '') + '</p>' +
                     '<h3>Items</h3>' + itemsHtml +
-                    '<p><strong>Subtotal:</strong> ' + formatMoney(Number(order.total_amount || 0), order.currency) + '</p>' +
+                    '<p><strong>Subtotal:</strong> ' + formatMoney(orderSubtotal(order), order.currency) + '</p>' +
+                    (Number(order.discount_amount || 0) > 0
+                        ? '<p><strong>Discount:</strong> -' + formatMoney(Number(order.discount_amount), order.currency) + '</p>'
+                        : '') +
                     '<p><strong>Shipping:</strong> ' + formatMoney(Number(order.shipping_amount || 0), order.currency) + '</p>' +
                     '<p><strong>Tax:</strong> ' + formatMoney(Number(order.tax_amount || 0), order.currency) + '</p>' +
                     '<p><strong>Total:</strong> ' + formatMoney(orderGrandTotal(order), order.currency) + '</p>' +

@@ -12,7 +12,11 @@ type Item struct {
 	SKU       string
 	Name      string
 	Quantity  int
+	// UnitPrice is the gross unit price (before the line discount).
 	UnitPrice shared.Money
+	// DiscountAmount is the line discount copied from the order line
+	// (PR-1917). The zero value means no discount.
+	DiscountAmount shared.Money
 }
 
 // validateItemFields checks the basic field constraints shared by NewItem and Validate.
@@ -60,12 +64,62 @@ func (it Item) Validate(currency string) error {
 	if it.UnitPrice.Currency() != currency {
 		return errors.New("invoice item: currency mismatch")
 	}
+	return it.validateDiscount(it.Discount())
+}
+
+// SetDiscount records the line discount. It must be in the unit price
+// currency, non-negative and not above the gross line total.
+func (it *Item) SetDiscount(amount shared.Money) error {
+	if err := it.validateDiscount(amount); err != nil {
+		return err
+	}
+	it.DiscountAmount = amount
 	return nil
 }
 
-// LineTotal returns the total price for this line item (unit_price * quantity).
-func (it Item) LineTotal() (shared.Money, error) {
+// GrossTotal returns unit_price * quantity (the line before its discount).
+func (it Item) GrossTotal() (shared.Money, error) {
 	return it.UnitPrice.MulChecked(int64(it.Quantity))
+}
+
+// Discount returns the line discount, or zero in the unit price currency.
+func (it Item) Discount() shared.Money {
+	if it.DiscountAmount.Currency() == "" {
+		if zero, err := shared.Zero(it.UnitPrice.Currency()); err == nil {
+			return zero
+		}
+	}
+	return it.DiscountAmount
+}
+
+// LineTotal returns the line net: GrossTotal minus Discount. The invoice
+// subtotal is the sum of line nets.
+func (it Item) LineTotal() (shared.Money, error) {
+	gross, err := it.GrossTotal()
+	if err != nil {
+		return shared.Money{}, err
+	}
+	if err := it.validateDiscount(it.Discount()); err != nil {
+		return shared.Money{}, err
+	}
+	return gross.Sub(it.Discount())
+}
+
+func (it Item) validateDiscount(amount shared.Money) error {
+	if amount.Currency() != it.UnitPrice.Currency() {
+		return errors.New("invoice item: discount currency mismatch")
+	}
+	if amount.IsNegative() {
+		return errors.New("invoice item: discount must be non-negative")
+	}
+	gross, err := it.GrossTotal()
+	if err != nil {
+		return err
+	}
+	if amount.Amount() > gross.Amount() {
+		return errors.New("invoice item: discount exceeds line total")
+	}
+	return nil
 }
 
 // ShippingVariantID marks the invoice line that carries the order's net

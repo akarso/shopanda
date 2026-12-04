@@ -137,12 +137,16 @@ func (r *ReturnRepo) saveOn(ctx context.Context, exec returnExecer, ret *domainR
 	}
 
 	const itemQ = `INSERT INTO order_return_items
-		(return_id, variant_id, sku, name, quantity, unit_price, currency, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+		(return_id, variant_id, sku, name, quantity, unit_price, currency, created_at, refund_amount)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 	for _, item := range ret.Items() {
+		refund, err := item.LineTotal()
+		if err != nil {
+			return fmt.Errorf("return_repo: save item refund: %w", err)
+		}
 		_, err = exec.ExecContext(ctx, itemQ,
 			ret.ID, item.VariantID, item.SKU, item.Name, item.Quantity,
-			item.UnitPrice.Amount(), item.UnitPrice.Currency(), item.CreatedAt,
+			item.UnitPrice.Amount(), item.UnitPrice.Currency(), item.CreatedAt, refund.Amount(),
 		)
 		if err != nil {
 			return fmt.Errorf("return_repo: save item: %w", err)
@@ -320,7 +324,7 @@ func (r *ReturnRepo) loadItems(ctx context.Context, returnID string) ([]domainRe
 }
 
 func (r *ReturnRepo) loadItemsBatch(ctx context.Context, returnIDs []string) (map[string][]domainReturns.Item, error) {
-	const q = `SELECT return_id, variant_id, sku, name, quantity, unit_price, currency, created_at
+	const q = `SELECT return_id, variant_id, sku, name, quantity, unit_price, currency, created_at, refund_amount
 		FROM order_return_items WHERE return_id = ANY($1)
 		ORDER BY return_id, variant_id`
 	rows, err := r.query(ctx, q, returnIDs)
@@ -333,22 +337,27 @@ func (r *ReturnRepo) loadItemsBatch(ctx context.Context, returnIDs []string) (ma
 	for rows.Next() {
 		var returnID, variantID, sku, name, currency string
 		var qty int
-		var amount int64
+		var amount, refundAmount int64
 		var createdAt time.Time
-		if err := rows.Scan(&returnID, &variantID, &sku, &name, &qty, &amount, &currency, &createdAt); err != nil {
+		if err := rows.Scan(&returnID, &variantID, &sku, &name, &qty, &amount, &currency, &createdAt, &refundAmount); err != nil {
 			return nil, fmt.Errorf("return_repo: scan item: %w", err)
 		}
 		money, err := shared.NewMoney(amount, currency)
 		if err != nil {
 			return nil, fmt.Errorf("return_repo: item money: %w", err)
 		}
+		refund, err := shared.NewMoney(refundAmount, currency)
+		if err != nil {
+			return nil, fmt.Errorf("return_repo: item refund money: %w", err)
+		}
 		out[returnID] = append(out[returnID], domainReturns.Item{
-			VariantID: variantID,
-			SKU:       sku,
-			Name:      name,
-			Quantity:  qty,
-			UnitPrice: money,
-			CreatedAt: createdAt,
+			VariantID:    variantID,
+			SKU:          sku,
+			Name:         name,
+			Quantity:     qty,
+			UnitPrice:    money,
+			RefundAmount: refund,
+			CreatedAt:    createdAt,
 		})
 	}
 	if err := rows.Err(); err != nil {

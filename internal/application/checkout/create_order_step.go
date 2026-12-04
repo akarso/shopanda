@@ -809,7 +809,9 @@ func pricingStoreID(cctx *Context, pctx *pricing.PricingContext) string {
 // per required leaf and drops the parent. Every other row stays one line at
 // the pricing snapshot unit price. Exploded line totals must equal the cart
 // line total before included tax is removed from PricingItem.Total. Leaf
-// unit prices come from one batch of stored component prices.
+// unit prices come from one batch of stored component prices. Each line
+// carries its discount (PR-1917, D6); an exploded parent's discount is split
+// over its component lines by value.
 func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, ci cart.Item, pi pricing.PricingItem, storeID string) ([]order.Item, bool, error) {
 	v := cartVariantFromMeta(cctx, ci.VariantID)
 	if v == nil {
@@ -837,6 +839,13 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 	if product.Type != catalog.TypeBundle || !product.ExplodeOrderLines {
 		oi, err := order.NewItem(ci.VariantID, v.SKU, v.Name, ci.Quantity, pi.UnitPrice)
 		if err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s: %v", ci.VariantID, err))
+		}
+		discount, err := pricingLineDiscount(pi)
+		if err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s discount: %v", ci.VariantID, err))
+		}
+		if err := oi.SetDiscount(discount); err != nil {
 			return nil, false, orderLinesValidation(fmt.Sprintf("item %s: %v", ci.VariantID, err))
 		}
 		oi.Restockable = orderLineRestockable(product.Type)
@@ -908,7 +917,7 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 		return nil, false, orderLinesValidation(err.Error())
 	}
 	for _, item := range merged {
-		lineTotal, err := item.LineTotal()
+		lineTotal, err := item.GrossTotal()
 		if err != nil {
 			return nil, false, orderLinesValidation(fmt.Sprintf("line total %s: %v", item.VariantID, err))
 		}
@@ -924,7 +933,57 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 	if !sum.Equal(expected) {
 		return nil, false, orderLinesValidation(fmt.Sprintf("exploded total for variant %s does not match cart line total", ci.VariantID))
 	}
+	if err := splitExplodedDiscount(merged, pi); err != nil {
+		return nil, false, orderLinesValidation(fmt.Sprintf("exploded discount %s: %v", ci.VariantID, err))
+	}
 	return merged, true, nil
+}
+
+// pricingLineDiscount is the line's discount from pricing (D6): its catalog
+// discount adjustments plus its share of cart discounts, i.e. Total minus
+// NetTotal (NetTotal never goes below zero, so neither does the line net).
+func pricingLineDiscount(pi pricing.PricingItem) (shared.Money, error) {
+	net, err := pi.NetTotal()
+	if err != nil {
+		return shared.Money{}, err
+	}
+	return pi.Total.Sub(net)
+}
+
+// splitExplodedDiscount spreads the parent line's discount over the
+// component lines in proportion to their gross value (largest remainder),
+// so the parts sum exactly to the parent discount and the component nets
+// sum to the parent net.
+func splitExplodedDiscount(lines []order.Item, pi pricing.PricingItem) error {
+	discount, err := pricingLineDiscount(pi)
+	if err != nil {
+		return err
+	}
+	if discount.IsZero() {
+		return nil
+	}
+	weights := make([]int64, len(lines))
+	for i := range lines {
+		gross, err := lines[i].GrossTotal()
+		if err != nil {
+			return err
+		}
+		weights[i] = gross.Amount()
+	}
+	shares, err := pricing.SplitByWeight(discount.Amount(), weights)
+	if err != nil {
+		return err
+	}
+	for i, share := range shares {
+		m, err := shared.NewMoney(share, discount.Currency())
+		if err != nil {
+			return err
+		}
+		if err := lines[i].SetDiscount(m); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // explodedCompareTotal is the amount leaf catalog prices must match.
@@ -980,6 +1039,13 @@ func mergeOrderItems(groups [][]order.Item) ([]order.Item, error) {
 					return nil, orderLinesValidation(fmt.Sprintf("variant %s: %v", item.VariantID, err))
 				}
 				merged[i].Quantity = qty
+				discount, err := merged[i].Discount().AddChecked(item.Discount())
+				if err != nil {
+					return nil, orderLinesValidation(fmt.Sprintf("variant %s discount: %v", item.VariantID, err))
+				}
+				if err := merged[i].SetDiscount(discount); err != nil {
+					return nil, orderLinesValidation(fmt.Sprintf("variant %s: %v", item.VariantID, err))
+				}
 				continue
 			}
 			index[item.VariantID] = len(merged)

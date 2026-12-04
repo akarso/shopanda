@@ -13,11 +13,16 @@ import (
 // rate is derived from the amount and the line net value.
 const AdjustmentMetaRateBps = "rate_bps"
 
-// LineNetAmount is the line value VAT is charged on. Today that is Total.
-// PR-1910 moves cart discounts onto lines; main-rate readers go through this
-// helper so they pick up the new net value then.
+// LineNetAmount is the line value VAT is charged on: NetTotal, the line after
+// its own discounts and its share of cart discounts (PR-1910). If the net
+// cannot be computed (currency mismatch or overflow in adjustments) it falls
+// back to Total; the tax step reports that error for the same line.
 func LineNetAmount(item PricingItem) shared.Money {
-	return item.Total
+	net, err := item.NetTotal()
+	if err != nil {
+		return item.Total
+	}
+	return net
 }
 
 // LineTaxRateBps returns the VAT rate on a line in basis points: the sum of

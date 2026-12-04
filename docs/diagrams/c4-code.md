@@ -81,10 +81,12 @@ classDiagram
         +string CustomerID
         +string Status
         +Money TotalAmount
+        +Money DiscountAmount
         +Money ShippingAmount
         +Money ShippingTaxAmount
         +Money TaxAmount
         +[]OrderItem Items
+        +Subtotal() Money
         +PayableAmount() Money
     }
 
@@ -94,6 +96,8 @@ classDiagram
         +string Name
         +int Quantity
         +Money UnitPrice
+        +Money DiscountAmount
+        +LineTotal() Money
     }
 
     class ProductAssignment {
@@ -492,6 +496,9 @@ classDiagram
     class BasePriceStep {
         -prices PriceRepository
     }
+    class CartDiscountSplitStep {
+        +Apply(ctx, *PricingContext) error
+    }
     class PostgresSearchEngine {
         -db *sql.DB
     }
@@ -777,6 +784,7 @@ classDiagram
     ConfigRepository <|.. PostgresConfigRepo : implements
     Templates --> Message : produces
     PricingStep <|.. BasePriceStep : implements
+    PricingStep <|.. CartDiscountSplitStep : implements
     SearchHandler --> SearchEngine : uses
     SchemaHandler --> AdminRegistry : reads schemas
     StorefrontHandler --> ThemeEngine : renders pages

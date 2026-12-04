@@ -203,7 +203,7 @@ func TestCatalogPromotionStep_FixedDiscountOnZeroPrice(t *testing.T) {
 	promos := &stubPromotionRepo{promos: []promotion.Promotion{
 		makePromo("p2", "$2 off", true, false,
 			map[string]string{"type": "always"},
-			map[string]interface{}{"type": "fixed", "amount": 200}),
+			map[string]interface{}{"type": "fixed", "amount": 200, "currency": "USD"}),
 	}}
 	step := appPricing.NewCatalogPromotionStep(promos, &stubCouponRepo{}, nil)
 	pctx := makePricingCtx(t, "USD", makeItem(t, "v1", 1, 0, "USD"))
@@ -221,7 +221,7 @@ func TestCatalogPromotionStep_FixedDiscount(t *testing.T) {
 	promos := &stubPromotionRepo{promos: []promotion.Promotion{
 		makePromo("p2", "$2 off each", true, false,
 			map[string]string{"type": "always"},
-			map[string]interface{}{"type": "fixed", "amount": 200}),
+			map[string]interface{}{"type": "fixed", "amount": 200, "currency": "USD"}),
 	}}
 	step := appPricing.NewCatalogPromotionStep(promos, &stubCouponRepo{}, nil)
 	pctx := makePricingCtx(t, "USD", makeItem(t, "v1", 3, 1000, "USD"))
@@ -243,7 +243,7 @@ func TestCatalogPromotionStep_FixedDiscount_CappedAtTotal(t *testing.T) {
 	promos := &stubPromotionRepo{promos: []promotion.Promotion{
 		makePromo("p3", "$50 off each", true, false,
 			map[string]string{"type": "always"},
-			map[string]interface{}{"type": "fixed", "amount": 5000}),
+			map[string]interface{}{"type": "fixed", "amount": 5000, "currency": "USD"}),
 	}}
 	step := appPricing.NewCatalogPromotionStep(promos, &stubCouponRepo{}, nil)
 	pctx := makePricingCtx(t, "USD", makeItem(t, "v1", 1, 1000, "USD"))
@@ -424,7 +424,7 @@ func TestCatalogPromotionStep_MultiplePromotions(t *testing.T) {
 			map[string]interface{}{"type": "percentage", "percentage": 10}),
 		makePromo("pb", "$1 off", true, false,
 			map[string]string{"type": "always"},
-			map[string]interface{}{"type": "fixed", "amount": 100}),
+			map[string]interface{}{"type": "fixed", "amount": 100, "currency": "USD"}),
 	}}
 	step := appPricing.NewCatalogPromotionStep(promos, &stubCouponRepo{}, nil)
 	pctx := makePricingCtx(t, "USD", makeItem(t, "v1", 1, 1000, "USD"))

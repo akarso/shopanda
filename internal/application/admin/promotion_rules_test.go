@@ -246,3 +246,65 @@ func (noopCouponRepo) ListByPromotion(context.Context, string) ([]promotion.Coup
 func (noopCouponRepo) List(context.Context, int, int) ([]promotion.Coupon, error) { return nil, nil }
 func (noopCouponRepo) Save(context.Context, *promotion.Coupon) error              { return nil }
 func (noopCouponRepo) Delete(context.Context, string) error                       { return nil }
+
+func TestEncodePromotionRules_FixedAndMinTotalRequireCurrency(t *testing.T) {
+	cases := []struct {
+		name string
+		typ  promotion.PromotionType
+		form adminApp.PromotionRuleForm
+	}{
+		{"catalog fixed", promotion.TypeCatalog, adminApp.PromotionRuleForm{ConditionType: "always", ActionType: "fixed", ActionAmount: 500}},
+		{"cart fixed", promotion.TypeCart, adminApp.PromotionRuleForm{ConditionType: "min_cart_total", ConditionValue: 1, ActionType: "fixed", ActionAmount: 500}},
+		{"cart min total", promotion.TypeCart, adminApp.PromotionRuleForm{ConditionType: "min_cart_total", ConditionValue: 1, ActionType: "percentage", ActionPercentage: 10}},
+		{"invalid code", promotion.TypeCatalog, adminApp.PromotionRuleForm{ConditionType: "always", ActionType: "fixed", ActionAmount: 500, Currency: "E1R"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := adminApp.EncodePromotionRules(tc.typ, tc.form); err == nil {
+				t.Fatal("expected currency error")
+			}
+		})
+	}
+}
+
+func TestPromotionRuleForm_FixedCurrencyRoundTrip(t *testing.T) {
+	form := adminApp.PromotionRuleForm{
+		ConditionType:  "min_cart_total",
+		ConditionValue: 5000,
+		ActionType:     "fixed",
+		ActionAmount:   500,
+		Currency:       " jpy ",
+	}
+	conditions, actions, err := adminApp.EncodePromotionRules(promotion.TypeCart, form)
+	if err != nil {
+		t.Fatalf("EncodePromotionRules: %v", err)
+	}
+	got, err := adminApp.DecodePromotionRules(promotion.TypeCart, conditions, actions)
+	if err != nil {
+		t.Fatalf("DecodePromotionRules: %v", err)
+	}
+	if got.Currency != "JPY" || got.ActionAmount != 500 || got.ConditionValue != 5000 {
+		t.Fatalf("round-trip = %+v", got)
+	}
+	// Percentage with "always" stores no currency.
+	_, actions, err = adminApp.EncodePromotionRules(promotion.TypeCatalog, adminApp.PromotionRuleForm{
+		ConditionType: "always", ActionType: "percentage", ActionPercentage: 10, Currency: "EUR",
+	})
+	if err != nil {
+		t.Fatalf("EncodePromotionRules percentage: %v", err)
+	}
+	if string(actions) != `{"type":"percentage","percentage":10}` {
+		t.Fatalf("percentage actions = %s", actions)
+	}
+}
+
+func TestDecodePromotionRules_LegacyFixedWithoutCurrency(t *testing.T) {
+	got, err := adminApp.DecodePromotionRules(promotion.TypeCatalog,
+		[]byte(`{"type":"always"}`), []byte(`{"type":"fixed","amount":500}`))
+	if err != nil {
+		t.Fatalf("DecodePromotionRules: %v", err)
+	}
+	if got.Currency != "" || got.ActionAmount != 500 {
+		t.Fatalf("legacy decode = %+v", got)
+	}
+}

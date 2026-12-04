@@ -192,6 +192,7 @@ func TestStorefrontHandler_Home_StarterInheritsFooterMenu(t *testing.T) {
 	if !strings.Contains(body, `href="/pages/imprint"`) || !strings.Contains(body, "Imprint") {
 		t.Fatalf("starter did not inherit the footer menu:\n%s", body)
 	}
+	assertDisplayFontPreload(t, body)
 }
 
 func TestStorefrontHandler_Home_DropsChildOfUnresolvedParent(t *testing.T) {

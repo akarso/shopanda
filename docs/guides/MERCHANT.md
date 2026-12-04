@@ -265,6 +265,7 @@ On the order detail page, open the **Refund** section when the payment provider 
 On the order detail page, the **Invoices** panel lists issued invoices for that order.
 
 - Select **Download PDF** to save the invoice file.
+- Each invoice line shows the unit price, its discount and the net amount. The invoice total equals the order total (net goods + shipping + tax) before store credit.
 - Customers still receive invoice emails with PDF attachments when invoice creation is wired in your deployment.
 
 ## Sales Operations
@@ -274,6 +275,8 @@ On the order detail page, the **Invoices** panel lists issued invoices for that 
 1. Open **Sales → Returns** at `/admin/sales/returns`.
 2. Open a return to review line items and status.
 3. Approve, reject, or mark received/refunded according to your workflow.
+
+A return refunds what the customer paid for the returned units, not the shelf price: the line's net amount (after discounts) shared by units, rounded to the cent. When the last units of a line come back, the refund is exactly what is left, so returning every unit refunds the full line net. The return shows this refund amount when it is requested.
 
 ### Payment transactions
 
@@ -308,7 +311,11 @@ Without a license, the groups screen shows setup instructions instead of the gri
 ### Promotions and coupons
 
 - **Promotions** (`/admin/marketing/promotions`): create catalog or cart promotions using templates (percentage, tiered quantity, buy-X-get-Y, fixed cart discount) or the **Advanced JSON** tab for power users.
+- **Stacking:** several promotions can apply to the same line or cart. They run in priority order (lower number first). Each one is taken from what is left after the earlier ones, so percentages compound and the total discount never exceeds the line or cart value. Example: two 60% catalog promotions on a 10.00 line give 6.00 + 2.40 = 8.40 off (1.60 left), not 12.00. Two fixed 7.00 promotions on a 10.00 line give 7.00 + 3.00. Cart promotions work the same way on the cart value after line discounts.
+- **Minimum cart total** is checked against the cart value after line (catalog) discounts, before any cart promotion.
+- **Currency:** a fixed amount and a minimum cart total need a currency (e.g. EUR). The promotion then applies only to carts in that currency; a 10.00 EUR promotion does nothing in a JPY cart. Promotions saved before this rule have no currency and do not apply until you edit them and set one.
 - **Coupons** (`/admin/marketing/coupons`): attach coupon codes to promotions. A coupon works with a catalog or a cart promotion that is marked coupon-bound and is active. Codes are stored in upper case; shoppers can type them in any case, with or without surrounding spaces ("save10" finds "SAVE10"). A code that differs from an existing one only by case is refused. A coupon applied to the cart is also used when checkout re-prices the cart. **Usage limit:** one use is counted for each order placed with the coupon (0 = unlimited). When the limit is reached, checkout with that coupon is refused ("coupon is no longer available") and no order is created. An order that fails (payment declined or checkout not completed) gives its use back. Editing a coupon does not reset its usage count.
+- Discounts reach the order: each order line keeps its discount (cart discounts are shared across lines by value), and the shopper pays the discounted amount plus VAT on it. The order view, confirmation email and invoice show subtotal, discount, shipping, tax and total.
 - **Vouchers** (`/admin/marketing/vouchers`): staff register for codes issued from paid **virtual** products with voucher settings enabled. Lookup, redeem, unredeem, and PDF. Not a cart discount and not store credit.
 
 ### Abandoned cart recovery

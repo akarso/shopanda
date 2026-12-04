@@ -567,13 +567,11 @@ Register through the plugin app:
 app.RegisterPricingStep(myPricingStep{})
 ```
 
-Current order in `main.go`:
+Core order (`cmd/api/wire_services.go`): `base` → `catalog_promotions` → `cart_promotions` → `cart_discount_split` → `tax` → `finalize`. Plugin steps go where their position says (`before:` / `after:` / `replace:` a core step; default `after:base`), so they run before the final totals are locked in.
 
-1. core pricing steps
-2. plugin pricing steps
-3. `pricing.NewFinalizeStep()`
+`cart_discount_split` (PR-1910) gives each line its share of the cart-level discounts (`CartDiscount`); `tax` then taxes each line's `NetTotal()`. A plugin that adds a cart-level discount should run at `after:cart_promotions` so the discount is split and taxed correctly.
 
-That means plugin steps run before the final totals are locked in.
+`create_order` (PR-1917) copies each line's discount onto the order: `Total − NetTotal()` (its discount adjustments plus `CartDiscount`) becomes `order.Item.DiscountAmount`; an exploded bundle line's discount is split over its component lines by value (`pricing.SplitByWeight`, largest remainder). `order.Item.UnitPrice` stays the gross shelf price, `Item.LineTotal()` is the line net, `Order.TotalAmount` is the goods net total and `Order.Subtotal()` the gross one. Readers of `TotalAmount` / `total_amount` (payable, store-credit cap, OSS base, admin revenue stats) therefore see net amounts. Fee adjustments are still not carried onto the order.
 
 ### Composition pipelines
 

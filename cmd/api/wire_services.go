@@ -886,6 +886,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		appPricing.NewBasePriceStep(unitPrices),
 		appPricing.NewCatalogPromotionStep(repos.promotionRepo, repos.couponRepo, promotionEvaluators),
 		appPricing.NewCartPromotionStep(repos.promotionRepo, repos.couponRepo, promotionEvaluators),
+		pricing.NewCartDiscountSplitStep(),
 		appPricing.NewTaxStep(taxCalculator),
 		pricing.NewFinalizeStep(),
 	}

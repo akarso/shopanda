@@ -38,14 +38,27 @@ func (v *pricingContextView) Items() []extapi.PricingLine {
 	out := make([]extapi.PricingLine, len(v.pctx.Items))
 	for i, item := range v.pctx.Items {
 		out[i] = extapi.PricingLine{
-			VariantID:   item.VariantID,
-			Quantity:    item.Quantity,
-			UnitPrice:   MoneyFromShared(item.UnitPrice),
-			Total:       MoneyFromShared(item.Total),
-			Adjustments: adjustmentsFromDomain(item.Adjustments),
+			VariantID:    item.VariantID,
+			Quantity:     item.Quantity,
+			UnitPrice:    MoneyFromShared(item.UnitPrice),
+			Total:        MoneyFromShared(item.Total),
+			Adjustments:  adjustmentsFromDomain(item.Adjustments),
+			CartDiscount: v.cartDiscount(item),
 		}
 	}
 	return out
+}
+
+// cartDiscount returns the line's cart discount share, or zero in the
+// context currency before the split step has run.
+func (v *pricingContextView) cartDiscount(item pricing.PricingItem) extapi.Money {
+	if item.CartDiscount.Currency() != "" {
+		return MoneyFromShared(item.CartDiscount)
+	}
+	if zero, err := extapi.Zero(v.pctx.Currency); err == nil {
+		return zero
+	}
+	return extapi.Money{}
 }
 
 // Adjustments returns cart-level adjustments (not line adjustments — see Items()).

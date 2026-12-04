@@ -20,6 +20,12 @@
             <strong>{{ .SubtotalText }}</strong>
         </div>
         {{ end }}
+        {{ if .DiscountText }}
+        <div class="checkout-summary-panel__totals">
+            <span>Discount</span>
+            <strong>{{ .DiscountText }}</strong>
+        </div>
+        {{ end }}
         {{ if .ShippingText }}
         <div class="checkout-summary-panel__totals">
             <span>Shipping</span>
@@ -41,7 +47,7 @@
             <li>
                 <div>
                     <strong>{{ .Name }}</strong>
-                    <span>{{ .SKU }} · Qty {{ .Quantity }}</span>
+                    <span>{{ .SKU }} · Qty {{ .Quantity }}{{ if .DiscountText }} · Discount {{ .DiscountText }}{{ end }}</span>
                     {{ if .Extensions }}
                     <ul class="cart-row__extensions">
                         {{ range .Extensions }}

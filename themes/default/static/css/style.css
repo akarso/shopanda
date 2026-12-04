@@ -1,17 +1,53 @@
 :root {
-    --bg: #f6f0e8;
-    --panel: rgba(255, 252, 247, 0.9);
-    --panel-strong: #fffaf2;
-    --text: #1e1b18;
-    --muted: #645b52;
-    --border: rgba(94, 75, 58, 0.18);
-    --accent: #b5542f;
-    --accent-deep: #8f3416;
-    --accent-soft: #f1d2bc;
-    --shadow: 0 20px 60px rgba(74, 43, 19, 0.08);
-    --radius-lg: 24px;
-    --radius-md: 16px;
-    --radius-sm: 999px;
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --space-6: 2rem;
+    --space-7: 3rem;
+    --space-8: 4rem;
+    --font-sans: ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+    /* First name must match storefrontDisplayFamily in storefront.go. */
+    --font-display: Newsreader, "Iowan Old Style", Palatino, "Palatino Linotype", serif;
+    --font-size-xs: 0.75rem;
+    --font-size-sm: 0.875rem;
+    --font-size-md: 1rem;
+    --font-size-lg: 1.25rem;
+    --font-size-xl: 1.75rem;
+    --font-size-2xl: 2.25rem;
+    --radius-control: 4px;
+    --radius-surface: 8px;
+    --radius-chip: 999px;
+    --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.12);
+
+    --surface: #f7f4ef;
+    --surface-raised: #fffcf8;
+    --surface-muted: #efeae3;
+    --text: #1a1814;
+    --text-muted: #5e584f;
+    --border: #8a7b70;
+    --accent: #1a1814;
+    --accent-contrast: #ffffff;
+    --accent-soft: #efeae3;
+    --focus-ring: #1a1814;
+    --danger: #9f2d2d;
+    --warning: #8a5a00;
+    --success: #1d6b3a;
+    --danger-soft: #f2e2e2;
+    --warning-soft: #ece5d6;
+    --success-soft: #dbe7df;
+
+    --bg: var(--surface);
+    --panel: var(--surface-raised);
+    --panel-strong: var(--surface-raised);
+    --muted: var(--text-muted);
+    --accent-deep: var(--accent);
+    /* Popover shadow only. Panels use a border, not box-shadow: var(--shadow). */
+    --shadow: var(--shadow-popover);
+    --radius-lg: var(--radius-surface);
+    --radius-md: var(--radius-control);
+    --radius-sm: var(--radius-chip);
 }
 
 * {
@@ -20,21 +56,28 @@
 
 html {
     color: var(--text);
-    background:
-        radial-gradient(circle at top left, rgba(245, 185, 120, 0.22), transparent 32%),
-        radial-gradient(circle at top right, rgba(180, 84, 47, 0.16), transparent 28%),
-        linear-gradient(180deg, #fbf7f2 0%, var(--bg) 100%);
+    background: var(--surface);
 }
 
 body {
     margin: 0;
-    font-family: "Avenir Next", "Segoe UI", sans-serif;
+    font-family: var(--font-sans);
+    font-size: var(--font-size-md);
     line-height: 1.6;
     min-height: 100vh;
 }
 
 a {
     color: inherit;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
 }
 
 button,
@@ -61,7 +104,7 @@ input {
     padding: 0.75rem 1rem;
     border-radius: var(--radius-sm);
     background: var(--accent);
-    color: #fff;
+    color: var(--accent-contrast);
 }
 
 .skip-link:focus {
@@ -98,9 +141,7 @@ input {
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow);
     padding: 1rem 1.25rem;
-    backdrop-filter: blur(12px);
 }
 
 .site-brand {
@@ -116,7 +157,15 @@ input {
 .hero-panel h2,
 .feature-grid h2,
 .product-detail-card__body h2 {
-    font-family: "Iowan Old Style", "Palatino Linotype", serif;
+    font-family: var(--font-display);
+    font-weight: 600;
+}
+
+.page-intro h1,
+.hero-panel h1,
+.checkout-confirmation h1 {
+    font-size: var(--font-size-2xl);
+    line-height: 1.15;
 }
 
 .site-brand small,
@@ -135,8 +184,8 @@ input {
     width: 2.75rem;
     height: 2.75rem;
     border-radius: 50%;
-    background: linear-gradient(135deg, var(--accent), var(--accent-deep));
-    color: #fff;
+    background: var(--accent);
+    color: var(--accent-contrast);
     font-weight: 700;
 }
 
@@ -174,10 +223,10 @@ input {
     list-style: none;
     margin: 0;
     padding: 0.35rem 0;
-    background: #fff;
+    background: var(--surface-raised);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
-    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+    box-shadow: var(--shadow-popover);
 }
 
 .search-suggest-list a {
@@ -195,10 +244,10 @@ input {
 .search-suggest-empty {
     margin: 0;
     padding: 0.75rem 1rem;
-    background: #fff;
+    background: var(--surface-raised);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
-    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+    box-shadow: var(--shadow-popover);
 }
 
 .site-search input {
@@ -206,7 +255,7 @@ input {
     padding: 0.9rem 1rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
-    background: #fff;
+    background: var(--surface-raised);
 }
 
 .site-search button,
@@ -214,8 +263,8 @@ input {
 .button-link {
     border: 0;
     border-radius: var(--radius-sm);
-    background: linear-gradient(135deg, var(--accent), var(--accent-deep));
-    color: #fff;
+    background: var(--accent);
+    color: var(--accent-contrast);
     padding: 0.9rem 1.2rem;
     text-decoration: none;
     display: inline-flex;
@@ -241,10 +290,10 @@ input {
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow);
 }
 
 .mini-cart-panel {
+    box-shadow: var(--shadow-popover);
     padding: 1rem;
     display: grid;
     gap: 0.85rem;
@@ -279,7 +328,8 @@ input {
 .mini-cart-panel__items strong,
 .cart-row__details h2,
 .cart-summary strong {
-    font-family: "Iowan Old Style", "Palatino Linotype", serif;
+    font-family: var(--font-display);
+    font-weight: 600;
 }
 
 .mini-cart-panel__items span,
@@ -314,7 +364,7 @@ input {
     padding: 0.6rem 1rem;
     border-radius: var(--radius-sm);
     text-decoration: none;
-    background: rgba(255, 250, 242, 0.7);
+    background: var(--surface-raised);
     border: 1px solid var(--border);
 }
 
@@ -332,7 +382,7 @@ input {
     padding: 0.55rem 0.9rem;
     border-radius: var(--radius-sm);
     text-decoration: none;
-    background: rgba(255, 250, 242, 0.7);
+    background: var(--surface-raised);
     border: 1px solid var(--border);
 }
 
@@ -356,7 +406,6 @@ input {
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow);
 }
 
 .page-intro,
@@ -373,7 +422,7 @@ input {
 .eyebrow {
     text-transform: uppercase;
     letter-spacing: 0.14em;
-    font-size: 0.75rem;
+    font-size: var(--font-size-xs);
     color: var(--accent-deep);
     font-weight: 700;
 }
@@ -421,15 +470,15 @@ input {
     padding: 0.65rem 0.95rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
-    background: rgba(255, 250, 242, 0.78);
+    background: var(--surface-raised);
     color: inherit;
     text-decoration: none;
 }
 
 .chip--active {
-    background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+    background: var(--accent);
     border-color: transparent;
-    color: #fff;
+    color: var(--accent-contrast);
 }
 
 .listing-filters {
@@ -479,14 +528,13 @@ input {
     display: grid;
     place-items: center;
     min-height: 220px;
-    padding: 1.5rem;
-    background:
-        radial-gradient(circle at top left, rgba(241, 210, 188, 0.9), transparent 42%),
-        linear-gradient(145deg, #d7b39e, #f4e6db);
-    color: var(--accent-deep);
+    padding: var(--space-5);
+    background: var(--accent-soft);
+    color: var(--text);
     text-decoration: none;
-    font-family: "Iowan Old Style", "Palatino Linotype", serif;
-    font-size: 1.5rem;
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: var(--font-size-xl);
     text-align: center;
 }
 
@@ -561,12 +609,11 @@ input {
     display: grid;
     place-items: center;
     min-height: 280px;
-    background:
-        radial-gradient(circle at top left, rgba(241, 210, 188, 0.9), transparent 38%),
-        linear-gradient(145deg, #d7b39e, #f4e6db);
-    color: var(--accent-deep);
-    font-family: "Iowan Old Style", "Palatino Linotype", serif;
-    font-size: clamp(1.8rem, 5vw, 3rem);
+    background: var(--accent-soft);
+    color: var(--text);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: var(--font-size-2xl);
     text-align: center;
 }
 
@@ -592,8 +639,8 @@ input {
 .cart-row__remove button {
     border: 0;
     border-radius: var(--radius-sm);
-    background: linear-gradient(135deg, var(--accent), var(--accent-deep));
-    color: #fff;
+    background: var(--accent);
+    color: var(--accent-contrast);
     padding: 0.8rem 1rem;
 }
 
@@ -602,7 +649,7 @@ input {
     padding: 0.75rem 0.9rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
-    background: #fff;
+    background: var(--surface-raised);
 }
 
 .cart-page {
@@ -682,7 +729,6 @@ input {
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow);
     padding: 1.25rem;
     display: grid;
     gap: 1rem;
@@ -696,9 +742,9 @@ input {
     margin: 0;
     padding: 0.9rem 1rem;
     border-radius: var(--radius-md);
-    background: rgba(60, 120, 72, 0.12);
-    border: 1px solid rgba(60, 120, 72, 0.2);
-    color: #234b2d;
+    background: var(--success-soft);
+    border: 1px solid var(--success);
+    color: var(--success);
 }
 
 .account-profile-meta {
@@ -706,7 +752,7 @@ input {
     gap: 0.35rem;
     padding: 1rem;
     border-radius: var(--radius-md);
-    background: rgba(255, 250, 242, 0.72);
+    background: var(--surface-raised);
     border: 1px solid var(--border);
 }
 
@@ -724,7 +770,7 @@ input {
     padding: 1rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border);
-    background: rgba(255, 250, 242, 0.72);
+    background: var(--surface-raised);
 }
 
 .account-orders-table__head {
@@ -744,15 +790,15 @@ input {
     border: 0;
     border-radius: var(--radius-sm);
     padding: 0.85rem 1.25rem;
-    color: #fff;
+    color: var(--accent-contrast);
 }
 
 .account-delete-form button {
-    background: #912f2f;
+    background: var(--danger);
 }
 
 .account-logout-form button {
-    background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+    background: var(--accent);
 }
 
 .checkout-progress {
@@ -768,7 +814,7 @@ input {
     padding: 0.85rem 1rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border);
-    background: rgba(255, 250, 242, 0.78);
+    background: var(--surface-raised);
     color: var(--muted);
     font-weight: 600;
     text-align: center;
@@ -780,10 +826,9 @@ input {
 }
 
 .checkout-progress__step--current {
-    background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+    background: var(--accent);
     border-color: transparent;
-    color: #fff;
-    box-shadow: var(--shadow);
+    color: var(--accent-contrast);
 }
 
 .checkout-grid {
@@ -799,7 +844,6 @@ input {
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow);
     padding: 1.25rem;
 }
 
@@ -833,16 +877,16 @@ input {
     padding: 0.85rem 1rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border);
-    background: #fff;
+    background: var(--surface-raised);
 }
 
 .checkout-form__error {
     margin: 0;
     padding: 0.9rem 1rem;
     border-radius: var(--radius-md);
-    background: rgba(180, 84, 47, 0.12);
-    color: var(--accent-deep);
-    border: 1px solid rgba(180, 84, 47, 0.24);
+    background: var(--danger-soft);
+    color: var(--danger);
+    border: 1px solid var(--danger);
 }
 
 .checkout-fieldset {
@@ -856,7 +900,8 @@ input {
 .checkout-fieldset legend {
     padding: 0;
     margin-bottom: 0.35rem;
-    font-family: "Iowan Old Style", "Palatino Linotype", serif;
+    font-family: var(--font-display);
+    font-weight: 600;
     font-size: 1.15rem;
 }
 
@@ -868,7 +913,7 @@ input {
     padding: 1rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border);
-    background: rgba(255, 250, 242, 0.72);
+    background: var(--surface-raised);
 }
 
 .checkout-rate span {
@@ -884,8 +929,8 @@ input {
 }
 
 .checkout-rate--selected {
-    border-color: rgba(143, 52, 22, 0.28);
-    background: rgba(241, 210, 188, 0.48);
+    border-color: var(--accent);
+    background: var(--accent-soft);
 }
 
 .checkout-rate input {
@@ -908,8 +953,8 @@ input {
 .checkout-form button {
     border: 0;
     border-radius: var(--radius-sm);
-    background: linear-gradient(135deg, var(--accent), var(--accent-deep));
-    color: #fff;
+    background: var(--accent);
+    color: var(--accent-contrast);
     padding: 0.85rem 1.25rem;
 }
 
@@ -940,7 +985,7 @@ input {
     gap: 0.25rem;
     padding: 0.9rem 1rem;
     border-radius: var(--radius-md);
-    background: rgba(255, 250, 242, 0.72);
+    background: var(--surface-raised);
     border: 1px solid var(--border);
 }
 
@@ -986,7 +1031,7 @@ input {
 .detail-grid > div {
     min-width: 140px;
     padding: 0.85rem 1rem;
-    background: #fff;
+    background: var(--surface-raised);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
 }

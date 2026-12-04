@@ -14,6 +14,11 @@ import (
 // CatalogPromotionStep applies catalog-level promotions as per-item discount
 // adjustments in the pricing pipeline.
 //
+// Promotions run in priority order. On each line a promotion is computed on
+// the line value left after the earlier promotions' discounts and capped at
+// it, so stacked percentages compound and a line never goes below zero.
+// Fixed amounts apply only when their currency matches the cart currency.
+//
 // Automatic promotions (CouponBound=false) always apply when eligible.
 // Coupon-bound promotions apply only when Meta["coupon_code"] matches a valid
 // coupon linked to the promotion.
@@ -87,9 +92,20 @@ func (s *CatalogPromotionStep) Apply(ctx context.Context, pctx *domain.PricingCo
 			if !ok {
 				continue
 			}
-			discount, err := act.compute(ctx, item, pctx.Currency, s.evaluators)
+			remaining, err := lineRemaining(*item)
+			if err != nil {
+				return fmt.Errorf("catalog promotions: %q: line remaining: %w", p.Name, err)
+			}
+			if remaining.IsZero() {
+				continue
+			}
+			discount, err := act.compute(ctx, item, remaining, pctx.Currency, s.evaluators)
 			if err != nil {
 				return fmt.Errorf("catalog promotions: %q: compute: %w", p.Name, err)
+			}
+			discount, err = capDiscount(discount, remaining)
+			if err != nil {
+				return fmt.Errorf("catalog promotions: %q: cap: %w", p.Name, err)
 			}
 			if discount.IsZero() {
 				continue
@@ -108,8 +124,9 @@ func (s *CatalogPromotionStep) Apply(ctx context.Context, pctx *domain.PricingCo
 // ── condition / action decoding ─────────────────────────────────────────
 
 type conditionConfig struct {
-	Type  string `json:"type"`
-	Value int    `json:"value,omitempty"`
+	Type     string `json:"type"`
+	Value    int    `json:"value,omitempty"`
+	Currency string `json:"currency,omitempty"`
 }
 
 type catalogCondition struct {
@@ -161,6 +178,7 @@ type actionConfig struct {
 	Type       string `json:"type"`
 	Percentage int    `json:"percentage,omitempty"`
 	Amount     int64  `json:"amount,omitempty"`
+	Currency   string `json:"currency,omitempty"`
 	Tiers      []struct {
 		MinQty     int `json:"min_qty"`
 		Percentage int `json:"percentage"`
@@ -178,6 +196,7 @@ type catalogAction struct {
 	typ        string
 	percentage int
 	amount     int64
+	currency   string
 	tiers      []promotionTier
 	buyQty     int
 	getQty     int
@@ -203,7 +222,7 @@ func decodeCatalogAction(data []byte, reg *promotion.EvaluatorRegistry) (catalog
 		if cfg.Amount <= 0 {
 			return catalogAction{}, fmt.Errorf("fixed amount must be positive")
 		}
-		return catalogAction{typ: cfg.Type, amount: cfg.Amount}, nil
+		return catalogAction{typ: cfg.Type, amount: cfg.Amount, currency: cfg.Currency}, nil
 	case "tiered":
 		if len(cfg.Tiers) == 0 {
 			return catalogAction{}, fmt.Errorf("tiered action requires at least one tier")
@@ -240,34 +259,33 @@ func decodeCatalogAction(data []byte, reg *promotion.EvaluatorRegistry) (catalog
 	}
 }
 
-func (a catalogAction) compute(ctx context.Context, item *domain.PricingItem, currency string, reg *promotion.EvaluatorRegistry) (shared.Money, error) {
+// compute returns the promotion's discount for item. Core actions work on
+// remaining (the line value left after earlier discounts); plugin actions get
+// the item as before. The caller caps the result at remaining.
+func (a catalogAction) compute(ctx context.Context, item *domain.PricingItem, remaining shared.Money, currency string, reg *promotion.EvaluatorRegistry) (shared.Money, error) {
 	if a.usePlugin {
 		return reg.EvalCatalogAction(ctx, a.typ, a.raw, item, currency)
 	}
 	switch a.typ {
 	case "percentage":
-		raw := item.Total.Amount() * int64(a.percentage) / 100
-		return shared.NewMoney(raw, currency)
+		return percentOf(remaining, a.percentage)
 	case "fixed":
+		if a.currency != currency {
+			// No currency (saved before PR-1914) or another currency: the
+			// amount is in unknown units for this cart, so it does not apply.
+			return shared.Zero(currency)
+		}
 		perItem, err := shared.NewMoney(a.amount, currency)
 		if err != nil {
 			return shared.Money{}, err
 		}
-		discount, err := perItem.MulChecked(int64(item.Quantity))
-		if err != nil {
-			return shared.Money{}, err
-		}
-		if discount.Amount() > item.Total.Amount() {
-			return item.Total, nil
-		}
-		return discount, nil
+		return perItem.MulChecked(int64(item.Quantity))
 	case "tiered":
 		pct := a.tierPercentage(item.Quantity)
 		if pct == 0 {
 			return shared.Zero(currency)
 		}
-		raw := item.Total.Amount() * int64(pct) / 100
-		return shared.NewMoney(raw, currency)
+		return percentOf(remaining, pct)
 	case "buy_x_get_y":
 		bundle := a.buyQty + a.getQty
 		sets := item.Quantity / bundle
@@ -275,11 +293,7 @@ func (a catalogAction) compute(ctx context.Context, item *domain.PricingItem, cu
 			return shared.Zero(currency)
 		}
 		freeItems := sets * a.getQty
-		raw := item.UnitPrice.Amount() * int64(freeItems)
-		if raw > item.Total.Amount() {
-			raw = item.Total.Amount()
-		}
-		return shared.NewMoney(raw, currency)
+		return item.UnitPrice.MulChecked(int64(freeItems))
 	default:
 		return shared.Money{}, fmt.Errorf("unsupported action: %q", a.typ)
 	}

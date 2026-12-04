@@ -17,7 +17,8 @@ func NewFinalizeStep() *FinalizeStep {
 func (s *FinalizeStep) Name() string { return "finalize" }
 
 // Apply sums item totals into Subtotal, aggregates adjustments by type,
-// and computes GrandTotal = Subtotal - DiscountsTotal + TaxTotal + FeesTotal.
+// and computes GrandTotal = Subtotal - DiscountsTotal + TaxTotal + FeesTotal,
+// clamped at zero.
 // Accumulators are reset to zero so calling Apply twice is idempotent.
 func (s *FinalizeStep) Apply(_ context.Context, pctx *PricingContext) error {
 	zero := shared.MustZero(pctx.Currency)
@@ -83,6 +84,11 @@ func (s *FinalizeStep) Apply(_ context.Context, pctx *PricingContext) error {
 	grand, err = grand.Add(fees)
 	if err != nil {
 		return err
+	}
+	// Defensive: promotion steps cap their discounts, but a plugin step can
+	// still add more discount than the cart is worth. Never charge below zero.
+	if grand.IsNegative() {
+		grand = zero
 	}
 	pctx.GrandTotal = grand
 	return nil

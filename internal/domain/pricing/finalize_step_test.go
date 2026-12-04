@@ -126,3 +126,26 @@ func TestFinalizeStep_Idempotent(t *testing.T) {
 		t.Errorf("GrandTotal = %d, want 950", pctx.GrandTotal.Amount())
 	}
 }
+
+func TestFinalizeStep_GrandTotalNeverNegative(t *testing.T) {
+	pctx, _ := pricing.NewPricingContext("EUR")
+	item, _ := pricing.NewPricingItem("v1", 1, shared.MustNewMoney(1000, "EUR"))
+	lineDisc, _ := pricing.NewAdjustment(pricing.AdjustmentDiscount, "plugin.line", shared.MustNewMoney(800, "EUR"))
+	item.Adjustments = append(item.Adjustments, lineDisc)
+	pctx.Items = []pricing.PricingItem{item}
+	cartDisc, _ := pricing.NewAdjustment(pricing.AdjustmentDiscount, "plugin.cart", shared.MustNewMoney(700, "EUR"))
+	pctx.Adjustments = append(pctx.Adjustments, cartDisc)
+
+	if err := pricing.NewFinalizeStep().Apply(context.Background(), &pctx); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if pctx.GrandTotal.Amount() != 0 {
+		t.Errorf("GrandTotal = %d, want 0 (clamped)", pctx.GrandTotal.Amount())
+	}
+	if pctx.GrandTotal.Currency() != "EUR" {
+		t.Errorf("GrandTotal currency = %q, want EUR", pctx.GrandTotal.Currency())
+	}
+	if pctx.DiscountsTotal.Amount() != 1500 {
+		t.Errorf("DiscountsTotal = %d, want 1500 (recorded as given)", pctx.DiscountsTotal.Amount())
+	}
+}

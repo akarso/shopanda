@@ -63,6 +63,9 @@ func (h *StorefrontHandler) storefrontOrderLineItems(ctx context.Context, o *ord
 			UnitPriceText: formatStorefrontMoney(item.UnitPrice.Amount(), item.UnitPrice.Currency()),
 			LineTotalText: formatStorefrontMoney(lineTotal.Amount(), lineTotal.Currency()),
 		})
+		if d := item.Discount(); d.IsPositive() {
+			items[len(items)-1].DiscountText = "-" + formatStorefrontMoney(d.Amount(), d.Currency())
+		}
 	}
 	if h == nil || len(variantIDs) == 0 {
 		return items, nil

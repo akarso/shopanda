@@ -38,7 +38,13 @@ type Order struct {
 	status       OrderStatus
 	Currency     string
 	items        []Item
-	TotalAmount  shared.Money
+	// TotalAmount is the goods NET total: the sum of line totals after their
+	// discounts (PR-1917, D6). Payable, the store-credit cap and the OSS base
+	// build on it. Subtotal() is the gross amount before discounts.
+	TotalAmount shared.Money
+	// DiscountAmount is the sum of the line discounts (display/reporting).
+	// It is already taken off TotalAmount, not subtracted again.
+	DiscountAmount shared.Money
 	// StoreCreditApplied is credit redeemed against this order total.
 	StoreCreditApplied shared.Money
 	// DestinationCountry is the ISO 3166-1 alpha-2 shipping country at checkout.
@@ -105,6 +111,10 @@ func NewOrder(id, customerID, contactEmail, currency string, items []Item) (Orde
 	if err != nil {
 		return Order{}, err
 	}
+	discount, err := computeDiscount(items, currency)
+	if err != nil {
+		return Order{}, err
+	}
 
 	// Defensive copy of items slice.
 	cp := make([]Item, len(items))
@@ -124,6 +134,7 @@ func NewOrder(id, customerID, contactEmail, currency string, items []Item) (Orde
 		Currency:           currency,
 		items:              cp,
 		TotalAmount:        total,
+		DiscountAmount:     discount,
 		StoreCreditApplied: taxZero,
 		TaxAmount:          taxZero,
 		ShippingAmount:     taxZero,
@@ -153,13 +164,19 @@ func (o *Order) ApplyStoreCredit(amount shared.Money) error {
 	return nil
 }
 
+// Subtotal is the goods total before discounts (sum of unit price ×
+// quantity): TotalAmount + DiscountAmount.
+func (o Order) Subtotal() (shared.Money, error) {
+	return o.TotalAmount.AddChecked(o.orZero(o.DiscountAmount))
+}
+
 // StoreCreditLimit is the most store credit the order accepts: the goods
-// total plus shipping. Tax stays payable.
+// net total plus shipping. Tax stays payable.
 func (o Order) StoreCreditLimit() (shared.Money, error) {
 	return o.TotalAmount.AddChecked(o.orZero(o.ShippingAmount))
 }
 
-// GrandTotal is what the order costs before store credit: goods total +
+// GrandTotal is what the order costs before store credit: goods net total +
 // shipping + tax (tax already includes the shipping tax). The invoice total
 // equals this amount.
 func (o Order) GrandTotal() (shared.Money, error) {
@@ -325,7 +342,8 @@ func (o *Order) SetStatusFromDB(s string) error {
 }
 
 // SetItemsFromDB sets the items when loading from persistence.
-// Returns an error if the items total doesn't match the order header.
+// Returns an error if the items net total (or, when the header carries one,
+// the discount total) doesn't match the order header.
 func (o *Order) SetItemsFromDB(items []Item) error {
 	total, err := computeTotal(items, o.Currency)
 	if err != nil {
@@ -334,6 +352,14 @@ func (o *Order) SetItemsFromDB(items []Item) error {
 	if !total.Equal(o.TotalAmount) {
 		return errors.New("order: items total does not match order header")
 	}
+	discount, err := computeDiscount(items, o.Currency)
+	if err != nil {
+		return err
+	}
+	if o.DiscountAmount.Currency() != "" && !discount.Equal(o.DiscountAmount) {
+		return errors.New("order: items discount does not match order header")
+	}
+	o.DiscountAmount = discount
 	cp := make([]Item, len(items))
 	copy(cp, items)
 	o.items = cp
@@ -355,7 +381,26 @@ func (o *Order) LinkToCustomer(customerID string) error {
 	return nil
 }
 
-// computeTotal sums item line totals with overflow checking.
+// computeDiscount sums the item discounts with overflow checking.
+func computeDiscount(items []Item, currency string) (shared.Money, error) {
+	total, err := shared.Zero(currency)
+	if err != nil {
+		return shared.Money{}, err
+	}
+	for i := range items {
+		d := items[i].Discount()
+		if d.Currency() != currency {
+			return shared.Money{}, errors.New("order: item discount currency mismatch")
+		}
+		total, err = total.AddChecked(d)
+		if err != nil {
+			return shared.Money{}, err
+		}
+	}
+	return total, nil
+}
+
+// computeTotal sums item line (net) totals with overflow checking.
 func computeTotal(items []Item, currency string) (shared.Money, error) {
 	total, err := shared.Zero(currency)
 	if err != nil {
