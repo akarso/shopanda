@@ -54,6 +54,10 @@ func (s *RecalculatePricingStep) Execute(ctx context.Context, cctx *Context) err
 			pctx.Meta[key] = v
 		}
 	}
+	// Same as cart recalculate: coupon-bound promotions read Meta["coupon_code"].
+	if cctx.Cart.CouponCode != "" {
+		pctx.Meta["coupon_code"] = cctx.Cart.CouponCode
+	}
 	if cctx.CustomerID != "" {
 		pctx.Meta["customer_id"] = cctx.CustomerID
 	} else if cctx.Cart != nil && cctx.Cart.CustomerID != "" {
