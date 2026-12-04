@@ -3,8 +3,10 @@ package admin
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/akarso/shopanda/internal/domain/promotion"
+	"github.com/akarso/shopanda/internal/domain/shared"
 )
 
 // PromotionTierForm is one quantity breakpoint for tiered catalog discounts.
@@ -23,10 +25,15 @@ type PromotionRuleForm struct {
 	ActionTiers      []PromotionTierForm
 	ActionBuyQty     int
 	ActionGetQty     int
+	// Currency of ActionAmount (fixed) and ConditionValue (min_cart_total).
+	// Required when either is used; ignored otherwise. Empty on rules saved
+	// before PR-1914 (those amounts never apply in pricing).
+	Currency string
 }
 
 // EncodePromotionRules maps admin form fields to JSON stored on promotion.Promotion.
 func EncodePromotionRules(typ promotion.PromotionType, form PromotionRuleForm) (conditions, actions []byte, err error) {
+	form.Currency = strings.ToUpper(strings.TrimSpace(form.Currency))
 	conditions, err = encodePromotionCondition(typ, form)
 	if err != nil {
 		return nil, nil, err
@@ -54,12 +61,30 @@ func DecodePromotionRules(typ promotion.PromotionType, conditions, actions []byt
 	form.ActionTiers = actionForm.ActionTiers
 	form.ActionBuyQty = actionForm.ActionBuyQty
 	form.ActionGetQty = actionForm.ActionGetQty
+	if form.Currency != "" && actionForm.Currency != "" && form.Currency != actionForm.Currency {
+		return PromotionRuleForm{}, fmt.Errorf("condition currency %q and action currency %q must match", form.Currency, actionForm.Currency)
+	}
+	if form.Currency == "" {
+		form.Currency = actionForm.Currency
+	}
 	return form, nil
 }
 
+// requireCurrency validates the currency an amount is expressed in.
+func requireCurrency(what, currency string) error {
+	if currency == "" {
+		return fmt.Errorf("%s requires a currency", what)
+	}
+	if !shared.IsValidCurrency(currency) {
+		return fmt.Errorf("%s currency must be a 3-letter ISO 4217 code, got %q", what, currency)
+	}
+	return nil
+}
+
 type conditionPayload struct {
-	Type  string `json:"type"`
-	Value int    `json:"value,omitempty"`
+	Type     string `json:"type"`
+	Value    int    `json:"value,omitempty"`
+	Currency string `json:"currency,omitempty"`
 }
 
 func encodePromotionCondition(typ promotion.PromotionType, form PromotionRuleForm) ([]byte, error) {
@@ -85,7 +110,10 @@ func encodePromotionCondition(typ promotion.PromotionType, form PromotionRuleFor
 		if form.ConditionValue <= 0 {
 			return nil, fmt.Errorf("min_cart_total value must be positive")
 		}
-		return json.Marshal(conditionPayload{Type: "min_cart_total", Value: form.ConditionValue})
+		if err := requireCurrency("min_cart_total", form.Currency); err != nil {
+			return nil, err
+		}
+		return json.Marshal(conditionPayload{Type: "min_cart_total", Value: form.ConditionValue, Currency: form.Currency})
 	default:
 		return nil, fmt.Errorf("unknown condition type: %q", condType)
 	}
@@ -117,7 +145,7 @@ func decodePromotionCondition(typ promotion.PromotionType, data []byte) (Promoti
 		if cfg.Value <= 0 {
 			return PromotionRuleForm{}, fmt.Errorf("min_cart_total value must be positive")
 		}
-		return PromotionRuleForm{ConditionType: "min_cart_total", ConditionValue: cfg.Value}, nil
+		return PromotionRuleForm{ConditionType: "min_cart_total", ConditionValue: cfg.Value, Currency: strings.ToUpper(strings.TrimSpace(cfg.Currency))}, nil
 	default:
 		return PromotionRuleForm{}, fmt.Errorf("unsupported condition type: %q", cfg.Type)
 	}
@@ -127,6 +155,7 @@ type actionPayload struct {
 	Type       string              `json:"type"`
 	Percentage int                 `json:"percentage,omitempty"`
 	Amount     int64               `json:"amount,omitempty"`
+	Currency   string              `json:"currency,omitempty"`
 	Tiers      []PromotionTierForm `json:"tiers,omitempty"`
 	BuyQty     int                 `json:"buy_qty,omitempty"`
 	GetQty     int                 `json:"get_qty,omitempty"`
@@ -143,7 +172,10 @@ func encodePromotionAction(typ promotion.PromotionType, form PromotionRuleForm) 
 		if form.ActionAmount <= 0 {
 			return nil, fmt.Errorf("fixed amount must be positive")
 		}
-		return json.Marshal(actionPayload{Type: "fixed", Amount: form.ActionAmount})
+		if err := requireCurrency("fixed amount", form.Currency); err != nil {
+			return nil, err
+		}
+		return json.Marshal(actionPayload{Type: "fixed", Amount: form.ActionAmount, Currency: form.Currency})
 	case "tiered":
 		if typ != promotion.TypeCatalog {
 			return nil, fmt.Errorf("tiered action applies only to catalog promotions")
@@ -213,6 +245,7 @@ func decodePromotionAction(typ promotion.PromotionType, data []byte) (PromotionR
 		return PromotionRuleForm{
 			ActionType:   "fixed",
 			ActionAmount: cfg.Amount,
+			Currency:     strings.ToUpper(strings.TrimSpace(cfg.Currency)),
 		}, nil
 	case "tiered":
 		if typ != promotion.TypeCatalog {

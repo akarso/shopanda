@@ -707,6 +707,14 @@ Promotions and coupons now lower what the shopper pays (before PR-1917 the order
 
 Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forward `ctx` vs detached compensate/persist).
 
+### Stacked promotions and currency (PR-1914)
+
+- Promotions stack in priority order (lower number first). Each one is computed on what is left of the line (catalog) or the cart (cart promotion) after the earlier ones and is capped at it, so a line or a cart never goes below zero. Two 60% promotions on 10.00 give 6.00 + 2.40 off, not 12.00.
+- `min_cart_total` is checked against the cart value after line discounts, before cart promotions.
+- A fixed amount and a `min_cart_total` carry a currency and apply only to carts in that currency.
+- **After upgrade:** fixed-amount and minimum-cart-total promotions saved before PR-1914 have no currency and **do not apply** until an admin sets one (Marketing → Promotions → edit → Currency). Renaming or deactivating them still works without a currency.
+- Find them: `SELECT id, name, type FROM promotions WHERE (actions->>'type' = 'fixed' AND actions->>'currency' IS NULL) OR (conditions->>'type' = 'min_cart_total' AND conditions->>'currency' IS NULL);`
+
 ## Event bus drain (SIGTERM)
 
 After HTTP connections drain, `serve` stops the embedded scheduler and job worker and **drains async event handlers**, waited **in parallel**. Handler budget is **10 seconds** (`Drain`); `ShutdownBackground` waits **11 seconds** (10s + 1s slack) so `event.bus.drain.timeout` can be logged before the process exits. Event-bus policy is **wait-then-cancel** (not cancel at t=0):

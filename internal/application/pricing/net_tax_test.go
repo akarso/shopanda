@@ -24,7 +24,7 @@ func netTaxPipeline(promos []promotion.Promotion, rates map[string]*tax.TaxRate)
 
 func cartPercentPromo(pct int) promotion.Promotion {
 	return makeCartPromo("pc", "cart off", true, false,
-		map[string]interface{}{"type": "min_cart_total", "value": 1},
+		map[string]interface{}{"type": "min_cart_total", "value": 1, "currency": "PLN"},
 		map[string]interface{}{"type": "percentage", "percentage": pct})
 }
 
@@ -153,8 +153,8 @@ func TestNetTax_FixedDiscountAboveCartIsCapped(t *testing.T) {
 	// promotion step; the split then gives every line its full value.
 	rates := map[string]*tax.TaxRate{"PL:standard:": {ID: "r", Country: "PL", Class: "standard", Rate: 2300}}
 	promo := makeCartPromo("pf", "big fixed", true, false,
-		map[string]interface{}{"type": "min_cart_total", "value": 1},
-		map[string]interface{}{"type": "fixed", "amount": 50000})
+		map[string]interface{}{"type": "min_cart_total", "value": 1, "currency": "PLN"},
+		map[string]interface{}{"type": "fixed", "amount": 50000, "currency": "PLN"})
 	pipeline := netTaxPipeline([]promotion.Promotion{promo}, rates)
 
 	a, _ := pricing.NewPricingItem("v1", 1, shared.MustNewMoney(1000, "PLN"))
@@ -176,14 +176,14 @@ func TestNetTax_FixedDiscountAboveCartIsCapped(t *testing.T) {
 
 func TestNetTax_StackedCartDiscountsCappedAtCart(t *testing.T) {
 	// Two fixed promotions, each under the cart value, together above it.
-	// Each is capped alone by the promotion step; the split caps the sum.
+	// The promotion step caps the second at the remaining value (PR-1914).
 	rates := map[string]*tax.TaxRate{"PL:standard:": {ID: "r", Country: "PL", Class: "standard", Rate: 2300}}
 	p1 := makeCartPromo("p1", "700 off", true, false,
-		map[string]interface{}{"type": "min_cart_total", "value": 1},
-		map[string]interface{}{"type": "fixed", "amount": 700})
+		map[string]interface{}{"type": "min_cart_total", "value": 1, "currency": "PLN"},
+		map[string]interface{}{"type": "fixed", "amount": 700, "currency": "PLN"})
 	p2 := makeCartPromo("p2", "600 off", true, false,
-		map[string]interface{}{"type": "min_cart_total", "value": 1},
-		map[string]interface{}{"type": "fixed", "amount": 600})
+		map[string]interface{}{"type": "min_cart_total", "value": 1, "currency": "PLN"},
+		map[string]interface{}{"type": "fixed", "amount": 600, "currency": "PLN"})
 	pipeline := netTaxPipeline([]promotion.Promotion{p1, p2}, rates)
 
 	item, _ := pricing.NewPricingItem("v1", 1, shared.MustNewMoney(1000, "PLN"))

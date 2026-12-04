@@ -18,8 +18,8 @@ func makeCartPromo(id, name string, active bool, couponBound bool, cond, act int
 func TestCartPromotionStep_MinCartTotalFixed(t *testing.T) {
 	promos := &stubPromotionRepo{promos: []promotion.Promotion{
 		makeCartPromo("pc1", "Cart $5 off", true, false,
-			map[string]interface{}{"type": "min_cart_total", "value": 5000},
-			map[string]interface{}{"type": "fixed", "amount": 500}),
+			map[string]interface{}{"type": "min_cart_total", "value": 5000, "currency": "USD"},
+			map[string]interface{}{"type": "fixed", "amount": 500, "currency": "USD"}),
 	}}
 	step := appPricing.NewCartPromotionStep(promos, &stubCouponRepo{}, nil)
 	pctx := makePricingCtx(t, "USD", makeItem(t, "v1", 2, 3000, "USD"))
@@ -38,8 +38,8 @@ func TestCartPromotionStep_MinCartTotalFixed(t *testing.T) {
 func TestCartPromotionStep_MinCartTotalNotMet(t *testing.T) {
 	promos := &stubPromotionRepo{promos: []promotion.Promotion{
 		makeCartPromo("pc2", "Cart $5 off", true, false,
-			map[string]interface{}{"type": "min_cart_total", "value": 10000},
-			map[string]interface{}{"type": "fixed", "amount": 500}),
+			map[string]interface{}{"type": "min_cart_total", "value": 10000, "currency": "USD"},
+			map[string]interface{}{"type": "fixed", "amount": 500, "currency": "USD"}),
 	}}
 	step := appPricing.NewCartPromotionStep(promos, &stubCouponRepo{}, nil)
 	pctx := makePricingCtx(t, "USD", makeItem(t, "v1", 1, 3000, "USD"))
@@ -55,7 +55,7 @@ func TestCartPromotionStep_MinCartTotalNotMet(t *testing.T) {
 func TestCartPromotionStep_FullPipeline(t *testing.T) {
 	promos := &stubPromotionRepo{promos: []promotion.Promotion{
 		makeCartPromo("pc3", "10% cart off", true, false,
-			map[string]interface{}{"type": "min_cart_total", "value": 5000},
+			map[string]interface{}{"type": "min_cart_total", "value": 5000, "currency": "USD"},
 			map[string]interface{}{"type": "percentage", "percentage": 10}),
 	}}
 	catalog := appPricing.NewCatalogPromotionStep(&stubPromotionRepo{}, &stubCouponRepo{}, nil)
@@ -83,8 +83,8 @@ func TestCartPromotionStep_UsesCatalogDiscountedSubtotal(t *testing.T) {
 	}}
 	cartPromos := &stubPromotionRepo{promos: []promotion.Promotion{
 		makeCartPromo("cart5000", "Cart threshold", true, false,
-			map[string]interface{}{"type": "min_cart_total", "value": 5400},
-			map[string]interface{}{"type": "fixed", "amount": 500}),
+			map[string]interface{}{"type": "min_cart_total", "value": 5400, "currency": "USD"},
+			map[string]interface{}{"type": "fixed", "amount": 500, "currency": "USD"}),
 	}}
 	catalog := appPricing.NewCatalogPromotionStep(catalogPromos, &stubCouponRepo{}, nil)
 	cart := appPricing.NewCartPromotionStep(cartPromos, &stubCouponRepo{}, nil)
