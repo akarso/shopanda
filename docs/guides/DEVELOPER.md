@@ -368,9 +368,11 @@ If your provider supports refunds, also implement:
 
 ```go
 type Refunder interface {
-    Refund(ctx context.Context, providerRef string, amount int64, currency string) (payment.RefundResult, error)
+    Refund(ctx context.Context, providerRef string, amount int64, currency, reference string) (payment.RefundResult, error)
 }
 ```
+
+`reference` names the refund: the return id for a return refund, `full:<payment id>` for the admin full refund. A retry of one refund passes the same reference; a different refund of the same amount passes a different one. If your API has idempotency keys, derive the key from it (Stripe uses `refund:<payment_intent>:<reference>`), never from the amount. Providers without keys may ignore it.
 
 The built-in Stripe adapter is a useful reference because it implements both initiation and refunds. In production deployments, Stripe is packaged as a **core plugin** (`plugins/core/stripe`) and enabled via `payment.stripe.enabled`.
 

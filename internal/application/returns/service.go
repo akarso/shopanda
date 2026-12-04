@@ -679,7 +679,9 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 		if err != nil {
 			return nil, fmt.Errorf("returns: total amount: %w", err)
 		}
-		if _, err := s.refunder.Refund(ctx, p.ProviderRef, total.Amount(), total.Currency()); err != nil {
+		// The return id names the refund: a retry keeps the provider
+		// idempotency key, another return of the same value gets its own.
+		if _, err := s.refunder.Refund(ctx, p.ProviderRef, total.Amount(), total.Currency(), ret.ID); err != nil {
 			return nil, fmt.Errorf("returns: provider refund: %w", err)
 		}
 	}
