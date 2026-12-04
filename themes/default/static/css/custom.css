@@ -28,7 +28,7 @@
 	background: var(--panel);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
-	box-shadow: var(--shadow);
+	box-shadow: var(--shadow-popover);
 	padding: 0.85rem 1rem;
 	display: grid;
 	gap: 0.6rem;

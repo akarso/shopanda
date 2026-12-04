@@ -10,7 +10,7 @@
 | PR-1313 | B | in progress (merged) | [Admin forms + settings](PR-1313.md) |
 | PR-1314 | B | done | [Admin dashboard + feedback](PR-1314.md) |
 | PR-1315 | B | done | [Admin accessibility + dark mode](PR-1315.md) |
-| PR-1320 | C | planned | [Storefront foundation](PR-1320.md) |
+| PR-1320 | C | done | [Storefront foundation](PR-1320.md) |
 | PR-1321 | C | planned | [Header, nav, footer](PR-1321.md) |
 | PR-1322 | C | planned | [Home + listing](PR-1322.md) |
 | PR-1323 | C | planned | [Product page](PR-1323.md) |

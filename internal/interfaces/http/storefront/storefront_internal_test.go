@@ -32,6 +32,14 @@ func (r *countingCategoryRepo) FindAll(context.Context) ([]catalog.Category, err
 // TestCachedCategories_CachesWithinTTL pins PR-1040's L1 cache over
 // cachedCategories: a second call within the TTL window must not hit
 // the repository again.
+func TestBuildLayoutData_NilThemeOmitsDisplayFont(t *testing.T) {
+	h := NewStorefrontHandler(nil, nil, nil, nil, nil, nil)
+	layout := h.buildLayoutData(httptest.NewRequest(http.MethodGet, "/", nil), nil, true)
+	if layout.DisplayFontURL != "" || len(layout.FontFaces) != 0 {
+		t.Fatalf("nil theme must omit the display face: url=%q faces=%d", layout.DisplayFontURL, len(layout.FontFaces))
+	}
+}
+
 func TestCachedCategories_CachesWithinTTL(t *testing.T) {
 	repo := &countingCategoryRepo{categories: []catalog.Category{{ID: "c1", Name: "Electronics"}}}
 	h := &StorefrontHandler{cats: repo, catNav: localcache.New[[]catalog.Category](1, time.Minute)}
