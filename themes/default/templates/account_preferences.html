@@ -1,29 +1,23 @@
 {{ define "title" }}Preferences{{ end }}
 
 {{ define "content" }}
-<section class="account-shell">
-    <div class="page-intro">
-        <span class="eyebrow">Account</span>
+<section class="account-shell account-shell--app">
+    <div class="account-nav-slot">{{ template "_account_nav.html" . }}</div>
+    <div class="account-main">
         <h1>Preferences</h1>
-        <p>Choose how we may contact you. These settings are not security-sensitive.</p>
-    </div>
-
-    {{ template "_account_nav.html" . }}
-
-    <section class="account-panel">
-        {{ if .SuccessMessage }}<p class="account-notice">{{ .SuccessMessage }}</p>{{ end }}
-        {{ if .ErrorMessage }}<p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>{{ end }}
-        <form class="checkout-form" action="/account/preferences" method="post">
-            <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
-            <label class="account-preference">
-                <input type="checkbox" name="marketing" value="1" {{ if .Marketing }}checked{{ end }}>
-                <span>Send me marketing emails about products and offers.</span>
-            </label>
-            <div class="checkout-actions">
+        <section class="account-panel">
+            {{ if .SuccessMessage }}<p class="account-notice">{{ .SuccessMessage }}</p>{{ end }}
+            {{ if .ErrorMessage }}<p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>{{ end }}
+            <form class="checkout-form" action="/account/preferences" method="post">
+                <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+                <label class="account-check">
+                    <input type="checkbox" name="marketing" value="1" {{ if .Marketing }}checked{{ end }}>
+                    <span>Send me marketing emails about products and offers.</span>
+                </label>
                 <button type="submit">Save preferences</button>
-            </div>
-        </form>
-    </section>
+            </form>
+        </section>
+    </div>
 </section>
 {{ end }}
 

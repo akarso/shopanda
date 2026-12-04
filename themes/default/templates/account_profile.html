@@ -1,40 +1,31 @@
 {{ define "title" }}Profile{{ end }}
 
 {{ define "content" }}
-<section class="account-shell">
-    <div class="page-intro">
-        <span class="eyebrow">Account</span>
+<section class="account-shell account-shell--app">
+    <div class="account-nav-slot">{{ template "_account_nav.html" . }}</div>
+    <div class="account-main">
         <h1>Profile</h1>
-        <p>Update the low-risk details other shoppers and support flows use to identify your account.</p>
-    </div>
-
-    {{ template "_account_nav.html" . }}
-
-    <section class="account-panel">
-        {{ if .SuccessMessage }}<p class="account-notice">{{ .SuccessMessage }}</p>{{ end }}
-        {{ if .ProfileErrorMessage }}<p class="checkout-form__error" role="alert">{{ .ProfileErrorMessage }}</p>{{ end }}
-        <div class="account-profile-meta">
-            <span class="eyebrow">Email</span>
-            <strong>{{ .Email }}</strong>
-        </div>
-        <form class="checkout-form" action="/account/profile" method="post">
-            <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
-            <div class="checkout-form__grid">
-                <label>
-                    <span>First name</span>
-                    <input name="first_name" value="{{ .FirstName }}" autocomplete="given-name">
-                </label>
-                <label>
-                    <span>Last name</span>
-                    <input name="last_name" value="{{ .LastName }}" autocomplete="family-name">
-                </label>
-            </div>
-            <div class="checkout-actions">
-                <a class="chip" href="{{ .AccountNav.SecurityURL }}">Manage password and sign-in</a>
+        <section class="account-panel">
+            {{ if .SuccessMessage }}<p class="account-notice">{{ .SuccessMessage }}</p>{{ end }}
+            {{ if .ProfileErrorMessage }}<p class="checkout-form__error" role="alert">{{ .ProfileErrorMessage }}</p>{{ end }}
+            <p class="account-profile-meta">Email <strong>{{ .Email }}</strong></p>
+            <form class="checkout-form" action="/account/profile" method="post">
+                <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+                <div class="checkout-form__grid">
+                    <label>
+                        <span>First name</span>
+                        <input name="first_name" value="{{ .FirstName }}" autocomplete="given-name">
+                    </label>
+                    <label>
+                        <span>Last name</span>
+                        <input name="last_name" value="{{ .LastName }}" autocomplete="family-name">
+                    </label>
+                </div>
                 <button type="submit">Save</button>
-            </div>
-        </form>
-    </section>
+            </form>
+            <p class="account-switch"><a href="{{ .AccountNav.SecurityURL }}">Manage password and sign-in</a></p>
+        </section>
+    </div>
 </section>
 {{ end }}
 
