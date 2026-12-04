@@ -168,6 +168,8 @@ apply / remove coupon
   └─ persist
 ```
 
+**Checkout re-pricing** (`recalculate_pricing` step) runs the same pipeline with `PricingContext.Meta` built from checkout: `tax_country`, `tax_mode`, `tax_classes`, `store_id`, `customer_id`, and the cart's `coupon_code` (Phase 19 PR-1911). It does **not** run `cart.recalculate.before`, so meta that a plugin injects only through that hook is missing at checkout; use a pricing step or a checkout step that sets checkout meta instead.
+
 ### Pattern: custom price rule (two plugins)
 
 | Plugin | Mechanism | Priority / position |
@@ -421,6 +423,7 @@ Checkout submit
   └─ workflow
        ├─ validate_cart
        ├─ recalculate_pricing
+       ├─ quote_shipping (shipping + VAT priced before the order, PR-1913)
        ├─ …
        ├─ [before:create_order] acme/gift-wrap: validate enum + pricing side effects
        ├─ create_order (snapshots acme.gift.wrap_level → order_item)

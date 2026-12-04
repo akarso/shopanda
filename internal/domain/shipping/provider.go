@@ -19,6 +19,9 @@ type Provider interface {
 	Method() ShippingMethod
 
 	// CalculateRate returns a shipping rate for the given order context.
-	// Returns a non-nil error only for system-level failures.
+	// Returns a non-nil error only for system-level failures. During checkout
+	// the rate is quoted before the order exists (quote_shipping, PR-1913), so
+	// orderID is the cart id there. Cost is the net charge; checkout adds VAT
+	// at the order's main rate.
 	CalculateRate(ctx context.Context, orderID string, currency string, itemCount int) (ShippingRate, error)
 }

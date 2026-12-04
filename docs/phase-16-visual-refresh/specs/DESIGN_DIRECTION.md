@@ -199,3 +199,21 @@ Same role names. Applied when `prefers-color-scheme: dark` and the visitor has n
 | Success | `#8fd4a8` | `#8fd4a8` (10.64:1 on the page) |
 
 `#0b5f86` as text on the admin dark page is 2.64:1, so the dark scheme uses it only as a button fill. Links and the focus ring use `#7eb6d6`. On the storefront the dark button inverts: light paper fill, ink label. That keeps S3 a one-color scheme.
+
+### Admin dark contrast (PR-1315)
+
+Ratios use the WCAG 2.2 relative-luminance formula. Page `#101418`, panel `#1a212b`. The pairs in the dark-scheme table above were remeasured and match those figures (text 15.65:1 on the page and 13.71:1 on the panel, muted 5.58 / 4.88, border 3.57 / 3.13, white on `#0b5f86` 7.01, link 8.41 on the page and 7.37 on the panel). Danger, warning, and success on the page are 10.93, 11.19, and 10.70.
+
+`--link` is `#7eb6d6` in dark and `#0b5f86` in light, so light text that used the accent does not change. `--accent` stays the button and checkbox fill. Link hover is `#a9d0e6` (11.32:1 on the page, 9.91:1 on the panel). Button hover stays `#095172` (white label 8.64:1).
+
+Soft fills are static hexes, an 18% mix of the role color into the panel. Each role color on its fill, and body text on that fill, clears 4.5:1.
+
+| Fill | Hex | Role text | Body text `#e6edf3` |
+| --- | --- | --- | --- |
+| `--danger-soft` | `#433b43` | `#ffb4b0` 6.38:1 | 9.14:1 |
+| `--warning-soft` | `#413e39` | `#f0c27a` 6.44:1 | 9.01:1 |
+| `--success-soft` | `#2f4142` | `#8fd4a8` 6.21:1 | 9.09:1 |
+| `--accent-soft` | `#2c3c4a` | `#7eb6d6` 5.16:1 | 9.59:1 |
+| `--surface-wash` | `#262d37` | — | 11.75:1 |
+
+The popover shadow on the dark scheme is `0 8px 24px rgb(0 0 0 / 0.4)`. Chevron, date, time, search, and close strokes use the dark border `rgb(92, 111, 130)`. Invalid and valid strokes use `rgb(255, 180, 176)` and `rgb(143, 212, 168)`.

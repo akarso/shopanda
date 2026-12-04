@@ -18,6 +18,7 @@ const (
 var CoreStepCatalog = []string{
 	"validate_cart",
 	"recalculate_pricing",
+	"quote_shipping",
 	"reserve_inventory",
 	"create_order",
 	"select_shipping",

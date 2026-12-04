@@ -53,6 +53,10 @@ type checkoutOrderResponse struct {
 	Currency           string            `json:"currency"`
 	Items              []orderItemResp   `json:"items"`
 	TotalAmount        int64             `json:"total_amount"`
+	ShippingAmount     int64             `json:"shipping_amount"`
+	ShippingTaxAmount  int64             `json:"shipping_tax_amount"`
+	TaxAmount          int64             `json:"tax_amount"`
+	GrandTotal         int64             `json:"grand_total"`
 	StoreCreditApplied int64             `json:"store_credit_applied"`
 	PayableAmount      int64             `json:"payable_amount"`
 	CreatedAt          string            `json:"created_at"`
@@ -124,6 +128,10 @@ func (h *CheckoutHandler) StartCheckout() http.HandlerFunc {
 				Currency:           cctx.Order.Currency,
 				Items:              orderResp.Items,
 				TotalAmount:        cctx.Order.TotalAmount.Amount(),
+				ShippingAmount:     orderResp.ShippingAmount,
+				ShippingTaxAmount:  orderResp.ShippingTaxAmount,
+				TaxAmount:          orderResp.TaxAmount,
+				GrandTotal:         orderResp.GrandTotal,
 				StoreCreditApplied: cctx.Order.StoreCreditApplied.Amount(),
 				PayableAmount:      payable.Amount(),
 				CreatedAt:          cctx.Order.CreatedAt.UTC().Format(time.RFC3339),
