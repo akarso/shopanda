@@ -19,8 +19,11 @@ func TestFragmentHelper_RendersSkeletonAndEndpoint(t *testing.T) {
 	if !strings.Contains(mini, `hx-get="/fragments/mini-cart"`) {
 		t.Fatalf("mini-cart = %q", mini)
 	}
-	if !strings.Contains(mini, "cart-updated from:body") || !strings.Contains(mini, "mini-cart-shell") {
-		t.Fatalf("mini-cart must keep cart-updated trigger and shell class: %q", mini)
+	if !strings.Contains(mini, "mini-cart-shell") || !strings.Contains(mini, `hx-trigger="intersect"`) {
+		t.Fatalf("mini-cart must fetch each time it is shown: %q", mini)
+	}
+	if strings.Contains(mini, `hx-trigger="intersect once"`) || strings.Contains(mini, "cart-updated") || strings.Contains(mini, "load") {
+		t.Fatalf("mini-cart markup must refetch on every reveal and must not listen for load or cart-updated: %q", mini)
 	}
 
 	unknown := string(h.render("nope"))

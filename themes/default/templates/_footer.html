@@ -4,11 +4,11 @@
         <strong>{{ .Layout.SiteName }}</strong>
         {{ if .Layout.Tagline }}<p>{{ .Layout.Tagline }}</p>{{ end }}
     </div>
-    <div>
+    <nav class="site-footer__links" aria-label="Footer shortcuts">
         <a href="/">Home</a>
         <a href="/categories">Categories</a>
         <a href="{{ .Layout.AccountURL }}">Account</a>
-    </div>
+    </nav>
     {{ if .Layout.Footer }}
     <nav class="site-footer__menu" aria-label="Footer">
         <ul>
