@@ -27,8 +27,8 @@ func NewReturnRepo(db *sql.DB) (*ReturnRepo, error) {
 	return &ReturnRepo{db: db}, nil
 }
 
-// WithTx returns a repo whose Save, Update, LockForRestock, and
-// UpdateIfUnrestocked run on tx. LockForRestock also loads return items
+// WithTx returns a repo whose reads, Save, Update, LockForRestock,
+// LockOrderForReturns, and UpdateIfUnrestocked run on tx. LockForRestock also loads return items
 // on that same tx. Receive and RequestReturn bind this so the return
 // write and any assignment locks commit together.
 func (r *ReturnRepo) WithTx(tx *sql.Tx) domainReturns.Repository {
@@ -62,6 +62,29 @@ func (r *ReturnRepo) LockForRestock(ctx context.Context, id string) (*domainRetu
 		return nil, fmt.Errorf("return_repo: set items: %w", err)
 	}
 	return ret, nil
+}
+
+// LockOrderForReturns locks the order row for the caller's transaction so
+// return requests of one order are serialised (PR-1923). FOR NO KEY UPDATE
+// conflicts with itself and with order updates but not with the KEY SHARE
+// locks that inserts referencing the order take. Returns false when the
+// order does not exist. The caller must be inside a transaction.
+func (r *ReturnRepo) LockOrderForReturns(ctx context.Context, orderID string) (bool, error) {
+	if orderID == "" {
+		return false, fmt.Errorf("return_repo: lock order: empty order id")
+	}
+	if r.tx == nil {
+		return false, fmt.Errorf("return_repo: lock order: transaction required")
+	}
+	var one int
+	err := r.tx.QueryRowContext(ctx, `SELECT 1 FROM orders WHERE id = $1 FOR NO KEY UPDATE`, orderID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("return_repo: lock order: %w", err)
+	}
+	return true, nil
 }
 
 type returnScanner interface {
@@ -209,7 +232,7 @@ func (r *ReturnRepo) FindByOrderID(ctx context.Context, orderID string) ([]domai
 }
 
 func (r *ReturnRepo) queryReturnsWithItems(ctx context.Context, q string, args ...interface{}) ([]domainReturns.Return, error) {
-	rows, err := r.db.QueryContext(ctx, q, args...)
+	rows, err := r.query(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("return_repo: query: %w", err)
 	}
@@ -227,6 +250,11 @@ func (r *ReturnRepo) queryReturnsWithItems(ctx context.Context, q string, args .
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("return_repo: rows: %w", err)
+	}
+	// Free the connection before loading items: on a tx-bound repo both
+	// queries share one connection.
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("return_repo: close rows: %w", err)
 	}
 	if len(list) == 0 {
 		return list, nil
