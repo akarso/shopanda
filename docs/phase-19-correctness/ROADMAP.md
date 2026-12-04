@@ -1,0 +1,95 @@
+# Phase 19 — Correctness fixes roadmap
+
+## Intent
+
+Fix the defects in [`AUDIT.md`](AUDIT.md). Money and stock first, then payments/refunds, access control, background work, and the rest. No new merchant features.
+
+## Rules for this phase
+
+- One finding per PR (a PR may close two findings only when they share one root cause).
+- Every PR ships a test that fails before the fix.
+- Track A goes first: Tracks B and C depend on orders reaching `paid` (returns, invoices) and on stock being final.
+
+## Decisions
+
+| ID | Question | Decision |
+| --- | --- | --- |
+| D1 | When does a stock reservation become final? | **Decided.** At order creation the reservation is linked to the order and held for a payment window (24 h). It is confirmed when the order is paid and released when the order fails or is cancelled. An unpaid order returns its stock after the window. |
+| D2 | What happens to the cart when checkout fails? | **Proposed.** The cart is closed at the start of checkout (optimistic lock, so a parallel checkout loses). It is reopened only when no order was persisted. Once an order exists the cart stays closed; a shopper retry is a new cart (matches "shopper retry = new order"). |
+| D3 | Does an enrolled admin always get an MFA challenge? | **Proposed:** yes; the policy flag only forces enrollment. Needed before PR-1931. |
+| D4 | What does `stock.quantity` mean? | **Open.** Today it is "sellable" (holds already subtracted) for checkout and "on hand" for the admin view and search. Needed before PR-1950/1951. |
+| D5 | Does a full refund outside returns revoke download grants and vouchers? | **Open.** Needed before PR-1925. |
+| D6 | How are discounts stored on the order? | **Open.** Per-line discount plus order-level discount, and the tax base after discount. Needed before PR-1910. |
+
+## Track A — Order close-out (critical, first slice)
+
+| PR | Finding | Responsibility | Status |
+| --- | --- | --- | --- |
+| [PR-1901](prs/PR-1901.md) | F34 | Make the inventory and search test packages compile | planned |
+| [PR-1902](prs/PR-1902.md) | F01 | Mark the order paid when payment settles | planned |
+| [PR-1903](prs/PR-1903.md) | F02 | Close the cart at checkout; a parallel checkout is rejected | planned |
+| [PR-1904](prs/PR-1904.md) | F03 | Hold reservations for the order; confirm on paid; release on fail/cancel | planned |
+
+PR-1902, PR-1903 and PR-1904 are independent (PR-1904 reacts to `order.paid`, `order.failed`, `order.cancelled` events, which are already published). PR-1901 is independent too.
+
+## Track B — Charged amount
+
+| PR | Finding | Responsibility | Status |
+| --- | --- | --- | --- |
+| PR-1910 | F04 | Carry pricing discounts and fees onto the order and the charge (needs D6) | planned |
+| PR-1911 | F05 | Forward the cart coupon code into checkout pricing | planned |
+| PR-1912 | F06 | Count coupon usage atomically at order commit; release on failure | planned |
+| PR-1913 | F07 | Add the shipping amount to the order and the charge | planned |
+| PR-1914 | F21 | Cap stacked promotions cumulatively; currency on fixed amounts | planned |
+| PR-1915 | F28 | Round VAT half-up per line | planned |
+| PR-1916 | F33 | Coupon-bound cart promotions; case-insensitive coupon lookup | planned |
+
+## Track C — Payments and refunds
+
+| PR | Finding | Responsibility | Status |
+| --- | --- | --- | --- |
+| PR-1920 | F08 | Stripe: accept success after a failed attempt on the same PaymentIntent | planned |
+| PR-1921 | F09 | Refund: call the provider before marking refunded; retryable | planned |
+| PR-1922 | F10 | Refund idempotency key per refund, not per amount | planned |
+| PR-1923 | F11 | Re-check return quantities under the lock | planned |
+| PR-1924 | F26 | Require a webhook secret for non-manual providers | planned |
+| PR-1925 | F27 | React to full refunds (needs D5) | planned |
+
+## Track D — Access control
+
+| PR | Finding | Responsibility | Status |
+| --- | --- | --- | --- |
+| PR-1930 | F12 | Revoke sessions on role change | planned |
+| PR-1931 | F13 | Challenge enrolled admins (needs D3) | planned |
+| PR-1932 | F14 | Synchronize the MFA attempt guard | planned |
+| PR-1933 | F17 | Guest-order returns require the order owner | planned |
+| PR-1934 | F18 | Targeted profile updates (no full-row write-back) | planned |
+| PR-1935 | F19 | Customer delete refuses admin accounts | planned |
+| PR-1936 | F20 | Reload role permissions and field registry across processes | planned |
+
+## Track E — Background work
+
+| PR | Finding | Responsibility | Status |
+| --- | --- | --- | --- |
+| PR-1940 | F15 | Recover panics in async bus handlers | planned |
+| PR-1941 | F16 | Kafka delayed retries | planned |
+| PR-1942 | F23 | SQS visibility extension and attempt persistence | planned |
+| PR-1943 | F24 | RabbitMQ reconnect | planned |
+| PR-1944 | F30 | Cron last-evaluated minute | planned |
+| PR-1945 | F31 | Claim token instead of attempt number for outcomes | planned |
+
+## Track F — Stock, cart, plugins
+
+| PR | Finding | Responsibility | Status |
+| --- | --- | --- | --- |
+| PR-1950 | F22 | Absolute stock set with held reservations (needs D4) | planned |
+| PR-1951 | F29 | Do not subtract reservations twice (needs D4) | planned |
+| PR-1952 | F25 | Guest-cart merge respects ExclusiveString | planned |
+| PR-1953 | F32 | Discard only a cart Ensure created | planned |
+
+## Order
+
+1. Track A (PR-1901–1904), in parallel.
+2. Track B, then Track C (returns and refunds need paid orders from PR-1902).
+3. Track D and Track E in parallel with B/C; PR-1932 and PR-1940 are small crash fixes and can go any time.
+4. Track F after D4.
