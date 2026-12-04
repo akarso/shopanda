@@ -139,3 +139,22 @@ func NewShippingItem(amount shared.Money) (Item, error) {
 func (it Item) IsShipping() bool {
 	return it.VariantID == ShippingVariantID
 }
+
+// FeesVariantID marks the invoice line that carries the order's pricing fee
+// total (PR-1927). Real variant ids are UUIDs, so it cannot clash.
+const FeesVariantID = "fees"
+
+// NewFeesItem returns the invoice line for a positive fee total. Core tax
+// does not tax fees; a plugin's tax on its fee is part of the invoice tax
+// amount.
+func NewFeesItem(amount shared.Money) (Item, error) {
+	if !amount.IsPositive() {
+		return Item{}, errors.New("invoice item: fee amount must be positive")
+	}
+	return NewItem(FeesVariantID, "FEES", "Fees", 1, amount)
+}
+
+// IsFees reports whether the line is the pricing fee total.
+func (it Item) IsFees() bool {
+	return it.VariantID == FeesVariantID
+}

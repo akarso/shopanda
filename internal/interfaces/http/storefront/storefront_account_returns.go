@@ -213,6 +213,9 @@ func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r
 	if o.ShippingAmount.IsPositive() {
 		page.ShippingText = formatStorefrontMoney(o.ShippingAmount.Amount(), o.ShippingAmount.Currency())
 	}
+	if o.FeeAmount.IsPositive() {
+		page.FeesText = formatStorefrontMoney(o.FeeAmount.Amount(), o.FeeAmount.Currency())
+	}
 
 	if h.returns != nil {
 		if list, err := h.returns.ListByOrderForCustomer(r.Context(), o.ID, customerID); err == nil {

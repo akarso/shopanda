@@ -160,6 +160,8 @@ type StorefrontLayoutData struct {
 	CustomCSSURL        string
 	DisplayFontURL      string // display-face preload; empty when that file is absent from the theme
 	FontFaces           []StorefrontFontFace
+	IconsURL            string // Lucide sprite; empty when icons.svg is absent from the theme
+	ShellScriptURL      string // header disclosure behavior; empty when the file is absent
 	HtmxJSURL           string
 	EnableCart          bool
 	CSRFToken           string
@@ -1475,6 +1477,14 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 		htmxJS = themefs.StaticURL(roots, "js/htmx.min.js")
 	}
 	displayFont, fontFaces := storefrontDisplayFonts(roots)
+	iconsURL := ""
+	if _, err := themefs.ResolveStaticFile(roots, "icons.svg"); err == nil {
+		iconsURL = themefs.StaticURL(roots, "icons.svg")
+	}
+	shellScript := ""
+	if _, err := themefs.ResolveStaticFile(roots, "js/nav-disclosure.js"); err == nil {
+		shellScript = themefs.StaticURL(roots, "js/nav-disclosure.js")
+	}
 	tagline, logoURL, faviconURL, faviconType := "", "", "", ""
 	if h.siteIdentity != nil && storeID != "" {
 		if brand, brandErr := h.siteIdentity.ResolvePublic(r.Context(), storeID); brandErr != nil {
@@ -1521,6 +1531,8 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 		CustomCSSURL:        customCSS,
 		DisplayFontURL:      displayFont,
 		FontFaces:           fontFaces,
+		IconsURL:            iconsURL,
+		ShellScriptURL:      shellScript,
 		HtmxJSURL:           htmxJS,
 		EnableCart:          h.carts != nil,
 		CSRFToken:           csrfToken,

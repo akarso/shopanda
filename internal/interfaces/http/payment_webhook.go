@@ -81,6 +81,13 @@ func (h *PaymentWebhookHandler) Handle() http.HandlerFunc {
 			JSONError(w, apperror.Validation("unknown payment provider"))
 			return
 		}
+		// Stripe webhooks are handled only by the Stripe route, which checks
+		// Stripe-Signature. If that route is not mounted, Stripe must not fall
+		// through to this handler (PR-1924, F26).
+		if method == payment.MethodStripe {
+			JSONError(w, apperror.NotFound("not found"))
+			return
+		}
 
 		// Buffer the raw body for signature verification.
 		// MaxBytesReader discards the remainder of oversized requests,
@@ -100,6 +107,10 @@ func (h *PaymentWebhookHandler) Handle() http.HandlerFunc {
 		// Verify webhook signature.
 		sig := r.Header.Get("X-Webhook-Signature")
 		if verifyErr := h.verifier.Verify(provider, sig, raw); verifyErr != nil {
+			if errors.Is(verifyErr, payment.ErrWebhookNotConfigured) {
+				JSONError(w, apperror.Unauthorized("webhook not configured for provider"))
+				return
+			}
 			if errors.Is(verifyErr, payment.ErrSignatureMissing) {
 				JSONError(w, apperror.Unauthorized("webhook signature missing"))
 				return

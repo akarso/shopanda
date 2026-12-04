@@ -274,7 +274,7 @@ func (l *LatePayment) refund(ctx context.Context, source string, p *payment.Paym
 		l.log.Error("checkout.late_payment.refund_unavailable", nil, fields)
 		return LatePaymentRefundUnavailable, nil
 	}
-	refund, err := refunder.Refund(ctx, cur.ProviderRef, cur.Amount.Amount(), cur.Currency())
+	refund, err := refunder.Refund(ctx, cur.ProviderRef, cur.Amount.Amount(), cur.Currency(), "revive-refund:"+cur.ID)
 	if err != nil {
 		l.log.Error("checkout.late_payment.refund_failed", err, fields)
 		return "", fmt.Errorf("checkout: late payment: refund: %w", err)

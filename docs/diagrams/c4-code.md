@@ -84,6 +84,7 @@ classDiagram
         +Money DiscountAmount
         +Money ShippingAmount
         +Money ShippingTaxAmount
+        +Money FeeAmount
         +Money TaxAmount
         +[]OrderItem Items
         +Subtotal() Money

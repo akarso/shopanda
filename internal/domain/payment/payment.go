@@ -34,7 +34,8 @@ const (
 	MethodStripe PaymentMethod = "stripe"
 )
 
-// IsValid returns true if m is a known payment method.
+// IsValid returns true if m is a known payment method. Keep the database
+// CHECK payments_method_check (migration 135) in sync with this list.
 func (m PaymentMethod) IsValid() bool {
 	switch m {
 	case MethodManual, MethodStripe:

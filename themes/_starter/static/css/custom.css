@@ -9,7 +9,9 @@
      shadow. Menus and the mini-cart use --shadow-popover.
    - The display face is preloaded from the parent layout. Overriding
      --font-display does not stop that request. Replace layout.html to
-     drop or swap the preload.
+     drop or swap the preload. Keep the ShellScriptURL script tag in
+     that copy: it opens the desktop nav and dismisses the account and
+     cart panels. Replacing _header.html does not remove it.
 
    :root {
      --surface: #f7f4ef;

@@ -72,7 +72,7 @@ func webhookTestLogger() logger.Logger {
 
 func webhookSetup(repo payment.PaymentRepository) *http.ServeMux {
 	bus := event.NewBus(webhookTestLogger())
-	verifier := webhook.NewHMACVerifier(nil) // no secrets → skip verification
+	verifier := webhook.NewHMACVerifier(nil, webhook.AllowUnsignedManual()) // unsigned manual only
 	h := shophttp.NewPaymentWebhookHandler(repo, bus, verifier)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/payments/webhook/{provider}", h.Handle())
@@ -172,7 +172,7 @@ func TestPaymentWebhook_FailedPublishReturns500(t *testing.T) {
 	bus.On(payment.EventPaymentFailed, func(context.Context, event.Event) error {
 		return errors.New("revoke failed")
 	})
-	h := shophttp.NewPaymentWebhookHandler(repo, bus, webhook.NewHMACVerifier(nil))
+	h := shophttp.NewPaymentWebhookHandler(repo, bus, webhook.NewHMACVerifier(nil, webhook.AllowUnsignedManual()))
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/payments/webhook/{provider}", h.Handle())
 
@@ -206,7 +206,7 @@ func TestPaymentWebhook_AlreadyFailedRetryPublishes(t *testing.T) {
 		published++
 		return nil
 	})
-	h := shophttp.NewPaymentWebhookHandler(repo, bus, webhook.NewHMACVerifier(nil))
+	h := shophttp.NewPaymentWebhookHandler(repo, bus, webhook.NewHMACVerifier(nil, webhook.AllowUnsignedManual()))
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/payments/webhook/{provider}", h.Handle())
 
@@ -238,7 +238,7 @@ func TestPaymentWebhook_AlreadyFailedRetryPublishError(t *testing.T) {
 	bus.On(payment.EventPaymentFailed, func(context.Context, event.Event) error {
 		return errors.New("revoke failed")
 	})
-	h := shophttp.NewPaymentWebhookHandler(repo, bus, webhook.NewHMACVerifier(nil))
+	h := shophttp.NewPaymentWebhookHandler(repo, bus, webhook.NewHMACVerifier(nil, webhook.AllowUnsignedManual()))
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/payments/webhook/{provider}", h.Handle())
 
@@ -320,7 +320,7 @@ func TestPaymentWebhook_AlreadyCompleted(t *testing.T) {
 		paid++
 		return nil
 	})
-	verifier := webhook.NewHMACVerifier(nil)
+	verifier := webhook.NewHMACVerifier(nil, webhook.AllowUnsignedManual())
 	h := shophttp.NewPaymentWebhookHandler(repo, bus, verifier)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/payments/webhook/{provider}", h.Handle())
@@ -439,17 +439,16 @@ func TestPaymentWebhook_InvalidSignature(t *testing.T) {
 	}
 }
 
-func TestPaymentWebhook_NoSecretConfigured_SkipsVerification(t *testing.T) {
+// PR-1924 (F26): an unsigned request for a provider without a secret is
+// refused and never reaches the payment.
+func TestPaymentWebhook_NoSecretConfigured_Rejected(t *testing.T) {
 	py := seedPendingPayment(t)
 	repo := &mockPaymentRepo{
 		findByIDFn: func(_ context.Context, id string) (*payment.Payment, error) {
-			if id == "pay-1" {
-				return py, nil
-			}
+			t.Fatal("payment must not be loaded")
 			return nil, nil
 		},
 	}
-	// No secret for "manual" → verification is skipped
 	mux := webhookSetupWithSecret(repo, map[string]string{})
 
 	body := `{"payment_id":"pay-1","provider_ref":"ref-ok","success":true}`
@@ -457,7 +456,36 @@ func TestPaymentWebhook_NoSecretConfigured_SkipsVerification(t *testing.T) {
 	req := httptest.NewRequest("POST", "/api/v1/payments/webhook/manual", strings.NewReader(body))
 	mux.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusUnauthorized, rec.Body.String())
+	}
+	if py.Status() != payment.StatusPending {
+		t.Fatalf("payment status = %v, want pending", py.Status())
+	}
+}
+
+// PR-1924 (F26): the generic route never handles stripe, even with a
+// "stripe" HMAC secret configured and a valid signature.
+func TestPaymentWebhook_StripeNotHandledOnGenericRoute(t *testing.T) {
+	secret := "whsec_generic"
+	repo := &mockPaymentRepo{
+		findByIDFn: func(_ context.Context, id string) (*payment.Payment, error) {
+			t.Fatal("payment must not be loaded")
+			return nil, nil
+		},
+	}
+	for name, mux := range map[string]*http.ServeMux{
+		"no secret":   webhookSetupWithSecret(repo, map[string]string{}),
+		"with secret": webhookSetupWithSecret(repo, map[string]string{"stripe": secret}),
+	} {
+		body := `{"payment_id":"pay-1","provider_ref":"pi_1","success":true}`
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/api/v1/payments/webhook/stripe", strings.NewReader(body))
+		req.Header.Set("X-Webhook-Signature", signBody(secret, body))
+		mux.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s: status = %d, want %d; body: %s", name, rec.Code, http.StatusNotFound, rec.Body.String())
+		}
 	}
 }

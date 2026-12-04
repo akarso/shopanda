@@ -85,7 +85,7 @@ type stripeLateRefunder struct {
 	amounts []int64
 }
 
-func (r *stripeLateRefunder) Refund(_ context.Context, ref string, amount int64, _ string) (payment.RefundResult, error) {
+func (r *stripeLateRefunder) Refund(_ context.Context, ref string, amount int64, _ string, _ string) (payment.RefundResult, error) {
 	r.refs = append(r.refs, ref)
 	r.amounts = append(r.amounts, amount)
 	return payment.RefundResult{ProviderRef: "re_1"}, nil

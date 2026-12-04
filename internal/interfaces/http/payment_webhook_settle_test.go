@@ -79,7 +79,7 @@ func settleWebhookMux(t *testing.T, py *payment.Payment, store *settleOrderStore
 		return nil
 	})
 	settler := orderapp.NewPaymentSettler(store, store, bus, webhookTestLogger())
-	h := shophttp.NewPaymentWebhookHandler(paymentRepoFor(py), bus, webhook.NewHMACVerifier(nil)).
+	h := shophttp.NewPaymentWebhookHandler(paymentRepoFor(py), bus, webhook.NewHMACVerifier(nil, webhook.AllowUnsignedManual())).
 		WithPaymentSettler(settler)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/payments/webhook/{provider}", h.Handle())

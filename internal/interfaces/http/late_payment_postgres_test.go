@@ -61,7 +61,7 @@ type lateRefunder struct {
 	err   error
 }
 
-func (r *lateRefunder) Refund(_ context.Context, providerRef string, amount int64, currency string) (payment.RefundResult, error) {
+func (r *lateRefunder) Refund(_ context.Context, providerRef string, amount int64, currency string, _ string) (payment.RefundResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.err != nil {
@@ -280,7 +280,7 @@ func newLateFixture(t *testing.T, couponLimit int) *lateFixture {
 		return f.refunder, true
 	}
 	late := checkout.NewLatePayment(f.payments, f.orders, revivals, settler, refunders, bus, f.log)
-	h := shophttp.NewPaymentWebhookHandler(f.payments, bus, webhook.NewHMACVerifier(nil)).
+	h := shophttp.NewPaymentWebhookHandler(f.payments, bus, webhook.NewHMACVerifier(nil, webhook.AllowUnsignedManual())).
 		WithPaymentSettler(settler).
 		WithLatePayment(late)
 	f.mux = http.NewServeMux()

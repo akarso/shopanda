@@ -4383,6 +4383,7 @@
             discount_amount: pick(raw, "discount_amount", "DiscountAmount"),
             total_amount: pick(raw, "total_amount", "TotalAmount"),
             shipping_amount: pick(raw, "shipping_amount", "ShippingAmount"),
+            fee_amount: pick(raw, "fee_amount", "FeeAmount"),
             tax_amount: pick(raw, "tax_amount", "TaxAmount"),
             grand_total: pick(raw, "grand_total", "GrandTotal"),
             store_credit_applied: pick(raw, "store_credit_applied", "StoreCreditApplied"),
@@ -14305,6 +14306,9 @@
                         ? '<p><strong>Discount:</strong> -' + formatMoney(Number(order.discount_amount), order.currency) + '</p>'
                         : '') +
                     '<p><strong>Shipping:</strong> ' + formatMoney(Number(order.shipping_amount || 0), order.currency) + '</p>' +
+                    (Number(order.fee_amount || 0) > 0
+                        ? '<p><strong>Fees:</strong> ' + formatMoney(Number(order.fee_amount), order.currency) + '</p>'
+                        : '') +
                     '<p><strong>Tax:</strong> ' + formatMoney(Number(order.tax_amount || 0), order.currency) + '</p>' +
                     '<p><strong>Total:</strong> ' + formatMoney(orderGrandTotal(order), order.currency) + '</p>' +
                     (Number(order.store_credit_applied || 0) > 0

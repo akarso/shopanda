@@ -301,6 +301,16 @@ func (s *CreateOrderStep) Execute(ctx context.Context, cctx *Context) (err error
 	if err := o.SetShipping(shippingAmount, shippingTax); err != nil {
 		return fmt.Errorf("create_order: shipping: %w", err)
 	}
+	// PR-1927 (F36): fee adjustments from plugin pricing steps are charged.
+	// Core tax does not tax them; a plugin's tax on its fee is a tax
+	// adjustment and already part of pctx.TaxTotal.
+	fees, err := orderFeeCharge(cctx, pctx)
+	if err != nil {
+		return err
+	}
+	if err := o.SetFees(fees); err != nil {
+		return fmt.Errorf("create_order: fees: %w", err)
+	}
 	taxTotal, err := pctx.TaxTotal.AddChecked(shippingTax)
 	if err != nil {
 		return fmt.Errorf("create_order: tax total: %w", err)
@@ -358,6 +368,24 @@ func orderShippingCharge(cctx *Context) (shared.Money, shared.Money, error) {
 		return zero, zero, nil
 	}
 	return quote.Amount, quote.TaxAmount, nil
+}
+
+// orderFeeCharge returns the pricing fee total (cart-level and line-level fee
+// adjustments, summed by the finalize step). A pricing context built without
+// one charges no fee. A negative total is a plugin bug and fails the order.
+func orderFeeCharge(cctx *Context, pctx *pricing.PricingContext) (shared.Money, error) {
+	fees := pctx.FeesTotal
+	if fees.Currency() == "" {
+		zero, err := shared.Zero(cctx.Currency)
+		if err != nil {
+			return shared.Money{}, fmt.Errorf("create_order: %w", err)
+		}
+		return zero, nil
+	}
+	if fees.IsNegative() {
+		return shared.Money{}, fmt.Errorf("create_order: pricing fee total %d is negative", fees.Amount())
+	}
+	return fees, nil
 }
 
 // orderCreatedPublishedMeta is set only when every cart→order snapshot and
@@ -1307,7 +1335,7 @@ func (s *CreateOrderStep) applyStoreCredit(ctx context.Context, cctx *Context, o
 	if balance.Amount() < applyAmount {
 		applyAmount = balance.Amount()
 	}
-	// Credit covers goods and shipping; tax stays payable.
+	// Credit covers goods, shipping and fees; tax stays payable.
 	limit, err := o.StoreCreditLimit()
 	if err != nil {
 		return nil, fmt.Errorf("create_order: store credit limit: %w", err)

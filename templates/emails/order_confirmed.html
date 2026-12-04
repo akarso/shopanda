@@ -54,6 +54,12 @@
       <td align="right" style="padding: 8px;">{{.Data.Shipping}}</td>
     </tr>
     {{end}}
+    {{if .Data.HasFees}}
+    <tr>
+      <td colspan="2" align="right" style="padding: 8px;">Fees</td>
+      <td align="right" style="padding: 8px;">{{.Data.Fees}}</td>
+    </tr>
+    {{end}}
     <tr>
       <td colspan="2" align="right" style="padding: 8px;">Tax</td>
       <td align="right" style="padding: 8px;">{{.Data.Tax}}</td>

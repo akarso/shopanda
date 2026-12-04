@@ -368,9 +368,11 @@ If your provider supports refunds, also implement:
 
 ```go
 type Refunder interface {
-    Refund(ctx context.Context, providerRef string, amount int64, currency string) (payment.RefundResult, error)
+    Refund(ctx context.Context, providerRef string, amount int64, currency, reference string) (payment.RefundResult, error)
 }
 ```
+
+`reference` names the refund: the return id for a return refund, `full:<payment id>` for the admin full refund. A retry of one refund passes the same reference; a different refund of the same amount passes a different one. If your API has idempotency keys, derive the key from it (Stripe uses `refund:<payment_intent>:<reference>`), never from the amount. Providers without keys may ignore it.
 
 The built-in Stripe adapter is a useful reference because it implements both initiation and refunds. In production deployments, Stripe is packaged as a **core plugin** (`plugins/core/stripe`) and enabled via `payment.stripe.enabled`.
 
@@ -415,8 +417,8 @@ Adding a **new** payment provider that is not yet a core plugin still requires:
 
 Providers with asynchronous confirmation should expose an HTTP webhook adapter. Stripe is the reference pattern:
 
-- exact route: `/api/v1/payments/webhook/stripe`
-- generic route exists for provider-based webhook handling: `/api/v1/payments/webhook/{provider}`
+- exact route: `/api/v1/payments/webhook/stripe` (Stripe enabled without `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` is a startup error)
+- generic route exists for provider-based webhook handling: `/api/v1/payments/webhook/{provider}`. It verifies `X-Webhook-Signature` (HMAC-SHA256) with `webhooks.secrets.<provider>`; a provider without a secret is refused (401) unless it is `manual` and `webhooks.allow_unsigned_manual` is on. It never handles `stripe` (404).
 
 If your provider needs webhooks, implement the HTTP adapter under `internal/interfaces/http` and wire the handler in `cmd/api/wire_services.go` / the route in `cmd/api/wire_routes.go`.
 
@@ -571,7 +573,9 @@ Core order (`cmd/api/wire_services.go`): `base` → `catalog_promotions` → `ca
 
 `cart_discount_split` (PR-1910) gives each line its share of the cart-level discounts (`CartDiscount`); `tax` then taxes each line's `NetTotal()`. A plugin that adds a cart-level discount should run at `after:cart_promotions` so the discount is split and taxed correctly.
 
-`create_order` (PR-1917) copies each line's discount onto the order: `Total − NetTotal()` (its discount adjustments plus `CartDiscount`) becomes `order.Item.DiscountAmount`; an exploded bundle line's discount is split over its component lines by value (`pricing.SplitByWeight`, largest remainder). `order.Item.UnitPrice` stays the gross shelf price, `Item.LineTotal()` is the line net, `Order.TotalAmount` is the goods net total and `Order.Subtotal()` the gross one. Readers of `TotalAmount` / `total_amount` (payable, store-credit cap, OSS base, admin revenue stats) therefore see net amounts. Fee adjustments are still not carried onto the order.
+`create_order` (PR-1917) copies each line's discount onto the order: `Total − NetTotal()` (its discount adjustments plus `CartDiscount`) becomes `order.Item.DiscountAmount`; an exploded bundle line's discount is split over its component lines by value (`pricing.SplitByWeight`, largest remainder). `order.Item.UnitPrice` stays the gross shelf price, `Item.LineTotal()` is the line net, `Order.TotalAmount` is the goods net total and `Order.Subtotal()` the gross one. Readers of `TotalAmount` / `total_amount` (payable, store-credit cap, OSS base, admin revenue stats) therefore see net amounts.
+
+Fee adjustments (`AdjustmentFee`, cart-level or line-level) are charged since PR-1927: `create_order` stores the pricing `FeesTotal` as `Order.FeeAmount` (`fee_amount` in order JSON). Payable = goods net + shipping + fees + tax − store credit; store credit may cover fees. Core tax does not tax fees (the tax base is the line `NetTotal()`, which ignores fees); a plugin that needs VAT on its fee adds its own `AdjustmentTax`, which lands in the order tax total. The order keeps one fee total, not each fee code; the invoice shows it as one "Fees" line. A negative fee total fails checkout: lower prices with `AdjustmentDiscount`. Fees are not refunded by returns.
 
 ### Composition pipelines
 
@@ -825,10 +829,12 @@ Shopanda has no edge/CDN ESI resolver. PR-1045 provides the same effect at the a
 | `csrf` | `GET /fragments/csrf` | Empty `<input name="csrf_token">`; swaps to the real token |
 | `greeting` | `GET /fragments/greeting` | Generic "Account"; signed-in name for authenticated requests |
 | `cart-count` | `GET /fragments/cart-count` | `Cart (0)`; also refreshes on `cart-updated` |
-| `mini-cart` / `minicart` | `GET /fragments/mini-cart` | "Loading cart…"; `innerHTML` into `.mini-cart-shell` |
+| `mini-cart` / `minicart` | `GET /fragments/mini-cart` | "Loading cart…"; `innerHTML` into `.mini-cart-shell`; `hx-trigger` is `intersect` (every time the shell is shown, including reopen), not `load` or `once` |
 | `recently-viewed` | `GET /fragments/recently-viewed` | Loading copy; cookie history written on PDP view |
 
 All fragment handlers set `Cache-Control: no-store` (and `/fragments` is on the Phase 10 `CacheControlMiddleware` denylist). Never cache fragment responses.
+
+`nav-disclosure.js` loads from `layout.html` via `Layout.ShellScriptURL`, so replacing `_header.html` keeps it. A child theme that replaces `layout.html` must keep that script tag. The shell refetches on every reveal through `intersect` even when that script is absent, so closing the preview, changing the cart, and opening it again loads the current cart. Vendored htmx 1.9.12 cannot filter `cart-updated` on visibility, so the script refreshes `.mini-cart-shell` on `cart-updated` only while its `<details>` is open. It does not fetch again on the disclosure `toggle`; `intersect` is the reveal request. It closes the account and cart disclosures on Escape or a pointer down outside them. Escape is cancelled only when it starts inside one of those panels. The primary nav disclosure is `open` in the markup, so Home, Products, and categories stay available when the script does not run. Below 641px the script removes `open` after it runs, so a phone can show those links for a moment before that. Without the script, Menu toggles the disclosure and the links stay available.
 
 **CSRF fragment is authoritative:** `GET /fragments/csrf` mints a `shopanda_csrf` cookie when missing (same as account/checkout middleware), so logout on allowlisted pages works without first visiting `/account/*`. Authenticated FPC shells still require JavaScript/htmx so the empty skeleton is replaced before logout POST — treat JS as required for signed-in cached chrome.
 
@@ -1222,6 +1228,8 @@ Ticket (child) order lines stay independently returnable through the existing Re
 **Revoke (Approve / Refund).** Domain status transition runs first in memory. Then revoke + return `Update` share one DB transaction (`Flow.WithTx` + returns `WithTx`). Wrong-status calls never revoke. On commit, returns publishes `assignment.revoked` with reason `return_approved` or `return_refunded`. `RequestReturn` does not revoke. Missing assignment rows are skipped; Refund revoke is idempotent.
 
 **Parent gate.** Returning a parent that still has live assigned children **not also on this RMA** is blocked at `RequestReturn`, `Approve`, `Receive`, and `Refund` via `Flow.AssertParentReturnable`. Children that are themselves lines on the current request are skipped (same-order "return card and its tickets"). Message: `cannot return a parent unit that still has assigned children; revoke or return those children first (required: <child unit ids>)`. Cascade-revoke and warn-only were rejected.
+
+**Return quantities (PR-1923).** `RequestReturn` checks quantities early for a fast error, then re-checks them inside the transaction that saves the return, after `SELECT 1 FROM orders … FOR NO KEY UPDATE` on the order row (`ReturnRepo.LockOrderForReturns`). Returns that still hold units (not rejected or cancelled) count; the refund share of each line is computed again under that lock. Return requests of one order therefore run one at a time; the order lock is taken before the per-unit advisory locks.
 
 **Assign / purchase while RMA open or refunded.** `AssignOwned`, `AdminAssign`, `CheckPurchase`, and `RecordPurchase` call `AssertNotOnOpenReturn` for the parent unit (and the child when it already exists). Checkout stamping a new ticket onto a card that is on an open or refunded RMA is refused the same way as post-purchase assign. `ListOwnedParents` omits those parents so account assign UI does not offer a 422 card. Blocking statuses are `requested` / `approved` / `received` / `refunded` (rejected/cancelled do not block). Message: `cannot assign a unit that is on an open or refunded return`. Assign writes take the same per-unit advisory locks as return create/approve/refund and recheck immediately before Insert/Update in that TX.
 

@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="{{ .Layout.CustomCSSURL }}">
     {{ range .Layout.Assets.HeadCSS }}<link rel="stylesheet" href="{{ .URL }}">{{ end }}
     {{ if or .Layout.EnableCart .Layout.EnableSearchSuggest }}<script src="{{ .Layout.HtmxJSURL }}" defer></script>{{ end }}
+    {{ if .Layout.ShellScriptURL }}<script src="{{ .Layout.ShellScriptURL }}" defer></script>{{ end }}
     {{ range .Layout.Assets.HeadJS }}<script src="{{ .URL }}"{{ if $.Layout.CSPEnabled }} nonce="{{ $.Layout.CSPNonce }}"{{ end }} defer></script>{{ end }}
     {{slot . "layout.head" "append"}}
 </head>

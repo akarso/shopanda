@@ -131,6 +131,10 @@ type DevConfig struct {
 // WebhooksConfig holds per-provider webhook secrets.
 type WebhooksConfig struct {
 	Secrets map[string]string `yaml:"secrets"`
+	// AllowUnsignedManual accepts unsigned webhooks for the "manual" provider
+	// when it has no secret. Default false: a provider without a secret is
+	// refused (PR-1924).
+	AllowUnsignedManual bool `yaml:"allow_unsigned_manual"`
 }
 
 // Secret returns the webhook secret for the given provider, or empty string.
@@ -1369,6 +1373,9 @@ func applyEnv(cfg *Config) error {
 	if v := os.Getenv("SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET"); v != "" {
 		cfg.Payment.Stripe.WebhookSecret = v
 	}
+	if v := os.Getenv("SHOPANDA_WEBHOOKS_ALLOW_UNSIGNED_MANUAL"); v != "" {
+		cfg.Webhooks.AllowUnsignedManual = parseEnvBool(v)
+	}
 	// Webhook secrets: SHOPANDA_WEBHOOKS_SECRET_<PROVIDER>=<secret>
 	const whPrefix = "SHOPANDA_WEBHOOKS_SECRET_"
 	for _, e := range os.Environ() {
@@ -1623,6 +1630,7 @@ func flattenWith(cfg *Config, redact func(string) string) map[string]string {
 	for k, v := range cfg.Webhooks.Secrets {
 		m["webhooks.secrets."+k] = redact(v)
 	}
+	m["webhooks.allow_unsigned_manual"] = strconv.FormatBool(cfg.Webhooks.AllowUnsignedManual)
 	m["rate_limit.enabled"] = strconv.FormatBool(cfg.RateLimit.Enabled)
 	m["rate_limit.driver"] = cfg.RateLimit.Driver
 	m["rate_limit.on_error"] = cfg.RateLimit.OnError

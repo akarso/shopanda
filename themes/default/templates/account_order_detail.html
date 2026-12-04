@@ -32,6 +32,12 @@
             <strong>{{ .ShippingText }}</strong>
         </div>
         {{ end }}
+        {{ if .FeesText }}
+        <div class="checkout-summary-panel__totals">
+            <span>Fees</span>
+            <strong>{{ .FeesText }}</strong>
+        </div>
+        {{ end }}
         {{ if .TaxText }}
         <div class="checkout-summary-panel__totals">
             <span>Tax</span>

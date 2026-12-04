@@ -45,20 +45,50 @@ func TestHMACVerifier_MissingSignature(t *testing.T) {
 	}
 }
 
+// PR-1924 (F26): a provider without a secret is refused, not skipped.
 func TestHMACVerifier_NoSecretForProvider(t *testing.T) {
 	v := NewHMACVerifier(map[string]string{"stripe": "s3cret"})
 
-	// "manual" has no secret - verification is skipped
-	if err := v.Verify("manual", "", []byte(`{}`)); err != nil {
-		t.Fatalf("Verify() = %v, want nil (skip)", err)
+	for _, provider := range []string{"manual", "paypal"} {
+		if err := v.Verify(provider, "", []byte(`{}`)); !errors.Is(err, payment.ErrWebhookNotConfigured) {
+			t.Fatalf("Verify(%s) = %v, want ErrWebhookNotConfigured", provider, err)
+		}
 	}
 }
 
 func TestHMACVerifier_NilSecretsMap(t *testing.T) {
 	v := NewHMACVerifier(nil)
 
+	if err := v.Verify("manual", "", []byte(`{}`)); !errors.Is(err, payment.ErrWebhookNotConfigured) {
+		t.Fatalf("Verify() = %v, want ErrWebhookNotConfigured", err)
+	}
+}
+
+func TestHMACVerifier_EmptySecretRefused(t *testing.T) {
+	v := NewHMACVerifier(map[string]string{"manual": ""})
+
+	if err := v.Verify("manual", "", []byte(`{}`)); !errors.Is(err, payment.ErrWebhookNotConfigured) {
+		t.Fatalf("Verify() = %v, want ErrWebhookNotConfigured", err)
+	}
+}
+
+func TestHMACVerifier_AllowUnsignedManual(t *testing.T) {
+	v := NewHMACVerifier(nil, AllowUnsignedManual())
+
 	if err := v.Verify("manual", "", []byte(`{}`)); err != nil {
-		t.Fatalf("Verify() = %v, want nil", err)
+		t.Fatalf("Verify(manual) = %v, want nil", err)
+	}
+	// Only manual: other providers without a secret are still refused.
+	if err := v.Verify("stripe", "", []byte(`{}`)); !errors.Is(err, payment.ErrWebhookNotConfigured) {
+		t.Fatalf("Verify(stripe) = %v, want ErrWebhookNotConfigured", err)
+	}
+}
+
+func TestHMACVerifier_AllowUnsignedManual_SecretStillWins(t *testing.T) {
+	v := NewHMACVerifier(map[string]string{"manual": "s3cret"}, AllowUnsignedManual())
+
+	if err := v.Verify("manual", "", []byte(`{}`)); !errors.Is(err, payment.ErrSignatureMissing) {
+		t.Fatalf("Verify() = %v, want ErrSignatureMissing", err)
 	}
 }
 

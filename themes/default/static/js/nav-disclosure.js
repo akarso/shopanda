@@ -1,0 +1,112 @@
+(function (factory) {
+    var api = factory();
+    if (typeof module !== "undefined" && module.exports) {
+        module.exports = api;
+    }
+    if (typeof document !== "undefined") {
+        api.bind(document, window);
+    }
+})(function () {
+    var utility = "details.account-widget[open], details.cart-widget__details[open]";
+
+    function refreshMiniCart(shell, win) {
+        if (!shell) {
+            return false;
+        }
+        var url = shell.getAttribute("hx-get");
+        if (!url || !win.htmx || typeof win.htmx.ajax !== "function") {
+            return false;
+        }
+        win.htmx.ajax("GET", url, { source: shell, target: shell, swap: "innerHTML" });
+        return true;
+    }
+
+    function refreshOpenMiniCarts(root, win) {
+        var shells = root.querySelectorAll(".mini-cart-shell");
+        var refreshed = 0;
+        for (var i = 0; i < shells.length; i++) {
+            var details = shells[i].closest("details");
+            if (details && !details.open) {
+                continue;
+            }
+            if (refreshMiniCart(shells[i], win)) {
+                refreshed++;
+            }
+        }
+        return refreshed;
+    }
+
+    function bind(doc, win) {
+        var nav = doc.querySelector(".site-nav-disclosure");
+        var wide = win.matchMedia("(min-width: 641px)");
+
+        function syncNav() {
+            if (!nav) {
+                return;
+            }
+            if (wide.matches) {
+                nav.setAttribute("open", "");
+                return;
+            }
+            nav.removeAttribute("open");
+        }
+
+        syncNav();
+        if (typeof wide.addEventListener === "function") {
+            wide.addEventListener("change", syncNav);
+        } else if (typeof wide.addListener === "function") {
+            wide.addListener(syncNav);
+        }
+
+        doc.addEventListener("toggle", function (event) {
+            var details = event.target;
+            if (!details || details.tagName !== "DETAILS" || !details.open) {
+                return;
+            }
+            if (!details.classList.contains("account-widget") && !details.classList.contains("cart-widget__details")) {
+                return;
+            }
+            var open = doc.querySelectorAll(utility);
+            for (var i = 0; i < open.length; i++) {
+                if (open[i] !== details) {
+                    open[i].removeAttribute("open");
+                }
+            }
+        }, true);
+
+        doc.addEventListener("pointerdown", function (event) {
+            var open = doc.querySelectorAll(utility);
+            for (var i = 0; i < open.length; i++) {
+                if (!open[i].contains(event.target)) {
+                    open[i].removeAttribute("open");
+                }
+            }
+        });
+
+        doc.addEventListener("keydown", function (event) {
+            if (event.key !== "Escape") {
+                return;
+            }
+            var open = doc.querySelectorAll(utility);
+            if (open.length === 0) {
+                return;
+            }
+            var inside = false;
+            for (var i = 0; i < open.length; i++) {
+                if (open[i].contains(event.target)) {
+                    inside = true;
+                }
+                open[i].removeAttribute("open");
+            }
+            if (inside) {
+                event.preventDefault();
+            }
+        });
+
+        doc.body.addEventListener("cart-updated", function () {
+            refreshOpenMiniCarts(doc, win);
+        });
+    }
+
+    return { bind: bind, refreshMiniCart: refreshMiniCart };
+});
