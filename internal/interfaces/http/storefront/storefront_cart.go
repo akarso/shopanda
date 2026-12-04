@@ -883,6 +883,11 @@ func (h *StorefrontHandler) currentCart(r *http.Request) (*cart.Cart, error) {
 	if currentCart != nil && currentCart.CustomerID != "" {
 		return nil, nil
 	}
+	// A guest cart closed by checkout is not reused: callers that need a
+	// cart create a new one (and rewrite the cookie).
+	if currentCart != nil && !currentCart.IsActive() {
+		return nil, nil
+	}
 	return currentCart, nil
 }
 

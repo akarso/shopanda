@@ -15,6 +15,9 @@ import (
 // Compile-time check that CartRepo implements cart.CartRepository.
 var _ cart.CartRepository = (*CartRepo)(nil)
 
+// Compile-time check that CartRepo implements cart.CheckoutStatusWriter.
+var _ cart.CheckoutStatusWriter = (*CartRepo)(nil)
+
 // CartRepo implements cart.CartRepository using PostgreSQL.
 type CartRepo struct {
 	db *sql.DB
@@ -221,6 +224,40 @@ func (r *CartRepo) DeleteEmptyGuestIfUnchanged(ctx context.Context, cartID strin
 		return false, fmt.Errorf("cart_repo: delete empty guest: rows affected: %w", err)
 	}
 	return n > 0, nil
+}
+
+// CloseForCheckout moves a cart from active to checked_out (status-only
+// compare-and-set on id, version and status; bumps the version).
+func (r *CartRepo) CloseForCheckout(ctx context.Context, cartID string, expectedVersion int) (int, error) {
+	return r.swapCheckoutStatus(ctx, "close for checkout", cartID, expectedVersion,
+		cart.CartStatusActive, cart.CartStatusCheckedOut)
+}
+
+// ReopenAfterCheckout moves a cart from checked_out back to active
+// (status-only compare-and-set on id, version and status; bumps the version).
+func (r *CartRepo) ReopenAfterCheckout(ctx context.Context, cartID string, expectedVersion int) (int, error) {
+	return r.swapCheckoutStatus(ctx, "reopen after checkout", cartID, expectedVersion,
+		cart.CartStatusCheckedOut, cart.CartStatusActive)
+}
+
+func (r *CartRepo) swapCheckoutStatus(ctx context.Context, op, cartID string, expectedVersion int, from, to cart.CartStatus) (int, error) {
+	if cartID == "" {
+		return 0, fmt.Errorf("cart_repo: %s: empty id", op)
+	}
+	const q = `
+		UPDATE carts
+		SET status = $4, version = version + 1, updated_at = $5
+		WHERE id = $1 AND version = $2 AND status = $3
+		RETURNING version`
+	var newVersion int
+	err := r.db.QueryRowContext(ctx, q, cartID, expectedVersion, string(from), string(to), time.Now().UTC()).Scan(&newVersion)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, cart.ErrCheckoutStatusConflict
+	}
+	if err != nil {
+		return 0, fmt.Errorf("cart_repo: %s: %w", op, err)
+	}
+	return newVersion, nil
 }
 
 // FindRecoveryCandidates returns active customer carts with items that are stale and unemailed.

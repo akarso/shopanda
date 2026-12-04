@@ -29,6 +29,7 @@ describe("tax rates admin ui", () => {
         const blocked = ui.formHTML(true, [], true, false);
         assert.match(blocked, /rate list did not load/);
         assert.match(blocked, /id="tax-rates-reload"/);
+        assert.match(blocked, /class="admin-form-actions"/);
         assert.doesNotMatch(blocked, /tax-rates-save/);
         const readOnlyBlocked = ui.formHTML(false, [], true, false);
         assert.match(readOnlyBlocked, /rate list did not load/);
@@ -37,6 +38,8 @@ describe("tax rates admin ui", () => {
         assert.doesNotMatch(readOnlyBlocked, /tax-rates-save/);
         const form = ui.formHTML(true, [{ id: "store-1", name: "Berlin", code: "ber" }], true);
         assert.match(form, /id="tax-rates-save"/);
+        assert.match(form, /class="admin-form-actions"/);
+        assert.match(form, /Save rate/);
         assert.match(form, /value="store-1"/);
         assert.match(form, /Berlin \(ber\)/);
         assert.doesNotMatch(form, /placeholder="empty = global"/);

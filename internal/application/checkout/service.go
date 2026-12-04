@@ -2,6 +2,7 @@ package checkout
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/mail"
 	"strings"
@@ -17,18 +18,24 @@ import (
 // Service orchestrates the checkout workflow.
 type Service struct {
 	carts    cart.CartRepository
+	status   cart.CheckoutStatusWriter
 	workflow *Workflow
 	log      logger.Logger
 }
 
-// NewService creates a checkout application service.
+// NewService creates a checkout application service. status closes the cart
+// before the workflow runs (and reopens it when no order was persisted).
 func NewService(
 	carts cart.CartRepository,
+	status cart.CheckoutStatusWriter,
 	workflow *Workflow,
 	log logger.Logger,
 ) *Service {
 	if carts == nil {
 		panic("checkout: carts must not be nil")
+	}
+	if status == nil {
+		panic("checkout: cart status writer must not be nil")
 	}
 	if workflow == nil {
 		panic("checkout: workflow must not be nil")
@@ -38,12 +45,17 @@ func NewService(
 	}
 	return &Service{
 		carts:    carts,
+		status:   status,
 		workflow: workflow,
 		log:      log,
 	}
 }
 
-// StartCheckout loads the cart, validates it, and runs the checkout workflow.
+// StartCheckout loads the cart, validates it, closes it (active →
+// checked_out) and runs the checkout workflow. A parallel checkout of the
+// same cart loses the close and gets a conflict; a later one sees a
+// non-active cart. When the workflow fails before an order is persisted the
+// cart is reopened; once an order exists it stays closed.
 func (s *Service) StartCheckout(ctx context.Context, cartID, customerID string, input Input) (*Context, error) {
 	if cartID == "" {
 		return nil, apperror.Validation("cart id must not be empty")
@@ -123,9 +135,74 @@ func (s *Service) StartCheckout(ctx context.Context, cartID, customerID string, 
 		"items":             c.ItemCount(),
 	})
 
-	if err := s.workflow.Execute(ctx, cctx); err != nil {
+	if err := s.closeCart(ctx, c); err != nil {
+		return nil, err
+	}
+
+	if err := s.runWorkflow(ctx, cctx, c); err != nil {
 		return cctx, err
 	}
 
 	return cctx, nil
+}
+
+// closeCart moves the loaded cart to checked_out with a compare-and-set on
+// its version and status, and mirrors the result on the in-memory cart.
+func (s *Service) closeCart(ctx context.Context, c *cart.Cart) error {
+	newVersion, err := s.status.CloseForCheckout(ctx, c.ID, c.Version)
+	if errors.Is(err, cart.ErrCheckoutStatusConflict) {
+		return apperror.Conflict("cart was changed or is already being checked out")
+	}
+	if err != nil {
+		return fmt.Errorf("checkout: close cart: %w", err)
+	}
+	if err := c.Checkout(); err != nil {
+		return fmt.Errorf("checkout: close cart: %w", err)
+	}
+	c.Version = newVersion
+	return nil
+}
+
+// runWorkflow executes the workflow and reopens the cart when it fails
+// (error or panic) before an order was persisted.
+func (s *Service) runWorkflow(ctx context.Context, cctx *Context, c *cart.Cart) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.reopenCartIfNoOrder(ctx, cctx, c)
+			panic(r)
+		}
+		if err != nil {
+			s.reopenCartIfNoOrder(ctx, cctx, c)
+		}
+	}()
+	return s.workflow.Execute(ctx, cctx)
+}
+
+// reopenCartIfNoOrder moves the closed cart c back to active when create_order did
+// not persist an order (created_order_id unset). It runs on a context
+// detached from request cancellation. A failure is logged, not returned, so
+// the workflow error stays the one the caller sees.
+func (s *Service) reopenCartIfNoOrder(ctx context.Context, cctx *Context, c *cart.Cart) {
+	if orderID := createdOrderIDMeta(cctx); orderID != "" {
+		s.log.Info("checkout.cart.kept_closed", map[string]interface{}{
+			"cart_id":  cctx.CartID,
+			"order_id": orderID,
+		})
+		return
+	}
+	reopenCtx, cancel := detachedTimeout(ctx, compensateTimeout)
+	defer cancel()
+	newVersion, err := s.status.ReopenAfterCheckout(reopenCtx, c.ID, c.Version)
+	if err != nil {
+		s.log.Error("checkout.cart.reopen_failed", err, map[string]interface{}{
+			"cart_id": c.ID,
+		})
+		return
+	}
+	if err := c.SetStatusFromDB(cart.CartStatusActive); err == nil {
+		c.Version = newVersion
+	}
+	s.log.Info("checkout.cart.reopened", map[string]interface{}{
+		"cart_id": c.ID,
+	})
 }

@@ -1171,6 +1171,8 @@ func storefrontCheckoutErrorStatus(err error) int {
 		return http.StatusNotFound
 	case apperror.Is(err, apperror.CodeForbidden):
 		return http.StatusForbidden
+	case apperror.Is(err, apperror.CodeConflict):
+		return http.StatusConflict
 	case apperror.Is(err, apperror.CodeUnavailable):
 		return http.StatusServiceUnavailable
 	default:

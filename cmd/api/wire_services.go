@@ -938,9 +938,13 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithAssignmentFlow(assignmentFlow, conn).
 		WithVoucherSettings(repos.voucherSettingsRepo)
 	selectShippingStep := checkoutApp.NewSelectShippingStep(shippingReg, repos.shippingRepo)
+	// Settled money marks the order paid (pending/confirmed → paid) and
+	// publishes order.paid; shared by checkout and payment webhooks.
+	paymentSettler := orderApp.NewPaymentSettler(repos.orderRepo, repos.orderRepo, bus, log)
 	initiatePaymentStep := checkoutApp.NewInitiatePaymentStep(payRegistry, repos.paymentRepo).
 		WithAssignmentFlow(assignmentFlow).
 		WithEventBus(bus).
+		WithPaymentSettler(paymentSettler).
 		WithLogger(log)
 	checkoutSteps := []checkoutApp.Step{
 		validateCartStep,
@@ -982,7 +986,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	orderReservationHandler.SetEventPublishing(repos.variantRepo, bus)
 	bus.OnAsync(order.EventOrderPaid, orderReservationHandler.HandleOrderPaid)
 	bus.OnAsync(order.EventOrderFailed, orderReservationHandler.HandleOrderFailed)
-	checkoutService := checkoutApp.NewService(repos.cartRepo, checkoutWorkflow, log)
+	checkoutService := checkoutApp.NewService(repos.cartRepo, repos.cartRepo, checkoutWorkflow, log)
 	checkoutHandler := storefront.NewCheckoutHandler(checkoutService, extensionApp.AsValueAPI(extensionValueService))
 
 	// JWT.
@@ -1145,7 +1149,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	authHandler := storefront.NewAuthHandler(authService, cfg.RateLimit.TrustedProxies...)
 	adminMFAHandler := admin.NewAdminMFAHandler(mfaService)
 	webhookVerifier := webhook.NewHMACVerifier(cfg.Webhooks.Secrets)
-	paymentWebhook := shophttp.NewPaymentWebhookHandler(repos.paymentRepo, bus, webhookVerifier)
+	paymentWebhook := shophttp.NewPaymentWebhookHandler(repos.paymentRepo, bus, webhookVerifier).
+		WithPaymentSettler(paymentSettler)
 
 	// Stripe-specific webhook handler: verifies Stripe-Signature and parses
 	// Stripe event types (payment_intent.succeeded / payment_failed).
@@ -1159,7 +1164,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		})
 	}
 	if cfg.Payment.Stripe.Enabled && webhookSecret != "" {
-		stripeWebhook = shophttp.NewStripeWebhookHandler(repos.paymentRepo, bus, webhookSecret)
+		stripeWebhook = shophttp.NewStripeWebhookHandler(repos.paymentRepo, bus, webhookSecret).
+			WithPaymentSettler(paymentSettler)
 		log.Info("payment.stripe.webhook_handler_enabled", nil)
 	} else if cfg.Payment.Stripe.Enabled {
 		log.Warn("payment.stripe.no_webhook_secret", map[string]interface{}{

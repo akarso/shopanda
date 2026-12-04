@@ -55,3 +55,12 @@ type OrderRepository interface {
 	// [from, to). Rows are ordered by created_at then id.
 	ListPaidTaxSnapshots(ctx context.Context, from, to time.Time) ([]TaxSnapshotRow, error)
 }
+
+// ConditionalStatusWriter persists a status change only when the stored
+// status still equals expected (compare-and-set). It lets a payment settle
+// and a concurrent FailIfPending never overwrite each other.
+type ConditionalStatusWriter interface {
+	// UpdateStatusIf writes o's status and UpdatedAt when the stored row
+	// has status expected. Returns true when this call applied the change.
+	UpdateStatusIf(ctx context.Context, o *Order, expected OrderStatus) (bool, error)
+}

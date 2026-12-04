@@ -77,7 +77,7 @@ func RegisterProductSchemas(r *admin.Registry) {
 		Fields: []admin.Field{
 			{Name: "name", Type: "text", Label: "Product Name", Required: true, Meta: scopeMeta(scopeTranslatable)},
 			{Name: "slug", Type: "text", Label: "Slug", Required: true, Meta: scopeMeta(scopeGlobal)},
-			{Name: "description", Type: "text", Label: "Description", Meta: scopeMeta(scopeTranslatable)},
+			{Name: "description", Type: "textarea", Label: "Description", Meta: scopeMeta(scopeTranslatable)},
 			{
 				Name:     "type",
 				Type:     "select",

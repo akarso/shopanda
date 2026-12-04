@@ -34,6 +34,17 @@ func TestAdminHandler_TaxRatesAdminUIScript(t *testing.T) {
 	if !strings.Contains(body, "/admin/settings/tax") || !strings.Contains(body, "renderTaxRatesPage") || !strings.Contains(body, "refreshAfterWrite") || !strings.Contains(body, "setTaxWriteLock") || !strings.Contains(body, "tax-rates-reload") || !strings.Contains(body, ".finally(") || !strings.Contains(body, "afterLoad") || !strings.Contains(body, "clearMessage") || !strings.Contains(body, "pageUpdateFailure") {
 		t.Fatal("admin.js must register the Tax settings page, retry the list, lock writes, and reload a failed list")
 	}
+	fail := strings.Index(body, "if (!loaded.ok)")
+	if fail < 0 {
+		t.Fatal("admin.js must handle a failed tax rate load")
+	}
+	window := body[fail:]
+	if len(window) > 280 {
+		window = window[:280]
+	}
+	if !strings.Contains(window, "ratesHydrated = false") {
+		t.Fatal("a failed tax reload must clear hydration before painting the form")
+	}
 }
 
 func TestTaxRatesAdminUI_Node(t *testing.T) {

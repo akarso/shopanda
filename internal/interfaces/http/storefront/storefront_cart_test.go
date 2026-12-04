@@ -116,6 +116,32 @@ func (r *storefrontCartRepoStub) ClearRecoveryEmailSent(context.Context, string,
 	return nil
 }
 
+func (r *storefrontCartRepoStub) CloseForCheckout(_ context.Context, cartID string, expectedVersion int) (int, error) {
+	stored, ok := r.carts[cartID]
+	if !ok {
+		return 0, domainCart.ErrCheckoutStatusConflict
+	}
+	next := *stored // callers may hold the stored pointer; swap, do not mutate
+	v, err := testutil.CloseCartForCheckout(&next, expectedVersion)
+	if err == nil {
+		r.carts[cartID] = &next
+	}
+	return v, err
+}
+
+func (r *storefrontCartRepoStub) ReopenAfterCheckout(_ context.Context, cartID string, expectedVersion int) (int, error) {
+	stored, ok := r.carts[cartID]
+	if !ok {
+		return 0, domainCart.ErrCheckoutStatusConflict
+	}
+	next := *stored // callers may hold the stored pointer; swap, do not mutate
+	v, err := testutil.ReopenCartAfterCheckout(&next, expectedVersion)
+	if err == nil {
+		r.carts[cartID] = &next
+	}
+	return v, err
+}
+
 type storefrontPriceRepoStub struct {
 	prices map[string]*pricing.Price
 }
