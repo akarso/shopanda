@@ -86,8 +86,9 @@ func (h *RefundHandler) Refund() http.HandlerFunc {
 			return
 		}
 
-		// Call the provider to create the refund.
-		result, err := h.refunder.Refund(r.Context(), p.ProviderRef, req.Amount, p.Currency())
+		// Call the provider to create the refund. The reference full:<payment
+		// id> names the full refund of this payment, so a retry keeps the key.
+		result, err := h.refunder.Refund(r.Context(), p.ProviderRef, req.Amount, p.Currency(), "full:"+p.ID)
 		if err != nil {
 			httpshared.JSONError(w, apperror.Internal("refund failed: "+err.Error()))
 			return
