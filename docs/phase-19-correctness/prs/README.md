@@ -11,6 +11,7 @@
 | [PR-1910](PR-1910.md) | done | Cart discounts split onto lines; VAT on net |
 | [PR-1911](PR-1911.md) | done | Coupon code forwarded to checkout pricing |
 | [PR-1913](PR-1913.md) | done | Shipping charged, with VAT |
+| [PR-1914](PR-1914.md) | done | Stacked promotions capped on the remaining value; currency on fixed amounts |
 | [PR-1915](PR-1915.md) | done | VAT rounded half-up |
 | [PR-1916](PR-1916.md) | done | Coupon-bound cart promotions; case-insensitive lookup |
 

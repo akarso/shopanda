@@ -308,6 +308,9 @@ Without a license, the groups screen shows setup instructions instead of the gri
 ### Promotions and coupons
 
 - **Promotions** (`/admin/marketing/promotions`): create catalog or cart promotions using templates (percentage, tiered quantity, buy-X-get-Y, fixed cart discount) or the **Advanced JSON** tab for power users.
+- **Stacking:** several promotions can apply to the same line or cart. They run in priority order (lower number first). Each one is taken from what is left after the earlier ones, so percentages compound and the total discount never exceeds the line or cart value. Example: two 60% catalog promotions on a 10.00 line give 6.00 + 2.40 = 8.40 off (1.60 left), not 12.00. Two fixed 7.00 promotions on a 10.00 line give 7.00 + 3.00. Cart promotions work the same way on the cart value after line discounts.
+- **Minimum cart total** is checked against the cart value after line (catalog) discounts, before any cart promotion.
+- **Currency:** a fixed amount and a minimum cart total need a currency (e.g. EUR). The promotion then applies only to carts in that currency; a 10.00 EUR promotion does nothing in a JPY cart. Promotions saved before this rule have no currency and do not apply until you edit them and set one.
 - **Coupons** (`/admin/marketing/coupons`): attach coupon codes to promotions. A coupon works with a catalog or a cart promotion that is marked coupon-bound and is active. Codes are stored in upper case; shoppers can type them in any case, with or without surrounding spaces ("save10" finds "SAVE10"). A code that differs from an existing one only by case is refused. A coupon applied to the cart is also used when checkout re-prices the cart.
 - **Vouchers** (`/admin/marketing/vouchers`): staff register for codes issued from paid **virtual** products with voucher settings enabled. Lookup, redeem, unredeem, and PDF. Not a cart discount and not store credit.
 

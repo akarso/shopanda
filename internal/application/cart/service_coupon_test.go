@@ -65,7 +65,7 @@ func newCouponFixture(t *testing.T, typ promotion.PromotionType, couponBound boo
 
 	now := time.Now()
 	promoID := id.New()
-	cond := map[string]interface{}{"type": "min_cart_total", "value": 1}
+	cond := map[string]interface{}{"type": "min_cart_total", "value": 1, "currency": "EUR"}
 	if typ == promotion.TypeCatalog {
 		cond = map[string]interface{}{"type": "always"}
 	}

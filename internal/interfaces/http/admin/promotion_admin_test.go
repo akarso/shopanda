@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/akarso/shopanda/internal/interfaces/http/admin"
@@ -242,6 +243,7 @@ func TestPromotionAdminHandler_Create_CartFixed(t *testing.T) {
 		"condition_value": 5000,
 		"action_type":     "fixed",
 		"action_amount":   500,
+		"currency":        "eur",
 	}
 
 	rec := httptest.NewRecorder()
@@ -253,6 +255,135 @@ func TestPromotionAdminHandler_Create_CartFixed(t *testing.T) {
 	}
 	if saved == nil || saved.Type != promotion.TypeCart {
 		t.Fatalf("saved type = %v, want cart", saved)
+	}
+	if !strings.Contains(string(saved.Actions), `"currency":"EUR"`) || !strings.Contains(string(saved.Conditions), `"currency":"EUR"`) {
+		t.Fatalf("currency not stored: conditions %s, actions %s", saved.Conditions, saved.Actions)
+	}
+	promo := parsePageBody(t, rec)["data"].(map[string]interface{})["promotion"].(map[string]interface{})
+	if promo["currency"] != "EUR" {
+		t.Fatalf("response currency = %v, want EUR", promo["currency"])
+	}
+}
+
+func TestPromotionAdminHandler_Create_FixedRequiresCurrency(t *testing.T) {
+	cases := []struct {
+		name    string
+		payload map[string]interface{}
+	}{
+		{"catalog fixed without currency", map[string]interface{}{
+			"name": "Fixed", "type": "catalog", "condition_type": "always",
+			"action_type": "fixed", "action_amount": 500,
+		}},
+		{"catalog fixed with invalid currency", map[string]interface{}{
+			"name": "Fixed", "type": "catalog", "condition_type": "always",
+			"action_type": "fixed", "action_amount": 500, "currency": "EURO",
+		}},
+		{"cart min total without currency", map[string]interface{}{
+			"name": "Min", "type": "cart", "condition_type": "min_cart_total", "condition_value": 5000,
+			"action_type": "percentage", "action_percentage": 10,
+		}},
+		{"advanced fixed without currency", map[string]interface{}{
+			"name": "Adv", "type": "catalog", "rules_mode": "advanced",
+			"conditions": map[string]interface{}{"type": "always"},
+			"actions":    map[string]interface{}{"type": "fixed", "amount": 500},
+		}},
+		{"advanced mismatched currencies", map[string]interface{}{
+			"name": "Adv", "type": "cart", "rules_mode": "advanced",
+			"conditions": map[string]interface{}{"type": "min_cart_total", "value": 5000, "currency": "EUR"},
+			"actions":    map[string]interface{}{"type": "fixed", "amount": 500, "currency": "USD"},
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &mockPromotionAdminRepo{
+				saveFn: func(_ context.Context, _ *promotion.Promotion) error {
+					t.Fatal("promotion must not be saved")
+					return nil
+				},
+			}
+			h := admin.NewPromotionAdminHandler(repo)
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest("POST", "/api/v1/admin/promotions", promotionBody(t, tc.payload))
+			newPromotionAdminRouter(h).ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestPromotionAdminHandler_Update_LegacyFixedNeedsCurrencyToChangeRules(t *testing.T) {
+	promotionID := id.New()
+	existing := &promotion.Promotion{
+		ID:         promotionID,
+		Name:       "Legacy fixed",
+		Type:       promotion.TypeCatalog,
+		Active:     true,
+		Conditions: []byte(`{"type":"always"}`),
+		Actions:    []byte(`{"type":"fixed","amount":500}`),
+	}
+	var saved *promotion.Promotion
+	repo := &mockPromotionAdminRepo{
+		findByIDFn: func(_ context.Context, _ string) (*promotion.Promotion, error) {
+			copy := *existing
+			return &copy, nil
+		},
+		saveFn: func(_ context.Context, p *promotion.Promotion) error {
+			saved = p
+			return nil
+		},
+	}
+	h := admin.NewPromotionAdminHandler(repo)
+	put := func(body map[string]interface{}) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("PUT", "/api/v1/admin/promotions/"+promotionID, promotionBody(t, body))
+		newPromotionAdminRouter(h).ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Renaming or deactivating does not touch the rules: allowed.
+	if rec := put(map[string]interface{}{"active": false}); rec.Code != http.StatusOK {
+		t.Fatalf("deactivate: status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	// Changing the rules without a currency is refused.
+	saved = nil
+	if rec := put(map[string]interface{}{"condition_type": "min_quantity", "condition_value": 2}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("rules without currency: status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	if saved != nil {
+		t.Fatal("promotion must not be saved without a currency")
+	}
+	// Setting the currency alone keeps the amount.
+	rec := put(map[string]interface{}{"action_type": "fixed", "action_amount": 500, "currency": "PLN"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("set currency: status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	if saved == nil || string(saved.Actions) != `{"type":"fixed","amount":500,"currency":"PLN"}` {
+		t.Fatalf("actions = %s", saved.Actions)
+	}
+}
+
+func TestPromotionAdminHandler_Get_LegacyFixedWithoutCurrency(t *testing.T) {
+	promotionID := id.New()
+	repo := &mockPromotionAdminRepo{
+		findByIDFn: func(_ context.Context, _ string) (*promotion.Promotion, error) {
+			return &promotion.Promotion{
+				ID: promotionID, Name: "Legacy", Type: promotion.TypeCatalog, Active: true,
+				Conditions: []byte(`{"type":"always"}`),
+				Actions:    []byte(`{"type":"fixed","amount":500}`),
+			}, nil
+		},
+	}
+	h := admin.NewPromotionAdminHandler(repo)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/v1/admin/promotions/"+promotionID, nil)
+	newPromotionAdminRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	promo := parsePageBody(t, rec)["data"].(map[string]interface{})["promotion"].(map[string]interface{})
+	if _, ok := promo["currency"]; ok {
+		t.Fatalf("legacy promotion currency = %v, want absent", promo["currency"])
 	}
 }
 
