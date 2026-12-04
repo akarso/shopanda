@@ -45,6 +45,8 @@ Adversarial audit of seven risk areas: checkout and orders, payments and refunds
 | F32 | low | Plugin `DiscardEmptyGuestCart` deletes a pre-existing empty cart | PR-1953 |
 | F33 | low | Coupon-bound cart promotions unreachable; coupon lookup case-sensitive | PR-1916 |
 | F34 | low | Two test packages do not compile, so their tests never run | PR-1901 |
+| F35 | high | Return refunds leave out VAT; shipping is never refunded on a full return | PR-1926 |
+| F36 | medium | Plugin pricing fees never reach the order or the charge | PR-1927 |
 
 ## Critical
 
@@ -157,6 +159,13 @@ Adversarial audit of seven risk areas: checkout and orders, payments and refunds
 - **F32 — Discard deletes an existing empty cart.** `pkg/pluginsdk/port_adapt.go:1296-1344` returns no "created" flag; `plugins/extref/design_line.go:126-135` discards a cookie cart it did not create.
 - **F33 — Coupon edge cases.** `ApplyCoupon` accepts only catalog promotions (`cart/service.go:1066,2054`), so coupon-bound cart promotions are unreachable; coupon lookup is case-sensitive.
 - **F34 — Tests that do not compile.** `internal/application/inventory/stock_sync_service_test.go:117` and `internal/application/search/invalidation_internal_test.go:84`: `undefined: jobs`. Both packages' tests never run (this hid F03's sweep tests).
+
+## Added during Phase 19 (2026-12)
+
+Found while fixing Track B; not in the original audit run.
+
+- **F35 — Return refunds leave out VAT (high, verified).** The refund sends only the returned lines' net amount (`order_return_items.refund_amount`, PR-1917); the order stores no per-line VAT, so the VAT the customer paid on returned goods is never refunded. Shipping is never refunded, even when the whole order comes back. Decision D9.
+- **F36 — Plugin pricing fees are dropped (medium, verified).** `FeesTotal` from the pricing pipeline is not read by order creation, so a fee added by a plugin pricing step is shown in the cart but never charged.
 
 ## Checked and found correct (summary)
 
