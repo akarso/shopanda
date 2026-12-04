@@ -47,6 +47,7 @@ Adversarial audit of seven risk areas: checkout and orders, payments and refunds
 | F34 | low | Two test packages do not compile, so their tests never run | PR-1901 |
 | F35 | high | Return refunds leave out VAT; shipping is never refunded on a full return | PR-1926 |
 | F36 | medium | Plugin pricing fees never reach the order or the charge | PR-1927 |
+| F37 | critical | The database refuses Stripe payments (and non-flat-rate shipments) | PR-1928 |
 
 ## Critical
 
@@ -166,6 +167,8 @@ Found while fixing Track B; not in the original audit run.
 
 - **F35 — Return refunds leave out VAT (high, verified).** The refund sends only the returned lines' net amount (`order_return_items.refund_amount`, PR-1917); the order stores no per-line VAT, so the VAT the customer paid on returned goods is never refunded. Shipping is never refunded, even when the whole order comes back. Decision D9.
 - **F36 — Plugin pricing fees are dropped (medium, verified).** `FeesTotal` from the pricing pipeline is not read by order creation, so a fee added by a plugin pricing step is shown in the cart but never charged.
+
+- **F37 — The database refuses Stripe payments (critical, verified).** Migration 012 created `payments.method` with `CHECK (method IN ('manual'))` and no later migration widened it, so inserting a `stripe` payment fails with `payments_method_check`: card checkout cannot complete on Postgres. Unit tests use in-memory repositories, so nothing caught it. Migration 013 has the same mismatch for shipments (`flat_rate` only; the domain also accepts `weight_based` and `free_shipping`). Found by PR-1920.
 
 ## Checked and found correct (summary)
 

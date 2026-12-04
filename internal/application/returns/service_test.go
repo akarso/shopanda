@@ -209,7 +209,7 @@ type stubRefunder struct {
 	called bool
 }
 
-func (s *stubRefunder) Refund(context.Context, string, int64, string) (payment.RefundResult, error) {
+func (s *stubRefunder) Refund(context.Context, string, int64, string, string) (payment.RefundResult, error) {
 	s.called = true
 	return payment.RefundResult{ProviderRef: "re_123"}, nil
 }
