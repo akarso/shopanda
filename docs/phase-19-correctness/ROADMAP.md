@@ -43,7 +43,7 @@ PR-1902, PR-1903 and PR-1904 are independent (PR-1904 reacts to `order.paid`, `o
 | PR-1912 | F06 | Count coupon usage atomically at order commit; release on failure | planned |
 | [PR-1913](prs/PR-1913.md) | F07 | Charge shipping, with VAT at the main rate (D7) | planned |
 | PR-1914 | F21 | Cap stacked promotions cumulatively; currency on fixed amounts | planned |
-| [PR-1915](prs/PR-1915.md) | F28 | Round VAT half-up per line | planned |
+| [PR-1915](prs/PR-1915.md) | F28 | Round VAT half-up per line | done |
 | [PR-1916](prs/PR-1916.md) | F33 | Coupon-bound cart promotions; case-insensitive coupon lookup | planned |
 | PR-1917 | F04 | Order lines store their discount; charge, invoice and refund use net amounts (D6) | planned |
 
