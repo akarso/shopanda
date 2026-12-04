@@ -784,3 +784,64 @@ func TestHandleOrderPaid_ZeroShippingAddsNoLine(t *testing.T) {
 		}
 	}
 }
+
+// PR-1917 (D6): invoice lines show unit price, discount and net; the invoice
+// total equals the order total before store credit.
+func TestHandleOrderPaid_InvoiceUsesNetLines(t *testing.T) {
+	item, err := order.NewItem("v-1", "SKU-001", "Blue Shirt", 2, shared.MustNewMoney(1000, "EUR"))
+	if err != nil {
+		t.Fatalf("NewItem: %v", err)
+	}
+	if err := item.SetDiscount(shared.MustNewMoney(200, "EUR")); err != nil {
+		t.Fatalf("SetDiscount: %v", err)
+	}
+	ord, err := order.NewOrder("ord-1", "cust-1", "", "EUR", []order.Item{item})
+	if err != nil {
+		t.Fatalf("NewOrder: %v", err)
+	}
+	if err := ord.SetShipping(shared.MustNewMoney(500, "EUR"), shared.MustNewMoney(115, "EUR")); err != nil {
+		t.Fatalf("SetShipping: %v", err)
+	}
+	if err := ord.SetTaxSnapshot("DE", shared.MustNewMoney(414+115, "EUR")); err != nil {
+		t.Fatalf("SetTaxSnapshot: %v", err)
+	}
+	if err := ord.ApplyStoreCredit(shared.MustNewMoney(300, "EUR")); err != nil {
+		t.Fatalf("ApplyStoreCredit: %v", err)
+	}
+	if err := ord.Confirm(); err != nil {
+		t.Fatalf("Confirm: %v", err)
+	}
+	if err := ord.MarkPaid(); err != nil {
+		t.Fatalf("MarkPaid: %v", err)
+	}
+	orders := &fakeOrderRepo{orders: map[string]*order.Order{"ord-1": &ord}}
+	invoices := &fakeInvoiceRepo{}
+	svc := newService(orders, invoices, &fakeRenderer{}, &fakeStorage{})
+
+	evt := event.New(order.EventOrderPaid, "test", order.OrderStatusChangedData{OrderID: "ord-1", OldStatus: "confirmed", NewStatus: "paid"})
+	if err := svc.HandleOrderPaid(context.Background(), evt); err != nil {
+		t.Fatalf("HandleOrderPaid: %v", err)
+	}
+	inv := invoices.saved
+	if inv == nil {
+		t.Fatal("expected invoice")
+	}
+	first := inv.Items()[0]
+	net, err := first.LineTotal()
+	if err != nil {
+		t.Fatalf("LineTotal: %v", err)
+	}
+	if first.UnitPrice.Amount() != 1000 || first.Discount().Amount() != 200 || net.Amount() != 1800 {
+		t.Fatalf("line unit=%d discount=%d net=%d, want 1000/200/1800", first.UnitPrice.Amount(), first.Discount().Amount(), net.Amount())
+	}
+	if inv.SubtotalAmount().Amount() != 1800+500 || inv.TaxAmount().Amount() != 529 {
+		t.Fatalf("subtotal=%d tax=%d, want 2300/529", inv.SubtotalAmount().Amount(), inv.TaxAmount().Amount())
+	}
+	pay, err := ord.PayableAmount()
+	if err != nil {
+		t.Fatalf("PayableAmount: %v", err)
+	}
+	if inv.TotalAmount().Amount() != 2829 || inv.TotalAmount().Amount() != pay.Amount()+ord.StoreCreditApplied.Amount() {
+		t.Fatalf("invoice total = %d, want 2829 = payable %d + credit %d", inv.TotalAmount().Amount(), pay.Amount(), ord.StoreCreditApplied.Amount())
+	}
+}

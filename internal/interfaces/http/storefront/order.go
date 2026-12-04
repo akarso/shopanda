@@ -117,15 +117,19 @@ func (h *OrderHandler) List() http.HandlerFunc {
 // ── response types ──────────────────────────────────────────────────────
 
 // OrderResponse is the order JSON (storefront and admin). total_amount is the
-// goods total. PR-1913 (D7): tax_amount includes shipping_tax_amount;
-// grand_total = total_amount + shipping_amount + tax_amount; payable_amount =
-// grand_total − store_credit_applied (the amount charged).
+// goods NET total, after line discounts (PR-1917, D6): subtotal_amount (gross,
+// Σ unit_price × quantity) − discount_amount. PR-1913 (D7): tax_amount
+// includes shipping_tax_amount; grand_total = total_amount + shipping_amount +
+// tax_amount; payable_amount = grand_total − store_credit_applied (the amount
+// charged).
 type OrderResponse struct {
 	ID                 string            `json:"id"`
 	CustomerID         string            `json:"customer_id"`
 	Status             order.OrderStatus `json:"status"`
 	Currency           string            `json:"currency"`
 	Items              []orderItemResp   `json:"items"`
+	SubtotalAmount     int64             `json:"subtotal_amount"`
+	DiscountAmount     int64             `json:"discount_amount"`
 	TotalAmount        int64             `json:"total_amount"`
 	ShippingAmount     int64             `json:"shipping_amount"`
 	ShippingTaxAmount  int64             `json:"shipping_tax_amount"`
@@ -157,14 +161,19 @@ func ToOrderResponseWithFieldErrors(ctx context.Context, extensions extensionapp
 	items := make([]orderItemResp, 0, len(orderItems))
 	for _, item := range orderItems {
 		items = append(items, orderItemResp{
-			VariantID:  item.VariantID,
-			SKU:        item.SKU,
-			Name:       item.Name,
-			Quantity:   item.Quantity,
-			UnitPrice:  item.UnitPrice.Amount(),
-			Currency:   item.UnitPrice.Currency(),
-			Extensions: orderItemExtensionsFromMap(extByVariant, item.VariantID),
+			VariantID:      item.VariantID,
+			SKU:            item.SKU,
+			Name:           item.Name,
+			Quantity:       item.Quantity,
+			UnitPrice:      item.UnitPrice.Amount(),
+			DiscountAmount: item.Discount().Amount(),
+			Currency:       item.UnitPrice.Currency(),
+			Extensions:     orderItemExtensionsFromMap(extByVariant, item.VariantID),
 		})
+	}
+	subtotal, err := o.Subtotal()
+	if err != nil {
+		return OrderResponse{}, fmt.Errorf("order response: subtotal: %w", err)
 	}
 	grand, err := o.GrandTotal()
 	if err != nil {
@@ -180,6 +189,8 @@ func ToOrderResponseWithFieldErrors(ctx context.Context, extensions extensionapp
 		Status:             o.Status(),
 		Currency:           o.Currency,
 		Items:              items,
+		SubtotalAmount:     subtotal.Amount(),
+		DiscountAmount:     subtotal.Amount() - o.TotalAmount.Amount(),
 		TotalAmount:        o.TotalAmount.Amount(),
 		ShippingAmount:     o.ShippingAmount.Amount(),
 		ShippingTaxAmount:  o.ShippingTaxAmount.Amount(),

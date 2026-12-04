@@ -81,10 +81,12 @@ classDiagram
         +string CustomerID
         +string Status
         +Money TotalAmount
+        +Money DiscountAmount
         +Money ShippingAmount
         +Money ShippingTaxAmount
         +Money TaxAmount
         +[]OrderItem Items
+        +Subtotal() Money
         +PayableAmount() Money
     }
 
@@ -94,6 +96,8 @@ classDiagram
         +string Name
         +int Quantity
         +Money UnitPrice
+        +Money DiscountAmount
+        +LineTotal() Money
     }
 
     class ProductAssignment {

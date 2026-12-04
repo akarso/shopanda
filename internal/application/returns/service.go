@@ -674,6 +674,7 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 	}
 
 	if s.refunder != nil && p.ProviderRef != "" {
+		// Each line refunds its share of the order line net (PR-1917).
 		total, err := ret.TotalAmount()
 		if err != nil {
 			return nil, fmt.Errorf("returns: total amount: %w", err)
@@ -1336,25 +1337,59 @@ func (s *Service) buildReturnItems(orderItems map[string]order.Item, lines []Req
 	return out, nil
 }
 
+// validateReturnQuantities checks the new lines against the units earlier
+// returns of the order still hold (rejected and cancelled returns free
+// theirs) and sets each new line's refund amount: its share of the order
+// line net after what those earlier returns take (PR-1917, D6).
 func (s *Service) validateReturnQuantities(ctx context.Context, orderID string, orderItems map[string]order.Item, newItems []domainReturns.Item) error {
 	existing, err := s.returns.FindByOrderID(ctx, orderID)
 	if err != nil {
 		return fmt.Errorf("returns: list existing: %w", err)
 	}
 	already := make(map[string]int)
+	refunded := make(map[string]int64)
 	for _, ret := range existing {
 		if ret.Status().IsTerminal() && ret.Status() != domainReturns.StatusRefunded {
 			continue
 		}
 		for _, item := range ret.Items() {
 			already[item.VariantID] += item.Quantity
+			line, err := item.LineTotal()
+			if err != nil {
+				return fmt.Errorf("returns: earlier refund amount: %w", err)
+			}
+			refunded[item.VariantID] += line.Amount()
 		}
 	}
-	for _, item := range newItems {
-		ordered := orderItems[item.VariantID].Quantity
-		if already[item.VariantID]+item.Quantity > ordered {
+	for i := range newItems {
+		item := &newItems[i]
+		orderItem := orderItems[item.VariantID]
+		if already[item.VariantID]+item.Quantity > orderItem.Quantity {
 			return apperror.Validation("return quantity exceeds remaining returnable quantity")
 		}
+		if err := setReturnRefund(item, orderItem, already[item.VariantID], refunded[item.VariantID]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setReturnRefund sets the refund for a return line from its order line net.
+func setReturnRefund(item *domainReturns.Item, orderItem order.Item, prevQty int, prevRefund int64) error {
+	net, err := orderItem.LineTotal()
+	if err != nil {
+		return fmt.Errorf("returns: order line net: %w", err)
+	}
+	share, err := domainReturns.RefundShare(net.Amount(), orderItem.Quantity, prevQty, item.Quantity, prevRefund)
+	if err != nil {
+		return apperror.Validation(err.Error())
+	}
+	amount, err := shared.NewMoney(share, net.Currency())
+	if err != nil {
+		return fmt.Errorf("returns: refund amount: %w", err)
+	}
+	if err := item.SetRefundAmount(amount); err != nil {
+		return apperror.Validation(err.Error())
 	}
 	return nil
 }

@@ -116,6 +116,7 @@ func assertOrderItemHasNoTaxField(t *testing.T, item order.Item) {
 		"Name":                    {},
 		"Quantity":                {},
 		"UnitPrice":               {},
+		"DiscountAmount":          {}, // PR-1917: line discount, not tax
 		"Restockable":             {},
 		"VoucherCodesPerUnit":     {},
 		"VoucherMaxRedemptions":   {},

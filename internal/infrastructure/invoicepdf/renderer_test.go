@@ -323,3 +323,28 @@ func decodePDFUTF16Literals(stream []byte) string {
 	}
 	return b.String()
 }
+
+// PR-1917: a discounted line shows unit price, its discount and the net.
+func TestRenderer_Render_LineDiscount(t *testing.T) {
+	item, err := invoice.NewItem("v-1", "SKU-1", "Shirt", 2, shared.MustNewMoney(1000, "EUR"))
+	if err != nil {
+		t.Fatalf("NewItem: %v", err)
+	}
+	if err := item.SetDiscount(shared.MustNewMoney(200, "EUR")); err != nil {
+		t.Fatalf("SetDiscount: %v", err)
+	}
+	inv, err := invoice.NewInvoice("inv-d", "ord-d", "cust-1", "EUR", []invoice.Item{item}, shared.MustNewMoney(414, "EUR"))
+	if err != nil {
+		t.Fatalf("NewInvoice: %v", err)
+	}
+	pdf, err := invoicepdf.NewRenderer().Render(inv, invoice.SellerBlock{})
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	text := extractUTF16PDFStrings(t, pdf)
+	for _, want := range []string{"Discount", "Net", "2 EUR 10.00 -EUR 2.00 EUR 18.00", "Subtotal: EUR 18.00", "Total: EUR 22.14"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("PDF text missing %q\n---\n%s\n---", want, text)
+		}
+	}
+}

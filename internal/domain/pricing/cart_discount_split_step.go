@@ -3,6 +3,7 @@ package pricing
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/bits"
 	"sort"
 
@@ -135,4 +136,27 @@ func splitLargestRemainder(amount int64, weights []int64, total int64) []int64 {
 		shares[order[k]]++
 	}
 	return shares
+}
+
+// SplitByWeight splits amount over weights in proportion to each weight,
+// with the same largest-remainder rule as the cart discount split (ties go
+// to the earlier index), so the shares sum exactly to amount. Zero or
+// negative weights get nothing. amount must be between 0 and the sum of the
+// positive weights. Checkout uses it to spread an exploded bundle line's
+// discount over its component lines (PR-1917).
+func SplitByWeight(amount int64, weights []int64) ([]int64, error) {
+	var total int64
+	for _, w := range weights {
+		if w <= 0 {
+			continue
+		}
+		if total > math.MaxInt64-w {
+			return nil, fmt.Errorf("split by weight: weight total overflows")
+		}
+		total += w
+	}
+	if amount < 0 || amount > total {
+		return nil, fmt.Errorf("split by weight: amount %d outside 0..%d", amount, total)
+	}
+	return splitLargestRemainder(amount, weights, total), nil
 }

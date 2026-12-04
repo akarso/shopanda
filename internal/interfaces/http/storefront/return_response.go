@@ -12,39 +12,44 @@ type returnItemResp struct {
 	Name      string `json:"name"`
 	Quantity  int    `json:"quantity"`
 	UnitPrice int64  `json:"unit_price"`
-	Currency  string `json:"currency"`
+	// RefundAmount is the line's share of the order line net (PR-1917).
+	RefundAmount int64  `json:"refund_amount"`
+	Currency     string `json:"currency"`
 }
 
 type returnResp struct {
-	ID          string           `json:"id"`
-	OrderID     string           `json:"order_id"`
-	CustomerID  string           `json:"customer_id"`
-	Reason      string           `json:"reason"`
-	Status      string           `json:"status"`
-	Currency    string           `json:"currency"`
-	Items       []returnItemResp `json:"items"`
-	TotalAmount int64            `json:"total_amount"`
-	RestockedAt string           `json:"restocked_at,omitempty"`
-	RefundedAt  string           `json:"refunded_at,omitempty"`
-	CreatedAt   string           `json:"created_at"`
-	UpdatedAt   string           `json:"updated_at"`
+	ID         string           `json:"id"`
+	OrderID    string           `json:"order_id"`
+	CustomerID string           `json:"customer_id"`
+	Reason     string           `json:"reason"`
+	Status     string           `json:"status"`
+	Currency   string           `json:"currency"`
+	Items      []returnItemResp `json:"items"`
+	// TotalAmount is the refund total (sum of refund_amount).
+	TotalAmount int64  `json:"total_amount"`
+	RestockedAt string `json:"restocked_at,omitempty"`
+	RefundedAt  string `json:"refunded_at,omitempty"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
 }
 
 func ToReturnResponse(ret *domainReturns.Return) returnResp {
 	items := make([]returnItemResp, 0, len(ret.Items()))
 	var total int64
 	for _, item := range ret.Items() {
-		line, err := item.LineTotal()
-		if err == nil {
-			total += line.Amount()
+		var refund int64
+		if line, err := item.LineTotal(); err == nil {
+			refund = line.Amount()
+			total += refund
 		}
 		items = append(items, returnItemResp{
-			VariantID: item.VariantID,
-			SKU:       item.SKU,
-			Name:      item.Name,
-			Quantity:  item.Quantity,
-			UnitPrice: item.UnitPrice.Amount(),
-			Currency:  item.UnitPrice.Currency(),
+			VariantID:    item.VariantID,
+			SKU:          item.SKU,
+			Name:         item.Name,
+			Quantity:     item.Quantity,
+			UnitPrice:    item.UnitPrice.Amount(),
+			RefundAmount: refund,
+			Currency:     item.UnitPrice.Currency(),
 		})
 	}
 	resp := returnResp{

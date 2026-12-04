@@ -571,6 +571,8 @@ Core order (`cmd/api/wire_services.go`): `base` → `catalog_promotions` → `ca
 
 `cart_discount_split` (PR-1910) gives each line its share of the cart-level discounts (`CartDiscount`); `tax` then taxes each line's `NetTotal()`. A plugin that adds a cart-level discount should run at `after:cart_promotions` so the discount is split and taxed correctly.
 
+`create_order` (PR-1917) copies each line's discount onto the order: `Total − NetTotal()` (its discount adjustments plus `CartDiscount`) becomes `order.Item.DiscountAmount`; an exploded bundle line's discount is split over its component lines by value (`pricing.SplitByWeight`, largest remainder). `order.Item.UnitPrice` stays the gross shelf price, `Item.LineTotal()` is the line net, `Order.TotalAmount` is the goods net total and `Order.Subtotal()` the gross one. Readers of `TotalAmount` / `total_amount` (payable, store-credit cap, OSS base, admin revenue stats) therefore see net amounts. Fee adjustments are still not carried onto the order.
+
 ### Composition pipelines
 
 Contract:

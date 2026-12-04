@@ -13,5 +13,6 @@
 | [PR-1913](PR-1913.md) | done | Shipping charged, with VAT |
 | [PR-1915](PR-1915.md) | done | VAT rounded half-up |
 | [PR-1916](PR-1916.md) | done | Coupon-bound cart promotions; case-insensitive lookup |
+| [PR-1917](PR-1917.md) | done | Line discounts on the order; charge, invoice and refund net |
 
 Tracks B–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts.

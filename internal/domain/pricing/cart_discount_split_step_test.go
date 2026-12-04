@@ -218,3 +218,27 @@ func TestPricingItem_NetTotal(t *testing.T) {
 		t.Fatalf("net = %v, %v; want 0", net, err)
 	}
 }
+
+func TestSplitByWeight(t *testing.T) {
+	// PR-1917: exploded bundle discount over component lines.
+	got, err := pricing.SplitByWeight(333, []int64{1200, 800})
+	if err != nil {
+		t.Fatalf("SplitByWeight: %v", err)
+	}
+	if got[0] != 200 || got[1] != 133 {
+		t.Fatalf("shares = %v, want [200 133]", got)
+	}
+	got, err = pricing.SplitByWeight(100, []int64{333, 0, 333, 333})
+	if err != nil {
+		t.Fatalf("SplitByWeight: %v", err)
+	}
+	if got[0] != 34 || got[1] != 0 || got[2] != 33 || got[3] != 33 {
+		t.Fatalf("shares = %v, want [34 0 33 33]", got)
+	}
+	if _, err := pricing.SplitByWeight(101, []int64{50, 50}); err == nil {
+		t.Fatal("amount above the weight total must fail")
+	}
+	if _, err := pricing.SplitByWeight(-1, []int64{50}); err == nil {
+		t.Fatal("negative amount must fail")
+	}
+}

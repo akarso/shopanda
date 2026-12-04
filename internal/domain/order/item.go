@@ -14,7 +14,12 @@ type Item struct {
 	SKU       string
 	Name      string
 	Quantity  int
+	// UnitPrice is the gross shelf price per unit (before discounts).
 	UnitPrice shared.Money
+	// DiscountAmount is the line's discount: its catalog discounts plus its
+	// share of cart-level discounts (PR-1917, D6). The zero value means no
+	// discount. Use SetDiscount; NewOrder and SetItemsFromDB validate it.
+	DiscountAmount shared.Money
 	// Restockable is snapshotted when the line is created. NewItem defaults
 	// it to true, the physical case. Virtual and downloadable products (the
 	// cart parent or an exploded leaf) are set false by checkout, as is a
@@ -57,7 +62,58 @@ func NewItem(variantID, sku, name string, quantity int, unitPrice shared.Money) 
 	}, nil
 }
 
-// LineTotal returns the total price for this line item (unit_price * quantity).
-func (i Item) LineTotal() (shared.Money, error) {
+// SetDiscount records the line discount. It must be in the unit price
+// currency, non-negative and not above the gross line total.
+func (i *Item) SetDiscount(amount shared.Money) error {
+	if err := i.validateDiscount(amount); err != nil {
+		return err
+	}
+	i.DiscountAmount = amount
+	return nil
+}
+
+// GrossTotal returns unit_price * quantity (the line before discounts).
+func (i Item) GrossTotal() (shared.Money, error) {
 	return i.UnitPrice.MulChecked(int64(i.Quantity))
+}
+
+// Discount returns the line discount, or zero in the unit price currency
+// when none is set.
+func (i Item) Discount() shared.Money {
+	if i.DiscountAmount.Currency() == "" {
+		if zero, err := shared.Zero(i.UnitPrice.Currency()); err == nil {
+			return zero
+		}
+	}
+	return i.DiscountAmount
+}
+
+// LineTotal returns the line net amount: GrossTotal minus Discount. This is
+// what the line costs; Order.TotalAmount is the sum of line totals.
+func (i Item) LineTotal() (shared.Money, error) {
+	gross, err := i.GrossTotal()
+	if err != nil {
+		return shared.Money{}, err
+	}
+	if err := i.validateDiscount(i.Discount()); err != nil {
+		return shared.Money{}, err
+	}
+	return gross.Sub(i.Discount())
+}
+
+func (i Item) validateDiscount(amount shared.Money) error {
+	if amount.Currency() != i.UnitPrice.Currency() {
+		return errors.New("order item: discount currency mismatch")
+	}
+	if amount.IsNegative() {
+		return errors.New("order item: discount must be non-negative")
+	}
+	gross, err := i.GrossTotal()
+	if err != nil {
+		return err
+	}
+	if amount.Amount() > gross.Amount() {
+		return errors.New("order item: discount exceeds line total")
+	}
+	return nil
 }
