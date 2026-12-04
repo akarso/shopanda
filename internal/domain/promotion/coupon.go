@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/akarso/shopanda/internal/platform/id"
@@ -11,6 +12,13 @@ import (
 
 // couponCodeRegex matches alphanumeric coupon codes (uppercase, digits, hyphens).
 var couponCodeRegex = regexp.MustCompile(`^[A-Z0-9][A-Z0-9\-]{1,48}[A-Z0-9]$`)
+
+// NormalizeCouponCode returns code without surrounding spaces, in upper case.
+// Stored codes are upper case (see couponCodeRegex), so lookups normalize the
+// shopper's input first and match codes case-insensitively.
+func NormalizeCouponCode(code string) string {
+	return strings.ToUpper(strings.TrimSpace(code))
+}
 
 // Coupon is a redeemable code that activates a coupon-bound promotion.
 type Coupon struct {

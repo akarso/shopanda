@@ -1068,10 +1068,10 @@ func (s *Service) applyEligibleGuestCoupon(ctx context.Context, customerCart *do
 	if err != nil {
 		return fmt.Errorf("cart service: claim guest cart: lookup promotion: %w", err)
 	}
-	if promo == nil || !promo.IsEligible(timeNow()) || promo.Type != promotion.TypeCatalog || !promo.CouponBound {
+	if promo == nil || !promo.IsEligible(timeNow()) || !couponApplicable(promo) {
 		return nil
 	}
-	if err := customerCart.ApplyCoupon(code); err != nil {
+	if err := customerCart.ApplyCoupon(coupon.Code); err != nil {
 		return apperror.Wrap(apperror.CodeValidation, "cannot merge guest cart coupon", err)
 	}
 	return nil
@@ -2038,6 +2038,10 @@ func (s *Service) ApplyCoupon(ctx context.Context, cartID, customerID, code stri
 		return nil, apperror.Forbidden("cannot modify another customer's cart")
 	}
 
+	code = promotion.NormalizeCouponCode(code)
+	if code == "" {
+		return nil, apperror.Validation("coupon code is required")
+	}
 	coupon, err := s.coupons.FindByCode(ctx, code)
 	if err != nil {
 		return nil, fmt.Errorf("cart service: apply coupon: lookup: %w", err)
@@ -2056,9 +2060,10 @@ func (s *Service) ApplyCoupon(ctx context.Context, cartID, customerID, code stri
 	if promo == nil || !promo.IsEligible(timeNow()) {
 		return nil, apperror.Validation("promotion is not active")
 	}
-	if promo.Type != promotion.TypeCatalog || !promo.CouponBound {
+	if !couponApplicable(promo) {
 		return nil, apperror.Validation("promotion not applicable for coupon")
 	}
+	code = coupon.Code
 
 	if err := c.ApplyCoupon(code); err != nil {
 		return nil, apperror.Wrap(apperror.CodeValidation, "cannot apply coupon", err)
@@ -2085,6 +2090,16 @@ func (s *Service) ApplyCoupon(ctx context.Context, cartID, customerID, code stri
 		CouponCode: code,
 	}))
 	return c, nil
+}
+
+// couponApplicable reports whether a coupon may activate promo: a
+// coupon-bound catalog promotion (line discounts) or cart promotion (cart
+// discount). Both pricing steps check the cart's coupon code for these.
+func couponApplicable(promo *promotion.Promotion) bool {
+	if !promo.CouponBound {
+		return false
+	}
+	return promo.Type == promotion.TypeCatalog || promo.Type == promotion.TypeCart
 }
 
 // RemoveCoupon removes the applied coupon from the cart and recalculates pricing.

@@ -455,3 +455,80 @@ func TestCouponAdminHandler_Create_NegativeUsageLimit(t *testing.T) {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnprocessableEntity)
 	}
 }
+
+func TestCouponAdminHandler_Create_DuplicateCodeIgnoringCase(t *testing.T) {
+	promoID := id.New()
+	existingID := id.New()
+	saved := false
+	coupons := &mockCouponRepo{
+		findByCodeFn: func(_ context.Context, code string) (*promotion.Coupon, error) {
+			if code == "SAVE10" {
+				return testCoupon(existingID, "SAVE10", promoID), nil
+			}
+			return nil, nil
+		},
+		saveFn: func(_ context.Context, _ *promotion.Coupon) error {
+			saved = true
+			return nil
+		},
+	}
+	promotions := &mockPromotionRepo{
+		findByIDFn: func(_ context.Context, _ string) (*promotion.Promotion, error) {
+			return testPromotion(promoID), nil
+		},
+	}
+	h := admin.NewCouponAdminHandler(coupons, promotions)
+
+	body := couponBody(t, map[string]interface{}{
+		"code":         " Save10 ",
+		"promotion_id": promoID,
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/v1/admin/coupons", body)
+	newCouponAdminRouter(h).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnprocessableEntity)
+	}
+	if saved {
+		t.Fatal("coupon saved despite a code that differs only by case")
+	}
+}
+
+func TestCouponAdminHandler_Update_DuplicateCodeIgnoringCase(t *testing.T) {
+	promoID := id.New()
+	couponID := id.New()
+	otherID := id.New()
+	saved := false
+	coupons := &mockCouponRepo{
+		findByIDFn: func(_ context.Context, cid string) (*promotion.Coupon, error) {
+			if cid == couponID {
+				return testCoupon(couponID, "WELCOME", promoID), nil
+			}
+			return nil, nil
+		},
+		findByCodeFn: func(_ context.Context, code string) (*promotion.Coupon, error) {
+			if code == "SAVE10" {
+				return testCoupon(otherID, "SAVE10", promoID), nil
+			}
+			return nil, nil
+		},
+		saveFn: func(_ context.Context, _ *promotion.Coupon) error {
+			saved = true
+			return nil
+		},
+	}
+	h := admin.NewCouponAdminHandler(coupons, &mockPromotionRepo{})
+
+	body := couponBody(t, map[string]interface{}{"code": "save10"})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/v1/admin/coupons/"+couponID, body)
+	newCouponAdminRouter(h).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnprocessableEntity)
+	}
+	if saved {
+		t.Fatal("coupon saved despite a code that differs only by case")
+	}
+}

@@ -51,7 +51,14 @@ func (r *CouponRepo) exec(ctx context.Context, q string, args ...interface{}) (s
 	return r.db.ExecContext(ctx, q, args...)
 }
 
+// FindByCode matches code case-insensitively, ignoring surrounding spaces.
+// Stored codes are upper case (CHECK constraint), so the normalized code is
+// compared with the unique index directly.
 func (r *CouponRepo) FindByCode(ctx context.Context, code string) (*promotion.Coupon, error) {
+	code = promotion.NormalizeCouponCode(code)
+	if code == "" {
+		return nil, nil
+	}
 	const q = `SELECT id, code, promotion_id, usage_limit, usage_count,
 		active, created_at, updated_at
 		FROM coupons WHERE code = $1`
