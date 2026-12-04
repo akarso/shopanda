@@ -174,6 +174,7 @@ func storefrontCarouselProducts(raw interface{}) []StorefrontProductCard {
 			Slug:        stringValue(item, "slug"),
 			Description: stringValue(item, "description"),
 			ImageURL:    stringValue(item, "image_url"),
+			TitleTag:    "h3",
 		})
 	}
 	return out

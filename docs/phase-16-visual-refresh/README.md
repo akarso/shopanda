@@ -29,7 +29,7 @@ See [`ROADMAP.md`](ROADMAP.md), [`specs/VISUAL_REFRESH.md`](specs/VISUAL_REFRESH
 
 ## Status
 
-**In progress.** PR-1300 and PR-1301 are merged. PR-1310 through PR-1315 are merged. PR-1313’s spec stays in progress until composition and visibility markup land. PR-1320 and PR-1321 are done. PR-1322–1330 stay planned. Range **PR-1300–1330**.
+**In progress.** PR-1300 and PR-1301 are merged. PR-1310 through PR-1315 are merged. PR-1313’s spec stays in progress until composition and visibility markup land. PR-1320, PR-1321, and PR-1322 are done. PR-1323–1330 stay planned. Range **PR-1300–1330**.
 
 ## Relationship
 

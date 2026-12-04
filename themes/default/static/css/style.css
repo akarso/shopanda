@@ -510,6 +510,38 @@ input {
     align-items: stretch;
 }
 
+.hero-panel--solo {
+    grid-template-columns: minmax(0, 36rem);
+}
+
+.home-categories {
+    margin-top: var(--space-6);
+}
+
+.home-categories h2 {
+    margin: 0 0 var(--space-3);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: var(--font-size-lg);
+}
+
+.home-categories ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3) var(--space-5);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.home-categories a {
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: var(--font-size-lg);
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+}
+
 .hero-panel__card,
 .feature-grid article,
 .product-detail-card__media {
@@ -529,8 +561,11 @@ input {
 }
 
 .listing-toolbar {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
 }
 
 .listing-toolbar__group,
@@ -585,13 +620,8 @@ input {
 }
 
 .product-listing--list .product-card__media {
-    flex: 0 0 240px;
-    min-height: 100%;
-}
-
-.product-listing--list .product-card__media img {
-    height: 100%;
-    min-height: 220px;
+    flex: 0 0 12rem;
+    aspect-ratio: 1 / 1;
 }
 
 .product-listing--list .product-card__body {
@@ -605,50 +635,90 @@ input {
 .product-card__media {
     display: grid;
     place-items: center;
-    min-height: 220px;
-    padding: var(--space-5);
-    background: var(--accent-soft);
+    aspect-ratio: 4 / 5;
+    overflow: hidden;
+    background: var(--surface-muted);
     color: var(--text);
     text-decoration: none;
     font-family: var(--font-display);
     font-weight: 600;
-    font-size: var(--font-size-xl);
+    font-size: var(--font-size-lg);
     text-align: center;
 }
 
 .product-card__media img {
     width: 100%;
-    height: 220px;
+    height: 100%;
     object-fit: cover;
-    border-radius: var(--radius-md);
+}
+
+.product-card__media span {
+    padding: var(--space-4);
 }
 
 .product-card__body {
     display: grid;
-    gap: 1rem;
+    gap: var(--space-3);
+    align-content: start;
 }
 
-.product-card__body h2 {
+.product-card__body h2,
+.product-card__body h3 {
     margin: 0;
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: var(--font-size-lg);
+    line-height: 1.3;
 }
 
-.product-card__body h2 a {
+.product-card__body h2 a,
+.product-card__body h3 a {
     text-decoration: none;
 }
 
-.product-card__body p {
-    margin: 0;
-    color: var(--muted);
+.product-card__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
 }
 
-.product-card__meta {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.product-card__price {
+    color: var(--text);
+    text-decoration: none;
+    font-variant-numeric: tabular-nums;
+}
+
+.product-card__badge {
+    display: inline-flex;
     align-items: center;
+    padding: 0.1rem 0.55rem;
+    border-radius: var(--radius-chip);
+    background: var(--surface-muted);
+    color: var(--text);
+    font-size: var(--font-size-xs);
+}
+
+.product-card__badge--in {
+    background: var(--success-soft);
+    color: var(--success);
+}
+
+.product-card__badge--out {
+    background: var(--danger-soft);
+    color: var(--danger);
 }
 
 .listing-empty,
 .pagination {
     margin-top: 1rem;
+}
+
+.pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
 }
 
 .breadcrumbs,
@@ -1182,8 +1252,6 @@ code {
     .product-detail-card,
     .site-footer,
     .feature-grid,
-    .listing-toolbar,
-    .product-listing--grid,
     .product-card__meta,
     .account-grid,
     .account-orders-table__head,
@@ -1209,6 +1277,11 @@ code {
 
     .product-listing--list .product-card__media {
         flex-basis: auto;
+        aspect-ratio: 16 / 9;
+    }
+
+    .product-listing--grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .site-category-nav > ul,
@@ -1255,7 +1328,6 @@ code {
 
     .site-search,
     .product-detail-card__actions,
-    .listing-toolbar__group,
     .product-detail-card__cart,
     .cart-row,
     .cart-row__qty,
