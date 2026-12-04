@@ -55,6 +55,13 @@ type restockReturnRepo interface {
 	UpdateIfUnrestocked(ctx context.Context, ret *domainReturns.Return) error
 }
 
+// orderReturnLocker locks the order row for the caller's transaction so
+// return requests of one order run one at a time (PR-1923). It runs on the
+// transaction-bound return repo; false means the order does not exist.
+type orderReturnLocker interface {
+	LockOrderForReturns(ctx context.Context, orderID string) (bool, error)
+}
+
 // assignmentHooks is the ProductAssignment surface returns needs
 // (PR-1072). *assignmentapp.Flow satisfies it.
 type assignmentHooks interface {
@@ -401,18 +408,24 @@ func (s *Service) RequestReturn(ctx context.Context, orderID, customerID, reason
 	if err != nil {
 		return nil, err
 	}
-	if err := s.validateReturnQuantities(ctx, orderID, orderItems, returnItems); err != nil {
+	// Early check for a fast error; persistNewReturnLocked re-checks under
+	// the order lock and that check is the authority (PR-1923, F11).
+	if err := s.validateReturnQuantities(ctx, s.returns, orderID, orderItems, returnItems); err != nil {
 		return nil, err
 	}
 	if err := s.assertParentsReturnable(ctx, orderID, returnItems); err != nil {
 		return nil, err
 	}
 
-	ret, err := domainReturns.NewReturn(id.New(), orderID, ord.CustomerID, reason, ord.Currency, returnItems)
-	if err != nil {
-		return nil, apperror.Validation(err.Error())
+	build := func(items []domainReturns.Item) (domainReturns.Return, error) {
+		ret, err := domainReturns.NewReturn(id.New(), orderID, ord.CustomerID, reason, ord.Currency, items)
+		if err != nil {
+			return domainReturns.Return{}, apperror.Validation(err.Error())
+		}
+		return ret, nil
 	}
-	if err := s.persistNewReturnLocked(ctx, &ret, orderItems); err != nil {
+	ret, err := s.persistNewReturnLocked(ctx, orderID, orderItems, returnItems, build)
+	if err != nil {
 		return nil, err
 	}
 	s.publish(ctx, domainReturns.EventReturnRequested, ret)
@@ -879,43 +892,76 @@ func (s *Service) assertParentsReturnable(ctx context.Context, orderID string, i
 	return nil
 }
 
-// persistNewReturnLocked saves a new RMA under the same per-unit advisory
-// locks assignment / voucher issue / redeem take, then re-checks the parent
-// gate and partial-downloadable/voucher rules so a concurrent IssueForOrder
-// cannot land codes under a partial return.
-func (s *Service) persistNewReturnLocked(ctx context.Context, ret *domainReturns.Return, orderItems map[string]order.Item) error {
-	if ret == nil {
-		return nil
-	}
+// persistNewReturnLocked saves a new RMA. With a transaction it first locks
+// the order row (serialising return requests of the order), re-checks the
+// quantities and refund shares against the returns that still hold units,
+// then takes the per-unit advisory locks assignment / voucher issue / redeem
+// take and re-checks the parent gate and partial-downloadable/voucher rules
+// so a concurrent IssueForOrder cannot land codes under a partial return.
+// build turns the re-checked lines into the return. Without a transaction
+// (in-memory wiring) the caller's early quantity check stands alone.
+func (s *Service) persistNewReturnLocked(
+	ctx context.Context,
+	orderID string,
+	orderItems map[string]order.Item,
+	items []domainReturns.Item,
+	build func([]domainReturns.Item) (domainReturns.Return, error),
+) (domainReturns.Return, error) {
 	txReturns, ok := s.returns.(txReturnRepo)
-	needLock := s.assignments != nil || s.vouchers != nil || s.grants != nil
-	if !needLock || s.txStarter == nil || !ok {
-		if err := s.assertNoPartialDownloadableReturn(ctx, ret.OrderID, orderItems, ret.Items()); err != nil {
-			return err
+	if s.txStarter == nil || !ok {
+		ret, err := build(items)
+		if err != nil {
+			return domainReturns.Return{}, err
 		}
-		return persistReturnSave(s.returns.Save(ctx, ret))
+		if err := s.assertNoPartialDownloadableReturn(ctx, orderID, orderItems, ret.Items()); err != nil {
+			return domainReturns.Return{}, err
+		}
+		return ret, persistReturnSave(s.returns.Save(ctx, &ret))
 	}
 	tx, err := s.txStarter.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("returns: begin tx: %w", err)
+		return domainReturns.Return{}, fmt.Errorf("returns: begin tx: %w", err)
 	}
 	defer tx.Rollback()
-	if err := assignmentapp.LockAssignmentUnits(ctx, tx, returnUnitIDs(ret)...); err != nil {
-		return err
+	bound := txReturns.WithTx(tx)
+	locker, ok := bound.(orderReturnLocker)
+	if !ok {
+		return domainReturns.Return{}, apperror.Internal("returns: return repository cannot lock the order")
 	}
-	if err := s.assertParentsReturnable(ctx, ret.OrderID, ret.Items()); err != nil {
-		return err
+	found, err := locker.LockOrderForReturns(ctx, orderID)
+	if err != nil {
+		return domainReturns.Return{}, err
 	}
-	if err := s.assertNoPartialDownloadableReturn(ctx, ret.OrderID, orderItems, ret.Items()); err != nil {
-		return err
+	if !found {
+		return domainReturns.Return{}, apperror.NotFound("order not found")
 	}
-	if err := persistReturnSave(txReturns.WithTx(tx).Save(ctx, ret)); err != nil {
-		return err
+	locked := make([]domainReturns.Item, len(items))
+	copy(locked, items)
+	if err := s.validateReturnQuantities(ctx, bound, orderID, orderItems, locked); err != nil {
+		return domainReturns.Return{}, err
+	}
+	ret, err := build(locked)
+	if err != nil {
+		return domainReturns.Return{}, err
+	}
+	if s.assignments != nil || s.vouchers != nil || s.grants != nil {
+		if err := assignmentapp.LockAssignmentUnits(ctx, tx, returnUnitIDs(&ret)...); err != nil {
+			return domainReturns.Return{}, err
+		}
+		if err := s.assertParentsReturnable(ctx, orderID, ret.Items()); err != nil {
+			return domainReturns.Return{}, err
+		}
+	}
+	if err := s.assertNoPartialDownloadableReturn(ctx, orderID, orderItems, ret.Items()); err != nil {
+		return domainReturns.Return{}, err
+	}
+	if err := persistReturnSave(bound.Save(ctx, &ret)); err != nil {
+		return domainReturns.Return{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("returns: save commit: %w", err)
+		return domainReturns.Return{}, fmt.Errorf("returns: save commit: %w", err)
 	}
-	return nil
+	return ret, nil
 }
 
 func persistReturnSave(err error) error {
@@ -1341,8 +1387,8 @@ func (s *Service) buildReturnItems(orderItems map[string]order.Item, lines []Req
 // returns of the order still hold (rejected and cancelled returns free
 // theirs) and sets each new line's refund amount: its share of the order
 // line net after what those earlier returns take (PR-1917, D6).
-func (s *Service) validateReturnQuantities(ctx context.Context, orderID string, orderItems map[string]order.Item, newItems []domainReturns.Item) error {
-	existing, err := s.returns.FindByOrderID(ctx, orderID)
+func (s *Service) validateReturnQuantities(ctx context.Context, returns domainReturns.Repository, orderID string, orderItems map[string]order.Item, newItems []domainReturns.Item) error {
+	existing, err := returns.FindByOrderID(ctx, orderID)
 	if err != nil {
 		return fmt.Errorf("returns: list existing: %w", err)
 	}
