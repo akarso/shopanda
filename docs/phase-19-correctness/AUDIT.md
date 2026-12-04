@@ -14,7 +14,7 @@ Adversarial audit of seven risk areas: checkout and orders, payments and refunds
 | F01 | critical | A paid order stays `pending` | PR-1902 |
 | F02 | critical | Cart stays `active` after checkout; resubmit makes a second order | PR-1903 |
 | F03 | critical | Reservations are never confirmed; the expiry sweep puts sold stock back | PR-1904 |
-| F04 | critical | Promotion and coupon discounts never reach the order or the charge | PR-1910 |
+| F04 | critical | Promotion and coupon discounts never reach the order or the charge | PR-1910, PR-1917 |
 | F05 | high | Checkout pricing drops the cart coupon code | PR-1911 |
 | F06 | high | Coupon `usage_limit` is never enforced | PR-1912 |
 | F07 | high | Shipping cost is shown but not charged | PR-1913 |

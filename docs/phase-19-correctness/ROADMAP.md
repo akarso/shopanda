@@ -19,7 +19,8 @@ Fix the defects in [`AUDIT.md`](AUDIT.md). Money and stock first, then payments/
 | D3 | Does an enrolled admin always get an MFA challenge? | **Proposed:** yes; the policy flag only forces enrollment. Needed before PR-1931. |
 | D4 | What does `stock.quantity` mean? | **Open.** Today it is "sellable" (holds already subtracted) for checkout and "on hand" for the admin view and search. Needed before PR-1950/1951. |
 | D5 | Does a full refund outside returns revoke download grants and vouchers? | **Open.** Needed before PR-1925. |
-| D6 | How are discounts stored on the order? | **Open.** Per-line discount plus order-level discount, and the tax base after discount. Needed before PR-1910. |
+| D6 | How are discounts stored on the order? | **Decided.** Per line. Catalog discounts stay on their line; cart-level discounts are split across lines in proportion to line value (largest remainder, so the split sums exactly). VAT is computed on each line after its discount. The order line stores its discount; the order keeps subtotal, discount total, tax and total. A returned line refunds its net amount. |
+| D7 | Is VAT charged on shipping? | **Decided.** Yes, at the order's main rate: the rate of the lines with the highest net value (EU: shipping follows the principal supply). The order stores the shipping amount and its tax; the shipping tax is part of the order tax total. |
 
 ## Track A — Order close-out (critical, first slice)
 
@@ -36,13 +37,22 @@ PR-1902, PR-1903 and PR-1904 are independent (PR-1904 reacts to `order.paid`, `o
 
 | PR | Finding | Responsibility | Status |
 | --- | --- | --- | --- |
-| PR-1910 | F04 | Carry pricing discounts and fees onto the order and the charge (needs D6) | planned |
-| PR-1911 | F05 | Forward the cart coupon code into checkout pricing | planned |
+| [PR-1909](prs/PR-1909.md) | — | Track B plan: decisions D6/D7, specs | done |
+| [PR-1910](prs/PR-1910.md) | F04 | Pricing: split cart discounts onto lines; VAT on the net line amount | planned |
+| [PR-1911](prs/PR-1911.md) | F05 | Forward the cart coupon code into checkout pricing | planned |
 | PR-1912 | F06 | Count coupon usage atomically at order commit; release on failure | planned |
-| PR-1913 | F07 | Add the shipping amount to the order and the charge | planned |
+| [PR-1913](prs/PR-1913.md) | F07 | Charge shipping, with VAT at the main rate (D7) | planned |
 | PR-1914 | F21 | Cap stacked promotions cumulatively; currency on fixed amounts | planned |
-| PR-1915 | F28 | Round VAT half-up per line | planned |
-| PR-1916 | F33 | Coupon-bound cart promotions; case-insensitive coupon lookup | planned |
+| [PR-1915](prs/PR-1915.md) | F28 | Round VAT half-up per line | planned |
+| [PR-1916](prs/PR-1916.md) | F33 | Coupon-bound cart promotions; case-insensitive coupon lookup | planned |
+| PR-1917 | F04 | Order lines store their discount; charge, invoice and refund use net amounts (D6) | planned |
+
+Waves:
+
+1. PR-1910, PR-1911, PR-1913, PR-1915, PR-1916 — independent.
+2. PR-1917 after PR-1910 and PR-1913 (all three touch order totals). PR-1912 after PR-1911 and PR-1916 (coupons must apply first). PR-1914 after PR-1910.
+
+Migrations: PR-1913 uses 130, PR-1917 uses 131.
 
 ## Track C — Payments and refunds
 
