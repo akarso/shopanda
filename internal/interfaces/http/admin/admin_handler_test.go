@@ -288,6 +288,89 @@ func TestAdminDashboard_Feedback(t *testing.T) {
 	}
 }
 
+func TestAdminA11y_Scheme(t *testing.T) {
+	h := newAdminHandler(t)
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	for _, needle := range []string{
+		`class="admin-skip" href="#admin-content"`,
+		`id="admin-theme-toggle"`,
+		`id="admin-theme-value"`,
+		`Color scheme`,
+		`aria-label="Admin"`,
+		`id="admin-content" class="admin-content" tabindex="-1"`,
+		`aria-labelledby="admin-confirm-message"`,
+		`name="theme-color"`,
+		`localStorage.getItem("shopanda-admin-theme")`,
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("index.html missing %q", needle)
+		}
+	}
+	if strings.Contains(body, `id="admin-theme-toggle" aria-pressed`) || strings.Contains(body, `aria-label="Switch to`) {
+		t.Fatal("scheme control must not mix an action name with aria-pressed")
+	}
+	if !strings.Contains(body, `id="admin-theme-value">System<`) {
+		t.Fatal("scheme label must start as System, not a false Light")
+	}
+	bootPos := strings.Index(body, `window.ShopandaAdminThemeBoot`)
+	picoPos := strings.Index(body, `/admin/vendor/pico.min.css`)
+	togglePos := strings.Index(body, `id="admin-theme-toggle"`)
+	themePos := strings.Index(body, `src="/admin/admin_theme.js"`)
+	if bootPos < 0 || picoPos < 0 || bootPos > picoPos {
+		t.Fatal("inline scheme boot must run before stylesheets")
+	}
+	headerEnd := strings.Index(body, "</header>")
+	bodyPos := strings.Index(body, `class="admin-body"`)
+	if strings.Count(body, "window.ShopandaAdminThemeBoot =") != 1 {
+		t.Fatal("ShopandaAdminThemeBoot must be assigned once in index.html")
+	}
+	if togglePos < 0 || headerEnd < togglePos || themePos < headerEnd || bodyPos < themePos {
+		t.Fatal("admin_theme.js must run just after the header, before the sidebar and main")
+	}
+	themeReq := httptest.NewRequest(http.MethodGet, "/admin/admin_theme.js", nil)
+	themeRec := httptest.NewRecorder()
+	h.ServeHTTP(themeRec, themeReq)
+	if themeRec.Code != http.StatusOK {
+		t.Fatalf("admin_theme.js: expected 200, got %d", themeRec.Code)
+	}
+	themeBody := themeRec.Body.String()
+	if strings.Contains(themeBody, "<!DOCTYPE html") || !strings.Contains(themeBody, "ShopandaAdminTheme") || !strings.Contains(themeBody, "bootAdminTheme") || !strings.Contains(themeBody, "activateSkipLink") || !strings.Contains(themeBody, "bindAdminSkipLink()") || !strings.Contains(themeBody, "ShopandaAdminThemeBoot(stored, !!systemDark)") {
+		t.Fatal("admin_theme.js was not served, or it does not call ShopandaAdminThemeBoot")
+	}
+	css, err := os.ReadFile("dist/admin.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet := string(css)
+	for _, needle := range []string{
+		`:root[data-theme="dark"]`,
+		"--surface: #101418",
+		"--link: #7eb6d6",
+		"--focus-ring: #7eb6d6",
+		"color-scheme: dark",
+		".admin-skip:focus",
+		".admin-content a:focus-visible",
+		".admin-nav-scrim:focus-visible",
+		".admin-theme-toggle {\n    position: relative;",
+		"rgb(92, 111, 130)",
+		"overscroll-behavior: contain",
+	} {
+		if !strings.Contains(sheet, needle) {
+			t.Fatalf("admin.css missing %q", needle)
+		}
+	}
+	js, err := os.ReadFile("dist/admin.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(js), "ShopandaAdminTheme.bindAdminThemeToggle") || !strings.Contains(string(js), "ShopandaAdminTheme.bindAdminSkipLink") {
+		t.Fatal("admin.js must bind the scheme control and the skip link")
+	}
+}
+
 func TestAdminForms_ActionBars(t *testing.T) {
 	js, err := os.ReadFile("dist/admin.js")
 	if err != nil {

@@ -308,7 +308,7 @@ Without a license, the groups screen shows setup instructions instead of the gri
 ### Promotions and coupons
 
 - **Promotions** (`/admin/marketing/promotions`): create catalog or cart promotions using templates (percentage, tiered quantity, buy-X-get-Y, fixed cart discount) or the **Advanced JSON** tab for power users.
-- **Coupons** (`/admin/marketing/coupons`): attach coupon codes to promotions.
+- **Coupons** (`/admin/marketing/coupons`): attach coupon codes to promotions. A coupon applied to the cart is also used when checkout re-prices the cart.
 - **Vouchers** (`/admin/marketing/vouchers`): staff register for codes issued from paid **virtual** products with voucher settings enabled. Lookup, redeem, unredeem, and PDF. Not a cart discount and not store credit.
 
 ### Abandoned cart recovery
