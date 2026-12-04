@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	orderapp "github.com/akarso/shopanda/internal/application/order"
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/infrastructure/stripepay"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -19,6 +20,7 @@ type StripeWebhookHandler struct {
 	repo          payment.PaymentRepository
 	bus           *event.Bus
 	webhookSecret string
+	settler       *orderapp.PaymentSettler
 }
 
 // NewStripeWebhookHandler creates a StripeWebhookHandler.
@@ -41,6 +43,16 @@ func NewStripeWebhookHandler(
 		bus:           bus,
 		webhookSecret: webhookSecret,
 	}
+}
+
+// WithPaymentSettler marks the order paid on payment_intent.succeeded
+// (PR-1902). Nil keeps publish-only order.paid.
+func (h *StripeWebhookHandler) WithPaymentSettler(settler *orderapp.PaymentSettler) *StripeWebhookHandler {
+	if h == nil {
+		return nil
+	}
+	h.settler = settler
+	return h
 }
 
 // stripeEvent is the subset of a Stripe event envelope we parse.
@@ -149,7 +161,10 @@ func (h *StripeWebhookHandler) handlePaymentIntent(w http.ResponseWriter, r *htt
 			}
 		}
 		if success && p.Status() == payment.StatusCompleted {
-			_ = publishOrderPaidAfterPayment(h.bus, r.Context(), "payment.stripe_webhook", p)
+			if err := settleOrderAfterPayment(r.Context(), h.bus, h.settler, "payment.stripe_webhook", p); err != nil {
+				JSONError(w, err)
+				return
+			}
 		}
 		JSON(w, http.StatusOK, map[string]interface{}{
 			"status": "already_processed",
@@ -192,9 +207,13 @@ func (h *StripeWebhookHandler) handlePaymentIntent(w http.ResponseWriter, r *htt
 		return
 	}
 	if success {
-		// Persist already succeeded — do not HTTP 500 on publish failure.
-		// Stripe retries still republish order.paid via already_processed.
-		_ = publishOrderPaidAfterPayment(h.bus, r.Context(), "payment.stripe_webhook", p)
+		// Payment persist already succeeded — publish failures do not
+		// HTTP 500. An order persist error does, so Stripe retries and
+		// already_processed settles the order again.
+		if err := settleOrderAfterPayment(r.Context(), h.bus, h.settler, "payment.stripe_webhook", p); err != nil {
+			JSONError(w, err)
+			return
+		}
 	}
 
 	JSON(w, http.StatusOK, map[string]interface{}{

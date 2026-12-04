@@ -33,6 +33,7 @@ import (
 	hooksApp "github.com/akarso/shopanda/internal/application/hooks"
 	importctxApp "github.com/akarso/shopanda/internal/application/importctx"
 	integrationApp "github.com/akarso/shopanda/internal/application/integration"
+	inventoryApp "github.com/akarso/shopanda/internal/application/inventory"
 	invoiceapp "github.com/akarso/shopanda/internal/application/invoice"
 	jobsApp "github.com/akarso/shopanda/internal/application/jobs"
 	mediaApp "github.com/akarso/shopanda/internal/application/media"
@@ -932,13 +933,18 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		checkoutApp.WithStockEventPublishing(bus), checkoutApp.WithLogger(log))
 	createOrderStep := checkoutApp.NewCreateOrderStep(repos.orderRepo, repos.variantRepo, storeCreditService, extensionValueService, repos.productRepo, repos.bundleComponentRepo, repos.priceRepo).
 		WithReservations(repos.reservationRepo).
+		WithOrderReservations(repos.reservationRepo).
 		WithStockEventPublishing(bus, log).
 		WithAssignmentFlow(assignmentFlow, conn).
 		WithVoucherSettings(repos.voucherSettingsRepo)
 	selectShippingStep := checkoutApp.NewSelectShippingStep(shippingReg, repos.shippingRepo)
+	// Settled money marks the order paid (pending/confirmed → paid) and
+	// publishes order.paid; shared by checkout and payment webhooks.
+	paymentSettler := orderApp.NewPaymentSettler(repos.orderRepo, repos.orderRepo, bus, log)
 	initiatePaymentStep := checkoutApp.NewInitiatePaymentStep(payRegistry, repos.paymentRepo).
 		WithAssignmentFlow(assignmentFlow).
 		WithEventBus(bus).
+		WithPaymentSettler(paymentSettler).
 		WithLogger(log)
 	checkoutSteps := []checkoutApp.Step{
 		validateCartStep,
@@ -970,7 +976,17 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithMetrics(metricsRecorder).
 		WithUnpaidOrderCompensation(repos.orderRepo, assignmentFlow, repos.paymentRepo, storeCreditService)
 	checkoutApp.RegisterPaymentFailedCompensation(bus, repos.orderRepo, storeCreditService, assignmentFlow, log)
-	checkoutService := checkoutApp.NewService(repos.cartRepo, checkoutWorkflow, log)
+	// PR-1904: order.paid confirms the order's reservations; order.failed
+	// releases them and restores stock. Async so a handler error never
+	// reaches PublishPaid / PublishFailed callers. The expiry sweep confirms
+	// an expired hold of a paid order if order.paid was missed. Only this
+	// runtime publishes order.paid / order.failed (checkout, webhooks, admin,
+	// integration status updates); the standalone worker does not.
+	orderReservationHandler := inventoryApp.NewOrderReservationHandler(repos.reservationRepo, log)
+	orderReservationHandler.SetEventPublishing(repos.variantRepo, bus)
+	bus.OnAsync(order.EventOrderPaid, orderReservationHandler.HandleOrderPaid)
+	bus.OnAsync(order.EventOrderFailed, orderReservationHandler.HandleOrderFailed)
+	checkoutService := checkoutApp.NewService(repos.cartRepo, repos.cartRepo, checkoutWorkflow, log)
 	checkoutHandler := storefront.NewCheckoutHandler(checkoutService, extensionApp.AsValueAPI(extensionValueService))
 
 	// JWT.
@@ -1133,7 +1149,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	authHandler := storefront.NewAuthHandler(authService, cfg.RateLimit.TrustedProxies...)
 	adminMFAHandler := admin.NewAdminMFAHandler(mfaService)
 	webhookVerifier := webhook.NewHMACVerifier(cfg.Webhooks.Secrets)
-	paymentWebhook := shophttp.NewPaymentWebhookHandler(repos.paymentRepo, bus, webhookVerifier)
+	paymentWebhook := shophttp.NewPaymentWebhookHandler(repos.paymentRepo, bus, webhookVerifier).
+		WithPaymentSettler(paymentSettler)
 
 	// Stripe-specific webhook handler: verifies Stripe-Signature and parses
 	// Stripe event types (payment_intent.succeeded / payment_failed).
@@ -1147,7 +1164,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		})
 	}
 	if cfg.Payment.Stripe.Enabled && webhookSecret != "" {
-		stripeWebhook = shophttp.NewStripeWebhookHandler(repos.paymentRepo, bus, webhookSecret)
+		stripeWebhook = shophttp.NewStripeWebhookHandler(repos.paymentRepo, bus, webhookSecret).
+			WithPaymentSettler(paymentSettler)
 		log.Info("payment.stripe.webhook_handler_enabled", nil)
 	} else if cfg.Payment.Stripe.Enabled {
 		log.Warn("payment.stripe.no_webhook_secret", map[string]interface{}{

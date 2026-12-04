@@ -240,6 +240,8 @@ Use these transitions consistently:
 - move to `cancelled` when the order should not be fulfilled
 - move to `failed` when checkout or payment did not complete successfully
 
+Online checkout payments (manual payment, Stripe, and free orders) move the order to `paid` automatically once the payment settles. A payment that settles on a `failed` or `cancelled` order does not reopen it; the server logs `order.settle_payment.order_not_payable` for follow-up.
+
 ### Update shipment / tracking
 
 On the order detail **Shipping** panel (when checkout created a shipment):
@@ -435,7 +437,7 @@ Use a predictable workflow for every order:
 1. Review the order detail.
 2. Confirm that payment and order contents look correct.
 3. Move the order to `confirmed`.
-4. Mark it `paid` once settlement is complete.
+4. Mark it `paid` once settlement is complete (checkout payments do this automatically).
 5. Download invoice PDFs or confirm email delivery when required.
 6. Fulfill outside Shopanda if your warehouse flow is external.
 

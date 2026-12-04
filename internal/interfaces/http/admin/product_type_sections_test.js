@@ -197,6 +197,23 @@ test("resolveTypeChange cancel restores previous selection baseline", () => {
     assert.deepEqual(cancelled, { type: "simple", previousType: "simple", cancelled: true });
 });
 
+test("resolveTypeChange accepts a promise from confirmFn", async () => {
+    const accepted = await ui.resolveTypeChange({
+        confirmOnChange: true,
+        previousType: "simple",
+        nextType: "bundle",
+        confirmFn: function () { return Promise.resolve(true); }
+    });
+    assert.deepEqual(accepted, { type: "bundle", previousType: "bundle", cancelled: false });
+    const cancelled = await ui.resolveTypeChange({
+        confirmOnChange: true,
+        previousType: "simple",
+        nextType: "bundle",
+        confirmFn: function () { return Promise.resolve(false); }
+    });
+    assert.deepEqual(cancelled, { type: "simple", previousType: "simple", cancelled: true });
+});
+
 test("resolveTypeChange skips confirm when unchanged or disabled", () => {
     assert.deepEqual(ui.resolveTypeChange({
         confirmOnChange: true,

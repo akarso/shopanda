@@ -5,21 +5,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
     <title>Admin — Shopanda</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <link rel="stylesheet" href="/admin/vendor/pico.min.css">
     <link rel="stylesheet" href="/admin/admin.css">
 </head>
 <body>
     <div id="admin-layout" class="admin-layout" data-auth="false">
         <header class="admin-header">
-            <a href="/admin/dashboard" data-link class="logo">Shopanda Admin</a>
+            <button type="button" class="admin-nav-toggle" id="admin-nav-toggle" aria-controls="admin-sidebar" aria-expanded="false">
+                <svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#menu"></use></svg>
+                <span class="admin-nav-toggle-label">Menu</span>
+            </button>
+            <a href="/admin/dashboard" data-link class="logo"><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#layout-dashboard"></use></svg> Shopanda Admin</a>
             <div class="admin-context-switcher" aria-label="Admin scope context">
-                <label>Store
+                <label>
+                    <span class="admin-context-label">Store</span>
                     <select id="admin-context-store"></select>
                 </label>
-                <label>Language
+                <label>
+                    <span class="admin-context-label">Language</span>
                     <select id="admin-context-language"></select>
                 </label>
-                <label>Currency
+                <label>
+                    <span class="admin-context-label">Currency</span>
                     <select id="admin-context-currency"></select>
                 </label>
             </div>
@@ -29,101 +36,103 @@
             </div>
         </header>
         <div class="admin-body">
-            <aside class="admin-sidebar">
+            <button type="button" class="admin-nav-scrim" id="admin-nav-scrim" tabindex="-1" aria-label="Close menu"></button>
+            <aside class="admin-sidebar" id="admin-sidebar">
+                <button type="button" class="admin-nav-close" id="admin-nav-close">Close</button>
                 <nav>
                     <ul>
-                        <li><a href="/admin/dashboard" data-link>Dashboard</a></li>
+                        <li><a href="/admin/dashboard" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#layout-dashboard"></use></svg> Dashboard</a></li>
                     </ul>
                     <section class="nav-group">
                         <span class="nav-group-label">Sales</span>
                         <ul>
-                            <li><a href="/admin/orders" data-link>Orders</a></li>
-                            <li><a href="/admin/sales/returns" data-link>Returns</a></li>
-                            <li><a href="/admin/sales/transactions" data-link>Transactions</a></li>
-                            <li><a href="/admin/sales/assignments" data-link>Assignments</a></li>
+                            <li><a href="/admin/orders" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#shopping-bag"></use></svg> Orders</a></li>
+                            <li><a href="/admin/sales/returns" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#undo-2"></use></svg> Returns</a></li>
+                            <li><a href="/admin/sales/transactions" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#arrow-right-left"></use></svg> Transactions</a></li>
+                            <li><a href="/admin/sales/assignments" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#ticket"></use></svg> Assignments</a></li>
                         </ul>
                     </section>
                     <section class="nav-group">
                         <span class="nav-group-label">Catalog</span>
                         <ul>
-                            <li><a href="/admin/products" data-link>Products</a></li>
-                            <li><a href="/admin/catalog/categories" data-link>Categories</a></li>
-                            <li><a href="/admin/catalog/attributes" data-link>Attributes</a></li>
-                            <li><a href="/admin/catalog/prices" data-link>Bulk Prices</a></li>
-                            <li><a href="/admin/catalog/reviews" data-link>Reviews</a></li>
+                            <li><a href="/admin/products" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#package"></use></svg> Products</a></li>
+                            <li><a href="/admin/catalog/categories" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#folder-tree"></use></svg> Categories</a></li>
+                            <li><a href="/admin/catalog/attributes" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#tags"></use></svg> Attributes</a></li>
+                            <li><a href="/admin/catalog/prices" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#circle-dollar-sign"></use></svg> Bulk Prices</a></li>
+                            <li><a href="/admin/catalog/reviews" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#star"></use></svg> Reviews</a></li>
                         </ul>
                     </section>
                     <section class="nav-group">
                         <span class="nav-group-label">Customers</span>
                         <ul>
-                            <li><a href="/admin/customers" data-link>Customers</a></li>
-                            <li><a href="/admin/customers/groups" data-link>Groups</a></li>
+                            <li><a href="/admin/customers" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#users"></use></svg> Customers</a></li>
+                            <li><a href="/admin/customers/groups" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#users-round"></use></svg> Groups</a></li>
                         </ul>
                     </section>
                     <section class="nav-group">
                         <span class="nav-group-label">Marketing</span>
                         <ul>
-                            <li><a href="/admin/marketing/promotions" data-link>Promotions</a></li>
-                            <li><a href="/admin/marketing/coupons" data-link>Coupons</a></li>
-                            <li><a href="/admin/marketing/vouchers" data-link>Vouchers</a></li>
-                            <li><a href="/admin/marketing/abandoned-cart" data-link>Abandoned Cart</a></li>
+                            <li><a href="/admin/marketing/promotions" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#megaphone"></use></svg> Promotions</a></li>
+                            <li><a href="/admin/marketing/coupons" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#percent"></use></svg> Coupons</a></li>
+                            <li><a href="/admin/marketing/vouchers" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#gift"></use></svg> Vouchers</a></li>
+                            <li><a href="/admin/marketing/abandoned-cart" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#shopping-cart"></use></svg> Abandoned Cart</a></li>
                         </ul>
                     </section>
                     <section class="nav-group">
                         <span class="nav-group-label">Content</span>
                         <ul>
-                            <li><a href="/admin/content/pages" data-link>Pages</a></li>
-                            <li><a href="/admin/content/navigation" data-link>Navigation</a></li>
-                            <li><a href="/admin/content/blocks" data-link>Blocks</a></li>
-                            <li><a href="/admin/content/email-templates" data-link>Email Templates</a></li>
-                            <li><a href="/admin/media" data-link>Media</a></li>
+                            <li><a href="/admin/content/pages" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#file-text"></use></svg> Pages</a></li>
+                            <li><a href="/admin/content/navigation" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#list"></use></svg> Navigation</a></li>
+                            <li><a href="/admin/content/blocks" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#component"></use></svg> Blocks</a></li>
+                            <li><a href="/admin/content/email-templates" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#mail"></use></svg> Email Templates</a></li>
+                            <li><a href="/admin/media" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#image"></use></svg> Media</a></li>
                         </ul>
                     </section>
                     <section class="nav-group">
                         <span class="nav-group-label">Appearance</span>
                         <ul>
-                            <li><a href="/admin/appearance/themes" data-link>Themes</a></li>
-                            <li><a href="/admin/appearance/site-identity" data-link>Site Identity</a></li>
+                            <li><a href="/admin/appearance/themes" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#palette"></use></svg> Themes</a></li>
+                            <li><a href="/admin/appearance/site-identity" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#id-card"></use></svg> Site Identity</a></li>
                         </ul>
                     </section>
                     <section class="nav-group">
                         <span class="nav-group-label">Operations</span>
                         <ul>
-                            <li><a href="/admin/operations/inventory" data-link>Inventory</a></li>
-                            <li><a href="/admin/operations/shipping" data-link>Shipping</a></li>
-                            <li><a href="/admin/operations/payments" data-link>Payments</a></li>
-                            <li><a href="/admin/operations/jobs" data-link>Jobs</a></li>
-                            <li><a href="/admin/operations/schedules" data-link>Schedules</a></li>
-                            <li><a href="/admin/operations/search" data-link>Search</a></li>
-                            <li><a href="/admin/operations/cache" data-link>Cache</a></li>
+                            <li><a href="/admin/operations/inventory" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#warehouse"></use></svg> Inventory</a></li>
+                            <li><a href="/admin/operations/shipping" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#truck"></use></svg> Shipping</a></li>
+                            <li><a href="/admin/operations/payments" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#credit-card"></use></svg> Payments</a></li>
+                            <li><a href="/admin/operations/jobs" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#list-checks"></use></svg> Jobs</a></li>
+                            <li><a href="/admin/operations/schedules" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#calendar-clock"></use></svg> Schedules</a></li>
+                            <li><a href="/admin/operations/search" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#search"></use></svg> Search</a></li>
+                            <li><a href="/admin/operations/cache" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#database"></use></svg> Cache</a></li>
                         </ul>
                     </section>
                     <section class="nav-group">
                         <span class="nav-group-label">Settings</span>
                         <ul>
-                            <li><a href="/admin/settings" data-link>General</a></li>
-                            <li><a href="/admin/settings/tax" data-link>Tax</a></li>
-                            <li><a href="/admin/settings/store-information" data-link>Store Information</a></li>
-                            <li><a href="/admin/settings/store-addresses" data-link>Store Addresses</a></li>
-                            <li><a href="/admin/settings/localization" data-link>Localization</a></li>
-                            <li><a href="/admin/settings/users" data-link>Users &amp; Roles</a></li>
-                            <li><a href="/admin/settings/audit" data-link>Audit Log</a></li>
-                            <li><a href="/admin/settings/extension-fields" data-link>Extension Fields</a></li>
+                            <li><a href="/admin/settings" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#settings"></use></svg> General</a></li>
+                            <li><a href="/admin/settings/tax" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#receipt"></use></svg> Tax</a></li>
+                            <li><a href="/admin/settings/store-information" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#info"></use></svg> Store Information</a></li>
+                            <li><a href="/admin/settings/store-addresses" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#map-pin"></use></svg> Store Addresses</a></li>
+                            <li><a href="/admin/settings/localization" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#globe"></use></svg> Localization</a></li>
+                            <li><a href="/admin/settings/users" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#shield"></use></svg> Users &amp; Roles</a></li>
+                            <li><a href="/admin/settings/audit" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#scroll-text"></use></svg> Audit Log</a></li>
+                            <li><a href="/admin/settings/extension-fields" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#puzzle"></use></svg> Extension Fields</a></li>
                         </ul>
                     </section>
                     <section class="nav-group">
                         <span class="nav-group-label">Store Management</span>
                         <ul>
-                            <li><a href="/admin/store" data-link>Stores</a></li>
-                            <li><a href="/admin/store/domains" data-link>Domains</a></li>
-                            <li><a href="/admin/store/languages" data-link>Languages</a></li>
-                            <li><a href="/admin/store/currencies" data-link>Currencies</a></li>
+                            <li><a href="/admin/store" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#store"></use></svg> Stores</a></li>
+                            <li><a href="/admin/store/domains" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#link-2"></use></svg> Domains</a></li>
+                            <li><a href="/admin/store/languages" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#languages"></use></svg> Languages</a></li>
+                            <li><a href="/admin/store/currencies" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#coins"></use></svg> Currencies</a></li>
                         </ul>
                     </section>
                     <section class="nav-group">
                         <span class="nav-group-label">Integrations</span>
                         <ul>
-                            <li><a href="/admin/integrations" data-link>Integrations</a></li>
+                            <li><a href="/admin/integrations" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#plug"></use></svg> Integrations</a></li>
                         </ul>
                     </section>
                 </nav>
@@ -135,6 +144,18 @@
             </main>
         </div>
     </div>
+    <div id="admin-toasts" class="admin-toasts" aria-live="polite"></div>
+    <dialog id="admin-confirm" class="admin-confirm">
+        <article>
+            <form method="dialog">
+                <p id="admin-confirm-message"></p>
+                <footer class="admin-confirm-actions">
+                    <button type="submit" value="cancel">Cancel</button>
+                    <button type="submit" value="confirm">Confirm</button>
+                </footer>
+            </form>
+        </article>
+    </dialog>
     <script src="/admin/cache_admin_ui.js"></script>
     <script src="/admin/email_templates_admin_ui.js"></script>
     <script src="/admin/themes_admin_ui.js"></script>
@@ -147,9 +168,11 @@
     <script src="/admin/product_composition_section.js"></script>
     <script src="/admin/product_linked_section.js"></script>
     <script src="/admin/product_downloadable_section.js"></script>
+    <script src="/admin/admin_status.js"></script>
     <script src="/admin/assignment_admin_ui.js"></script>
     <script src="/admin/download_grant_admin_ui.js"></script>
     <script src="/admin/voucher_admin_ui.js"></script>
+    <script src="/admin/admin_feedback.js"></script>
     <script src="/admin/admin.js"></script>
 </body>
 </html>

@@ -41,6 +41,9 @@ func TestRegisterProductSchemas_Form(t *testing.T) {
 	if form.Fields[2].Required {
 		t.Error("description field should not be required")
 	}
+	if form.Fields[2].Type != "textarea" {
+		t.Errorf("description field type = %q, want textarea", form.Fields[2].Type)
+	}
 
 	typeField := form.Fields[3]
 	if typeField.Type != "select" {

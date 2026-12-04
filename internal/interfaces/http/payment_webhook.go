@@ -21,6 +21,7 @@ type PaymentWebhookHandler struct {
 	repo     payment.PaymentRepository
 	bus      *event.Bus
 	verifier payment.WebhookVerifier
+	settler  *orderapp.PaymentSettler
 }
 
 // NewPaymentWebhookHandler creates a PaymentWebhookHandler.
@@ -35,6 +36,16 @@ func NewPaymentWebhookHandler(repo payment.PaymentRepository, bus *event.Bus, ve
 		panic("http: webhook verifier must not be nil")
 	}
 	return &PaymentWebhookHandler{repo: repo, bus: bus, verifier: verifier}
+}
+
+// WithPaymentSettler marks the order paid when the webhook completes the
+// payment (PR-1902). Nil keeps publish-only order.paid.
+func (h *PaymentWebhookHandler) WithPaymentSettler(settler *orderapp.PaymentSettler) *PaymentWebhookHandler {
+	if h == nil {
+		return nil
+	}
+	h.settler = settler
+	return h
 }
 
 type webhookRequest struct {
@@ -120,7 +131,10 @@ func (h *PaymentWebhookHandler) Handle() http.HandlerFunc {
 				}
 			}
 			if req.Success && p.Status() == payment.StatusCompleted {
-				_ = publishOrderPaidAfterPayment(h.bus, r.Context(), "payment.webhook", p)
+				if err := settleOrderAfterPayment(r.Context(), h.bus, h.settler, "payment.webhook", p); err != nil {
+					JSONError(w, err)
+					return
+				}
 			}
 			JSON(w, http.StatusOK, map[string]interface{}{
 				"status": "already_processed",
@@ -163,9 +177,13 @@ func (h *PaymentWebhookHandler) Handle() http.HandlerFunc {
 			return
 		}
 		if req.Success {
-			// Persist already succeeded — do not HTTP 500 on publish failure.
-			// Provider retries still republish order.paid via already_processed.
-			_ = publishOrderPaidAfterPayment(h.bus, r.Context(), "payment.webhook", p)
+			// Payment persist already succeeded — publish failures do not
+			// HTTP 500. An order persist error does, so the provider retries
+			// and already_processed settles the order again.
+			if err := settleOrderAfterPayment(r.Context(), h.bus, h.settler, "payment.webhook", p); err != nil {
+				JSONError(w, err)
+				return
+			}
 		}
 
 		JSON(w, http.StatusOK, map[string]interface{}{
@@ -187,13 +205,21 @@ func publishPaymentFailed(bus *event.Bus, ctx context.Context, source string, p 
 	}))
 }
 
-// publishOrderPaidAfterPayment emits order.paid after a completed payment
-// persist so DownloadGrant issuance (and notification) share one subscriber
-// (PR-1075). Does not change order status — ownership is payment-based.
-// OldStatus/NewStatus are order statuses (not payment statuses).
-func publishOrderPaidAfterPayment(bus *event.Bus, ctx context.Context, source string, p *payment.Payment) error {
-	if bus == nil || p == nil {
+// settleOrderAfterPayment marks the order paid and publishes order.paid
+// after a completed payment persist (PR-1902). Without a settler it only
+// publishes order.paid (old behaviour). Returns only order load/persist
+// errors; publish errors are logged by the settler or ignored.
+func settleOrderAfterPayment(ctx context.Context, bus *event.Bus, settler *orderapp.PaymentSettler, source string, p *payment.Payment) error {
+	if p == nil {
 		return nil
 	}
-	return orderapp.PublishPaid(ctx, bus, source, p.OrderID, string(order.OrderStatusPending), string(order.OrderStatusPaid))
+	if settler != nil {
+		_, err := settler.Settle(ctx, source, p.OrderID, p.ID)
+		return err
+	}
+	if bus == nil {
+		return nil
+	}
+	_ = orderapp.PublishPaid(ctx, bus, source, p.OrderID, string(order.OrderStatusPending), string(order.OrderStatusPaid))
+	return nil
 }

@@ -3,6 +3,7 @@ package admin_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -37,8 +38,14 @@ func TestAdminHandler_IndexHTML(t *testing.T) {
 	if !strings.Contains(body, "admin-layout") {
 		t.Fatalf("expected admin-layout in body")
 	}
+	if !strings.Contains(body, `id="admin-toasts"`) || !strings.Contains(body, `id="admin-confirm"`) || !strings.Contains(body, `aria-live="polite"`) {
+		t.Fatal("index.html must host the toast region and the confirm dialog")
+	}
 	if !strings.Contains(body, "admin-context-store") || !strings.Contains(body, "admin-context-language") || !strings.Contains(body, "admin-context-currency") {
-		t.Fatalf("expected global context switcher controls in index html")
+		t.Fatalf("expected context switcher controls in index html")
+	}
+	if !strings.Contains(body, `id="admin-nav-toggle"`) || !strings.Contains(body, `id="admin-sidebar"`) || !strings.Contains(body, "/admin/icons.svg#shopping-bag") {
+		t.Fatalf("expected nav toggle, sidebar id, and a nav icon")
 	}
 	if !strings.Contains(body, "Sales") || !strings.Contains(body, "Catalog") {
 		t.Fatalf("expected grouped domain navigation labels in index html")
@@ -57,6 +64,116 @@ func TestAdminHandler_IndexHTML(t *testing.T) {
 	}
 	if !strings.Contains(body, "/admin/content/email-templates") || !strings.Contains(body, "Email Templates") {
 		t.Fatalf("expected email templates nav link in index html")
+	}
+	if strings.Contains(body, "cdn.jsdelivr") {
+		t.Fatalf("expected no jsDelivr reference in index html")
+	}
+	for _, line := range strings.Split(body, "\n") {
+		if strings.Contains(line, "<link") && strings.Contains(line, "https:") {
+			t.Fatalf("expected no remote stylesheet, got %s", strings.TrimSpace(line))
+		}
+	}
+	if !strings.Contains(body, "/admin/vendor/pico.min.css") {
+		t.Fatalf("expected vendored Pico stylesheet in index html")
+	}
+	if !strings.Contains(body, "/admin/icons.svg#layout-dashboard") {
+		t.Fatalf("expected icon sprite smoke usage in index html")
+	}
+	statusPos := strings.Index(body, `src="/admin/admin_status.js"`)
+	feedbackPos := strings.Index(body, `src="/admin/admin_feedback.js"`)
+	adminPos := strings.Index(body, `src="/admin/admin.js"`)
+	listPos := strings.Index(body, `src="/admin/assignment_admin_ui.js"`)
+	if statusPos < 0 || adminPos < 0 || listPos < 0 || statusPos > listPos || statusPos > adminPos {
+		t.Fatal("index.html must load admin_status.js before the list UI scripts and admin.js")
+	}
+	if feedbackPos < 0 || feedbackPos > adminPos {
+		t.Fatal("index.html must load admin_feedback.js before admin.js")
+	}
+}
+
+func TestAdminHandler_VendoredAssets(t *testing.T) {
+	h := newAdminHandler(t)
+
+	cssReq := httptest.NewRequest(http.MethodGet, "/admin/vendor/pico.min.css", nil)
+	cssRec := httptest.NewRecorder()
+	h.ServeHTTP(cssRec, cssReq)
+	if cssRec.Code != http.StatusOK {
+		t.Fatalf("pico css: expected 200, got %d", cssRec.Code)
+	}
+	if !strings.Contains(cssRec.Header().Get("Content-Type"), "css") {
+		t.Fatalf("pico css: expected css content-type, got %s", cssRec.Header().Get("Content-Type"))
+	}
+	picoBody := cssRec.Body.String()
+	if strings.Contains(picoBody, "<!DOCTYPE html") || !strings.Contains(picoBody, "--pico-primary") {
+		t.Fatalf("pico css: expected the stylesheet, not the SPA fallback")
+	}
+
+	iconReq := httptest.NewRequest(http.MethodGet, "/admin/icons.svg", nil)
+	iconRec := httptest.NewRecorder()
+	h.ServeHTTP(iconRec, iconReq)
+	if iconRec.Code != http.StatusOK {
+		t.Fatalf("icons: expected 200, got %d", iconRec.Code)
+	}
+	if !strings.Contains(iconRec.Header().Get("Content-Type"), "svg") {
+		t.Fatalf("icons: expected svg content-type, got %s", iconRec.Header().Get("Content-Type"))
+	}
+	sprite := iconRec.Body.String()
+	if !strings.Contains(sprite, `id="layout-dashboard"`) {
+		t.Fatalf("icons: expected layout-dashboard symbol")
+	}
+	indexReq := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	indexRec := httptest.NewRecorder()
+	h.ServeHTTP(indexRec, indexReq)
+	iconRefs := regexp.MustCompile(`/admin/icons\.svg#([A-Za-z0-9-]+)`).FindAllStringSubmatch(indexRec.Body.String(), -1)
+	if len(iconRefs) == 0 {
+		t.Fatal("expected icon sprite references in index html")
+	}
+	for _, ref := range iconRefs {
+		if !strings.Contains(sprite, `id="`+ref[1]+`"`) {
+			t.Fatalf("index references icons.svg#%s with no symbol", ref[1])
+		}
+	}
+
+	jsReq := httptest.NewRequest(http.MethodGet, "/admin/admin.js", nil)
+	jsRec := httptest.NewRecorder()
+	h.ServeHTTP(jsRec, jsReq)
+	jsBody := jsRec.Body.String()
+	for _, needle := range []string{
+		"function bindNavDrawer",
+		"function setNavOpen",
+		"function setDrawerBlocked",
+		"function drawerFocusable",
+		"closeAndReturn",
+		`setAttribute("aria-expanded"`,
+		`setAttribute("inert"`,
+		"content.style.overflow",
+		"--admin-header-offset",
+		"function statusBadge",
+		"function statusTone",
+		"function emptyStateCell",
+	} {
+		if !strings.Contains(jsBody, needle) {
+			t.Fatalf("admin.js missing drawer behavior %q", needle)
+		}
+	}
+
+	for _, path := range []string{"/admin/vendor/LICENSE.txt", "/admin/icons-LICENSE.txt"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: expected 200, got %d", path, rec.Code)
+		}
+		if strings.Contains(rec.Body.String(), "<!DOCTYPE html") {
+			t.Fatalf("%s: license fell through to the SPA", path)
+		}
+	}
+
+	missing := httptest.NewRequest(http.MethodGet, "/admin/vendor/missing.css", nil)
+	missingRec := httptest.NewRecorder()
+	h.ServeHTTP(missingRec, missing)
+	if missingRec.Code != http.StatusOK || !strings.Contains(missingRec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("missing vendor file: expected SPA html fallback, got %d %s", missingRec.Code, missingRec.Header().Get("Content-Type"))
 	}
 }
 
@@ -78,6 +195,37 @@ func TestAdminHandler_StaticCSS(t *testing.T) {
 	if !strings.Contains(body, "admin-sidebar") {
 		t.Fatalf("expected admin-sidebar in CSS")
 	}
+	for _, needle := range []string{".admin-table {", ".admin-toolbar {", ".admin-pagination {", ".empty-state {", ".badge-warning {", ".badge-success {", ".badge-danger {"} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("admin.css missing list style %q", needle)
+		}
+	}
+	for _, needle := range []string{
+		".admin-form-actions,",
+		".admin-form-actions button,",
+		".admin-button-danger:focus-visible",
+		`#product-form > label:has([name="description"])`,
+		"#product-form > .product-media-field",
+		"#product-form label:has(:required)::before",
+		"#tax-rates-save",
+		"--pico-form-element-selected-background-color:",
+		"--pico-contrast-hover-background: var(--surface-wash)",
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("admin.css missing form style %q", needle)
+		}
+	}
+	if strings.Contains(body, ".admin-content button,") {
+		t.Fatal("button width must stay on .admin-form-actions, not every content button")
+	}
+	if strings.Contains(body, ".admin-content form :disabled") || strings.Contains(body, ".admin-content form label:has(:required)") {
+		t.Fatal("disabled dimming and required asterisks must stay on the forms this PR lays out")
+	}
+	for _, needle := range []string{".stat-card-primary p", ".admin-section-title", ".admin-alert-danger", ".admin-toast", "dialog.admin-confirm > article", "dialog.admin-confirm::backdrop", ".admin-skeleton span"} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("admin.css missing dashboard style %q", needle)
+		}
+	}
 	if !strings.Contains(body, "admin-context-switcher") {
 		t.Fatalf("expected context switcher styles in CSS")
 	}
@@ -87,8 +235,81 @@ func TestAdminHandler_StaticCSS(t *testing.T) {
 	if !strings.Contains(body, "admin-tree-list") || !strings.Contains(body, "product-category-picker") {
 		t.Fatalf("expected category tree picker styles in CSS")
 	}
+	if !strings.Contains(body, `max-width: 640px`) || !strings.Contains(body, `[data-nav="open"]`) || !strings.Contains(body, "--accent-soft") || !strings.Contains(body, "order: 1") || !strings.Contains(body, "order: 2") {
+		t.Fatalf("expected the mobile drawer, two-row header, and active nav token")
+	}
 	if !strings.Contains(body, "nav-group") {
 		t.Fatalf("expected grouped nav styles in CSS")
+	}
+	if !strings.Contains(body, "--surface:") || !strings.Contains(body, "--pico-primary-background: var(--accent)") {
+		t.Fatalf("expected admin tokens mapped onto Pico variables")
+	}
+	if !strings.Contains(body, "--shadow-popover:") || !strings.Contains(body, "--danger-soft: #f2e2e2") || !strings.Contains(body, "--overlay:") || !strings.Contains(body, "--surface-wash: #ededee") {
+		t.Fatalf("expected recorded shadow, soft, and overlay tokens")
+	}
+	root := body[:strings.Index(body, `:root:not([data-theme="dark"])`)]
+	if !strings.Contains(root, "--admin-sidebar-width:") || !strings.Contains(root, "--admin-header-height:") {
+		t.Fatalf("expected shell geometry on plain :root, before the light-only selector")
+	}
+}
+
+func TestAdminDashboard_Feedback(t *testing.T) {
+	js, err := os.ReadFile("dist/admin.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(js)
+	for _, needle := range []string{
+		"stat-card-primary",
+		"stat-card-attention",
+		"adminSkeletonRows",
+		"showAdminToast",
+		"function confirmAdmin",
+		"adminAlertHTML",
+		"ShopandaAdminFeedback.confirmAdmin",
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("admin.js missing %q", needle)
+		}
+	}
+	if strings.Contains(body, "window.confirm") || strings.Contains(body, "stat-card-secondary") || strings.Contains(body, "dialog.open") {
+		t.Fatal("admin.js must use the feedback dialog, not window.confirm or a forced dialog close")
+	}
+	if !strings.Contains(body, `if (choice !== "confirm" && choice !== "cancel")`) {
+		t.Fatal("downloadable replace must ignore an empty confirm choice")
+	}
+	feedback, err := os.ReadFile("dist/admin_feedback.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	feedbackJS := string(feedback)
+	if !strings.Contains(feedbackJS, "browserWindow.confirm") || !strings.Contains(feedbackJS, "dialog.returnValue = \"\"") || strings.Contains(feedbackJS, "dialog.open") {
+		t.Fatal("admin_feedback.js must reset returnValue, fall back through window.confirm, and not force-close an open dialog")
+	}
+}
+
+func TestAdminForms_ActionBars(t *testing.T) {
+	js, err := os.ReadFile("dist/admin.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(js)
+	for _, needle := range []string{
+		`class="admin-form-actions"><button type="submit">' + (productID ? 'Save Product'`,
+		`class="admin-form-actions"><button type="submit">Save Store</button>`,
+		`class="admin-form-actions"><button type="submit">Save Store Information</button>`,
+		`class="admin-button-danger">Cancel shipment`,
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("admin.js missing form action markup %q", needle)
+		}
+	}
+	tax, err := os.ReadFile("dist/tax_rates_admin_ui.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(tax), `class="admin-form-actions"><button type="submit">Save rate</button>`) {
+		t.Fatal("tax rate save is not in .admin-form-actions")
 	}
 }
 
@@ -902,7 +1123,7 @@ func TestAdminHandler_SidebarNavNotPlaceholder(t *testing.T) {
 }
 
 func extractAdminSidebarNavPaths(html string) []string {
-	start := strings.Index(html, `<aside class="admin-sidebar">`)
+	start := strings.Index(html, `class="admin-sidebar"`)
 	if start == -1 {
 		return nil
 	}

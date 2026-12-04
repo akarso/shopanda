@@ -10,6 +10,26 @@ import (
 // (claim already cleared or a newer mark owns recovery_email_sent_at).
 var ErrRecoveryClaimMismatch = errors.New("cart: recovery claim timestamp mismatch")
 
+// ErrCheckoutStatusConflict means a checkout status compare-and-set matched
+// zero rows: the cart is gone, its version moved, or its status is not the
+// expected one (for example a parallel checkout already closed it).
+var ErrCheckoutStatusConflict = errors.New("cart: checkout status changed concurrently")
+
+// CheckoutStatusWriter changes only the cart status around checkout. Each
+// call is a single compare-and-set on id, version and status that bumps the
+// version; items are not rewritten (unlike CartRepository.Save).
+type CheckoutStatusWriter interface {
+	// CloseForCheckout moves the cart from active to checked_out when its
+	// version still equals expectedVersion. Returns the new version, or
+	// ErrCheckoutStatusConflict when no row matched.
+	CloseForCheckout(ctx context.Context, cartID string, expectedVersion int) (int, error)
+
+	// ReopenAfterCheckout moves the cart from checked_out back to active when
+	// its version still equals expectedVersion. Returns the new version, or
+	// ErrCheckoutStatusConflict when no row matched.
+	ReopenAfterCheckout(ctx context.Context, cartID string, expectedVersion int) (int, error)
+}
+
 // CartRepository defines persistence operations for carts.
 type CartRepository interface {
 	// FindByID returns a cart with its items by ID.
