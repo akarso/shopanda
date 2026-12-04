@@ -35,8 +35,8 @@ func (r *countingCategoryRepo) FindAll(context.Context) ([]catalog.Category, err
 func TestBuildLayoutData_NilThemeOmitsDisplayFont(t *testing.T) {
 	h := NewStorefrontHandler(nil, nil, nil, nil, nil, nil)
 	layout := h.buildLayoutData(httptest.NewRequest(http.MethodGet, "/", nil), nil, true)
-	if layout.DisplayFontURL != "" || len(layout.FontFaces) != 0 {
-		t.Fatalf("nil theme must omit the display face: url=%q faces=%d", layout.DisplayFontURL, len(layout.FontFaces))
+	if layout.DisplayFontURL != "" || len(layout.FontFaces) != 0 || layout.IconsURL != "" || layout.ShellScriptURL != "" {
+		t.Fatalf("nil theme must omit display face, icons, and shell script: url=%q faces=%d icons=%q script=%q", layout.DisplayFontURL, len(layout.FontFaces), layout.IconsURL, layout.ShellScriptURL)
 	}
 }
 
