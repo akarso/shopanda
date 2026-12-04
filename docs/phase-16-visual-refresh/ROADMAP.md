@@ -70,7 +70,7 @@ When Phase 16 ships:
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1320 | Storefront foundation | Two-layer tokens with legacy aliases; self-hosted font (if D4); replace literal values in `style.css`. |
+| PR-1320 | Storefront foundation | Two-layer tokens with legacy aliases; self-hosted Newsreader; literal colors in `style.css` point at the tokens. **Done.** |
 | PR-1321 | Header, nav, footer | `_header.html`, `_nav.html`, `_footer.html`, account widget. |
 | PR-1322 | Home + listing | `home.html`, `category.html`, `product_list.html`, product card. |
 | PR-1323 | Product page | `product.html`: gallery, price block, variant/options, add-to-cart, details. |

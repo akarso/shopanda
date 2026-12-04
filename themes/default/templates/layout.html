@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ template "title" . }} · {{ .Layout.SiteName }}</title>
     {{ if .Layout.FaviconURL }}<link rel="icon" href="{{ .Layout.FaviconURL }}"{{ if .Layout.FaviconType }} type="{{ .Layout.FaviconType }}"{{ end }}>{{ end }}
+    {{ if .Layout.DisplayFontURL }}<link rel="preload" href="{{ .Layout.DisplayFontURL }}" as="font" type="font/woff2" crossorigin>{{ end }}
+    {{ if .Layout.FontFaces }}<style{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }}>
+{{ range .Layout.FontFaces }}@font-face{font-family:"{{ .Family }}";font-style:normal;font-weight:{{ .Weight }};font-display:swap;src:url("{{ .URL }}") format("woff2");unicode-range:{{ .UnicodeRange }};}
+{{ end }}</style>{{ end }}
     <link rel="stylesheet" href="{{ .Layout.StyleCSSURL }}">
     <link rel="stylesheet" href="{{ .Layout.CustomCSSURL }}">
     {{ range .Layout.Assets.HeadCSS }}<link rel="stylesheet" href="{{ .URL }}">{{ end }}
