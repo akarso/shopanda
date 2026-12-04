@@ -41,9 +41,11 @@ func (r TaxRate) Percentage() float64 {
 	return float64(r.Rate) / 100.0
 }
 
-// CalculateTax computes the tax amount for price at rate under mode.
-// Exclusive: tax = price * rate / 10000. Inclusive: tax = price - net, where
-// net = price * 10000 / (10000 + rate). Same formula as the core tax engine.
+// CalculateTax computes the tax amount for price at rate under mode, rounded
+// half-up to the minor unit (half away from zero for negative prices).
+// Exclusive: tax = round(price * rate / 10000). Inclusive: tax =
+// round(price * rate / (10000 + rate)); net = price - tax, so net + tax is the
+// gross price exactly. Same formula as the core tax engine.
 func CalculateTax(price Money, rate TaxRate, mode TaxMode) (Money, error) {
 	if !mode.IsValid() {
 		return Money{}, fmt.Errorf("extapi: tax: invalid mode: %q", mode)
@@ -51,33 +53,40 @@ func CalculateTax(price Money, rate TaxRate, mode TaxMode) (Money, error) {
 
 	amount := price.Amount()
 	currency := price.Currency()
+	abs := amount
+	if abs < 0 {
+		abs = -abs
+	}
+	r := int64(rate.Rate)
 
-	var taxAmount int64
+	var taxAbs int64
 	switch mode {
 	case TaxModeExclusive:
-		if rate.Rate != 0 {
-			abs := amount
-			if abs < 0 {
-				abs = -abs
-			}
-			if abs > math.MaxInt64/int64(rate.Rate) {
-				return Money{}, fmt.Errorf("extapi: tax: exclusive calculation overflow")
-			}
+		if r != 0 && abs > math.MaxInt64/r {
+			return Money{}, fmt.Errorf("extapi: tax: exclusive calculation overflow")
 		}
-		taxAmount = amount * int64(rate.Rate) / 10000
+		taxAbs = taxDivRoundHalfUp(abs*r, 10000)
 	case TaxModeInclusive:
-		abs := amount
-		if abs < 0 {
-			abs = -abs
-		}
-		if abs > math.MaxInt64/10000 {
+		if abs > math.MaxInt64/10000 || (r != 0 && abs > math.MaxInt64/r) {
 			return Money{}, fmt.Errorf("extapi: tax: inclusive calculation overflow")
 		}
-		net := amount * 10000 / (10000 + int64(rate.Rate))
-		taxAmount = amount - net
+		taxAbs = taxDivRoundHalfUp(abs*r, 10000+r)
 	}
 
+	taxAmount := taxAbs
+	if amount < 0 {
+		taxAmount = -taxAbs
+	}
 	return NewMoney(taxAmount, currency)
+}
+
+// taxDivRoundHalfUp returns n / d rounded half-up, for n >= 0 and d > 0.
+func taxDivRoundHalfUp(n, d int64) int64 {
+	q := n / d
+	if rem := n % d; rem >= d-rem {
+		q++
+	}
+	return q
 }
 
 // TaxCalculator applies tax to a pricing context during the pricing pipeline.

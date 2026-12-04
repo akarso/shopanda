@@ -4352,6 +4352,15 @@
         };
     }
 
+    // Order total: goods + shipping + tax (PR-1913). Older payloads without
+    // grand_total fall back to the goods total.
+    function orderGrandTotal(o) {
+        if (o && o.grand_total !== undefined && o.grand_total !== null) {
+            return Number(o.grand_total);
+        }
+        return Number((o && o.total_amount) || 0);
+    }
+
     function normalizeOrder(raw) {
         if (!raw) {
             return null;
@@ -4362,6 +4371,11 @@
             status: pick(raw, "status", "Status"),
             currency: pick(raw, "currency", "Currency"),
             total_amount: pick(raw, "total_amount", "TotalAmount"),
+            shipping_amount: pick(raw, "shipping_amount", "ShippingAmount"),
+            tax_amount: pick(raw, "tax_amount", "TaxAmount"),
+            grand_total: pick(raw, "grand_total", "GrandTotal"),
+            store_credit_applied: pick(raw, "store_credit_applied", "StoreCreditApplied"),
+            payable_amount: pick(raw, "payable_amount", "PayableAmount"),
             created_at: pick(raw, "created_at", "CreatedAt"),
             updated_at: pick(raw, "updated_at", "UpdatedAt"),
             items: normalizeOrderItems(pick(raw, "items", "Items"))
@@ -5241,7 +5255,7 @@
                     html += '<tr>' +
                         '<td class="truncate" title="' + esc(o.id) + '"><span>' + esc(o.id) + '</span></td>' +
                         '<td class="truncate" title="' + esc(o.customer_id || '') + '"><span>' + esc(o.customer_id || '') + '</span></td>' +
-                        '<td class="num">' + formatMoney(Number(o.total_amount || 0), o.currency) + '</td>' +
+                        '<td class="num">' + formatMoney(orderGrandTotal(o), o.currency) + '</td>' +
                         '<td>' + statusBadge(o.status) + '</td>' +
                         '<td>' + statusBadge(derivePaymentStatus(o.status)) + '</td>' +
                         '<td>' + esc(o.created_at ? String(o.created_at).substring(0, 10) : '') + '</td>' +
@@ -14256,7 +14270,14 @@
                     '<p><strong>Customer:</strong> ' + esc(order.customer_id || '') + '</p>' +
                     '<p><strong>Date:</strong> ' + esc(order.created_at || '') + '</p>' +
                     '<h3>Items</h3>' + itemsHtml +
-                    '<p><strong>Total:</strong> ' + formatMoney(Number(order.total_amount || 0), order.currency) + '</p>' +
+                    '<p><strong>Subtotal:</strong> ' + formatMoney(Number(order.total_amount || 0), order.currency) + '</p>' +
+                    '<p><strong>Shipping:</strong> ' + formatMoney(Number(order.shipping_amount || 0), order.currency) + '</p>' +
+                    '<p><strong>Tax:</strong> ' + formatMoney(Number(order.tax_amount || 0), order.currency) + '</p>' +
+                    '<p><strong>Total:</strong> ' + formatMoney(orderGrandTotal(order), order.currency) + '</p>' +
+                    (Number(order.store_credit_applied || 0) > 0
+                        ? '<p><strong>Store credit:</strong> ' + formatMoney(Number(order.store_credit_applied), order.currency) + '</p>' +
+                          '<p><strong>Charged:</strong> ' + formatMoney(Number(order.payable_amount || 0), order.currency) + '</p>'
+                        : '') +
                     '<h3>Shipping</h3>' +
                     '<div id="order-shipment-panel">Loading shipment…</div>' +
                     '<h3>Payment & Refund</h3>' +
@@ -15418,7 +15439,20 @@
 
     // --- Init ---
 
+    function bindAdminThemeToggle() {
+        if (!window.ShopandaAdminTheme) {
+            return;
+        }
+        if (typeof window.ShopandaAdminTheme.bindAdminSkipLink === "function") {
+            window.ShopandaAdminTheme.bindAdminSkipLink();
+        }
+        if (typeof window.ShopandaAdminTheme.bindAdminThemeToggle === "function") {
+            window.ShopandaAdminTheme.bindAdminThemeToggle();
+        }
+    }
+
     function init() {
+        bindAdminThemeToggle();
         bindContextSwitcher();
         bindNavDrawer();
 

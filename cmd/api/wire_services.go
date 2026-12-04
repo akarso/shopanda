@@ -930,6 +930,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithAssignmentFlow(assignmentFlow).
 		WithDownloadableFiles(repos.downloadableFileRepo)
 	recalculatePricingStep := checkoutApp.NewRecalculatePricingStep(pricingPipeline)
+	// PR-1913: price shipping + VAT before create_order so the order charges it.
+	quoteShippingStep := checkoutApp.NewQuoteShippingStep(shippingReg)
 	reserveInventoryStep := checkoutApp.NewReserveInventoryStep(repos.reservationRepo, repos.productRepo, repos.variantRepo, repos.bundleComponentRepo,
 		checkoutApp.WithStockEventPublishing(bus), checkoutApp.WithLogger(log))
 	createOrderStep := checkoutApp.NewCreateOrderStep(repos.orderRepo, repos.variantRepo, storeCreditService, extensionValueService, repos.productRepo, repos.bundleComponentRepo, repos.priceRepo).
@@ -950,6 +952,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	checkoutSteps := []checkoutApp.Step{
 		validateCartStep,
 		recalculatePricingStep,
+		quoteShippingStep,
 		reserveInventoryStep,
 		createOrderStep,
 		selectShippingStep,

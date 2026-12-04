@@ -594,12 +594,27 @@ func (s *Service) HandleOrderPaid(ctx context.Context, evt event.Event) error {
 	displayLang := s.orderDisplayLanguage(ctx, o, storeLang)
 	tmplItems := s.orderConfirmedItems(ctx, o, displayLang)
 
+	// Total is goods + shipping + tax (the invoice total); Paid is what was
+	// charged after store credit (PR-1913).
+	grand, err := o.GrandTotal()
+	if err != nil {
+		return fmt.Errorf("notification: order %s total: %w", data.OrderID, err)
+	}
+	paid, err := o.PayableAmount()
+	if err != nil {
+		return fmt.Errorf("notification: order %s payable: %w", data.OrderID, err)
+	}
 	ed.Data = map[string]interface{}{
-		"OrderID":   data.OrderID,
-		"FirstName": recipient.FirstName,
-		"Guest":     recipient.Guest,
-		"Items":     tmplItems,
-		"Total":     o.TotalAmount.String(),
+		"OrderID":     data.OrderID,
+		"FirstName":   recipient.FirstName,
+		"Guest":       recipient.Guest,
+		"Items":       tmplItems,
+		"Subtotal":    o.TotalAmount.String(),
+		"Shipping":    o.ShippingAmount.String(),
+		"Tax":         o.TaxAmount.String(),
+		"StoreCredit": o.StoreCreditApplied.String(),
+		"Total":       grand.String(),
+		"Paid":        paid.String(),
 	}
 
 	msg, err := s.renderEmail(ctx, "order_confirmed", recipient.Email, ed, storeID, locale)

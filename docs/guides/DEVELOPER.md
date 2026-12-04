@@ -452,6 +452,8 @@ type Provider interface {
 
 The built-in flat-rate provider is the simplest reference implementation.
 
+Since PR-1913 checkout quotes the rate in `quote_shipping`, before the order exists, so `orderID` is the **cart id** at checkout (the storefront shipping page already quoted with the cart id). `Cost` is the net shipping charge in the checkout currency. Checkout adds VAT at the order's main rate (the rate of the lines with the highest net value, ties → higher rate), charges both on the order, and records the shipment at the same cost after the order is created. A negative cost or a currency mismatch fails checkout.
+
 ### Shipping provider skeleton
 
 ```go

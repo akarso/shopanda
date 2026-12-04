@@ -112,7 +112,10 @@ type StorefrontAccountOrderDetailPageData struct {
 	OrderID          string
 	DateText         string
 	Status           string
-	TotalText        string
+	TotalText        string // goods + shipping + tax (the invoice total)
+	SubtotalText     string // goods total
+	ShippingText     string // empty when the order charged no shipping
+	TaxText          string // includes the shipping VAT
 	Items            []StorefrontAccountOrderItem
 	Returns          []StorefrontAccountOrderReturnRow
 	ReturnableLines  []StorefrontAccountReturnableLine
@@ -682,10 +685,20 @@ func storefrontAccountOrderRow(o *order.Order) StorefrontAccountOrderRow {
 	return StorefrontAccountOrderRow{
 		ID:        o.ID,
 		DateText:  o.CreatedAt.UTC().Format("2006-01-02"),
-		TotalText: formatStorefrontMoney(o.TotalAmount.Amount(), o.TotalAmount.Currency()),
+		TotalText: storefrontOrderTotalText(o),
 		Status:    storefrontAccountOrderStatus(o.Status()),
 		URL:       "/account/orders/" + o.ID,
 	}
+}
+
+// storefrontOrderTotalText is the order total on account pages: goods +
+// shipping + tax, before store credit (the invoice total, PR-1913).
+func storefrontOrderTotalText(o *order.Order) string {
+	grand, err := o.GrandTotal()
+	if err != nil {
+		return ""
+	}
+	return formatStorefrontMoney(grand.Amount(), grand.Currency())
 }
 
 func storefrontAccountOrderStatus(status order.OrderStatus) string {

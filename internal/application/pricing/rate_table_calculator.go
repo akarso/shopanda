@@ -125,6 +125,8 @@ func (c *RateTableCalculator) Calculate(ctx context.Context, pctx *domain.Pricin
 			return fmt.Errorf("tax calculator: variant %s: adjustment: %w", item.VariantID, err)
 		}
 		adj.Description = fmt.Sprintf("VAT %.2f%% (%s)", rate.Percentage(), rate.Country)
+		// Shipping VAT follows the order's main rate (D7); checkout reads it here.
+		adj.Meta[domain.AdjustmentMetaRateBps] = rate.Rate
 
 		if mode == tax.ModeInclusive {
 			adj.Included = true

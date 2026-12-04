@@ -14,6 +14,24 @@
     {{ if .ErrorMessage }}<p class="error">{{ .ErrorMessage }}</p>{{ end }}
 
     <section class="account-panel">
+        {{ if .SubtotalText }}
+        <div class="checkout-summary-panel__totals">
+            <span>Subtotal</span>
+            <strong>{{ .SubtotalText }}</strong>
+        </div>
+        {{ end }}
+        {{ if .ShippingText }}
+        <div class="checkout-summary-panel__totals">
+            <span>Shipping</span>
+            <strong>{{ .ShippingText }}</strong>
+        </div>
+        {{ end }}
+        {{ if .TaxText }}
+        <div class="checkout-summary-panel__totals">
+            <span>Tax</span>
+            <strong>{{ .TaxText }}</strong>
+        </div>
+        {{ end }}
         <div class="checkout-summary-panel__totals">
             <span>Total</span>
             <strong>{{ .TotalText }}</strong>

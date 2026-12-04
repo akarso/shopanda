@@ -69,7 +69,7 @@ type adminCouponResponse struct {
 }
 
 func normalizeCouponCode(code string) string {
-	return strings.ToUpper(strings.TrimSpace(code))
+	return promotion.NormalizeCouponCode(code)
 }
 
 func (h *CouponAdminHandler) audit(r *http.Request, action admin.AuditAction, resourceID string, details map[string]interface{}, err error) {
