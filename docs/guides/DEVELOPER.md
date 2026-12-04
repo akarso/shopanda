@@ -417,8 +417,8 @@ Adding a **new** payment provider that is not yet a core plugin still requires:
 
 Providers with asynchronous confirmation should expose an HTTP webhook adapter. Stripe is the reference pattern:
 
-- exact route: `/api/v1/payments/webhook/stripe`
-- generic route exists for provider-based webhook handling: `/api/v1/payments/webhook/{provider}`
+- exact route: `/api/v1/payments/webhook/stripe` (Stripe enabled without `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` is a startup error)
+- generic route exists for provider-based webhook handling: `/api/v1/payments/webhook/{provider}`. It verifies `X-Webhook-Signature` (HMAC-SHA256) with `webhooks.secrets.<provider>`; a provider without a secret is refused (401) unless it is `manual` and `webhooks.allow_unsigned_manual` is on. It never handles `stripe` (404).
 
 If your provider needs webhooks, implement the HTTP adapter under `internal/interfaces/http` and wire the handler in `cmd/api/wire_services.go` / the route in `cmd/api/wire_routes.go`.
 

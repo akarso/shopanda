@@ -20,7 +20,7 @@
 | [PR-1920](PR-1920.md) | planned | Late payment on a failed order: revive or refund |
 | [PR-1922](PR-1922.md) | done | Refund idempotency key per refund |
 | [PR-1923](PR-1923.md) | done | Return quantities checked under the lock |
-| [PR-1924](PR-1924.md) | planned | Webhook secret required |
+| [PR-1924](PR-1924.md) | done | Webhook secret required |
 | [PR-1927](PR-1927.md) | planned | Plugin fees reach the order |
 | [PR-1928](PR-1928.md) | done | Stripe payments (and all shipping methods) storable in the database |
 

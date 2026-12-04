@@ -65,7 +65,7 @@ Migrations: PR-1913 uses 130, PR-1917 uses 131, PR-1912 uses 132.
 | PR-1921 | F09 | Refund: call the provider before marking refunded; retryable | planned |
 | [PR-1922](prs/PR-1922.md) | F10 | Refund idempotency key per refund, not per amount | done |
 | [PR-1923](prs/PR-1923.md) | F11 | Re-check return quantities under the lock | done |
-| [PR-1924](prs/PR-1924.md) | F26 | Require a webhook secret for non-manual providers | planned |
+| [PR-1924](prs/PR-1924.md) | F26 | Require a webhook secret for non-manual providers | done |
 | PR-1925 | F27 | Full refund revokes download grants and voids unredeemed vouchers (D5) | planned |
 | PR-1926 | F35 | Return refunds include line VAT; shipping on a full return (D9) | planned |
 | [PR-1927](prs/PR-1927.md) | F36 | Plugin pricing fees reach the order and the charge | planned |
