@@ -116,6 +116,8 @@ Phase 5 may add audit-log correlation for admin-initiated customer deletes (alre
 
 Shopanda supports **country-based tax rates** and store scoping. Merchants still use external accounting for OSS return filing.
 
+**Rounding (Phase 19 PR-1915):** VAT is computed per line and rounded half-up to the minor unit (0.5 rounds up; a negative amount rounds away from zero). Inclusive prices: the VAT part is the rounded value and the net is the gross minus that VAT, so net + VAT equals the gross exactly. Before PR-1915 exclusive VAT was truncated (up to one minor unit short per line) and inclusive VAT could be one unit high.
+
 **Phase 5 stretch (PR-534) — done:**
 
 - Export order tax breakdown by destination country (detail + summary CSV)
