@@ -188,17 +188,23 @@ func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r
 	}
 
 	page := StorefrontAccountOrderDetailPageData{
-		Layout:     h.layoutDataBestEffort(w, r),
-		Theme:      h.themeMeta(),
-		AccountNav: storefrontAccountNav("orders"),
-		CSRFToken:  httpshared.CSRFToken(r),
-		OrderID:    o.ID,
-		DateText:   o.CreatedAt.UTC().Format("2006-01-02"),
-		Status:     storefrontAccountOrderStatus(o.Status()),
-		TotalText:  formatStorefrontMoney(o.TotalAmount.Amount(), o.TotalAmount.Currency()),
-		Items:      items,
-		BackURL:    "/account/orders",
-		ReturnsURL: "/account/returns",
+		Layout:       h.layoutDataBestEffort(w, r),
+		Theme:        h.themeMeta(),
+		AccountNav:   storefrontAccountNav("orders"),
+		CSRFToken:    httpshared.CSRFToken(r),
+		OrderID:      o.ID,
+		DateText:     o.CreatedAt.UTC().Format("2006-01-02"),
+		Status:       storefrontAccountOrderStatus(o.Status()),
+		TotalText:    storefrontOrderTotalText(o),
+		SubtotalText: formatStorefrontMoney(o.TotalAmount.Amount(), o.TotalAmount.Currency()),
+		TaxText:      formatStorefrontMoney(o.TaxAmount.Amount(), o.TaxAmount.Currency()),
+		Items:        items,
+		BackURL:      "/account/orders",
+		ReturnsURL:   "/account/returns",
+	}
+
+	if o.ShippingAmount.IsPositive() {
+		page.ShippingText = formatStorefrontMoney(o.ShippingAmount.Amount(), o.ShippingAmount.Currency())
 	}
 
 	if h.returns != nil {

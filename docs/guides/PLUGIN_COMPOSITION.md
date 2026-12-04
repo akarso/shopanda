@@ -421,6 +421,7 @@ Checkout submit
   └─ workflow
        ├─ validate_cart
        ├─ recalculate_pricing
+       ├─ quote_shipping (shipping + VAT priced before the order, PR-1913)
        ├─ …
        ├─ [before:create_order] acme/gift-wrap: validate enum + pricing side effects
        ├─ create_order (snapshots acme.gift.wrap_level → order_item)

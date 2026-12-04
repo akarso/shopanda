@@ -6,6 +6,7 @@ import (
 
 	"github.com/akarso/shopanda/internal/application/checkout"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 )
 
@@ -118,14 +119,50 @@ func (r *mockVariantForShipping047) Create(context.Context, *catalog.Variant) er
 func (r *mockVariantForShipping047) Update(context.Context, *catalog.Variant) error { return nil }
 func (r *mockVariantForShipping047) WithTx(*sql.Tx) catalog.VariantRepository       { return r }
 
+// newSelectShippingStep047 returns select_shipping preceded by what runs
+// before it in the real workflow since PR-1913: quote_shipping prices the
+// rate and create_order charges it on the order (SetShipping).
 func newSelectShippingStep047(
 	provider shipping.Provider,
 	shipments shipping.ShipmentRepository,
-) *checkout.SelectShippingStep {
-	return checkout.NewSelectShippingStep(
-		shippingRegistryWith(provider),
-		shipments,
-	)
+) *quoteThenSelect047 {
+	reg := shippingRegistryWith(provider)
+	return &quoteThenSelect047{
+		quote: checkout.NewQuoteShippingStep(reg),
+		sel:   checkout.NewSelectShippingStep(reg, shipments),
+	}
+}
+
+type quoteThenSelect047 struct {
+	quote *checkout.QuoteShippingStep
+	sel   *checkout.SelectShippingStep
+}
+
+func (s *quoteThenSelect047) Name() string { return s.sel.Name() }
+
+func (s *quoteThenSelect047) Execute(ctx context.Context, cctx *checkout.Context) error {
+	if cctx == nil {
+		return s.sel.Execute(ctx, cctx)
+	}
+	if _, ok := cctx.GetMeta("pricing"); !ok {
+		pctx, err := pricing.NewPricingContext(cctx.Currency)
+		if err != nil {
+			return err
+		}
+		cctx.SetMeta("pricing", &pctx)
+	}
+	if _, ok := cctx.GetMeta(checkout.ShippingRequiredMetaKey); ok {
+		if err := s.quote.Execute(ctx, cctx); err != nil {
+			return err
+		}
+		raw, _ := cctx.GetMeta(checkout.ShippingQuoteMetaKey)
+		if q, ok := raw.(*checkout.ShippingQuote); ok && q.Required && cctx.Order != nil {
+			if err := cctx.Order.SetShipping(q.Amount, q.TaxAmount); err != nil {
+				return err
+			}
+		}
+	}
+	return s.sel.Execute(ctx, cctx)
 }
 
 func setShippingRequired047(cctx *checkout.Context, needs bool) {

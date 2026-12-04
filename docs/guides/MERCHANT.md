@@ -339,6 +339,8 @@ Open **Operations → Shipping** at `/admin/operations/shipping` to configure:
 - tax defaults
 - EU compliance toggles (Omnibus, WEEE, EPR, GPSR, OSS export helpers)
 
+The shipping rate the shopper picks is charged on the order, net, plus VAT at the order's main rate: the VAT rate of the products with the highest value in the cart (a tie takes the higher rate). The order total, the charge, the invoice (a "Shipping" line) and the confirmation email all include shipping and its VAT. Store credit can pay for shipping. Orders that contain only virtual or downloadable products have no shipping charge.
+
 ### Payments display
 
 Open **Operations → Payments** at `/admin/operations/payments` for currency display format. Payment **provider credentials** (Stripe keys, etc.) remain deployment-level configuration—coordinate with your technical operator.
