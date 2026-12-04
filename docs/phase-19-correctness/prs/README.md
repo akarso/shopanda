@@ -12,6 +12,6 @@
 | [PR-1911](PR-1911.md) | planned | Coupon code forwarded to checkout pricing |
 | [PR-1913](PR-1913.md) | planned | Shipping charged, with VAT |
 | [PR-1915](PR-1915.md) | planned | VAT rounded half-up |
-| [PR-1916](PR-1916.md) | planned | Coupon-bound cart promotions; case-insensitive lookup |
+| [PR-1916](PR-1916.md) | done | Coupon-bound cart promotions; case-insensitive lookup |
 
 Tracks B–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts.

@@ -160,3 +160,17 @@ func TestCoupon_Redeem_Inactive(t *testing.T) {
 		t.Fatal("expected error: inactive coupon")
 	}
 }
+
+func TestNormalizeCouponCode(t *testing.T) {
+	cases := map[string]string{
+		"save10":      "SAVE10",
+		"  Save-10\t": "SAVE-10",
+		"SAVE10":      "SAVE10",
+		"   ":         "",
+	}
+	for in, want := range cases {
+		if got := promotion.NormalizeCouponCode(in); got != want {
+			t.Errorf("NormalizeCouponCode(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
