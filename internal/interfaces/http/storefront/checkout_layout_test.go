@@ -2,6 +2,8 @@ package storefront_test
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -116,6 +118,33 @@ func TestStorefrontCheckout_ShippingHidesMethodCode(t *testing.T) {
 	if strings.Contains(body, ">FLAT_RATE<") || strings.Contains(body, "<small>") {
 		t.Fatal("shipping method code is visible")
 	}
+	if !strings.Contains(body, `<label class="checkout-rate checkout-rate--selected">`) || !strings.Contains(body, `<fieldset class="checkout-fieldset">`) {
+		t.Fatal("shipping rate is not a label inside the fieldset")
+	}
+	css := readDefaultCSS(t)
+	rate := cssPath(
+		cssNode{tag: "form", classes: []string{"checkout-form"}},
+		cssNode{tag: "fieldset", classes: []string{"checkout-fieldset"}},
+		cssNode{tag: "label", classes: []string{"checkout-rate", "checkout-rate--selected"}},
+	)
+	if got := winningCSSDisplay(css, rate); got != "flex" {
+		t.Fatalf("shipping rate display = %q, want flex", got)
+	}
+	field := cssPath(
+		cssNode{tag: "form", classes: []string{"checkout-form"}},
+		cssNode{tag: "label"},
+	)
+	if got := winningCSSDisplay(css, field); got != "grid" {
+		t.Fatalf("checkout field label display = %q, want grid", got)
+	}
+	pay := cssPath(
+		cssNode{tag: "form", classes: []string{"checkout-form"}},
+		cssNode{tag: "fieldset", classes: []string{"checkout-payment-options"}},
+		cssNode{tag: "label", classes: []string{"checkout-payment-option"}},
+	)
+	if got := winningCSSDisplay(css, pay); got == "grid" {
+		t.Fatal("payment option label is forced to grid")
+	}
 }
 
 func TestStorefrontCheckout_PaymentCopy(t *testing.T) {
@@ -190,4 +219,409 @@ func renderCheckout(t *testing.T, name string, page storefront.StorefrontCheckou
 		t.Fatal(err)
 	}
 	return buf.String()
+}
+
+type cssNode struct {
+	tag     string
+	classes []string
+}
+
+func cssPath(nodes ...cssNode) []cssNode { return nodes }
+
+func readDefaultCSS(t *testing.T) string {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join(repoThemesRoot(t), "default", "static", "css", "style.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stripCSSComments(string(body))
+}
+
+func winningCSSDisplay(css string, path []cssNode) string {
+	bestSpec, bestOrder := -1, -1
+	best := ""
+	for _, rule := range cssDisplayRules(css) {
+		for _, sel := range splitCSSSelectors(rule.sel) {
+			comps, ok := parseCSSSelector(sel)
+			if !ok {
+				if strings.Contains(sel, "checkout-rate") || (strings.Contains(sel, "checkout-form") && strings.Contains(sel, "label")) {
+					return "unparsed:" + sel
+				}
+				continue
+			}
+			if !cssSelectorMatches(comps, path) {
+				continue
+			}
+			spec := cssSpecificity(comps)
+			if spec > bestSpec || (spec == bestSpec && rule.order >= bestOrder) {
+				bestSpec, bestOrder, best = spec, rule.order, rule.value
+			}
+		}
+	}
+	return best
+}
+
+type cssDisplayRule struct {
+	sel, value string
+	order      int
+}
+
+type cssCompound struct {
+	tag, combinator string
+	classes         []string
+}
+
+func cssDisplayRules(css string) []cssDisplayRule {
+	var rules []cssDisplayRule
+	order := 0
+	var walk func(string)
+	walk = func(src string) {
+		i := 0
+		for i < len(src) {
+			for i < len(src) && isCSSSpace(src[i]) {
+				i++
+			}
+			start := i
+			paren := 0
+			for i < len(src) && !(src[i] == '{' && paren == 0) {
+				if src[i] == '(' {
+					paren++
+				} else if src[i] == ')' && paren > 0 {
+					paren--
+				}
+				i++
+			}
+			if i >= len(src) {
+				return
+			}
+			prelude := strings.TrimSpace(src[start:i])
+			i++
+			bodyStart := i
+			depth := 1
+			for i < len(src) && depth > 0 {
+				if src[i] == '{' {
+					depth++
+				} else if src[i] == '}' {
+					depth--
+				}
+				i++
+			}
+			body := src[bodyStart : i-1]
+			if strings.HasPrefix(prelude, "@media") {
+				walk(body)
+				continue
+			}
+			if strings.HasPrefix(prelude, "@") || prelude == "" {
+				continue
+			}
+			if value, ok := cssDisplayValue(body); ok {
+				rules = append(rules, cssDisplayRule{sel: prelude, value: value, order: order})
+				order++
+			}
+		}
+	}
+	walk(css)
+	return rules
+}
+
+func cssDisplayValue(body string) (string, bool) {
+	for _, decl := range strings.Split(body, ";") {
+		decl = strings.TrimSpace(decl)
+		if strings.HasPrefix(decl, "display:") {
+			return strings.TrimSpace(strings.TrimPrefix(decl, "display:")), true
+		}
+	}
+	return "", false
+}
+
+func splitCSSSelectors(sel string) []string {
+	var out []string
+	depth, start := 0, 0
+	for i := 0; i < len(sel); i++ {
+		switch sel[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				out = append(out, strings.TrimSpace(sel[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	out = append(out, strings.TrimSpace(sel[start:]))
+	return out
+}
+
+func parseCSSSelector(sel string) ([]cssCompound, bool) {
+	sel = strings.TrimSpace(sel)
+	if sel == "" || strings.ContainsAny(sel, `:[]+~*`) {
+		return nil, false
+	}
+	var chunks []string
+	var buf strings.Builder
+	flush := func() {
+		if part := strings.TrimSpace(buf.String()); part != "" {
+			chunks = append(chunks, part)
+		}
+		buf.Reset()
+	}
+	for i := 0; i < len(sel); i++ {
+		if sel[i] == '>' {
+			flush()
+			chunks = append(chunks, ">")
+			continue
+		}
+		buf.WriteByte(sel[i])
+	}
+	flush()
+	var comps []cssCompound
+	comb := ""
+	for _, chunk := range chunks {
+		if chunk == ">" {
+			comb = ">"
+			continue
+		}
+		fields := strings.Fields(chunk)
+		for i, field := range fields {
+			comp := cssCompound{combinator: comb}
+			if i > 0 {
+				comp.combinator = " "
+			}
+			comb = ""
+			if !parseCSSCompound(field, &comp) {
+				return nil, false
+			}
+			comps = append(comps, comp)
+		}
+	}
+	return comps, len(comps) > 0
+}
+
+func parseCSSCompound(field string, comp *cssCompound) bool {
+	rest := field
+	if rest == "" {
+		return false
+	}
+	if rest[0] != '.' {
+		dot := strings.IndexByte(rest, '.')
+		if dot < 0 {
+			comp.tag = rest
+			return true
+		}
+		comp.tag = rest[:dot]
+		rest = rest[dot:]
+	}
+	for _, class := range strings.Split(rest, ".") {
+		if class == "" {
+			continue
+		}
+		comp.classes = append(comp.classes, class)
+	}
+	return comp.tag != "" || len(comp.classes) > 0
+}
+
+func cssSelectorMatches(comps []cssCompound, path []cssNode) bool {
+	i := len(path) - 1
+	for ci := len(comps) - 1; ci >= 0; ci-- {
+		if ci == len(comps)-1 {
+			if i < 0 || !cssNodeMatches(comps[ci], path[i]) {
+				return false
+			}
+			continue
+		}
+		if comps[ci+1].combinator == ">" {
+			i--
+			if i < 0 || !cssNodeMatches(comps[ci], path[i]) {
+				return false
+			}
+			continue
+		}
+		found := false
+		for i = i - 1; i >= 0; i-- {
+			if cssNodeMatches(comps[ci], path[i]) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+func cssNodeMatches(comp cssCompound, node cssNode) bool {
+	if comp.tag != "" && comp.tag != node.tag {
+		return false
+	}
+	for _, class := range comp.classes {
+		if !cssHasClass(node.classes, class) {
+			return false
+		}
+	}
+	return true
+}
+
+func cssHasClass(classes []string, want string) bool {
+	for _, class := range classes {
+		if class == want {
+			return true
+		}
+	}
+	return false
+}
+
+func cssSpecificity(comps []cssCompound) int {
+	spec := 0
+	for _, comp := range comps {
+		if comp.tag != "" {
+			spec++
+		}
+		spec += len(comp.classes) * 10
+	}
+	return spec
+}
+
+func cssMediaBody(t *testing.T, css, header string) string {
+	t.Helper()
+	i := strings.Index(css, header)
+	if i < 0 {
+		t.Fatalf("missing %s", header)
+	}
+	rest := css[i+len(header):]
+	brace := strings.Index(rest, "{")
+	if brace < 0 {
+		t.Fatalf("%s has no block", header)
+	}
+	body, _ := cssBalanced(rest[brace+1:])
+	return body
+}
+
+func cssWithoutMedia(css string) string {
+	var b strings.Builder
+	for {
+		j := strings.Index(css, "@media")
+		if j < 0 {
+			b.WriteString(css)
+			return b.String()
+		}
+		b.WriteString(css[:j])
+		rest := css[j:]
+		brace := strings.Index(rest, "{")
+		if brace < 0 {
+			return b.String()
+		}
+		_, after := cssBalanced(rest[brace+1:])
+		css = after
+	}
+}
+
+func cssRuleBody(t *testing.T, css, selector string) string {
+	t.Helper()
+	for css != "" {
+		i := 0
+		for i < len(css) && isCSSSpace(css[i]) {
+			i++
+		}
+		css = css[i:]
+		if css == "" {
+			break
+		}
+		if strings.HasPrefix(css, "@") {
+			brace := strings.Index(css, "{")
+			semi := strings.Index(css, ";")
+			if brace >= 0 && (semi < 0 || brace < semi) {
+				_, css = cssBalanced(css[brace+1:])
+				continue
+			}
+			if semi >= 0 {
+				css = css[semi+1:]
+				continue
+			}
+			break
+		}
+		brace := strings.Index(css, "{")
+		if brace < 0 {
+			break
+		}
+		prelude := strings.TrimSpace(css[:brace])
+		body, after := cssBalanced(css[brace+1:])
+		if cssPreludeHas(prelude, selector) {
+			return strings.TrimSpace(body)
+		}
+		css = after
+	}
+	t.Fatalf("missing rule %s", selector)
+	return ""
+}
+
+func cssPreludeHas(prelude, selector string) bool {
+	for _, part := range strings.Split(prelude, ",") {
+		if strings.TrimSpace(part) == selector {
+			return true
+		}
+	}
+	return false
+}
+
+func cssBalanced(s string) (string, string) {
+	depth := 1
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return s[:i], s[i+1:]
+			}
+		}
+	}
+	return s, ""
+}
+
+func normalizeCSSDecls(body string) string {
+	var decls []string
+	for _, decl := range strings.Split(body, ";") {
+		decl = strings.Join(strings.Fields(decl), " ")
+		if decl != "" {
+			decls = append(decls, decl)
+		}
+	}
+	sortStrings(decls)
+	return strings.Join(decls, ";")
+}
+
+func sortStrings(values []string) {
+	for i := 1; i < len(values); i++ {
+		j := i
+		for j > 0 && values[j] < values[j-1] {
+			values[j], values[j-1] = values[j-1], values[j]
+			j--
+		}
+	}
+}
+
+func stripCSSComments(css string) string {
+	var b strings.Builder
+	for i := 0; i < len(css); i++ {
+		if i+1 < len(css) && css[i] == '/' && css[i+1] == '*' {
+			end := strings.Index(css[i+2:], "*/")
+			if end < 0 {
+				break
+			}
+			i += 2 + end + 1
+			continue
+		}
+		b.WriteByte(css[i])
+	}
+	return b.String()
+}
+
+func isCSSSpace(b byte) bool {
+	return b == ' ' || b == '\n' || b == '\t' || b == '\r'
 }

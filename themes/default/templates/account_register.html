@@ -1,14 +1,9 @@
-{{ define "title" }}Create Account{{ end }}
+{{ define "title" }}Create account{{ end }}
 
 {{ define "content" }}
-<section class="account-shell">
-    <div class="page-intro">
-        <span class="eyebrow">Account</span>
-        <h1>Create account</h1>
-        <p>Register a customer account to place orders, review purchase history, and verify your email with a secure link.</p>
-    </div>
-
+<section class="account-shell account-shell--gate">
     <section class="account-panel">
+        <h1>Create account</h1>
         {{ if .SuccessMessage }}<p class="account-notice">{{ .SuccessMessage }}</p>{{ end }}
         {{ if .ErrorMessage }}<p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>{{ end }}
         <form class="checkout-form" action="/account/register" method="post">
@@ -33,11 +28,9 @@
                     <small class="muted-note">Minimum 8 characters.</small>
                 </label>
             </div>
-            <div class="checkout-actions">
-                <a class="chip" href="/account/login{{ if .RedirectTo }}?redirect_to={{ .RedirectTo | urlquery }}{{ end }}">Already have an account?</a>
-                <button type="submit">Create Account</button>
-            </div>
+            <button type="submit">Create account</button>
         </form>
+        <p class="account-switch"><a href="/account/login{{ if .RedirectTo }}?redirect_to={{ .RedirectTo | urlquery }}{{ end }}">Already have an account?</a></p>
     </section>
 </section>
 {{ end }}

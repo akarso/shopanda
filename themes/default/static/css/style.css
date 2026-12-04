@@ -930,6 +930,88 @@ input {
     margin-top: 1rem;
 }
 
+.account-shell h1,
+.account-shell h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 600;
+}
+
+.account-shell h1 {
+    font-size: var(--font-size-2xl);
+    line-height: 1.15;
+}
+
+.account-shell h2 {
+    font-size: var(--font-size-lg);
+}
+
+.account-shell--gate {
+    justify-items: center;
+}
+
+.account-shell--gate > .account-panel {
+    width: min(100%, 28rem);
+}
+
+.account-shell--gate > .account-panel.account-panel--wide {
+    width: min(100%, 46rem);
+}
+
+.account-shell--app {
+    grid-template-columns: 11rem minmax(0, 1fr);
+    align-items: start;
+    gap: 1.5rem;
+}
+
+.account-nav-slot,
+.account-main {
+    min-width: 0;
+}
+
+.account-main {
+    display: grid;
+    gap: 1rem;
+    align-content: start;
+}
+
+.account-nav {
+    display: grid;
+    gap: 0.15rem;
+    align-content: start;
+}
+
+.account-nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    padding: 0.35rem 0;
+    font-weight: 600;
+}
+
+.account-nav a[aria-current="page"] {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+}
+
+.account-switch,
+.account-links {
+    margin: 0;
+}
+
+.account-switch a,
+.account-links a,
+.account-address__actions a {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.account-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+
 .account-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -945,10 +1027,6 @@ input {
     gap: 1rem;
 }
 
-.account-panel--narrow {
-    max-width: 34rem;
-}
-
 .account-notice {
     margin: 0;
     padding: 0.9rem 1rem;
@@ -961,6 +1039,7 @@ input {
 .account-profile-meta {
     display: grid;
     gap: 0.35rem;
+    margin: 0;
     padding: 1rem;
     border-radius: var(--radius-md);
     background: var(--surface-raised);
@@ -968,6 +1047,7 @@ input {
 }
 
 .account-orders-table {
+    position: relative;
     display: grid;
     gap: 0.75rem;
 }
@@ -975,13 +1055,23 @@ input {
 .account-orders-table__head,
 .account-orders-table__row {
     display: grid;
-    grid-template-columns: minmax(0, 1.2fr) repeat(3, minmax(120px, 1fr));
+    grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
     gap: 0.75rem;
     align-items: center;
     padding: 1rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border);
     background: var(--surface-raised);
+}
+
+.account-orders-table--returns .account-orders-table__head,
+.account-orders-table--returns .account-orders-table__row {
+    grid-template-columns: minmax(0, 1.1fr) repeat(4, minmax(0, 0.8fr));
+}
+
+.account-orders-table__row strong,
+.account-orders-table__row span {
+    overflow-wrap: anywhere;
 }
 
 .account-orders-table__head {
@@ -1010,6 +1100,82 @@ input {
 
 .account-logout-form button {
     background: var(--accent);
+}
+
+.account-delete-form,
+.account-logout-form {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.account-delete-form label {
+    display: grid;
+    gap: 0.45rem;
+}
+
+.account-delete-form input {
+    padding: 0.85rem 1rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--surface-raised);
+}
+
+.account-address-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.75rem;
+}
+
+.account-address {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    align-items: start;
+    padding: 1rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--surface-raised);
+}
+
+.account-address__body {
+    display: grid;
+    gap: 0.2rem;
+}
+
+.account-address__body p {
+    margin: 0;
+}
+
+.account-address__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.account-quiet-button {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text);
+    padding: 0.45rem 0.75rem;
+    cursor: pointer;
+}
+
+.account-line-image {
+    display: block;
+    max-width: 96px;
+    height: auto;
+}
+
+.account-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
 }
 
 .checkout-progress {
@@ -1084,10 +1250,17 @@ input {
     gap: 1rem;
 }
 
+.checkout-form > label,
 .checkout-form__grid label,
 .payment-card-preview label {
     display: grid;
     gap: 0.45rem;
+}
+
+.checkout-form label.account-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
 }
 
 .checkout-form__full {
@@ -1101,6 +1274,22 @@ input {
     border-radius: var(--radius-md);
     border: 1px solid var(--border);
     background: var(--surface-raised);
+}
+
+.checkout-form input[type="checkbox"] {
+    width: 1.05rem;
+    height: 1.05rem;
+    padding: 0;
+    margin-top: 0.2rem;
+}
+
+.checkout-form__success {
+    margin: 0;
+    padding: 0.9rem 1rem;
+    border-radius: var(--radius-md);
+    background: var(--success-soft);
+    color: var(--success);
+    border: 1px solid var(--success);
 }
 
 .checkout-form__error {
@@ -1160,8 +1349,7 @@ input {
     margin: 0;
 }
 
-.checkout-actions,
-.account-nav {
+.checkout-actions {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1179,6 +1367,12 @@ input {
     background: var(--accent);
     color: var(--accent-contrast);
     padding: 0.85rem 1.25rem;
+}
+
+.checkout-form button.account-quiet-button {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
 }
 
 .checkout-summary-panel__items {
@@ -1329,8 +1523,7 @@ code {
     .feature-grid,
     .product-card__meta,
     .account-grid,
-    .account-orders-table__head,
-    .account-orders-table__row,
+    .account-shell--app,
     .checkout-grid,
     .cart-page--filled,
     .checkout-form__grid,
@@ -1361,6 +1554,48 @@ code {
 
     .product-listing--grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .account-nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem 1rem;
+    }
+
+    .account-nav a {
+        display: flex;
+        align-items: center;
+        min-height: 2.75rem;
+        padding: 0.5rem 0;
+    }
+
+    .account-orders-table__head {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .account-orders-table__row,
+    .account-orders-table--returns .account-orders-table__row {
+        grid-template-columns: 1fr auto;
+    }
+
+    .account-orders-table__row > :first-child {
+        grid-column: 1 / -1;
+    }
+
+    .account-address {
+        flex-direction: column;
+    }
+
+    .account-address__actions {
+        justify-content: flex-start;
     }
 
     .site-category-nav > ul,
@@ -1415,7 +1650,6 @@ code {
     .mini-cart-panel__header,
     .mini-cart-panel__footer,
     .checkout-actions,
-    .account-nav,
     .checkout-rate,
     .checkout-summary-panel__items li,
     .checkout-summary-panel__totals {
