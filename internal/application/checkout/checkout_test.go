@@ -24,6 +24,7 @@ import (
 	"github.com/akarso/shopanda/internal/platform/metrics"
 	"github.com/akarso/shopanda/internal/platform/pluginwrite"
 	"github.com/akarso/shopanda/internal/platform/requestctx"
+	"github.com/akarso/shopanda/internal/testutil"
 )
 
 // --- Mock step ---
@@ -61,6 +62,21 @@ func (r *mockCartRepo) MarkRecoveryEmailSent(_ context.Context, _ string, _ time
 	return false, nil
 }
 func (r *mockCartRepo) ClearRecoveryEmailSent(context.Context, string, time.Time) error { return nil }
+func (r *mockCartRepo) CloseForCheckout(_ context.Context, _ string, v int) (int, error) {
+	if r.cart == nil {
+		return 0, cart.ErrCheckoutStatusConflict
+	}
+	// FindByID hands out r.cart itself; the service mirrors the status on it.
+	c := *r.cart
+	return testutil.CloseCartForCheckout(&c, v)
+}
+func (r *mockCartRepo) ReopenAfterCheckout(_ context.Context, _ string, v int) (int, error) {
+	if r.cart == nil {
+		return 0, cart.ErrCheckoutStatusConflict
+	}
+	c := *r.cart
+	return testutil.ReopenCartAfterCheckout(&c, v)
+}
 
 // --- Helpers ---
 
@@ -403,7 +419,7 @@ func TestService_StartCheckout_Success(t *testing.T) {
 		return nil
 	}}
 	wf := checkout.NewWorkflow([]checkout.Step{step}, bus, log)
-	svc := checkout.NewService(repo, wf, log)
+	svc := checkout.NewService(repo, repo, wf, log)
 
 	result, err := svc.StartCheckout(context.Background(), c.ID, "cust-1", validCheckoutInput())
 	if err != nil {
@@ -433,7 +449,7 @@ func TestService_StartCheckout_PersistsInput(t *testing.T) {
 	c := activeCart(t, "cust-1")
 	repo := &mockCartRepo{cart: c}
 	wf := checkout.NewWorkflow(nil, bus, log)
-	svc := checkout.NewService(repo, wf, log)
+	svc := checkout.NewService(repo, repo, wf, log)
 
 	input := validCheckoutInput()
 	input = checkout.Input{
@@ -468,7 +484,7 @@ func TestService_StartCheckout_EmptyCartID(t *testing.T) {
 	bus := testBus(t)
 	log := testLogger()
 	wf := checkout.NewWorkflow(nil, bus, log)
-	svc := checkout.NewService(&mockCartRepo{}, wf, log)
+	svc := checkout.NewService(&mockCartRepo{}, &mockCartRepo{}, wf, log)
 
 	_, err := svc.StartCheckout(context.Background(), "", "cust-1", checkout.Input{})
 	if err == nil {
@@ -483,7 +499,7 @@ func TestService_StartCheckout_EmptyCustomerIDForbiddenForCustomerCart(t *testin
 
 	c := activeCart(t, "cust-1")
 	repo := &mockCartRepo{cart: c}
-	svc := checkout.NewService(repo, wf, log)
+	svc := checkout.NewService(repo, repo, wf, log)
 
 	_, err := svc.StartCheckout(context.Background(), c.ID, "", validCheckoutInput())
 	if err == nil {
@@ -504,7 +520,7 @@ func TestService_StartCheckout_GuestCartSuccess(t *testing.T) {
 		return nil
 	}}
 	wf := checkout.NewWorkflow([]checkout.Step{step}, bus, log)
-	svc := checkout.NewService(repo, wf, log)
+	svc := checkout.NewService(repo, repo, wf, log)
 
 	result, err := svc.StartCheckout(context.Background(), c.ID, "", validCheckoutInput())
 	if err != nil {
@@ -528,7 +544,7 @@ func TestService_StartCheckout_GuestCartMissingContactEmail(t *testing.T) {
 
 	c := activeGuestCart(t)
 	repo := &mockCartRepo{cart: c}
-	svc := checkout.NewService(repo, wf, log)
+	svc := checkout.NewService(repo, repo, wf, log)
 
 	input := validCheckoutInput()
 	input.ContactEmail = ""
@@ -545,7 +561,7 @@ func TestService_StartCheckout_MissingAddress(t *testing.T) {
 
 	c := activeCart(t, "cust-1")
 	repo := &mockCartRepo{cart: c}
-	svc := checkout.NewService(repo, wf, log)
+	svc := checkout.NewService(repo, repo, wf, log)
 
 	_, err := svc.StartCheckout(context.Background(), c.ID, "cust-1", checkout.Input{})
 	if err == nil {
@@ -560,7 +576,7 @@ func TestService_StartCheckout_InvalidCountry(t *testing.T) {
 
 	c := activeCart(t, "cust-1")
 	repo := &mockCartRepo{cart: c}
-	svc := checkout.NewService(repo, wf, log)
+	svc := checkout.NewService(repo, repo, wf, log)
 
 	input := validCheckoutInput()
 	input.Address.Country = "Germany"
@@ -575,7 +591,7 @@ func TestService_StartCheckout_CartNotFound(t *testing.T) {
 	log := testLogger()
 	wf := checkout.NewWorkflow(nil, bus, log)
 	repo := &mockCartRepo{cart: nil}
-	svc := checkout.NewService(repo, wf, log)
+	svc := checkout.NewService(repo, repo, wf, log)
 
 	_, err := svc.StartCheckout(context.Background(), "nonexistent", "cust-1", validCheckoutInput())
 	if err == nil {
@@ -593,7 +609,7 @@ func TestService_StartCheckout_InactiveCart(t *testing.T) {
 		t.Fatalf("Checkout: %v", err)
 	}
 	repo := &mockCartRepo{cart: c}
-	svc := checkout.NewService(repo, wf, log)
+	svc := checkout.NewService(repo, repo, wf, log)
 
 	_, err := svc.StartCheckout(context.Background(), c.ID, "cust-1", validCheckoutInput())
 	if err == nil {
@@ -608,7 +624,7 @@ func TestService_StartCheckout_WrongCustomer(t *testing.T) {
 
 	c := activeCart(t, "cust-1")
 	repo := &mockCartRepo{cart: c}
-	svc := checkout.NewService(repo, wf, log)
+	svc := checkout.NewService(repo, repo, wf, log)
 
 	_, err := svc.StartCheckout(context.Background(), c.ID, "cust-OTHER", validCheckoutInput())
 	if err == nil {
@@ -629,7 +645,7 @@ func TestService_StartCheckout_EmptyCart(t *testing.T) {
 		t.Fatalf("SetCustomerID: %v", err)
 	}
 	repo := &mockCartRepo{cart: &c}
-	svc := checkout.NewService(repo, wf, log)
+	svc := checkout.NewService(repo, repo, wf, log)
 
 	_, err = svc.StartCheckout(context.Background(), c.ID, "cust-1", validCheckoutInput())
 	if err == nil {
@@ -648,7 +664,7 @@ func TestService_StartCheckout_WorkflowError(t *testing.T) {
 		return errors.New("workflow failure")
 	}}
 	wf := checkout.NewWorkflow([]checkout.Step{step}, bus, log)
-	svc := checkout.NewService(repo, wf, log)
+	svc := checkout.NewService(repo, repo, wf, log)
 
 	result, err := svc.StartCheckout(context.Background(), c.ID, "cust-1", validCheckoutInput())
 	if err == nil {

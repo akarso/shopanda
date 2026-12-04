@@ -91,6 +91,32 @@ func (r *e2eCartRepo) MarkRecoveryEmailSent(_ context.Context, _ string, _ time.
 }
 func (r *e2eCartRepo) ClearRecoveryEmailSent(context.Context, string, time.Time) error { return nil }
 
+func (r *e2eCartRepo) CloseForCheckout(_ context.Context, cartID string, expectedVersion int) (int, error) {
+	stored, ok := r.carts[cartID]
+	if !ok {
+		return 0, domainCart.ErrCheckoutStatusConflict
+	}
+	next := *stored // callers may hold the stored pointer; swap, do not mutate
+	v, err := testutil.CloseCartForCheckout(&next, expectedVersion)
+	if err == nil {
+		r.carts[cartID] = &next
+	}
+	return v, err
+}
+
+func (r *e2eCartRepo) ReopenAfterCheckout(_ context.Context, cartID string, expectedVersion int) (int, error) {
+	stored, ok := r.carts[cartID]
+	if !ok {
+		return 0, domainCart.ErrCheckoutStatusConflict
+	}
+	next := *stored // callers may hold the stored pointer; swap, do not mutate
+	v, err := testutil.ReopenCartAfterCheckout(&next, expectedVersion)
+	if err == nil {
+		r.carts[cartID] = &next
+	}
+	return v, err
+}
+
 type e2eVariantRepo struct {
 	variants map[string]*catalog.Variant
 }
@@ -231,7 +257,7 @@ func setupE2ECheckout(t *testing.T, seed func(variants *e2eVariantRepo, prices *
 		validateStep, pricingStep, reserveStep, createOrderStep,
 	}, bus, log)
 
-	checkoutSvc := checkoutApp.NewService(carts, workflow, log)
+	checkoutSvc := checkoutApp.NewService(carts, carts, workflow, log)
 	checkoutHandler := storefront.NewCheckoutHandler(checkoutSvc, nil)
 
 	mux := http.NewServeMux()

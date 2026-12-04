@@ -485,6 +485,11 @@ func (s *Service) ClaimGuestCartResult(ctx context.Context, guestCartID, custome
 		}
 		return nil, nil
 	}
+	if !guestCart.IsActive() {
+		// Checked-out guest cart: its items are already ordered; never merge
+		// them into (or hand the cart to) the customer.
+		return nil, nil
+	}
 
 	customerCart, err := s.carts.FindActiveByCustomerID(ctx, customerID)
 	if err != nil {
