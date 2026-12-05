@@ -1,17 +1,19 @@
 {{slot_container "layout.header"}}
-<header class="site-shell site-header">
-    <div class="site-header__bar">
+<header class="site-header">
+    <div class="site-shell site-header__bar">
         <a class="site-brand" href="/">
             {{ if .Layout.LogoURL }}
             <img class="site-brand__logo" src="{{ .Layout.LogoURL }}" alt="">
             {{ else }}
-            <span class="site-brand__mark">S</span>
+            <span class="site-brand__mark" aria-hidden="true">S</span>
             {{ end }}
-            <span>
+            <span class="site-brand__text">
                 <strong>{{ .Layout.SiteName }}</strong>
                 {{ if .Layout.Tagline }}<small>{{ .Layout.Tagline }}</small>{{ end }}
             </span>
         </a>
+
+        {{ template "_nav.html" . }}
 
         <form class="site-search" action="{{ .Layout.SearchAction }}" method="get" role="search">
             <div class="site-search__field">
@@ -21,13 +23,14 @@
                 <div id="search-suggest-panel" class="search-suggest-panel" role="listbox" aria-label="Search suggestions"></div>
                 {{ end }}
             </div>
-            <button type="submit">Search</button>
+            <button type="submit">{{ if .Layout.IconsURL }}<svg class="site-icon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#search"></use></svg><span class="sr-only">Search</span>{{ else }}Search{{ end }}</button>
         </form>
 
         <div class="site-utility">
+            <button type="button" class="scheme-toggle" data-scheme-toggle aria-label="Color scheme: system" hidden>{{ if .Layout.IconsURL }}<svg class="site-icon scheme-toggle__moon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#moon"></use></svg><svg class="site-icon scheme-toggle__sun" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#sun"></use></svg>{{ else }}Theme{{ end }}</button>
             {{ if .Layout.AccountSignedIn }}
             <details class="account-widget">
-                <summary class="account-pill">{{ .Layout.AccountLabel }}</summary>
+                <summary class="account-pill">{{ if .Layout.IconsURL }}<svg class="site-icon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#user"></use></svg>{{ end }}<span class="site-utility__label">{{ .Layout.AccountLabel }}</span></summary>
                 <div class="account-widget__panel">
                     {{ if .Layout.UseFragments }}{{ fragment "greeting" }}{{ else }}<strong class="account-greeting">{{ .Layout.AccountName }}</strong>{{ end }}
                     <div class="account-widget__actions">
@@ -45,26 +48,25 @@
             </details>
             {{ else }}
             <div class="account-widget">
-                <a class="account-pill" href="{{ .Layout.AccountURL }}">{{ .Layout.AccountLabel }}</a>
+                <a class="account-pill" href="{{ .Layout.AccountURL }}">{{ if .Layout.IconsURL }}<svg class="site-icon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#user"></use></svg>{{ end }}<span class="site-utility__label">{{ .Layout.AccountLabel }}</span></a>
             </div>
             {{ end }}
 
             {{ if .Layout.EnableCart }}
             <div class="cart-widget">
                 <a class="cart-pill" href="{{ .Layout.CartURL }}">
+                    {{ if .Layout.IconsURL }}<svg class="site-icon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#shopping-bag"></use></svg>{{ end }}
                     {{ if .Layout.UseFragments }}{{ fragment "cart-count" }}{{ else }}<span hx-get="/fragments/cart-count" hx-trigger="cart-updated from:body" hx-swap="innerHTML">{{ .Layout.CartLabel }}</span>{{ end }}
                 </a>
                 <details class="cart-widget__details">
-                    <summary class="cart-widget__toggle" aria-label="Open mini-cart">Cart preview</summary>
+                    <summary class="cart-widget__toggle" aria-label="Open mini-cart">{{ if .Layout.IconsURL }}<svg class="site-icon site-icon--sm" aria-hidden="true" width="16" height="16"><use href="{{ .Layout.IconsURL }}#chevron-down"></use></svg>{{ end }}<span class="sr-only">Cart preview</span></summary>
                     {{ if .Layout.UseFragments }}{{ fragment "mini-cart" "mini-cart" }}{{ else }}<div id="mini-cart" class="mini-cart-shell" hx-get="/fragments/mini-cart" hx-trigger="intersect" hx-swap="innerHTML"><p class="muted-note">Loading cart…</p></div>{{ end }}
                 </details>
             </div>
             {{ else }}
-            <a class="cart-pill" href="{{ .Layout.CartURL }}">{{ .Layout.CartLabel }}</a>
+            <a class="cart-pill" href="{{ .Layout.CartURL }}">{{ if .Layout.IconsURL }}<svg class="site-icon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#shopping-bag"></use></svg>{{ end }}<span>{{ .Layout.CartLabel }}</span></a>
             {{ end }}
         </div>
     </div>
-
-    {{ template "_nav.html" . }}
 </header>
 {{/slot_container}}

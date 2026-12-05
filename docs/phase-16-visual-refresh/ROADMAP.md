@@ -6,24 +6,24 @@
 * Foundation (tokens, vendored assets) before any page work on each surface.
 * Admin (Track B) and storefront (Track C) are independent after PR-1301 and can run in parallel.
 * Each page PR ships before/after screenshots and keeps markup hooks stable.
-* PR specs live under `prs/` (**PR-1300–1330**). Each PR is **`[oss]`**.
+* PR specs live under `prs/` (**PR-1300–1339**). Each PR is **`[oss]`**.
 * Individual PR specs at this stage carry Summary / Why / Scope / Out of scope / Decisions / Follow-up. Validation and documentation sections are written when the PR is implemented.
 
 ## Tracks
 
 | Track | Goal | PR range | Delivers |
 | --- | --- | --- | --- |
-| **A** | Audit + direction | PR-1300–1301 | Baseline screenshots, findings, maintainer-approved `DESIGN_DIRECTION.md` |
-| **B** | Admin | PR-1310–1315 | Vendored Pico + tokens, shell/nav, tables, forms, dashboard/feedback, a11y + dark mode |
-| **C** | Storefront default theme | PR-1320–1328 | Tokens + fonts, header/footer, home/PLP, PDP, cart/checkout, account, product details, listing ranges, a11y/responsive |
+| **A** | Audit + direction | PR-1300–1304 | Baseline screenshots, findings, maintainer-approved `DESIGN_DIRECTION.md` |
+| **B** | Admin | PR-1310–1319 | Vendored Pico + tokens, shell/nav, tables, forms, dashboard/feedback, a11y + dark mode |
+| **C** | Storefront default theme | PR-1320–1332 | Tokens + fonts, header/footer, home/PLP, PDP, cart/checkout, account, product details, listing ranges, redesign chrome/home/PDP, a11y/responsive |
 | **D** | Closeout | PR-1330 | After screenshots, theme token reference, product docs |
 
-Recommended order: **A** first. Then **B 1310** and **C 1320** in parallel. Page PRs in each track in numeric order, with PR-1327 and PR-1328 before the storefront a11y pass. A11y passes (1315, 1326) last per track. **D** last.
+Recommended order: **A** first (PR-1302 adds the redesign pass and D10–D14). Then **B 1310** and **C 1320** in parallel. Page PRs in each track in numeric order, with PR-1327 and PR-1328 before the storefront a11y pass. A11y passes (1315, 1326) last per track. **D** last.
 
 ```text
-1300 → 1301 ─┬─> 1310 → 1311 → 1312 → 1313 → 1314 → 1315 ─┐
-             │                                              ├──> 1330
-             └─> 1320 → 1321 → 1322 → 1323 → 1324 → 1325 → 1327 → 1328 → 1326 ─┘
+1300 → 1301 → 1302 ─┬─> 1310 → … → 1315 → 1316 → 1317 → 1318 → 1319 ─┐
+                    │                                                    ├──> 1330
+                    └─> 1320 → … → 1325 → 1327 → 1328 → 1329 → 1331 → 1332 → 1326 ─┘
 ```
 
 ## Coordination with Phase 15
@@ -54,8 +54,10 @@ When Phase 16 ships:
 | --- | --- | --- |
 | PR-1300 | Design audit + baseline | Playwright baseline screenshots of admin and storefront routes; findings by severity; per-PR fix list. Docs only. **Done.** |
 | PR-1301 | Design direction | Put decisions D1–D9 to the maintainer with recommendations and rendered swatches; record answers in `specs/DESIGN_DIRECTION.md`. Docs only. **Done.** |
+| PR-1303 | Default flat rate currency | Found during the redesign audit: the core flat rate quotes in the order currency, so a fresh PLN install can check out. **Done.** |
+| PR-1304 | Static assets skip the rate limiter | Found during the redesign audit: embedded admin files and theme `/static/` no longer spend the per-IP bucket, so admin reloads do not 429. **Done.** |
 
-## Track B — Admin (PR-1310–1315)
+## Track B — Admin (PR-1310–1319)
 
 | PR | Title | Short description |
 | --- | --- | --- |
@@ -65,6 +67,10 @@ When Phase 16 ships:
 | PR-1313 | Admin forms + settings | Field groups, hints, scope badges/notes, validation states, save bar. **Merged.** Spec stays in progress until composition and visibility markup land. |
 | PR-1314 | Admin dashboard + feedback | Stat cards, alerts/toasts, loading states, confirm dialogs. **Done.** |
 | PR-1315 | Admin accessibility + dark mode | Contrast, focus rings, keyboard nav, landmarks; admin dark scheme (D7 chose both surfaces; storefront dark is PR-1326). **Done.** |
+| PR-1316 | Admin density | D10: 14px UI text, 36px controls, action in the title row, breadcrumb back links, no “Global” chips. **Done.** |
+| PR-1317 | Admin shell | D11/D12: light top bar, one scope switcher, sidebar collapses to an icon rail, collapsible groups, 641–850px overlap fixed, drawer focus verified. **Done.** |
+| PR-1318 | Admin lists | Table surface, inline toolbar, sticky header, short IDs, Guest marker, local dates, sideways scroll under 1024px. **Done.** |
+| PR-1319 | Admin order detail + dashboard | Two-column order detail with grouped cards and aligned totals; uniform stat tiles. **Done.** |
 
 ## Track C — Storefront default theme (PR-1320–1328)
 
@@ -76,15 +82,18 @@ When Phase 16 ships:
 | PR-1323 | Product page | `product.html`: gallery, price block, variant/options, add-to-cart, details. **Done.** |
 | PR-1324 | Cart + checkout | `cart.html`, `checkout_*.html`: step indicator, summary, forms. **Done.** |
 | PR-1325 | Account area | `account_*.html`, `_account_nav.html`. **Done.** |
-| PR-1326 | Storefront accessibility + responsive | Contrast, focus, keyboard, 390px/900px breakpoints, `page.html`, storefront dark scheme (D7). |
+| PR-1326 | Storefront accessibility + responsive | Contrast, focus, keyboard, 390px/900px breakpoints, `page.html`, storefront dark scheme (D7). **Done.** |
 | PR-1327 | Product details | Description, specifications, and reviews under the buy box. **Done.** |
 | PR-1328 | Listing ranges | Price first, then a min/max for number attributes. **Done.** |
+| PR-1329 | Storefront chrome | D13: header band with search and icon links, nav row with a Categories menu, 4px controls, footer columns, skip link fix. **Done.** |
+| PR-1331 | Home + listing | Open hero and category tiles, borderless cards with the D14 placeholder, filter column / “Filters” panel, sort menu. **Done.** |
+| PR-1332 | Product, cart, checkout | Gallery + sticky buy box, open detail sections, numbered steps, non-stretching summary. **Done.** |
 
 ## Track D — Closeout (PR-1330)
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1330 | Closeout | After screenshots vs PR-1300 baseline; token reference in THEME_SLOTS; MERCHANT/DEVELOPER/RUNBOOK notes. |
+| PR-1330 | Closeout | After screenshots vs PR-1300 baseline; token reference in THEME_SLOTS; MERCHANT/DEVELOPER/RUNBOOK notes. **Done.** |
 
 ## Out of scope (phase)
 

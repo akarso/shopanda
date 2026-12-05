@@ -78,7 +78,7 @@ func TestStorefrontProduct_BuyBox(t *testing.T) {
 	}
 }
 
-func TestStorefrontProduct_NoImageOmitsMedia(t *testing.T) {
+func TestStorefrontProduct_NoImageShowsPlaceholder(t *testing.T) {
 	body := renderProductPage(t, storefront.StorefrontProductPageData{
 		ProductContext: &composition.ProductContext{
 			Product: &catalog.Product{Name: "Wireless Mouse", Slug: "wireless-mouse"},
@@ -89,8 +89,12 @@ func TestStorefrontProduct_NoImageOmitsMedia(t *testing.T) {
 		InStock:      true,
 		CartForm:     &storefront.StorefrontCartFormData{Action: "/cart/add", VariantID: "v1", Quantity: 1},
 	})
-	if strings.Contains(body, "product-detail-card__media") {
-		t.Fatal("missing image reserved a media cell")
+	// D14 (PR-1332): a missing image shows a quiet placeholder, not an <img>.
+	if !strings.Contains(body, `product-detail-card__media product-detail-card__media--empty" aria-hidden="true"`) {
+		t.Fatal("missing image must render the placeholder media cell")
+	}
+	if strings.Contains(body, `<img src=""`) {
+		t.Fatal("missing image must not render an empty <img>")
 	}
 }
 

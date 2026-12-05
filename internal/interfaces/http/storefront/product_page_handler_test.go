@@ -76,7 +76,7 @@ func TestStorefrontProduct_DefaultThemeProduct(t *testing.T) {
 			}},
 			priceErr: errors.New("prices down"),
 		})
-		if !strings.Contains(body, "This product is not for sale.") || strings.Contains(body, ">Add to cart</button>") || strings.Contains(body, "product-detail-card__media") || strings.Contains(body, "product-detail-card__price") {
+		if !strings.Contains(body, "This product is not for sale.") || strings.Contains(body, ">Add to cart</button>") || strings.Contains(body, `class="product-detail-card__media">`) || strings.Contains(body, "product-detail-card__price") {
 			t.Fatalf("unavailable product:\n%s", body)
 		}
 	})

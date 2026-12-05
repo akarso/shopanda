@@ -1,6 +1,6 @@
 # Design audit — baseline
 
-Status: in progress (PR-1300). Screenshots and findings only. Direction choices are PR-1301.
+Status: closed (PR-1330). Baseline from PR-1300; after shots in [`../after/1330/`](../after/1330/) under the same file names.
 
 Captured 3 Dec 2026 from a throwaway `dev` server with the default theme and the admin SPA. Viewports: **1440×900** and **390×844**. Files live in [`../baseline/`](../baseline/) as `{name}-{width}.png`.
 
@@ -120,3 +120,32 @@ These are conditions of the screenshots. They are product or fixture facts, and 
 | PR-1325 | Account header and section nav, especially at 390. |
 | PR-1326 | Storefront focus rings, then a responsive pass on the pages above. |
 | PR-1330 | After screenshots against this baseline. Mark each row fixed or deferred. |
+
+## Closeout (PR-1330)
+
+After shots: [`../after/1330/`](../after/1330/), same `{name}-{width}.png` names as the baseline, captured 5 Dec 2026 from a local build of `dev` plus the open Phase 16 stacks (admin PR-1316–1319, storefront PR-1329–1332 and PR-1326, PR-1304). Capture conditions that differ from the baseline: shipping in PLN works without a USD workaround (PR-1303); the default rate limit stayed on (PR-1304); seed products were assigned to Clothing and Electronics in the local database so category pages are not empty; guest checkout and a newly registered, verified customer for the account pages.
+
+| # | Surface | Finding (short) | Status | Fixed by |
+| --- | --- | --- | --- | --- |
+| 1 | Admin | Pico from a CDN | fixed | PR-1310 |
+| 2 | Admin | No token layer, 40 hex literals | fixed | PR-1310 |
+| 3 | Admin 390 | Sidebar open, header clipped, title broken | fixed | PR-1311, PR-1317 |
+| 4 | Admin lists | Full UUIDs, two status styles, wrapped dates, blank customer | fixed | PR-1312, PR-1318 (short refs, Guest, local dates) |
+| 5 | Order detail | Destructive cancel looks primary | fixed | PR-1313, PR-1319 (two columns, grouped panels) |
+| 6 | Product edit, settings | One long form, Global badges, dense scope banner | partly | PR-1313, PR-1316 (compact controls, Global chip hidden). Product edit is still one long form: deferred |
+| 7 | Dashboard | Stats with no hierarchy | fixed | PR-1314, PR-1319 (even tiles, accent on the primary pair) |
+| 8 | Media | Small empty state | partly | PR-1316 fixed the unreadable file-picker label; the empty state is unchanged: deferred |
+| 9 | Admin | No dark scheme, Pico default focus | fixed | PR-1315 |
+| 10 | Storefront | Font stacks not loaded | fixed | PR-1320 |
+| 11 | Storefront | Literal colors and spacing | fixed | PR-1320 |
+| 12 | Storefront | Accent contrast 4.34:1 | fixed | PR-1320 (S3 ink) |
+| 13 | Header | Cart panel always open, tall phone header | fixed | PR-1321, PR-1329 |
+| 14 | Header nav | Pages and categories look alike | fixed | PR-1321, PR-1329 (Categories menu) |
+| 15 | Home | Implementer copy, no products | partly | PR-1322, PR-1331. Products on the home page need a backend query: deferred |
+| 16 | Category | Toolbar on an empty result | fixed | PR-1322, PR-1331 |
+| 17 | PDP | Name tile, missing price, meta chips | fixed | PR-1323, PR-1327, PR-1332 |
+| 18 | Checkout | Stacked steps, method code, implementer copy | fixed | PR-1324, PR-1332 |
+| 19 | Account | Pill nav stack at 390 | fixed | PR-1325 |
+| 20 | Storefront | No focus rings | fixed | PR-1320, PR-1326 |
+
+The second pass ([REDESIGN_AUDIT.md](REDESIGN_AUDIT.md)) is closed the same way: A1–A10 fixed by PR-1316–1319, except A6’s guest email (the list API has no email); S1–S10 fixed by PR-1329, PR-1331, PR-1332, PR-1326, except one Apply for all filters and cart thumbnails; S11 stays D14 (placeholder, no demo photos).

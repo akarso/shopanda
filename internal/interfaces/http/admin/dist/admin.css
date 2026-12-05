@@ -26,8 +26,9 @@
     --radius-surface: 8px;
     --radius-chip: 999px;
     --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.12);
-    --admin-sidebar-width: 220px;
-    --admin-header-height: 56px;
+    --admin-sidebar-width: 232px;
+    --admin-rail-width: 56px;
+    --admin-header-height: 48px;
 
     --pico-font-family-sans-serif: var(--font-sans);
     --pico-font-size: var(--font-size-md);
@@ -54,6 +55,7 @@
     --success-soft: #dbe7df;
     --accent-soft: #e2ecf0;
     --surface-wash: #ededee;
+    --border-subtle: #d5dbe1;
     --overlay: rgb(0 0 0 / 0.65);
     --selection: rgb(11 95 134 / 0.25);
     color-scheme: light;
@@ -76,6 +78,11 @@
     --pico-primary-inverse: var(--accent-contrast);
     --pico-secondary: var(--text-muted);
     --pico-secondary-background: var(--surface-wash);
+    --pico-secondary-border: var(--border);
+    --pico-secondary-inverse: var(--text);
+    --pico-secondary-hover-background: var(--surface-raised);
+    --pico-secondary-hover-border: var(--text-muted);
+    --pico-secondary-hover: var(--text);
     --pico-ins-color: var(--success);
     --pico-del-color: var(--danger);
     --pico-mark-background-color: var(--warning-soft);
@@ -132,6 +139,7 @@
     --success-soft: #2f4142;
     --accent-soft: #2c3c4a;
     --surface-wash: #262d37;
+    --border-subtle: #2a3340;
     --overlay: rgb(0 0 0 / 0.65);
     --selection: rgb(126 182 214 / 0.35);
     --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.4);
@@ -155,6 +163,11 @@
     --pico-primary-inverse: var(--accent-contrast);
     --pico-secondary: var(--text-muted);
     --pico-secondary-background: var(--surface-wash);
+    --pico-secondary-border: var(--border);
+    --pico-secondary-inverse: var(--text);
+    --pico-secondary-hover-background: var(--surface-raised);
+    --pico-secondary-hover-border: var(--text-muted);
+    --pico-secondary-hover: var(--text);
     --pico-ins-color: var(--success);
     --pico-del-color: var(--danger);
     --pico-mark-background-color: var(--warning-soft);
@@ -206,33 +219,45 @@ body {
     overflow: hidden;
 }
 
+/* Shell (D11/D12, PR-1317): light top bar, scope popover, sidebar that
+   collapses to an icon rail. admin_nav.js sets data-sidebar on the layout:
+   "expanded", "rail", or "drawer" (up to 640px, where data-nav drives the
+   off-canvas menu from admin.js). */
 .admin-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
+    gap: var(--space-3);
     height: var(--admin-header-height);
-    padding: 0 1rem;
-    background: var(--pico-primary-background);
-    color: var(--pico-primary-inverse);
+    padding: 0 var(--space-4);
+    background: var(--surface-raised);
+    color: var(--text);
+    border-bottom: 1px solid var(--border-subtle);
     position: sticky;
     top: 0;
     z-index: 30;
 }
 
 .admin-header a {
-    color: var(--pico-primary-inverse);
+    color: var(--text);
     text-decoration: none;
+}
+
+.admin-header a:hover {
+    color: var(--link);
 }
 
 .admin-header .logo {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
-    min-width: 0;
+    gap: var(--space-2);
+    flex: none;
     font-weight: 700;
     font-size: var(--font-size-md);
     white-space: nowrap;
+}
+
+.admin-header .logo .admin-icon {
+    color: var(--link);
 }
 
 .admin-icon {
@@ -244,8 +269,9 @@ body {
 .admin-header .user-info {
     display: flex;
     align-items: center;
-    gap: 1rem;
+    gap: var(--space-4);
     flex: none;
+    font-size: var(--font-size-sm);
 }
 
 .admin-nav-toggle,
@@ -263,12 +289,18 @@ body {
     align-items: center;
     justify-content: center;
     padding: 0.35rem;
-    color: var(--accent-contrast);
+    color: var(--text);
     background: transparent;
     border: 0;
 }
 
-.admin-nav-toggle-label {
+.admin-nav-toggle:hover {
+    background: var(--surface-wash);
+    color: var(--text);
+}
+
+.admin-nav-toggle-label,
+.admin-layout[data-sidebar="rail"] .nav-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -291,31 +323,42 @@ body {
 .admin-header a:focus-visible,
 .admin-nav-toggle:focus-visible,
 .admin-theme-toggle:focus-visible,
+.admin-scope-toggle:focus-visible,
 .admin-context-switcher select:focus-visible {
-    outline: 2px solid var(--accent-contrast);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
     box-shadow: none;
 }
 
-.admin-theme-toggle {
-    position: relative;
+.admin-theme-toggle,
+.admin-scope-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
     width: auto;
+    height: 2rem;
     margin: 0;
-    padding: 0.2rem 0.55rem;
-    background: transparent;
-    color: var(--accent-contrast);
-    border: 1px solid rgb(255 255 255 / 0.4);
-    border: 1px solid rgb(from var(--accent-contrast) r g b / 0.4);
+    padding: 0 var(--space-3);
+    background: var(--surface-raised);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
     font-size: var(--font-size-sm);
+    font-weight: 400;
     line-height: 1.2;
     white-space: nowrap;
 }
 
-.admin-theme-toggle:hover {
-    background: rgb(255 255 255 / 0.15);
-    background: rgb(from var(--accent-contrast) r g b / 0.15);
-    color: var(--accent-contrast);
-    border-color: var(--accent-contrast);
+.admin-theme-toggle {
+    position: relative;
+}
+
+.admin-theme-toggle:hover,
+.admin-scope-toggle:hover,
+.admin-scope-toggle[aria-expanded="true"] {
+    background: var(--surface-wash);
+    color: var(--text);
+    border-color: var(--border);
 }
 
 .admin-skip {
@@ -336,37 +379,62 @@ body {
     box-shadow: none;
 }
 
-.admin-context-switcher {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
+.admin-scope {
+    position: relative;
+    min-width: 0;
     margin-left: auto;
 }
 
+.admin-scope-toggle {
+    max-width: 22rem;
+}
+
+.admin-scope-toggle .admin-icon {
+    color: var(--text-muted);
+}
+
+.admin-scope-summary {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.admin-scope-toggle[aria-expanded="true"] .admin-scope-chevron {
+    transform: rotate(180deg);
+}
+
+/* The three selects live in a popover under the scope button. */
+.admin-context-switcher {
+    position: absolute;
+    top: calc(100% + var(--space-1));
+    right: 0;
+    z-index: 45;
+    display: grid;
+    gap: var(--space-3);
+    min-width: 16rem;
+    padding: var(--space-4);
+    background: var(--surface-raised);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-surface);
+    box-shadow: var(--shadow-popover);
+}
+
 .admin-context-switcher label {
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
+    display: grid;
+    gap: var(--space-1);
     margin: 0;
-    color: var(--pico-primary-inverse);
+    color: var(--text);
     font-size: var(--font-size-sm);
+}
+
+.admin-context-label {
+    color: var(--text-muted);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
 }
 
 .admin-context-switcher select {
     margin: 0;
-    min-width: 6.5rem;
-    padding: 0.2rem 0.45rem;
-    height: auto;
-    font-size: var(--font-size-sm);
-    background: rgb(255 255 255 / 0.15);
-    background: rgb(from var(--accent-contrast) r g b / 0.15);
-    color: var(--pico-primary-inverse);
-    border-color: rgb(255 255 255 / 0.4);
-    border-color: rgb(from var(--accent-contrast) r g b / 0.4);
-}
-
-.admin-context-switcher option {
-    color: var(--text);
 }
 
 .admin-body {
@@ -377,10 +445,19 @@ body {
 
 /* Sidebar */
 .admin-sidebar {
+    display: flex;
+    flex-direction: column;
+    flex: none;
     width: var(--admin-sidebar-width);
-    padding: 1rem 0;
-    background: var(--pico-card-background-color);
-    border-right: 1px solid var(--pico-muted-border-color);
+    background: var(--surface-raised);
+    border-right: 1px solid var(--border-subtle);
+    overflow: hidden;
+}
+
+.admin-sidebar nav {
+    flex: 1;
+    min-height: 0;
+    padding: var(--space-2) 0;
     overflow-y: auto;
     overscroll-behavior: contain;
 }
@@ -394,18 +471,25 @@ body {
 .admin-sidebar nav ul li a {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 1rem;
+    gap: var(--space-3);
+    padding: 0.375rem var(--space-4);
     text-decoration: none;
-    color: var(--pico-color);
+    color: var(--text);
+    font-size: var(--font-size-sm);
     border-left: 3px solid transparent;
 }
 
-.admin-sidebar nav ul li a:hover {
-    background: var(--pico-secondary-background);
+.admin-sidebar nav ul li a .admin-icon {
+    color: var(--text-muted);
 }
 
-.admin-sidebar nav ul li a:focus-visible {
+.admin-sidebar nav ul li a:hover {
+    background: var(--surface-wash);
+}
+
+.admin-sidebar nav ul li a:focus-visible,
+.nav-group-toggle:focus-visible,
+.admin-nav-collapse:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
     box-shadow: none;
@@ -418,6 +502,10 @@ body {
     font-weight: 600;
 }
 
+.admin-sidebar nav ul li a[aria-current="page"] .admin-icon {
+    color: var(--link);
+}
+
 .admin-nav-close:focus-visible,
 .admin-nav-scrim:focus-visible {
     outline: 2px solid var(--focus-ring);
@@ -425,23 +513,55 @@ body {
     box-shadow: none;
 }
 
-/* Grouped nav sections */
+/* Grouped nav sections: each label is a disclosure button. */
 .nav-group {
-    margin-top: 0.25rem;
-    padding-top: 0.25rem;
-    border-top: 1px solid var(--pico-muted-border-color);
+    margin-top: var(--space-1);
+    padding-top: var(--space-1);
+    border-top: 1px solid var(--border-subtle);
+}
+
+.nav-group-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: var(--space-2) var(--space-4) var(--space-1) calc(var(--space-4) + 3px);
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.nav-group-toggle:hover {
+    background: transparent;
+    color: var(--text);
 }
 
 .nav-group-label {
     display: block;
-    padding: 0.5rem 1.2rem 0.2rem;
     font-size: var(--font-size-xs);
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: var(--pico-muted-color);
     pointer-events: none;
     user-select: none;
+}
+
+.nav-group-chevron {
+    width: 0.875rem;
+    height: 0.875rem;
+    transition: transform 0.15s ease;
+}
+
+.nav-group[data-collapsed] .nav-group-chevron {
+    transform: rotate(-90deg);
+}
+
+.admin-layout:not([data-sidebar="rail"]) .nav-group[data-collapsed] > ul {
+    display: none;
 }
 
 .nav-group ul {
@@ -450,8 +570,59 @@ body {
     margin: 0;
 }
 
-.nav-group ul li a {
-    padding-left: 1rem;
+.admin-nav-collapse {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: 2.5rem;
+    margin: 0;
+    padding: 0 var(--space-4);
+    background: var(--surface-raised);
+    border: 0;
+    border-top: 1px solid var(--border-subtle);
+    border-radius: 0;
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    font-weight: 400;
+}
+
+.admin-nav-collapse:hover {
+    background: var(--surface-wash);
+    color: var(--text);
+}
+
+.admin-nav-tip {
+    position: fixed;
+    z-index: 50;
+    transform: translateY(-50%);
+    padding: var(--space-1) var(--space-2);
+    background: var(--text);
+    color: var(--surface-raised);
+    border-radius: var(--radius-control);
+    font-size: var(--font-size-xs);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+@media (min-width: 641px) {
+    .admin-layout[data-sidebar="rail"] .admin-sidebar {
+        width: var(--admin-rail-width);
+    }
+
+    .admin-layout[data-sidebar="rail"] .nav-group-toggle {
+        display: none;
+    }
+
+    .admin-layout[data-sidebar="rail"] .admin-sidebar nav ul li a,
+    .admin-layout[data-sidebar="rail"] .admin-nav-collapse {
+        justify-content: center;
+        padding-inline: 0;
+    }
+
+    .admin-layout[data-sidebar="rail"] .admin-sidebar nav ul li a {
+        padding-block: var(--space-2);
+    }
 }
 
 @media (max-width: 640px) {
@@ -459,8 +630,8 @@ body {
         height: auto;
         min-height: var(--admin-header-height);
         flex-wrap: wrap;
-        gap: 0.5rem;
-        padding: 0.4rem 0.75rem;
+        gap: var(--space-2);
+        padding: var(--space-2) var(--space-3);
     }
 
     .admin-nav-toggle {
@@ -469,46 +640,45 @@ body {
 
     .admin-header .logo {
         flex: 1;
+        min-width: 0;
+        font-size: var(--font-size-sm);
     }
 
     .admin-header .user-info {
         order: 1;
         margin-left: 0;
-        gap: 0.6rem;
-        font-size: var(--font-size-sm);
+        gap: var(--space-2);
     }
 
     .admin-theme-toggle {
         order: 1;
         margin-left: auto;
+        padding: 0 var(--space-2);
     }
 
-    .admin-context-switcher {
+    .admin-scope {
         order: 2;
         flex: 1 0 100%;
         margin-left: 0;
     }
 
-    .admin-context-switcher label {
-        flex: 1;
-        min-width: 0;
-    }
-
-    .admin-context-label {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        padding: 0;
-        margin: -1px;
-        overflow: hidden;
-        clip: rect(0, 0, 0, 0);
-        white-space: nowrap;
-        border: 0;
-    }
-
-    .admin-context-switcher select {
-        min-width: 0;
+    .admin-scope-toggle {
         width: 100%;
+        max-width: none;
+    }
+
+    .admin-scope-summary {
+        flex: 1;
+        text-align: left;
+    }
+
+    .admin-context-switcher {
+        left: 0;
+        min-width: 0;
+    }
+
+    .admin-nav-collapse {
+        display: none;
     }
 
     .admin-sidebar {
@@ -518,7 +688,6 @@ body {
         bottom: 0;
         left: 0;
         transform: translateX(-105%);
-        overflow-y: auto;
         box-shadow: var(--shadow-popover);
     }
 
@@ -529,7 +698,7 @@ body {
     .admin-nav-close {
         display: block;
         width: calc(100% - 1.6rem);
-        margin: 0 0.8rem 0.4rem;
+        margin: var(--space-2) 0.8rem 0;
         padding: 0.4rem 0.6rem;
         color: var(--text);
         background: var(--surface-raised);
@@ -621,17 +790,23 @@ dialog.admin-confirm button:focus-visible {
     margin-bottom: var(--space-5);
 }
 
+/* Stat tiles share one width and one figure size (PR-1319); the primary
+   pair keeps its order and the accent rule, not a bigger figure. */
 .stat-card {
     margin: 0;
     padding: var(--space-4);
     text-align: start;
     background: var(--surface-raised);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-surface);
+    box-shadow: none;
 }
 
 .stat-card header {
     margin: 0;
+    padding: 0;
+    background: none;
+    border: 0;
     color: var(--text-muted);
     font-size: var(--font-size-xs);
     font-weight: 600;
@@ -641,12 +816,17 @@ dialog.admin-confirm button:focus-visible {
 
 .stat-card p {
     margin: var(--space-2) 0 0;
-    font-size: var(--font-size-lg);
+    font-size: 1.5rem;
     font-weight: 600;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.stat-card-primary {
+    border-top: 3px solid var(--accent);
 }
 
 .stat-card-primary p {
-    font-size: var(--font-size-xl);
     font-weight: 700;
 }
 
@@ -667,7 +847,7 @@ dialog.admin-confirm button:focus-visible {
 
 @media (min-width: 1100px) {
     .stats-cards {
-        grid-template-columns: 1.4fr 1.4fr 1fr 1fr;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 }
 
@@ -765,10 +945,6 @@ dialog.admin-confirm button:focus-visible {
     align-items: end;
     gap: var(--space-3);
     margin: 0 0 var(--space-4);
-}
-
-.admin-toolbar .admin-toolbar-primary {
-    margin-left: auto;
 }
 
 .admin-pagination {
@@ -1441,4 +1617,340 @@ dialog.admin-confirm > article footer button {
     height: 0.75rem;
     border-radius: var(--radius-control);
     background: var(--surface-wash);
+}
+
+/* D10 — compact controls (PR-1316).
+   The root stays 16px (--pico-font-size: 1rem) so every rem token keeps its
+   size; body text and controls drop to --font-size-sm instead. Inputs and
+   selects get their height from Pico’s own formula: 1rem × 1.5 line height
+   + 2 × the vertical spacing + 2px border = 36px. Buttons match with a
+   min-height. Field spacing stays --space-4 (Pico’s --pico-spacing). */
+:root {
+    --admin-control-height: 2.25rem;
+    --admin-control-height-sm: 1.75rem;
+    --pico-form-element-spacing-vertical: 0.3125rem;
+    --pico-form-element-spacing-horizontal: var(--space-3);
+}
+
+body {
+    font-size: var(--font-size-sm);
+}
+
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
+select,
+textarea {
+    font-size: var(--font-size-sm);
+}
+
+select:not([multiple], [size]) {
+    height: var(--admin-control-height);
+}
+
+label,
+legend {
+    font-size: var(--font-size-sm);
+}
+
+/* Grid forms space fields with the grid gap; drop Pico’s extra margin under
+   each control so rows sit --space-4 apart, not twice that. */
+:is(.settings-grid form, #product-form, .product-bundle-modes, form[data-grant-settings-form],
+    form[data-attach-file-form], form[data-private-upload-form], form[data-add-parent-form],
+    form[data-add-category-form], #tax-rates-save, #product-extensions-form, #store-identity-form,
+    #store-address-role-form, #settings-legal-form) > label > :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    margin-bottom: 0;
+}
+
+.admin-content :is(button, [type="submit"], [type="button"], [type="reset"], [role="button"], a.button),
+dialog.admin-confirm button {
+    --pico-form-element-spacing-horizontal: var(--space-4);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: var(--admin-control-height);
+    padding-block: 0;
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.admin-content a.button {
+    padding-inline: var(--space-4);
+    border: var(--pico-border-width) solid var(--accent);
+    border-radius: var(--radius-control);
+    background: var(--accent);
+    color: var(--accent-contrast);
+    text-decoration: none;
+}
+
+.admin-content a.button:hover {
+    border-color: var(--accent-hover);
+    background: var(--accent-hover);
+    color: var(--accent-contrast);
+}
+
+.admin-content a.button.secondary {
+    border-color: var(--border);
+    background: var(--surface-raised);
+    color: var(--text);
+}
+
+.admin-content a.button.secondary:hover {
+    background: var(--surface-wash);
+    color: var(--text);
+}
+
+/* Row actions stay small inside tables. */
+.admin-table :is(button, [type="submit"], [type="button"], a.button) {
+    --pico-form-element-spacing-horizontal: var(--space-2);
+    min-height: var(--admin-control-height-sm);
+    font-size: var(--font-size-xs);
+}
+
+/* Title row: title left, actions right (pageHeader in admin.js). */
+.admin-content h2 {
+    --pico-font-size: 1.375rem;
+    --pico-line-height: 1.25;
+    margin: 0 0 var(--space-4);
+    font-weight: 600;
+}
+
+.admin-content h3 {
+    --pico-font-size: var(--font-size-md);
+    --pico-line-height: 1.3;
+    font-weight: 600;
+}
+
+.admin-page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin: 0 0 var(--space-4);
+}
+
+.admin-page-header h2 {
+    margin: 0;
+}
+
+.admin-page-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+/* Back link reads as a breadcrumb above the title. */
+.admin-back {
+    margin: 0 0 var(--space-1);
+    font-size: var(--font-size-sm);
+}
+
+.admin-back a {
+    color: var(--text-muted);
+    text-decoration: none;
+}
+
+.admin-back a::before {
+    content: "← " / "";
+}
+
+.admin-back a:hover {
+    color: var(--link);
+    text-decoration: underline;
+}
+
+/* Global is the default scope, so only the exceptions carry a chip. */
+.settings-scope-badge-global {
+    display: none;
+}
+
+/* Lists (PR-1318): each table is a raised surface with subtle row rules and
+   short monospace ids. Under 1024px the table’s parent scrolls sideways (the
+   table keeps its 36rem minimum, so the cut-off edge shows there is more);
+   the sticky header applies from 1024px, where the content pane scrolls. */
+.admin-table {
+    margin-bottom: var(--space-4);
+    background: var(--surface-raised);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-surface);
+}
+
+.admin-table th,
+.admin-table td {
+    border-bottom-color: var(--border-subtle);
+}
+
+.admin-table td {
+    background: var(--surface-raised);
+}
+
+.admin-table th {
+    border-bottom-color: var(--border);
+}
+
+.admin-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.admin-table thead th:first-child {
+    border-top-left-radius: var(--radius-surface);
+}
+
+.admin-table thead th:last-child {
+    border-top-right-radius: var(--radius-surface);
+}
+
+.admin-table tbody tr:last-child td:first-child {
+    border-bottom-left-radius: var(--radius-surface);
+}
+
+.admin-table tbody tr:last-child td:last-child {
+    border-bottom-right-radius: var(--radius-surface);
+}
+
+.admin-ref {
+    padding: 0;
+    background: none;
+    color: inherit;
+    font-size: var(--font-size-xs);
+    white-space: nowrap;
+}
+
+.admin-table a .admin-ref {
+    color: var(--link);
+}
+
+.admin-muted {
+    color: var(--text-muted);
+}
+
+.admin-toolbar {
+    align-items: center;
+}
+
+.admin-toolbar label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    color: var(--text-muted);
+}
+
+.admin-toolbar label > :is(select, input:not([type="checkbox"], [type="radio"])) {
+    width: auto;
+    min-width: 10rem;
+    margin: 0;
+}
+
+@media (max-width: 1023px) {
+    .admin-content :has(> .admin-table) {
+        overflow-x: auto;
+    }
+
+    .admin-table th {
+        position: static;
+    }
+}
+
+/* Order detail (PR-1319): two columns from 1024px; record and shipping on
+   the right, items, totals, payment, and invoices on the left. */
+.admin-panel,
+.order-detail :is(#order-download-grants-panel, #order-vouchers-panel) > section {
+    margin: 0;
+    padding: var(--space-4);
+    background: var(--surface-raised);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-surface);
+}
+
+.admin-panel > h3,
+.order-detail :is(#order-download-grants-panel, #order-vouchers-panel) > section > h3 {
+    margin: 0 0 var(--space-3);
+}
+
+.admin-panel .admin-table {
+    margin-bottom: 0;
+    border: 0;
+}
+
+.order-detail {
+    display: grid;
+    gap: var(--space-4);
+    align-items: start;
+}
+
+.order-detail-main,
+.order-detail-side {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+}
+
+.order-detail-main > div:empty {
+    display: none;
+}
+
+/* One column: the record and its actions come first. */
+.order-detail-side {
+    order: -1;
+}
+
+@media (min-width: 1024px) {
+    .order-detail {
+        grid-template-columns: minmax(0, 1fr) 20rem;
+    }
+
+    .order-detail-side {
+        order: 0;
+    }
+}
+
+.admin-dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--space-2) var(--space-4);
+    margin: 0 0 var(--space-4);
+}
+
+.admin-dl dt {
+    color: var(--text-muted);
+    font-weight: 400;
+}
+
+.admin-dl dd {
+    margin: 0;
+    min-width: 0;
+}
+
+.admin-dl .admin-ref {
+    white-space: normal;
+    word-break: break-all;
+}
+
+.order-totals {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    row-gap: var(--space-1);
+    max-width: 22rem;
+    margin: var(--space-4) 0 0 auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.order-totals dt {
+    color: var(--text-muted);
+}
+
+.order-totals dd {
+    margin: 0;
+    padding-left: var(--space-5);
+    text-align: right;
+}
+
+.order-totals .order-total {
+    margin-top: var(--space-1);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
+    color: var(--text);
+    font-weight: 700;
 }

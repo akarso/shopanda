@@ -1,6 +1,6 @@
 # Design direction
 
-Status: decisions recorded (PR-1301). Opened 3 Dec 2026. D1–D9 answered the same day.
+Status: decisions recorded (PR-1301; D10–D14 in PR-1302). Opened 3 Dec 2026. D1–D9 answered the same day.
 
 D1–D9 are answered below. Later PRs implement the token block. A new aesthetic choice still stops and gets appended here.
 
@@ -17,6 +17,11 @@ Swatches: [`../preview/index.html`](../preview/index.html). Findings that prompt
 | D7 | Dark mode | None · Admin only · Admin and storefront | Admin only | **Admin and storefront** — 3 Dec 2026 |
 | D8 | Icons | None · Small vendored sprite for nav and status | Small sprite | **Small Lucide subset** — 3 Dec 2026 |
 | D9 | Accessibility target | Best effort · WCAG 2.2 AA for contrast, focus, and keyboard | WCAG 2.2 AA | **WCAG 2.2 AA** — 3 Dec 2026 |
+| D10 | Admin control density | Pico defaults (~50px, 16px) · Compact controls 36px, 14px UI text | Compact controls | **Compact controls** — 5 Dec 2026 |
+| D11 | Admin top bar | Solid accent bar · Light bar with a hairline | Light bar | **Light bar** — 5 Dec 2026 |
+| D12 | Admin sidebar | Fixed 220px · Collapsible to an icon rail, groups collapsible | Collapsible rail + groups | **Collapsible rail + groups** — 5 Dec 2026 |
+| D13 | Storefront structure | Bordered card per section, pill controls · Open sections, 4px controls, one-row header | Open sections | **Open sections** — 5 Dec 2026 |
+| D14 | Demo imagery | Better placeholder now · Ship CC0 demo photos | Placeholder now; photos as a separate optional PR | **Placeholder now** — 5 Dec 2026 |
 
 ## Recorded answers
 
@@ -73,6 +78,40 @@ Navigation and status only. A Lucide subset, ISC license, filed next to the asse
 **Chosen:** WCAG 2.2 AA. 3 Dec 2026.
 
 The bar is contrast, visible focus, and keyboard use. Text 4.5:1. Large text and UI boundaries (borders, focus rings) 3:1. A visible `:focus-visible` ring. A keyboard path through navigation, lists, the product page, cart, and checkout. A screen-reader pass of every admin widget is a spot-check, not this bar.
+
+### D10 — Admin control density
+
+**Chosen:** compact controls. 5 Dec 2026. Changes D6: tables were already compact; forms keep their field spacing but not Pico’s control size.
+
+UI text is `--font-size-sm` (14px): body, labels, tables, nav. Inputs, selects, and buttons are 36px tall (`--admin-control-height`), with a 28px small size for row actions. Field spacing stays `--space-4`. The page title is 1.375rem / 600. The page action sits in the title row, right-aligned; a back link becomes a breadcrumb above the title. Scope chips show only the exceptions (“Translatable”, “Store”); “Global” is the unmarked default.
+
+`--pico-font-size` stays fixed at 1rem, so rem tokens keep their size; body text and controls use `--font-size-sm` (PR-1316). No Pico breakpoint ladder.
+
+### D11 — Admin top bar
+
+**Chosen:** light bar. 5 Dec 2026.
+
+48px, `--surface-raised` with a 1px `--border-subtle` bottom line. `--border-subtle` is a new decorative separator token (`#d5dbe1` light, `#2a3340` dark); it never outlines a control, so it is exempt from the 3:1 boundary rule. Control outlines keep `--border`. The accent appears in the active nav item, primary buttons, links, and focus only. Store, language, and currency become one scope button (“Shopanda Demo · pl · PLN”) that opens a popover with the three selects; the element IDs stay. The theme toggle and the user menu sit on the right.
+
+### D12 — Admin sidebar
+
+**Chosen:** collapsible rail and collapsible groups. 5 Dec 2026.
+
+Expanded 232px. A “Collapse” button at the foot of the sidebar switches to a 56px icon rail; the choice is stored in `localStorage` (`shopanda-admin-nav`). In the rail each link keeps its text for assistive tech and shows it as a tooltip on hover and focus. Groups are disclosure buttons (`aria-expanded`); the group holding the current page opens, the others are closed by default and remember what the user opened. 641–1023px starts as the rail. Up to 640px the off-canvas drawer stays, and focus returns to the menu button when it closes. In the rail all groups show their icons, separated by rules (PR-1317).
+
+### D13 — Storefront structure
+
+**Chosen:** open sections. 5 Dec 2026.
+
+Sections sit on the page, separated by space and 1px `--border-subtle` rules (`#e2dbd1` light, `#3a352f` dark; decorative only); a bordered surface is kept only where it groups a task (order summary, sign-in card, filter panel on phones). Controls use `--radius-control` (4px): primary filled ink, secondary outline, tertiary text link. Pills stay for chips and badges only. The header has two rows (amended in PR-1329, because merchant nav length is unknown): wordmark, search field with an icon, account icon, and cart icon with its count and preview toggle; then the primary nav and a “Categories” menu. On phones: menu, wordmark, account, cart, then the search field.
+
+Listing: filters in a 240px left column from 900px up, groups as disclosures with one Apply; under 900px a “Filters (n)” button opens them. Breadcrumb above the title. Product page: gallery 7/12, buy box 5/12 and sticky; details as open sections below, specifications as a two-column definition list capped at 72ch.
+
+### D14 — Demo imagery
+
+**Chosen:** placeholder now. 5 Dec 2026.
+
+The card and gallery placeholder is a `--accent-soft` tile with a small image icon, not the product name. Shipping CC0 demo photos with the seed is a separate optional PR, not part of this phase.
 
 ## Tokens
 
@@ -217,3 +256,25 @@ Soft fills are static hexes, an 18% mix of the role color into the panel. Each r
 | `--surface-wash` | `#262d37` | — | 11.75:1 |
 
 The popover shadow on the dark scheme is `0 8px 24px rgb(0 0 0 / 0.4)`. Chevron, date, time, search, and close strokes use the dark border `rgb(92, 111, 130)`. Invalid and valid strokes use `rgb(255, 180, 176)` and `rgb(143, 212, 168)`.
+
+### Storefront dark contrast (PR-1326)
+
+WCAG 2.2 relative luminance. Page `#161410`, panel `#221f1b`, muted surface `#2c2823` (tiles, placeholders, hover).
+
+| Pair | Page | Panel | Muted surface |
+| --- | --- | --- | --- |
+| Text `#f7f4ef` | 16.77 | 14.96 | 13.34 |
+| Muted `#b7aea3` | 8.41 | 7.50 | 6.69 |
+| Border `#7a726a` | 3.89 | 3.47 | — |
+| Focus ring `#f7f4ef` | 16.77 | 14.96 | — |
+| Ink label `#1a1814` on the paper button `#f7f4ef` | 16.16 | | |
+
+| Role on its soft fill | Fill | Ratio | Same role on the page |
+| --- | --- | --- | --- |
+| Danger `#ffb4b0` | `#4a3a36` | 6.36 | 10.87 |
+| Warning `#f0c27a` | `#473c2c` | 6.51 | 11.13 |
+| Success `#8fd4a8` | `#364034` | 6.26 | 10.64 |
+
+`--border-subtle` (`#34302a`, 1.40 on the page) is decorative only: section rules, header and footer lines, list separators. Every control keeps `--border`.
+
+The toggle (PR-1326) sits in the header utility row as an icon button and cycles System → Light → Dark. The choice is stored in `localStorage` (`shopanda-theme`) and applied by an inline, nonce-carrying script before the stylesheet, so there is no flash and full-page cache entries stay scheme-neutral.

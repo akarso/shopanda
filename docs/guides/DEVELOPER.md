@@ -31,6 +31,7 @@ Deciding *which* extension mechanism fits your task (events vs hooks vs pricing 
 - [Jobs admin API](#jobs-admin-api)
 - [Cache admin API](#cache-admin-api)
 - [Full-page cache](#full-page-cache)
+- [Admin UI styling](#admin-ui-styling)
 - [Integrator Platform](INTEGRATOR_PLATFORM.md)
 - [Roadmap and Future Work](#roadmap-and-future-work)
 - [Continuous Integration](#continuous-integration)
@@ -819,6 +820,17 @@ The storefront (when `frontend.enabled`) can store fully rendered HTML in `cache
 **Invalidation (PR-1046):** `FPCInvalidationSubscriber` listens async for product create/update, price upsert, stock update, category create/update/delete, and CMS page create/update/delete, then `DeleteByTag` on `product:` / `category:` / `page:`. Content-block-only edits have no event yet — use purge-url or clear by tag. Concurrent misses for the same key are coalesced in-process (`MissCoalescer`, ~2s wait then render-anyway); cross-instance locking is not built.
 
 **Config:** `cache.full_page.enabled` defaults **false** (omitting the YAML block keeps that default). With PR-1045 fragments in the default theme, opt in safely via `cache.full_page.enabled: true` / `SHOPANDA_CACHE_FULL_PAGE_ENABLED=true`. Custom themes must use `{{fragment "csrf"}}` (and greeting/cart helpers as needed) or keep personalized bits off allowlisted routes. `ttl` (default `5m`), optional `route_ttl` map, `expose_header` (or `SHOPANDA_DEV_MODE`) for `X-Shopanda-Cache`. When disabled, allowlisted pages render normally (live cart label, display name, CSRF in logout).
+
+## Admin UI styling
+
+The admin SPA (`internal/interfaces/http/admin/dist/`, embedded with `go:embed`) is plain HTML, CSS, and vanilla JS. Phase 16 settled its structure:
+
+- **No CDN.** Pico v2 is vendored as `dist/vendor/pico.min.css` (MIT, license beside it); icons are a Lucide sprite in `dist/icons.svg` (ISC, `icons-LICENSE.txt`). The admin makes no third-party requests.
+- **Tokens first.** `admin.css` starts with scales on `:root` (`--space-*`, `--font-size-*`, `--radius-*`, shell geometry `--admin-header-height`, `--admin-sidebar-width`, `--admin-rail-width`) and color roles on the light selector, with the dark scheme on `:root[data-theme="dark"]`. Pico variables (`--pico-primary`, `--pico-secondary-*`, form elements) map onto those roles. New rules use the role names, not hex values.
+- **Density.** The root stays 16px; body text and controls use `--font-size-sm` (14px); inputs, selects, and buttons are 36px (`--admin-control-height`), 28px in table rows.
+- **Shared pieces.** `pageHeader(title, actions)` renders the title row; `p.admin-back` is the back link above it; `.admin-table` lists sit on a surface; `refCell` / `customerCell` / `formatDate` / `formatDateTime` render ids, guests, and dates; `.admin-panel` and `.admin-dl` group detail pages.
+- **Shell.** `admin_nav.js` owns the sidebar rail (`localStorage` `shopanda-admin-nav`), collapsible groups (`shopanda-admin-nav-groups`), rail tooltips, and the scope popover; `admin_theme.js` owns the color scheme. Both export pure helpers tested with `node --test` through Go wrappers.
+- **Markup hooks.** IDs and `data-*` attributes used by `admin.js` and the `*_test.go` / `*_test.js` suites (`admin-context-*`, `admin-nav-toggle`, `new-*-btn`, panel IDs on order detail) are contracts: keep them when restyling, or migrate the tests in the same change.
 
 ## Fragments (ESI-equivalent)
 
