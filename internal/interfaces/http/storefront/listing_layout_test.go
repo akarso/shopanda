@@ -180,3 +180,69 @@ func TestStorefrontListing_EmptyCategoryKeepsToolbar(t *testing.T) {
 		}
 	}
 }
+
+// D13/D14 (PR-1331): borderless card with an icon placeholder, a filter
+// column behind a disclosure, a sort menu, and breadcrumbs above the title.
+func TestStorefrontListing_FilterColumnSortMenuAndPlaceholder(t *testing.T) {
+	root := filepath.Join(repoThemesRoot(t), "default", "templates")
+	read := func(name string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	card := read("_product_card.html")
+	if !strings.Contains(card, `<span class="product-card__placeholder"><svg aria-hidden="true"`) || !strings.Contains(card, `<span class="sr-only">{{ .Name }}</span>`) {
+		t.Fatal("card placeholder must be an icon with the name kept for screen readers")
+	}
+	filters := read("_listing_filters.html")
+	for _, needle := range []string{
+		`<details class="listing-filters-disclosure" open>`,
+		`<details class="facet-group"{{ if $open }} open{{ end }}>`,
+		`{{ $open := or .Range (lt $i 3) }}`,
+	} {
+		if !strings.Contains(filters, needle) {
+			t.Fatalf("_listing_filters.html missing %q", needle)
+		}
+	}
+	for _, name := range []string{"product_list.html", "category.html"} {
+		tpl := read(name)
+		for _, needle := range []string{
+			`<details class="listing-sort">`,
+			`<div class="listing-layout{{ if .Filters }} listing-layout--filters{{ end }}">`,
+			`<div class="listing-results">`,
+		} {
+			if !strings.Contains(tpl, needle) {
+				t.Fatalf("%s missing %q", name, needle)
+			}
+		}
+	}
+	category := read("category.html")
+	if strings.Index(category, `class="breadcrumbs"`) > strings.Index(category, `class="page-intro listing-intro"`) {
+		t.Fatal("category breadcrumbs must sit above the title")
+	}
+	css, err := os.ReadFile(filepath.Join(repoThemesRoot(t), "default", "static", "css", "style.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cssText := string(css)
+	for _, needle := range []string{
+		"grid-template-columns: 15rem minmax(0, 1fr);",
+		".listing-filters-disclosure::details-content {",
+		".product-card {\n    gap: var(--space-3);\n    overflow: visible;\n    background: none;\n    border: 0;",
+		".home-categories a.home-categories__tile {",
+	} {
+		if !strings.Contains(cssText, needle) {
+			t.Fatalf("style.css missing %q", needle)
+		}
+	}
+	script, err := os.ReadFile(filepath.Join(repoThemesRoot(t), "default", "static", "js", "nav-disclosure.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(script), `".listing-filters-disclosure"`) || !strings.Contains(string(script), `min-width: 900px`) {
+		t.Fatal("disclosure script must close the filter panel under 900px")
+	}
+}

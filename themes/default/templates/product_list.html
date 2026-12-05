@@ -9,20 +9,25 @@
     </div>
     {{slot_container "plp.toolbar"}}
     <div class="listing-toolbar">
-        <div class="listing-toolbar__group" aria-label="View mode">
-            <a class="chip{{ if eq .View "grid" }} chip--active{{ end }}" href="{{ .GridURL }}"{{ if eq .View "grid" }} aria-current="true"{{ end }}>Grid</a>
-            <a class="chip{{ if eq .View "list" }} chip--active{{ end }}" href="{{ .ListURL }}"{{ if eq .View "list" }} aria-current="true"{{ end }}>List</a>
+        <div class="listing-toolbar__group listing-view" aria-label="View mode">
+            <a class="listing-view__option{{ if eq .View "grid" }} is-active{{ end }}" href="{{ .GridURL }}"{{ if eq .View "grid" }} aria-current="true"{{ end }}>Grid</a>
+            <a class="listing-view__option{{ if eq .View "list" }} is-active{{ end }}" href="{{ .ListURL }}"{{ if eq .View "list" }} aria-current="true"{{ end }}>List</a>
         </div>
-        <div class="listing-toolbar__group" aria-label="Sort products">
-            {{ range .SortOptions }}
-            <a class="chip{{ if .Selected }} chip--active{{ end }}" href="{{ .URL }}"{{ if .Selected }} aria-current="true"{{ end }}>{{ .Label }}</a>
-            {{ end }}
-        </div>
+        <details class="listing-sort">
+            <summary class="listing-sort__summary">Sort: {{ range .SortOptions }}{{ if .Selected }}{{ .Label }}{{ end }}{{ end }}</summary>
+            <div class="listing-toolbar__group listing-sort__menu" aria-label="Sort products">
+                {{ range .SortOptions }}
+                <a class="listing-sort__option{{ if .Selected }} is-active{{ end }}" href="{{ .URL }}"{{ if .Selected }} aria-current="true"{{ end }}>{{ .Label }}</a>
+                {{ end }}
+            </div>
+        </details>
     </div>
     {{/slot_container}}
 </section>
 
+<div class="listing-layout{{ if .Filters }} listing-layout--filters{{ end }}">
 {{ template "_listing_filters.html" . }}
+<div class="listing-results">
 
 {{ if .Products }}
 <section class="product-listing product-listing--{{ .View }}" aria-label="Products">
@@ -52,6 +57,8 @@
     {{ end }}
 </nav>
 {{ end }}
+</div>
+</div>
 {{ end }}
 
 {{ template "layout.html" . }}
