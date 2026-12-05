@@ -118,6 +118,7 @@ Test fixtures: `internal/domain/theme/testdata/child_partial_footer/` (child rep
 | Tweak footer legal links | Child `_footer.html` only |
 | New PDP layout | Child `product.html` — **keep `pdp.*` anchors** |
 | PDP details as tabs or accordion | Child `_product_details.html` only — keep `pdp.details` and the section heading ids |
+| Restyle the buy box | Child `_product_offer.html` and/or `_product_buy_form.html` — keep the `data-assignment-*` hooks and the `pdp-assignment.js` tag |
 | Full rebrand | Child theme with `parent: ../default`; override partials incrementally |
 | Unrelated greenfield theme | New theme directory; declare your own anchors and document them |
 
@@ -135,6 +136,8 @@ Default theme split:
 | `_header.html` | Brand bar, search, account/cart widgets | `layout.header` (container) |
 | `_nav.html` | Primary + category navigation | `layout.nav`, `layout.category_nav` |
 | `_footer.html` | Site footer | `layout.footer` (container) |
+| `_product_offer.html` | Product name, price, stock | inside `pdp.info` |
+| `_product_buy_form.html` | Add-to-cart form, options, linked-card choice | inside `pdp.actions` |
 | `_product_details.html` | Product description, specifications, reviews | `pdp.details` (container) |
 
 `layout.html` includes partials with:
@@ -350,6 +353,16 @@ The default theme’s colors, type, spacing, and radii are CSS custom properties
 ```
 
 **Legacy aliases (deprecated).** `--bg`, `--panel`, `--panel-strong`, `--muted`, `--accent-deep`, `--shadow`, `--radius-lg`, `--radius-md`, and `--radius-sm` still resolve to the tokens above so older child themes keep working. `--radius-sm` is the pill radius, not a control radius. Use the semantic names in new themes; the aliases are scheduled for removal in a later phase.
+
+### Page scripts and `static_url`
+
+Page behavior ships as files under `static/js/` (for example `pdp-assignment.js`, `pdp-reviews.js`), not inline `<script>` blocks, so overriding a template does not copy or lose logic. Load them with the `static_url` template function, which returns a content-versioned URL and falls back to the parent theme’s file:
+
+```html
+<script src="{{ static_url "js/pdp-reviews.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
+```
+
+`/static/*` is served with a one-year cache outside dev mode, so always use `static_url` for theme files you reference from templates; a plain `/static/...` path would keep serving the old file after an upgrade. A child theme can replace a script by shipping a file with the same path.
 
 ### CSS and JavaScript
 

@@ -30,7 +30,7 @@
 | PR-1331 | C | done | [Storefront home and listing](PR-1331.md) |
 | PR-1332 | C | done | [Storefront product, cart, checkout](PR-1332.md) |
 | PR-1333 | E | done | [PDP details partial](PR-1333.md) |
-| PR-1334 | E | planned | [PDP buy box partials](PR-1334.md) |
+| PR-1334 | E | done | [PDP buy box partials](PR-1334.md) |
 | PR-1335 | E | planned | [Listing partials](PR-1335.md) |
 | PR-1336 | E | planned | [Home categories + override guide](PR-1336.md) |
 | PR-1330 | D | done | [Closeout](PR-1330.md) |

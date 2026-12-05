@@ -265,8 +265,9 @@ func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
 	if signedForm.submit == nil || !signedForm.submit.disabled {
 		t.Fatalf("signed-in submit = %+v, want disabled", signedForm.submit)
 	}
-	if !strings.Contains(signed.String(), `/api/v1/account/assignment-parents?child_product_id=`) || !strings.Contains(signed.String(), "limit=20") {
-		t.Fatalf("signed-in script must cap the owned-card request:\n%s", signed.String())
+	assignmentScript := extractInlineScript(t, signed.String())
+	if !strings.Contains(assignmentScript, `/api/v1/account/assignment-parents?child_product_id=`) || !strings.Contains(assignmentScript, "limit=20") {
+		t.Fatalf("signed-in script must cap the owned-card request:\n%s", assignmentScript)
 	}
 	if !strings.Contains(signed.String(), `nonce="nonce-1"`) {
 		t.Fatalf("script missing CSP nonce:\n%s", signed.String())
@@ -347,8 +348,9 @@ func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
 	if !strings.Contains(signedKit.String(), `data-assignment-child="kit-1"`) {
 		t.Fatalf("signed-in kit must stamp the kit id:\n%s", signedKit.String())
 	}
-	if !strings.Contains(signedKit.String(), `/api/v1/account/assignment-parents?child_product_id=`) || !strings.Contains(signedKit.String(), "limit=20") || !strings.Contains(signedKit.String(), "encodeURIComponent(child)") {
-		t.Fatalf("signed-in kit script must request parents for the kit id:\n%s", signedKit.String())
+	kitScript := extractInlineScript(t, signedKit.String())
+	if !strings.Contains(kitScript, `/api/v1/account/assignment-parents?child_product_id=`) || !strings.Contains(kitScript, "limit=20") || !strings.Contains(kitScript, "encodeURIComponent(child)") {
+		t.Fatalf("signed-in kit script must request parents for the kit id:\n%s", kitScript)
 	}
 	if strings.Contains(signedKit.String(), "assignment_parent_product_id") {
 		t.Fatalf("signed-in kit form must not post a catalog parent product id:\n%s", signedKit.String())
@@ -877,31 +879,19 @@ process.stdout.write(JSON.stringify({
 }));
 `
 
-// extractInlineScript returns the linked-parent assignment script. The
-// layout also carries the color-scheme boot script in <head> (PR-1326), so
-// the first <script> on the page is not the one under test.
+// extractInlineScript returns the linked-parent assignment script. Since
+// PR-1334 it is a static file the page loads through static_url, so check the
+// page references it and return the file.
 func extractInlineScript(t *testing.T, page string) string {
 	t.Helper()
-	rest := page
-	for {
-		start := strings.Index(rest, "<script")
-		if start < 0 {
-			t.Fatal("missing assignment script")
-		}
-		open := strings.Index(rest[start:], ">")
-		if open < 0 {
-			t.Fatal("script tag is not closed")
-		}
-		end := strings.Index(rest[start+open:], "</script>")
-		if end < 0 {
-			t.Fatal("script tag is not closed")
-		}
-		body := rest[start+open+1 : start+open+end]
-		if strings.Contains(body, "data-assignment-child") {
-			return body
-		}
-		rest = rest[start+open+end:]
+	if !strings.Contains(page, `/static/js/pdp-assignment.js`) {
+		t.Fatal("product page must load js/pdp-assignment.js")
 	}
+	body, err := os.ReadFile(filepath.Join("..", "..", "..", "themes", "default", "static", "js", "pdp-assignment.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
 }
 
 const linkedParentScriptRunner = `
