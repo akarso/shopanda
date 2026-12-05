@@ -67,7 +67,7 @@ When Phase 16 ships:
 | PR-1313 | Admin forms + settings | Field groups, hints, scope badges/notes, validation states, save bar. **Merged.** Spec stays in progress until composition and visibility markup land. |
 | PR-1314 | Admin dashboard + feedback | Stat cards, alerts/toasts, loading states, confirm dialogs. **Done.** |
 | PR-1315 | Admin accessibility + dark mode | Contrast, focus rings, keyboard nav, landmarks; admin dark scheme (D7 chose both surfaces; storefront dark is PR-1326). **Done.** |
-| PR-1316 | Admin density | D10: 14px UI text, 36px controls, action in the title row, breadcrumb back links, only “Translatable” chips. |
+| PR-1316 | Admin density | D10: 14px UI text, 36px controls, action in the title row, breadcrumb back links, no “Global” chips. **Done.** |
 | PR-1317 | Admin shell | D11/D12: light top bar, one scope switcher, sidebar collapses to an icon rail, collapsible groups, 641–850px overlap and drawer focus fixed. |
 | PR-1318 | Admin lists | Table surface with toolbar, sticky header, short IDs, local dates, visible horizontal scroll. |
 | PR-1319 | Admin order detail + dashboard | Two-column order detail with grouped cards and aligned totals; uniform stat tiles. |
