@@ -93,17 +93,19 @@ type returnScanner interface {
 
 const returnCols = `id, order_id, customer_id, reason, status, currency,
 	restocked_at, refunded_at, created_at, updated_at,
-	shipping_refund_amount, shipping_tax_refund_amount`
+	shipping_refund_amount, shipping_tax_refund_amount,
+	card_refund_amount, store_credit_refund_amount`
 
 func hydrateReturn(s returnScanner) (*domainReturns.Return, error) {
 	var ret domainReturns.Return
 	var status string
 	var restockedAt, refundedAt sql.NullTime
-	var shippingRefund, shippingTaxRefund int64
+	var shippingRefund, shippingTaxRefund, cardRefund, creditRefund int64
 	err := s.Scan(
 		&ret.ID, &ret.OrderID, &ret.CustomerID, &ret.Reason, &status, &ret.Currency,
 		&restockedAt, &refundedAt, &ret.CreatedAt, &ret.UpdatedAt,
 		&shippingRefund, &shippingTaxRefund,
+		&cardRefund, &creditRefund,
 	)
 	if err != nil {
 		return nil, err
@@ -118,6 +120,16 @@ func hydrateReturn(s returnScanner) (*domainReturns.Return, error) {
 	}
 	ret.ShippingRefund = shipping
 	ret.ShippingTaxRefund = shippingTax
+	card, err := shared.NewMoney(cardRefund, ret.Currency)
+	if err != nil {
+		return nil, fmt.Errorf("return_repo: card refund: %w", err)
+	}
+	credit, err := shared.NewMoney(creditRefund, ret.Currency)
+	if err != nil {
+		return nil, fmt.Errorf("return_repo: store credit refund: %w", err)
+	}
+	ret.CardRefund = card
+	ret.StoreCreditRefund = credit
 	if err := ret.SetStatusFromDB(status); err != nil {
 		return nil, err
 	}
@@ -163,12 +175,13 @@ type returnExecer interface {
 func (r *ReturnRepo) saveOn(ctx context.Context, exec returnExecer, ret *domainReturns.Return) error {
 	const headerQ = `INSERT INTO order_returns
 		(id, order_id, customer_id, reason, status, currency, restocked_at, refunded_at, created_at, updated_at,
-		 shipping_refund_amount, shipping_tax_refund_amount)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`
+		 shipping_refund_amount, shipping_tax_refund_amount, card_refund_amount, store_credit_refund_amount)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`
 	_, err := exec.ExecContext(ctx, headerQ,
 		ret.ID, ret.OrderID, ret.CustomerID, ret.Reason, string(ret.Status()), ret.Currency,
 		nullTime(ret.RestockedAt), nullTime(ret.RefundedAt), ret.CreatedAt, ret.UpdatedAt,
 		ret.ShippingRefundAmount().Amount(), ret.ShippingTaxRefundAmount().Amount(),
+		ret.CardRefundAmount().Amount(), ret.StoreCreditRefundAmount().Amount(),
 	)
 	if err != nil {
 		return fmt.Errorf("return_repo: save header: %w", err)
@@ -291,7 +304,8 @@ func (r *ReturnRepo) queryReturnsWithItems(ctx context.Context, q string, args .
 
 // Update persists a status transition only while the row is still in
 // StoredStatus. restocked_at and refunded_at keep a value that is already
-// stored, so a stale transition cannot clear them.
+// stored, so a stale transition cannot clear them. The refund split
+// (PR-1929) is written with the transition.
 func (r *ReturnRepo) Update(ctx context.Context, ret *domainReturns.Return) error {
 	if ret == nil {
 		return fmt.Errorf("return_repo: update: return must not be nil")
@@ -300,10 +314,13 @@ func (r *ReturnRepo) Update(ctx context.Context, ret *domainReturns.Return) erro
 		SET status = $1,
 			restocked_at = COALESCE(restocked_at, $2),
 			refunded_at = COALESCE(refunded_at, $3),
-			updated_at = $4
+			updated_at = $4,
+			card_refund_amount = $7,
+			store_credit_refund_amount = $8
 		WHERE id = $5 AND status = $6`
 	result, err := r.exec(ctx, q,
 		string(ret.Status()), nullTime(ret.RestockedAt), nullTime(ret.RefundedAt), ret.UpdatedAt, ret.ID, string(ret.StoredStatus()),
+		ret.CardRefundAmount().Amount(), ret.StoreCreditRefundAmount().Amount(),
 	)
 	if err != nil {
 		return fmt.Errorf("return_repo: update: %w", err)

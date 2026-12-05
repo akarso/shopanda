@@ -1232,7 +1232,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithVouchers(voucherService).
 		WithVoucherIssuer(voucherIssuer).
 		WithVoucherSettings(repos.voucherSettingsRepo).
-		WithProducts(repos.productRepo)
+		WithProducts(repos.productRepo).
+		WithStoreCredit(storeCreditService) // PR-1929: store credit part of return refunds
 	assignmentFlow.WithTxStarter(conn).WithOpenReturnChecker(returnService)
 	// Skip grant issuance for lines on open/refunded returns (order.paid heal).
 	downloadGrantIssuer.WithBlockingReturnChecker(returnService)
