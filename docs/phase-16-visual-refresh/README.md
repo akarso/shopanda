@@ -29,7 +29,7 @@ See [`ROADMAP.md`](ROADMAP.md), [`specs/VISUAL_REFRESH.md`](specs/VISUAL_REFRESH
 
 ## Status
 
-**In progress.** PR-1300 and PR-1301 are merged. PR-1302 (redesign audit, D10–D14) and PR-1303 (default flat rate currency) are done. PR-1310 through PR-1315 are merged. PR-1313’s spec stays in progress until composition and visibility markup land. PR-1320 through PR-1325 are done. PR-1327 and PR-1328 are done. PR-1316–1318 are done. PR-1319 (admin) and PR-1329, PR-1331, PR-1332 (storefront) are planned, then PR-1326 and PR-1330. Range **PR-1300–1339**.
+**In progress.** PR-1300 and PR-1301 are merged. PR-1302 (redesign audit, D10–D14), PR-1303 (default flat rate currency), and PR-1304 (static assets skip the rate limiter) are done. PR-1310 through PR-1315 are merged. PR-1313’s spec stays in progress until composition and visibility markup land. PR-1320 through PR-1325 are done. PR-1327 and PR-1328 are done. PR-1316–1318 are done. PR-1319 (admin) and PR-1329, PR-1331, PR-1332 (storefront) are planned, then PR-1326 and PR-1330. Range **PR-1300–1339**.
 
 ## Relationship
 
