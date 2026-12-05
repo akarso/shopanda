@@ -28,5 +28,6 @@
 | [PR-1928](PR-1928.md) | done | Stripe payments (and all shipping methods) storable in the database |
 | [PR-1929](PR-1929.md) | done | Return refunds split between card and store credit |
 | [PR-1960](PR-1960.md) | done | Public local uploads are served at their media URL |
+| [PR-1961](PR-1961.md) | done | Header menu is a picker of pages, categories, and custom links |
 
 Tracks B–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts.

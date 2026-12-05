@@ -173,7 +173,7 @@ app.Slots("acme/badges").RegisterRenderer("pdp.info", slots.PlacementAppend, 100
 | `layout.body_start` | Start of `<body>` |
 | `layout.header` | Site header shell |
 | `layout.nav` | Primary navigation |
-| `layout.category_nav` | Category navigation (when categories exist) |
+| `layout.category_nav` | Extra category navigation (chosen categories are header menu items) |
 | `layout.main` | Main content wrapper |
 | `layout.footer` | Site footer |
 | `layout.body_end` | End of `<body>` (after footer scripts) |

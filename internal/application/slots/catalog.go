@@ -31,7 +31,7 @@ func StandardAnchors() []StandardAnchor {
 		{Name: "layout.body_start", Group: GroupLayout, Description: "Start of <body>"},
 		{Name: "layout.header", Group: GroupLayout, Description: "Site header shell"},
 		{Name: "layout.nav", Group: GroupLayout, Description: "Primary navigation"},
-		{Name: "layout.category_nav", Group: GroupLayout, Description: "Category navigation (when categories exist)"},
+		{Name: "layout.category_nav", Group: GroupLayout, Description: "Extra category navigation; chosen categories are header menu items"},
 		{Name: "layout.main", Group: GroupLayout, Description: "Main content wrapper"},
 		{Name: "layout.footer", Group: GroupLayout, Description: "Site footer"},
 		{Name: "layout.body_end", Group: GroupLayout, Description: "End of <body> (after footer scripts)"},

@@ -11,30 +11,9 @@
 </nav>
 {{slot . "layout.nav" "after"}}
 
-{{ if .Layout.Categories }}
 {{slot . "layout.category_nav" "before"}}
-<nav class="site-category-nav" aria-labelledby="site-category-nav-label">
-    {{slot . "layout.category_nav" "prepend"}}
-    <details class="site-category-menu">
-        <summary class="site-category-menu__summary"><span id="site-category-nav-label">Categories</span>{{ if .Layout.IconsURL }}<svg class="site-icon site-icon--sm" aria-hidden="true" width="16" height="16"><use href="{{ .Layout.IconsURL }}#chevron-down"></use></svg>{{ end }}</summary>
-        <ul>
-            {{ range .Layout.Categories }}
-            <li>
-                <a href="{{ .URL }}">{{ .Label }}</a>
-                {{ if .Children }}
-                <ul>
-                    {{ range .Children }}
-                    <li><a href="{{ .URL }}">{{ .Label }}</a></li>
-                    {{ end }}
-                </ul>
-                {{ end }}
-            </li>
-            {{ end }}
-        </ul>
-    </details>
-    {{slot . "layout.category_nav" "append"}}
-</nav>
+{{slot . "layout.category_nav" "prepend"}}
+{{slot . "layout.category_nav" "append"}}
 {{slot . "layout.category_nav" "after"}}
-{{ end }}
 </div>
 </details>

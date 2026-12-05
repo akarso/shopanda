@@ -132,7 +132,7 @@ Default theme split:
 | --- | --- | --- |
 | `layout.html` | `<head>`, `<body>`, main wrapper | `layout.head`, `layout.body_start`, `layout.main`, `layout.body_end` |
 | `_header.html` | Brand bar, search, account/cart widgets | `layout.header` (container) |
-| `_nav.html` | Primary + category navigation | `layout.nav`, `layout.category_nav` |
+| `_nav.html` | Primary navigation. Category links are menu items. | `layout.nav`, `layout.category_nav` |
 | `_footer.html` | Site footer | `layout.footer` (container) |
 
 `layout.html` includes partials with:
@@ -266,7 +266,7 @@ Canonical names live in `internal/application/slots/catalog.go` (`slots.Standard
 | `layout.body_start` | Start of `<body>` | Body-open widgets |
 | `layout.header` | Site header | Announcement bar, trust badges |
 | `layout.nav` | Primary nav | Extra nav links |
-| `layout.category_nav` | Category nav | Category promos |
+| `layout.category_nav` | Beside the primary nav | Category promos. The default theme does not list every category here. |
 | `layout.main` | Main content wrapper | Page-level banners |
 | `layout.footer` | Site footer | Legal, payment icons |
 | `layout.body_end` | End of `<body>` | Deferred scripts (prefer asset manifest) |
