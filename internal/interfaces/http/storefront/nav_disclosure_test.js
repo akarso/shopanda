@@ -169,3 +169,64 @@ test("Escape inside a utility panel is consumed; Escape elsewhere is not", () =>
     assert.equal(page.cart.open, false);
     assert.equal(prevented, false);
 });
+
+test("color scheme cycles system, light, dark", () => {
+    assert.equal(shell.nextScheme("system"), "light");
+    assert.equal(shell.nextScheme("light"), "dark");
+    assert.equal(shell.nextScheme("dark"), "system");
+});
+
+function schemePage(stored, blocked) {
+    const attrs = {};
+    const root = {
+        setAttribute(name, value) { attrs[name] = value; },
+        removeAttribute(name) { delete attrs[name]; },
+    };
+    const button = {
+        attrs: { hidden: "" },
+        listeners: {},
+        setAttribute(name, value) { this.attrs[name] = value; },
+        removeAttribute(name) { delete this.attrs[name]; },
+        addEventListener(type, fn) { this.listeners[type] = fn; },
+    };
+    const store = stored ? { "shopanda-theme": stored } : {};
+    const doc = {
+        documentElement: root,
+        querySelector(sel) { return sel === "[data-scheme-toggle]" ? button : null; },
+    };
+    const win = {
+        localStorage: blocked ? null : {
+            getItem(k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+            setItem(k, v) { store[k] = v; },
+            removeItem(k) { delete store[k]; },
+        },
+    };
+    shell.bindScheme(doc, win);
+    return { attrs, button, store };
+}
+
+test("scheme toggle shows itself and paints the stored choice", () => {
+    const page = schemePage("dark");
+    assert.equal(page.attrs["data-theme"], "dark");
+    assert.equal(Object.prototype.hasOwnProperty.call(page.button.attrs, "hidden"), false);
+    assert.match(page.button.attrs["aria-label"], /Color scheme: dark\. Switch to system\./);
+});
+
+test("scheme toggle stores light and dark and clears system", () => {
+    const page = schemePage(null);
+    assert.equal(page.attrs["data-theme"], undefined);
+    page.button.listeners.click();
+    assert.equal(page.store["shopanda-theme"], "light");
+    assert.equal(page.attrs["data-theme"], "light");
+    page.button.listeners.click();
+    assert.equal(page.store["shopanda-theme"], "dark");
+    page.button.listeners.click();
+    assert.equal(page.store["shopanda-theme"], undefined);
+    assert.equal(page.attrs["data-theme"], undefined);
+});
+
+test("scheme toggle works without storage", () => {
+    const page = schemePage(null, true);
+    page.button.listeners.click();
+    assert.equal(page.attrs["data-theme"], "light");
+});

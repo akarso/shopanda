@@ -39,6 +39,7 @@
     --danger-soft: #f2e2e2;
     --warning-soft: #ece5d6;
     --success-soft: #dbe7df;
+    color-scheme: light;
 
     --bg: var(--surface);
     --panel: var(--surface-raised);
@@ -50,6 +51,57 @@
     --radius-lg: var(--radius-surface);
     --radius-md: var(--radius-control);
     --radius-sm: var(--radius-chip);
+}
+
+/* Dark scheme (D7, PR-1326). Same roles; the button inverts to a paper fill
+   with an ink label so S3 stays one color. Applied when the system is dark
+   and the visitor has not chosen light, or when the toggle is set to dark.
+   Legacy aliases (--bg, --panel, --muted, --accent-deep, --shadow) follow
+   because they point at these roles. */
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        --surface: #161410;
+        --surface-raised: #221f1b;
+        --surface-muted: #2c2823;
+        --text: #f7f4ef;
+        --text-muted: #b7aea3;
+        --border: #7a726a;
+        --border-subtle: #34302a;
+        --accent: #f7f4ef;
+        --accent-contrast: #1a1814;
+        --accent-soft: #2c2823;
+        --focus-ring: #f7f4ef;
+        --danger: #ffb4b0;
+        --warning: #f0c27a;
+        --success: #8fd4a8;
+        --danger-soft: #4a3a36;
+        --warning-soft: #473c2c;
+        --success-soft: #364034;
+        --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.4);
+        color-scheme: dark;
+    }
+}
+
+:root[data-theme="dark"] {
+    --surface: #161410;
+    --surface-raised: #221f1b;
+    --surface-muted: #2c2823;
+    --text: #f7f4ef;
+    --text-muted: #b7aea3;
+    --border: #7a726a;
+    --border-subtle: #34302a;
+    --accent: #f7f4ef;
+    --accent-contrast: #1a1814;
+    --accent-soft: #2c2823;
+    --focus-ring: #f7f4ef;
+    --danger: #ffb4b0;
+    --warning: #f0c27a;
+    --success: #8fd4a8;
+    --danger-soft: #4a3a36;
+    --warning-soft: #473c2c;
+    --success-soft: #364034;
+    --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.4);
+    color-scheme: dark;
 }
 
 * {
@@ -2887,4 +2939,138 @@ code {
         flex-direction: row;
         align-items: baseline;
     }
+}
+
+/* Color scheme toggle (PR-1326). Hidden until nav-disclosure.js binds it. */
+.scheme-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.scheme-toggle:hover {
+    background: var(--surface-muted);
+}
+
+.scheme-toggle[hidden] {
+    display: none;
+}
+
+.scheme-toggle .scheme-toggle__sun {
+    display: none;
+}
+
+:root[data-theme="dark"] .scheme-toggle .scheme-toggle__sun {
+    display: block;
+}
+
+:root[data-theme="dark"] .scheme-toggle .scheme-toggle__moon {
+    display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .scheme-toggle .scheme-toggle__sun {
+        display: block;
+    }
+
+    :root:not([data-theme="light"]) .scheme-toggle .scheme-toggle__moon {
+        display: none;
+    }
+}
+
+/* CMS pages (page.html, PR-1326): a readable column for merchant HTML. */
+.page-content {
+    max-width: 44rem;
+    margin: var(--space-6) 0;
+}
+
+.rich-text {
+    line-height: 1.7;
+}
+
+.rich-text > :first-child {
+    margin-top: 0;
+}
+
+.rich-text h1,
+.rich-text h2,
+.rich-text h3 {
+    margin: var(--space-6) 0 var(--space-3);
+    font-family: var(--font-display);
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.rich-text h1 {
+    font-size: var(--font-size-2xl);
+}
+
+.rich-text h2 {
+    font-size: var(--font-size-xl);
+}
+
+.rich-text h3 {
+    font-size: var(--font-size-lg);
+}
+
+.rich-text p,
+.rich-text ul,
+.rich-text ol,
+.rich-text table,
+.rich-text blockquote {
+    margin: 0 0 var(--space-4);
+}
+
+.rich-text ul,
+.rich-text ol {
+    padding-left: var(--space-5);
+}
+
+.rich-text li + li {
+    margin-top: var(--space-1);
+}
+
+.rich-text a {
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+}
+
+.rich-text blockquote {
+    padding-left: var(--space-4);
+    border-left: 2px solid var(--border);
+    color: var(--text-muted);
+    font-family: var(--font-display);
+    font-size: var(--font-size-lg);
+}
+
+.rich-text img {
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--radius-surface);
+}
+
+.rich-text table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--font-size-sm);
+}
+
+.rich-text th,
+.rich-text td {
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border-subtle);
+    text-align: left;
+}
+
+.rich-text th {
+    color: var(--text-muted);
+    font-weight: 600;
 }

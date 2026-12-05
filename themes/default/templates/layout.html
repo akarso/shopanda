@@ -9,6 +9,7 @@
     {{ if .Layout.FontFaces }}<style{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }}>
 {{ range .Layout.FontFaces }}@font-face{font-family:"{{ .Family }}";font-style:normal;font-weight:{{ .Weight }};font-display:swap;src:url("{{ .URL }}") format("woff2");unicode-range:{{ .UnicodeRange }};}
 {{ end }}</style>{{ end }}
+    <script{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }}>(function(){try{var s=localStorage.getItem("shopanda-theme");if(s==="dark"||s==="light"){document.documentElement.setAttribute("data-theme",s);}}catch(e){}})();</script>
     <link rel="stylesheet" href="{{ .Layout.StyleCSSURL }}">
     <link rel="stylesheet" href="{{ .Layout.CustomCSSURL }}">
     {{ range .Layout.Assets.HeadCSS }}<link rel="stylesheet" href="{{ .URL }}">{{ end }}

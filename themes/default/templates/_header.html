@@ -27,6 +27,7 @@
         </form>
 
         <div class="site-utility">
+            <button type="button" class="scheme-toggle" data-scheme-toggle aria-label="Color scheme: system" hidden>{{ if .Layout.IconsURL }}<svg class="site-icon scheme-toggle__moon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#moon"></use></svg><svg class="site-icon scheme-toggle__sun" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#sun"></use></svg>{{ else }}Theme{{ end }}</button>
             {{ if .Layout.AccountSignedIn }}
             <details class="account-widget">
                 <summary class="account-pill">{{ if .Layout.IconsURL }}<svg class="site-icon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#user"></use></svg>{{ end }}<span class="site-utility__label">{{ .Layout.AccountLabel }}</span></summary>

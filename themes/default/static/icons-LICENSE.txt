@@ -1,4 +1,4 @@
-Lucide 0.468.0 (ISC). icons.svg in this theme contains the menu, search, shopping-bag, user, and chevron-down symbols, copied from icons/<name>.svg at that tag.
+Lucide 0.468.0 (ISC). icons.svg in this theme contains the menu, search, shopping-bag, user, chevron-down, moon, and sun symbols, copied from icons/<name>.svg at that tag.
 Source: https://github.com/lucide-icons/lucide/tree/0.468.0
 
 Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.

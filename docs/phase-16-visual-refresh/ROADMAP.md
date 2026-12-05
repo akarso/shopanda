@@ -81,7 +81,7 @@ When Phase 16 ships:
 | PR-1323 | Product page | `product.html`: gallery, price block, variant/options, add-to-cart, details. **Done.** |
 | PR-1324 | Cart + checkout | `cart.html`, `checkout_*.html`: step indicator, summary, forms. **Done.** |
 | PR-1325 | Account area | `account_*.html`, `_account_nav.html`. **Done.** |
-| PR-1326 | Storefront accessibility + responsive | Contrast, focus, keyboard, 390px/900px breakpoints, `page.html`, storefront dark scheme (D7). |
+| PR-1326 | Storefront accessibility + responsive | Contrast, focus, keyboard, 390px/900px breakpoints, `page.html`, storefront dark scheme (D7). **Done.** |
 | PR-1327 | Product details | Description, specifications, and reviews under the buy box. **Done.** |
 | PR-1328 | Listing ranges | Price first, then a min/max for number attributes. **Done.** |
 | PR-1329 | Storefront chrome | D13: header band with search and icon links, nav row with a Categories menu, 4px controls, footer columns, skip link fix. **Done.** |

@@ -129,7 +129,77 @@
         doc.body.addEventListener("cart-updated", function () {
             refreshOpenMiniCarts(doc, win);
         });
+
+        bindScheme(doc, win);
     }
 
-    return { bind: bind, refreshMiniCart: refreshMiniCart };
+    // Color scheme (PR-1326): system → light → dark → system. The choice lives
+    // in localStorage under "shopanda-theme"; layout.html applies it before
+    // the stylesheet so the page does not flash. Pages stay cacheable because
+    // the server never sees the choice.
+    var SCHEME_KEY = "shopanda-theme";
+
+    function nextScheme(mode) {
+        if (mode === "light") {
+            return "dark";
+        }
+        if (mode === "dark") {
+            return "system";
+        }
+        return "light";
+    }
+
+    function readScheme(win) {
+        try {
+            var stored = win.localStorage ? win.localStorage.getItem(SCHEME_KEY) : null;
+            return stored === "light" || stored === "dark" ? stored : "system";
+        } catch (e) {
+            return "system";
+        }
+    }
+
+    function writeScheme(win, mode) {
+        try {
+            if (!win.localStorage) {
+                return;
+            }
+            if (mode === "system") {
+                win.localStorage.removeItem(SCHEME_KEY);
+            } else {
+                win.localStorage.setItem(SCHEME_KEY, mode);
+            }
+        } catch (e) {
+            // Blocked storage: the choice lasts for this page only.
+        }
+    }
+
+    function paintScheme(doc, button, mode) {
+        var root = doc.documentElement;
+        if (mode === "system") {
+            root.removeAttribute("data-theme");
+        } else {
+            root.setAttribute("data-theme", mode);
+        }
+        if (button) {
+            button.setAttribute("aria-label", "Color scheme: " + mode + ". Switch to " + nextScheme(mode) + ".");
+            button.setAttribute("title", "Color scheme: " + mode);
+        }
+    }
+
+    function bindScheme(doc, win) {
+        var button = doc.querySelector("[data-scheme-toggle]");
+        if (!button || !doc.documentElement) {
+            return;
+        }
+        var mode = readScheme(win);
+        paintScheme(doc, button, mode);
+        button.removeAttribute("hidden");
+        button.addEventListener("click", function () {
+            mode = nextScheme(mode);
+            writeScheme(win, mode);
+            paintScheme(doc, button, mode);
+        });
+    }
+
+    return { bind: bind, bindScheme: bindScheme, nextScheme: nextScheme, refreshMiniCart: refreshMiniCart };
 });
