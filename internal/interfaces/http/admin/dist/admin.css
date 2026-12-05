@@ -78,6 +78,11 @@
     --pico-primary-inverse: var(--accent-contrast);
     --pico-secondary: var(--text-muted);
     --pico-secondary-background: var(--surface-wash);
+    --pico-secondary-border: var(--border);
+    --pico-secondary-inverse: var(--text);
+    --pico-secondary-hover-background: var(--surface-raised);
+    --pico-secondary-hover-border: var(--text-muted);
+    --pico-secondary-hover: var(--text);
     --pico-ins-color: var(--success);
     --pico-del-color: var(--danger);
     --pico-mark-background-color: var(--warning-soft);
@@ -158,6 +163,11 @@
     --pico-primary-inverse: var(--accent-contrast);
     --pico-secondary: var(--text-muted);
     --pico-secondary-background: var(--surface-wash);
+    --pico-secondary-border: var(--border);
+    --pico-secondary-inverse: var(--text);
+    --pico-secondary-hover-background: var(--surface-raised);
+    --pico-secondary-hover-border: var(--text-muted);
+    --pico-secondary-hover: var(--text);
     --pico-ins-color: var(--success);
     --pico-del-color: var(--danger);
     --pico-mark-background-color: var(--warning-soft);
