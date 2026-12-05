@@ -1,7 +1,7 @@
 {{ define "title" }}Checkout: Confirm{{ end }}
 
 {{ define "content" }}
-<section class="checkout-shell">
+<section class="checkout-shell"{{ if and .Confirmation (not (and .StripePending .StripeClientSecret .StripePublishableKey)) }} data-checkout-complete{{ end }}>
     <div class="page-intro checkout-confirmation">
         {{ if .Confirmation }}
         {{ if and .StripePending .StripeClientSecret .StripePublishableKey }}
@@ -123,6 +123,7 @@
         {{ end }}
     </div>
 </section>
+{{ template "_checkout_draft.html" . }}
 {{ end }}
 
 {{ template "layout.html" . }}
