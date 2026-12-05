@@ -281,10 +281,15 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("POST /api/v1/admin/media", requireMediaWrite(rt.mediaHandler.Upload()))
 	router.Handle("POST /api/v1/admin/media/upload", requireMediaWrite(rt.mediaHandler.Upload()))
 	router.Handle("DELETE /api/v1/admin/media/{assetId}", requireMediaWrite(rt.mediaHandler.Delete()))
-	// Register the HMAC GET route only for concrete *localfs.Storage so a
-	// SignedURL-advertising wrapper cannot leave the path permanently 404.
+	// Register local media routes only for concrete *localfs.Storage so a
+	// wrapper cannot advertise URLs this process does not serve.
 	if local, ok := rt.mediaStorage.(*localfs.Storage); ok {
 		router.Handle("GET /api/v1/media/local-signed/{token}", local.Handler())
+		// Public uploads use Storage.URL() (default /media/...). Private keys
+		// share the same disk root and stay on the signed route above.
+		if prefix := local.PublicPathPrefix(); prefix != "" {
+			router.Handle("GET "+prefix+"/{path...}", local.PublicHandler())
+		}
 	}
 	router.Handle("GET /api/v1/admin/config", requireSettingsRead(rt.configAdmin.Get()))
 	router.Handle("PUT /api/v1/admin/config", requireSettingsWrite(rt.configAdmin.Update()))

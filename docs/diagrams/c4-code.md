@@ -773,7 +773,7 @@ classDiagram
     SignedURLStorage <|.. S3Storage : implements
     SignedURLStorage <|.. LocalStorage : implements
     AssetRepository <|.. PostgresAssetRepo : implements
-    note for SignedURLStorage "PR-1077/PR-1090: Head before claim; S3 presign or local HMAC GET\n(/api/v1/media/local-signed/{token}); private no-store + attachment;\nIsPrivatePath covers downloads+blobs; never permanent Storage.URL for grants"
+    note for SignedURLStorage "PR-1077/PR-1090: Head before claim; S3 presign or local HMAC GET\n(/api/v1/media/local-signed/{token}); private no-store + attachment;\nIsPrivatePath covers downloads+blobs; never permanent Storage.URL for grants.\nPR-1960: public keys are served at the root-relative media base URL"
 
     Cache <|.. PostgresCacheStore : implements
     StoreRepository <|.. PostgresStoreRepo : implements
