@@ -28,6 +28,7 @@ func RateLimitMiddleware(cfg config.RateLimitConfig, log logger.Logger) Middlewa
 // backend factory. A nil factory uses the in-process token bucket. It
 // supports a default limiter for all routes and optional per-route
 // limiters for path prefixes configured in RateLimitConfig.PerRoute.
+// Static assets (IsStaticAssetRequest) are never counted.
 // Returns 429 with Retry-After header when the limit is exceeded.
 func RateLimitMiddlewareWithFactory(cfg config.RateLimitConfig, log logger.Logger, factory ratelimit.Factory) Middleware {
 	if !cfg.Enabled {
@@ -78,6 +79,10 @@ func RateLimitMiddlewareWithFactory(cfg config.RateLimitConfig, log logger.Logge
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if IsStaticAssetRequest(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			ip := ClientIP(r, trustedNets)
 
 			// Find the per-route limiter with the longest matching prefix.
