@@ -32,5 +32,6 @@
 | [PR-1962](PR-1962.md) | done | Media library accepts ICO favicons |
 | [PR-1963](PR-1963.md) | done | Category image, cropped to the home tile |
 | [PR-1964](PR-1964.md) | done | Checkout countries follow active shipping zones |
+| [PR-1965](PR-1965.md) | done | Checkout draft kept in the browser tab |
 
 Tracks B–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts.

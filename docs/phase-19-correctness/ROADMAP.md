@@ -123,7 +123,7 @@ PR-1929 came after PR-1921, PR-1925 and PR-1926 (same refund path).
 
 ## Outside the audit
 
-Media, CMS, themes, and most of the admin UI were out of scope for the December audit. PR-1960 fixes a storefront/admin break found while saving an image: the library URL was `/media/...` and the catch-all answered `page not found`. PR-1961 is a merchant request: the header lists the header menu, and the editor picks pages, categories, and custom links. PR-1962 lets a `.ico` favicon into that library. PR-1963 puts a media-library image on the home category tile. PR-1964 makes the checkout country list follow active shipping zones.
+Media, CMS, themes, and most of the admin UI were out of scope for the December audit. PR-1960 fixes a storefront/admin break found while saving an image: the library URL was `/media/...` and the catch-all answered `page not found`. PR-1961 is a merchant request: the header lists the header menu, and the editor picks pages, categories, and custom links. PR-1962 lets a `.ico` favicon into that library. PR-1963 puts a media-library image on the home category tile. PR-1964 makes the checkout country list follow active shipping zones. PR-1965 keeps the guest checkout draft in the browser tab when a later step loads a fresh page.
 
 | PR | Responsibility | Status |
 | --- | --- | --- |
@@ -132,3 +132,4 @@ Media, CMS, themes, and most of the admin UI were out of scope for the December 
 | [PR-1962](prs/PR-1962.md) | Accept `image/x-icon` in the media library so Site Identity can use an ICO favicon | done |
 | [PR-1963](prs/PR-1963.md) | Category image from the media library, cropped to the home tile | done |
 | [PR-1964](prs/PR-1964.md) | Checkout and saved addresses list countries from active shipping zones | done |
+| [PR-1965](prs/PR-1965.md) | Keep the checkout draft in the browser tab across steps | done |
