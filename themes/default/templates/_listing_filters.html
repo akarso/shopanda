@@ -1,0 +1,67 @@
+{{ if .Filters }}
+<aside class="listing-filters page-intro" aria-label="Available filters">
+    {{ range .Filters }}
+    <section>
+        <span class="eyebrow">{{ .Name }}</span>
+        {{ if .Range }}
+        <form class="range-filter" data-range-filter method="get" action="{{ .Range.Action }}">
+            {{ range .Range.Fields }}
+            <input type="hidden" name="{{ .Name }}" value="{{ .Value }}">
+            {{ end }}
+            <div class="range-filter__track">
+                <input type="range" min="{{ .Range.BoundMin }}" max="{{ .Range.BoundMax }}" step="{{ .Range.Step }}" value="{{ .Range.ValueMin }}" data-range="min" aria-label="{{ .Range.MinLabel }}">
+                <input type="range" min="{{ .Range.BoundMin }}" max="{{ .Range.BoundMax }}" step="{{ .Range.Step }}" value="{{ .Range.ValueMax }}" data-range="max" aria-label="{{ .Range.MaxLabel }}">
+            </div>
+            <div class="range-filter__values">
+                <label>From
+                    <input type="number" name="{{ .Range.MinName }}" min="{{ .Range.BoundMin }}" max="{{ .Range.BoundMax }}" step="{{ .Range.Step }}" value="{{ .Range.ValueMin }}" data-range-number="min" inputmode="decimal">
+                </label>
+                <label>To
+                    <input type="number" name="{{ .Range.MaxName }}" min="{{ .Range.BoundMin }}" max="{{ .Range.BoundMax }}" step="{{ .Range.Step }}" value="{{ .Range.ValueMax }}" data-range-number="max" inputmode="decimal">
+                </label>
+            </div>
+            <div class="range-filter__actions">
+                <button type="submit">Apply</button>
+                {{ if .Range.Active }}<a href="{{ .Range.ClearURL }}">Clear</a>{{ end }}
+            </div>
+        </form>
+        {{ else }}
+        <div class="facet-list">
+            {{ range .Values }}
+            <a class="chip{{ if .Selected }} chip--active{{ end }}" href="{{ .URL }}"{{ if .Selected }} aria-current="true"{{ end }}>{{ .Label }} <strong>{{ .Count }}</strong></a>
+            {{ end }}
+        </div>
+        {{ end }}
+    </section>
+    {{ end }}
+</aside>
+<script{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }}>
+(function () {
+    document.querySelectorAll("[data-range-filter]").forEach(function (form) {
+        var minRange = form.querySelector("[data-range='min']");
+        var maxRange = form.querySelector("[data-range='max']");
+        var minNum = form.querySelector("[data-range-number='min']");
+        var maxNum = form.querySelector("[data-range-number='max']");
+        if (!minRange || !maxRange || !minNum || !maxNum) { return; }
+        function sync(changed) {
+            var lo = Number(minRange.value);
+            var hi = Number(maxRange.value);
+            if (lo > hi) {
+                if (changed === minRange) { maxRange.value = minRange.value; }
+                else { minRange.value = maxRange.value; }
+            }
+            minNum.value = minRange.value;
+            maxNum.value = maxRange.value;
+        }
+        function submit() {
+            if (form.requestSubmit) { form.requestSubmit(); return; }
+            form.submit();
+        }
+        minRange.addEventListener("input", function () { sync(minRange); });
+        maxRange.addEventListener("input", function () { sync(maxRange); });
+        minRange.addEventListener("change", submit);
+        maxRange.addEventListener("change", submit);
+    });
+})();
+</script>
+{{ end }}

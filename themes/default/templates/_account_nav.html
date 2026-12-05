@@ -1,12 +1,12 @@
 {{slot_container "account.nav"}}
 <nav class="account-nav" aria-label="Account sections">
-    <a class="chip {{ if eq .AccountNav.Current "orders" }}chip--active{{ end }}" href="{{ .AccountNav.OrdersURL }}">Orders</a>
+    <a href="{{ .AccountNav.OrdersURL }}"{{ if eq .AccountNav.Current "orders" }} aria-current="page"{{ end }}>Orders</a>
     {{ if or (eq .AccountNav.Current "orders") (eq .AccountNav.Current "returns") }}
-    <a class="chip {{ if eq .AccountNav.Current "returns" }}chip--active{{ end }}" href="{{ .AccountNav.ReturnsURL }}">Returns</a>
+    <a href="{{ .AccountNav.ReturnsURL }}"{{ if eq .AccountNav.Current "returns" }} aria-current="page"{{ end }}>Returns</a>
     {{ end }}
-    <a class="chip {{ if eq .AccountNav.Current "profile" }}chip--active{{ end }}" href="{{ .AccountNav.ProfileURL }}">Profile</a>
-    <a class="chip {{ if eq .AccountNav.Current "addresses" }}chip--active{{ end }}" href="{{ .AccountNav.AddressesURL }}">Addresses</a>
-    <a class="chip {{ if eq .AccountNav.Current "preferences" }}chip--active{{ end }}" href="{{ .AccountNav.PreferencesURL }}">Preferences</a>
-    <a class="chip {{ if eq .AccountNav.Current "security" }}chip--active{{ end }}" href="{{ .AccountNav.SecurityURL }}">Security</a>
+    <a href="{{ .AccountNav.ProfileURL }}"{{ if eq .AccountNav.Current "profile" }} aria-current="page"{{ end }}>Profile</a>
+    <a href="{{ .AccountNav.AddressesURL }}"{{ if eq .AccountNav.Current "addresses" }} aria-current="page"{{ end }}>Addresses</a>
+    <a href="{{ .AccountNav.PreferencesURL }}"{{ if eq .AccountNav.Current "preferences" }} aria-current="page"{{ end }}>Preferences</a>
+    <a href="{{ .AccountNav.SecurityURL }}"{{ if eq .AccountNav.Current "security" }} aria-current="page"{{ end }}>Security</a>
 </nav>
 {{/slot_container}}

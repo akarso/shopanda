@@ -331,6 +331,18 @@ func TestBuildSearchRequest_Filters(t *testing.T) {
 	}
 }
 
+func TestBuildSearchRequest_PriceMap(t *testing.T) {
+	req := buildSearchRequest(search.SearchQuery{
+		Filters: map[string]interface{}{
+			"price": map[string]interface{}{"gte": int64(1000), "lte": int64(4000)},
+		},
+		Limit: 10,
+	})
+	if !strings.Contains(req.Filter, "price >= 1000") || !strings.Contains(req.Filter, "price <= 4000") {
+		t.Fatalf("Filter = %q", req.Filter)
+	}
+}
+
 func TestBuildSearchRequest_SortAsc(t *testing.T) {
 	req := buildSearchRequest(search.SearchQuery{Sort: "name", Limit: 10})
 	if len(req.Sort) != 1 || req.Sort[0] != "name:asc" {

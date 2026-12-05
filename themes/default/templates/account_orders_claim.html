@@ -1,18 +1,13 @@
-{{ define "title" }}Claim Your Orders{{ end }}
+{{ define "title" }}Claim your orders{{ end }}
 
 {{ define "content" }}
-<section class="account-shell">
-    <div class="page-intro">
-        <span class="eyebrow">Account</span>
+<section class="account-shell account-shell--gate">
+    <section class="account-panel account-panel--wide">
         <h1>Claim your orders</h1>
-        <p>Create an account to link the orders you placed as a guest and follow them in your order history.</p>
-    </div>
-
-    <section class="account-panel">
         {{ if .ErrorMessage }}<p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>{{ end }}
 
         {{ if .Orders }}
-        <p class="muted-note">The following orders were placed with <strong>{{ .Email }}</strong>:</p>
+        <p class="muted-note">These orders were placed with <strong>{{ .Email }}</strong>.</p>
         <div class="account-orders-table" role="table" aria-label="Claimable orders">
             <div class="account-orders-table__head" role="row">
                 <span role="columnheader">Order</span>
@@ -37,7 +32,6 @@
                 <label class="checkout-form__full">
                     <span>Email</span>
                     <input type="email" value="{{ .Email }}" disabled>
-                    <small class="muted-note">Your account is created with the email these orders were placed under.</small>
                 </label>
                 <label>
                     <span>First name</span>
@@ -50,12 +44,10 @@
                 <label class="checkout-form__full">
                     <span>Password</span>
                     <input name="password" type="password" autocomplete="new-password" minlength="8" required>
-                    <small class="muted-note">Minimum 8 characters.</small>
+                    <small class="muted-note">Minimum 8 characters. The account uses the email these orders were placed under.</small>
                 </label>
             </div>
-            <div class="checkout-actions">
-                <button type="submit">Create Account &amp; Claim Orders</button>
-            </div>
+            <button type="submit">Create account and claim orders</button>
         </form>
         {{ else if .EmptyMessage }}
         <p class="muted-note">{{ .EmptyMessage }}</p>

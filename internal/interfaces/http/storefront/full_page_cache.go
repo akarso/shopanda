@@ -460,6 +460,16 @@ func (h *StorefrontHandler) fpcLoadAttrBag(ctx context.Context, includeAdvanced 
 		}
 		seen[k] = struct{}{}
 		keys = append(keys, k)
+		if attr.Type != catalog.AttributeTypeNumber {
+			continue
+		}
+		for _, rangeKey := range []string{storefrontRangeMinKey(attr.Code), storefrontRangeMaxKey(attr.Code)} {
+			if _, ok := seen[rangeKey]; ok {
+				continue
+			}
+			seen[rangeKey] = struct{}{}
+			keys = append(keys, rangeKey)
+		}
 	}
 	bag.extraKeys = keys
 	return bag, nil

@@ -1,19 +1,12 @@
-{{ define "title" }}Verify Email{{ end }}
+{{ define "title" }}Verify your email{{ end }}
 
 {{ define "content" }}
-<section class="account-shell">
-    <div class="page-intro">
-        <span class="eyebrow">Account</span>
+<section class="account-shell account-shell--gate">
+    <section class="account-panel">
         <h1>Verify your email</h1>
-        <p>Use the secure link we sent to confirm this email address before continuing.</p>
-    </div>
-
-    <section class="account-panel account-panel--narrow">
         {{ if .SuccessMessage }}<p class="checkout-form__success" role="status">{{ .SuccessMessage }}</p>{{ end }}
         {{ if .ErrorMessage }}<p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>{{ end }}
-        <div class="checkout-actions">
-            <a class="chip" href="{{ .ContinueURL }}">Continue</a>
-        </div>
+        <p class="account-switch"><a href="{{ .ContinueURL }}">Continue</a></p>
     </section>
 </section>
 {{ end }}

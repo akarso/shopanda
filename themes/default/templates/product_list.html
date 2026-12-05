@@ -22,52 +22,12 @@
     {{/slot_container}}
 </section>
 
-{{ if .Filters }}
-<aside class="listing-filters page-intro" aria-label="Available filters">
-    {{ range .Filters }}
-    <section>
-        <span class="eyebrow">{{ .Name }}</span>
-        <div class="facet-list">
-            {{ range .Values }}
-            <a class="chip{{ if .Selected }} chip--active{{ end }}" href="{{ .URL }}"{{ if .Selected }} aria-current="true"{{ end }}>{{ .Label }} <strong>{{ .Count }}</strong></a>
-            {{ end }}
-        </div>
-    </section>
-    {{ end }}
-</aside>
-{{ end }}
+{{ template "_listing_filters.html" . }}
 
 {{ if .Products }}
 <section class="product-listing product-listing--{{ .View }}" aria-label="Products">
     {{ range .Products }}
-    <article class="product-card">
-        <a class="product-card__media" href="/products/{{ .Slug }}">
-            {{ if .ImageURL }}
-            <img src="{{ .ImageURL }}" alt="{{ .Name }}">
-            {{ else }}
-            <span>{{ .Name }}</span>
-            {{ end }}
-        </a>
-        <div class="product-card__body">
-            <span class="eyebrow">Product</span>
-            <h2><a href="/products/{{ .Slug }}">{{ .Name }}</a></h2>
-            {{ if .Description }}<p>{{ .Description }}</p>{{ end }}
-            <div class="product-card__meta">
-                {{ if .PriceText }}
-                <strong>{{ .PriceText }}</strong>
-                {{ else }}
-                <a class="muted-note" href="/products/{{ .Slug }}">Check price</a>
-                {{ end }}
-                {{ if .ShowOmnibus }}
-                <span class="price-indication muted-note">Lowest in 30 days: {{ .OmnibusCurrency }} {{ .OmnibusLowest30d }}</span>
-                {{ end }}
-                {{ if .Availability }}
-                <span class="muted-note">{{ .Availability }}</span>
-                {{ end }}
-            </div>
-            <a class="button-link" href="/products/{{ .Slug }}">View product</a>
-        </div>
-    </article>
+    {{ template "_product_card.html" . }}
     {{ end }}
 </section>
 {{ else }}

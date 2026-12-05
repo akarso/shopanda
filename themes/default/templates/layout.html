@@ -75,15 +75,7 @@
     {{ if .Products }}
     <div class="product-listing product-listing--grid">
         {{ range .Products }}
-        <article class="product-card">
-            <a class="product-card__media" href="/products/{{ .Slug }}">
-                {{ if .ImageURL }}<img src="{{ .ImageURL }}" alt="{{ .Name }}">{{ else }}<span>{{ .Name }}</span>{{ end }}
-            </a>
-            <div class="product-card__body">
-                <h3><a href="/products/{{ .Slug }}">{{ .Name }}</a></h3>
-                {{ if .Description }}<p>{{ .Description }}</p>{{ end }}
-            </div>
-        </article>
+        {{ template "_product_card.html" . }}
         {{ end }}
     </div>
     {{ end }}
