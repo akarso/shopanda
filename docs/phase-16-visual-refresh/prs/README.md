@@ -4,6 +4,7 @@
 | --- | --- | --- | --- |
 | PR-1300 | A | done | [Design audit + baseline](PR-1300.md) |
 | PR-1301 | A | done | [Design direction](PR-1301.md) |
+| PR-1304 | A | done | [Static assets skip the rate limiter](PR-1304.md) |
 | PR-1310 | B | done | [Admin foundation](PR-1310.md) |
 | PR-1311 | B | done | [Admin shell + navigation](PR-1311.md) |
 | PR-1312 | B | done | [Admin lists + tables](PR-1312.md) |
