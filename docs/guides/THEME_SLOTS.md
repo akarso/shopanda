@@ -162,7 +162,7 @@ Default theme split:
 | `_header.html` | Brand bar, search, account/cart widgets | `layout.header` (container) |
 | `_nav.html` | Primary navigation. Category links are menu items. | `layout.nav`, `layout.category_nav` |
 | `_footer.html` | Site footer | `layout.footer` (container) |
-| `_home_categories.html` | Home page category tiles | `home.categories` (container) |
+| `_home_categories.html` | Home page category tiles. An image from category meta `image_url` is cropped to the tile. | `home.categories` (container) |
 | `_listing_toolbar.html` | Listing view toggle and sort menu | `plp.toolbar` (container) |
 | `_listing_filters.html` | Listing filter column | `plp.filters` (container) |
 | `_pagination.html` | Listing pagination | — |

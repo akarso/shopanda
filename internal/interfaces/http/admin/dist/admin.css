@@ -1193,6 +1193,10 @@ dialog.admin-confirm button:focus-visible {
     border-radius: 8px;
 }
 
+.category-image-preview {
+    aspect-ratio: 13 / 8;
+}
+
 @media (max-width: 640px) {
     .media-toolbar {
         align-items: stretch;

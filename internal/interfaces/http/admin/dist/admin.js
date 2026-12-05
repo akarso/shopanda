@@ -844,13 +844,14 @@
             }
 
             form.innerHTML = renderCategoryFormFields(categories, category);
+            setupCategoryImagePicker(form);
 
             form.addEventListener('submit', function (e) {
                 e.preventDefault();
 
                 var meta;
                 try {
-                    meta = parseCategoryMeta(form.elements.meta.value);
+                    meta = applyCategoryImageMeta(parseCategoryMeta(form.elements.meta.value), form);
                 } catch (err) {
                     msg.innerHTML = '<p role="alert">' + esc(err.message || 'Category meta must be a JSON object.') + '</p>';
                     return;
@@ -1179,6 +1180,7 @@
             '<label>Slug<input name="slug" required value="' + esc(category && category.slug ? category.slug : '') + '"></label>' +
             '<label>Parent<select name="parent_id"><option value="">Top level</option>' + renderCategoryParentOptions(options, parentID, category && category.id) + '</select></label>' +
             '<label>Position<input type="number" name="position" value="' + esc(String(category && category.position != null ? category.position : 0)) + '"></label>' +
+            renderCategoryImageField(category) +
             '<label>Meta (JSON)<textarea name="meta">' + esc(formatCategoryMeta(category && category.meta ? category.meta : {})) + '</textarea></label>' +
             '<button type="submit">' + (category ? 'Save Category' : 'Create Category') + '</button>';
         if (category) {
@@ -1254,11 +1256,90 @@
     }
 
     function formatCategoryMeta(meta) {
+        var copy = {};
+        var source = meta || {};
+        Object.keys(source).forEach(function (key) {
+            if (key === "image_url" || key === "image_asset_id") {
+                return;
+            }
+            copy[key] = source[key];
+        });
         try {
-            return JSON.stringify(meta || {}, null, 2);
+            return JSON.stringify(copy, null, 2);
         } catch (err) {
             return '{}';
         }
+    }
+
+    function categoryImageFromMeta(meta) {
+        meta = meta || {};
+        return {
+            assetID: String(meta.image_asset_id || ""),
+            imageURL: String(meta.image_url || "")
+        };
+    }
+
+    function renderCategoryImageField(category) {
+        var image = categoryImageFromMeta(category && category.meta);
+        var preview = image.imageURL
+            ? '<img src="' + esc(image.imageURL) + '" alt="Selected category image">'
+            : '<p>No image selected.</p>';
+        return '' +
+            '<section class="product-media-field">' +
+            '<h3>Image</h3>' +
+            '<p class="admin-form-hint">Used on the home page category tile. The tile crops it to fit.</p>' +
+            '<input type="hidden" name="image_asset_id" value="' + esc(image.assetID) + '">' +
+            '<input type="hidden" name="image_url" value="' + esc(image.imageURL) + '">' +
+            '<div id="category-image-preview" class="product-image-preview category-image-preview">' + preview + '</div>' +
+            '<div class="media-field-actions">' +
+            '<button type="button" id="choose-category-image">Choose From Library</button>' +
+            '<button type="button" id="clear-category-image" class="secondary">Clear</button>' +
+            '</div>' +
+            '</section>';
+    }
+
+    function setupCategoryImagePicker(form) {
+        var chooseBtn = document.getElementById("choose-category-image");
+        var clearBtn = document.getElementById("clear-category-image");
+        var assetInput = form.elements.image_asset_id;
+        var urlInput = form.elements.image_url;
+        var preview = document.getElementById("category-image-preview");
+        if (!chooseBtn || !clearBtn || !assetInput || !urlInput || !preview) {
+            return;
+        }
+        function updatePreview() {
+            preview.innerHTML = urlInput.value
+                ? '<img src="' + esc(urlInput.value) + '" alt="Selected category image">'
+                : '<p>No image selected.</p>';
+        }
+        chooseBtn.addEventListener("click", function () {
+            openMediaPicker(function (asset) {
+                assetInput.value = asset.id || "";
+                urlInput.value = asset.url || "";
+                updatePreview();
+            });
+        });
+        clearBtn.addEventListener("click", function () {
+            assetInput.value = "";
+            urlInput.value = "";
+            updatePreview();
+        });
+    }
+
+    function applyCategoryImageMeta(meta, form) {
+        var assetID = form.elements.image_asset_id ? String(form.elements.image_asset_id.value || "").trim() : "";
+        var imageURL = form.elements.image_url ? String(form.elements.image_url.value || "").trim() : "";
+        if (imageURL) {
+            meta.image_url = imageURL;
+        } else {
+            delete meta.image_url;
+        }
+        if (assetID) {
+            meta.image_asset_id = assetID;
+        } else {
+            delete meta.image_asset_id;
+        }
+        return meta;
     }
 
     function parseCategoryMeta(raw) {
