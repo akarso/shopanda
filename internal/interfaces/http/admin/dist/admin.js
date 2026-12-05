@@ -221,6 +221,14 @@
         "/admin/account": { title: "Account", render: renderAdminAccount, auth: true }
     };
 
+    // pageHeader renders the title row: the page title and, on the right,
+    // actions that do not depend on loaded data (D10, PR-1316).
+    function pageHeader(title, actions) {
+        return '<header class="admin-page-header"><h2>' + title + '</h2>' +
+            (actions ? '<div class="admin-page-actions">' + actions + '</div>' : '') +
+            '</header>';
+    }
+
     function resolveRoute(path) {
         if (routes[path]) {
             return routes[path];
@@ -440,7 +448,8 @@
     }
     // --- Product Grid ---
     function renderProductsGrid(container) {
-        container.innerHTML = '<h2>Products</h2><div id="products-grid-msg"></div><div id="products-grid"></div>';
+        container.innerHTML = pageHeader('Products', '<button type="button" id="new-product-btn">New Product</button>') + '<div id="products-grid-msg"></div><div id="products-grid"></div>';
+        document.getElementById("new-product-btn").addEventListener("click", function() { navigateTo("/admin/products/new"); });
         var gridBox = document.getElementById("products-grid");
         var gridMsg = document.getElementById("products-grid-msg");
         var canReindex = userHasPermission("search.reindex");
@@ -468,7 +477,7 @@
                 return;
             }
             var products = normalizeProducts(productsRaw);
-            var html = '<div class="admin-toolbar"><button type="button" id="new-product-btn" class="admin-toolbar-primary">New Product</button></div>';
+            var html = '';
             html += '<table class="admin-table admin-table-list"><thead><tr>';
             for (var i = 0; i < grid.columns.length; i++) {
                 html += '<th scope="col">' + esc(grid.columns[i].label || grid.columns[i].name) + '</th>';
@@ -512,8 +521,6 @@
             }
             html += '</tbody></table>';
             gridBox.innerHTML = html;
-            var newBtn = document.getElementById("new-product-btn");
-            if (newBtn) newBtn.addEventListener("click", function() { navigateTo("/admin/products/new"); });
             bindReindexRowActions(gridBox, "product-row-reindex", "products", gridMsg);
             loadProductTypeGridLabels(gridBox);
         }).catch(function (err) {
@@ -572,9 +579,8 @@
 
     function renderCategoriesPage(container) {
         container.innerHTML = '' +
-            '<h2>Categories</h2>' +
+            pageHeader('Categories', '<button type="button" id="new-category-btn">New Category</button>') +
             '<div id="categories-msg"></div>' +
-            '<div style="margin-bottom:1rem"><button id="new-category-btn">New Category</button></div>' +
             '<div id="categories-tree"></div>';
 
         var msg = document.getElementById('categories-msg');
@@ -789,8 +795,8 @@
     function renderCategoryForm(container, categoryID) {
         var title = categoryID ? 'Edit Category' : 'New Category';
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/catalog/categories" data-link>Back to categories</a></p>' +
             '<h2>' + title + '</h2>' +
-            '<p><a href="/admin/catalog/categories" data-link>Back to categories</a></p>' +
             '<div id="category-form-msg"></div>' +
             '<form id="category-form"><p>Loading…</p></form>' +
             '<section id="category-products-panel" style="display:none; margin-top:2rem;">' +
@@ -1278,8 +1284,8 @@
     function renderProductForm(container, productID) {
         var title = productID ? "Edit Product" : "New Product";
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/products" data-link>Back to products</a></p>' +
             '<h2>' + title + '</h2>' +
-            '<p><a href="/admin/products" data-link>Back to products</a></p>' +
             '<div id="product-scope-banner" class="settings-scope-banner"></div>' +
             '<div id="product-form-msg"></div>' +
             '<form id="product-form"></form>' +
@@ -3832,8 +3838,8 @@
 
     function renderNavigationEdit(container, menuID) {
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/content/navigation" data-link>Back to navigation</a></p>' +
             "<h2>Edit Menu</h2>" +
-            '<p><a href="/admin/content/navigation" data-link>Back to navigation</a></p>' +
             '<div id="navigation-form-msg"></div>' +
             '<form id="navigation-form"><p>Loading…</p></form>';
 
@@ -3965,8 +3971,8 @@
 
     function renderBlockFormShell(isCreate) {
         var heading = isCreate ? "New Block" : "Edit Block";
-        return "<h2>" + heading + "</h2>" +
-            "<p><a href=\"/admin/content/blocks\" data-link>Back to blocks</a></p>" +
+        return "<p class=\"admin-back\"><a href=\"/admin/content/blocks\" data-link>Back to blocks</a></p>" +
+            "<h2>" + heading + "</h2>" +
             "<div id=\"block-form-msg\"></div>" +
             "<form id=\"block-form\"><p>Loading…</p></form>";
     }
@@ -4315,8 +4321,8 @@
 
     function renderHomeBlockPlacements(container) {
         container.innerHTML =
+            "<p class=\"admin-back\"><a href=\"/admin/content/blocks\" data-link>Back to blocks</a></p>" +
             "<h2>Home Page Blocks</h2>" +
-            "<p><a href=\"/admin/content/blocks\" data-link>Back to blocks</a></p>" +
             "<p class=\"settings-scope-note\">Assign content blocks to the storefront home page (/).</p>" +
             "<div id=\"home-block-placements\"></div>";
         mountBlockPlacementsPanel(document.getElementById("home-block-placements"), "layout", "home");
@@ -4676,6 +4682,16 @@
             currencyOptions.push({ value: currencies[k], label: currencies[k] });
         }
         renderContextSelect(currencySelect, currencyOptions, adminScope.currency, "No currencies");
+        syncScopeSummary();
+    }
+
+    // syncScopeSummary writes "Store · language · currency" on the header scope button.
+    function syncScopeSummary() {
+        if (typeof ShopandaAdminNav === "undefined") {
+            return;
+        }
+        var store = findStoreByID(adminScopeStores, adminScope.store_id);
+        ShopandaAdminNav.setScopeSummary(store ? (store.name || store.code || store.id) : "", adminScope.language, adminScope.currency);
     }
 
     function loadContextSwitcherData() {
@@ -4720,6 +4736,7 @@
         languageSelect.addEventListener("change", function () {
             adminScope.language = languageSelect.value;
             saveAdminScope();
+            syncScopeSummary();
             if (headerContextChangeRequiresRemount(location.pathname)) {
                 handleRoute();
             }
@@ -4728,6 +4745,7 @@
         currencySelect.addEventListener("change", function () {
             adminScope.currency = currencySelect.value;
             saveAdminScope();
+            syncScopeSummary();
             if (headerContextChangeRequiresRemount(location.pathname)) {
                 handleRoute();
             }
@@ -4822,6 +4840,9 @@
                 links[i].removeAttribute("aria-current");
             }
         }
+        if (typeof ShopandaAdminNav !== "undefined") {
+            ShopandaAdminNav.syncGroups();
+        }
     }
 
     function navDrawerQuery() {
@@ -4838,7 +4859,7 @@
     function setDrawerBlocked(blocked) {
         var nodes = [
             document.getElementById("admin-content"),
-            document.querySelector(".admin-context-switcher"),
+            document.querySelector(".admin-scope"),
             document.querySelector(".admin-header .user-info"),
             document.querySelector(".admin-header .logo")
         ];
@@ -5445,7 +5466,7 @@
     }
 
     function renderCustomerGroupsGrid(container) {
-        container.innerHTML = "<h2>Customer Groups</h2><div id=\"customer-groups-grid\"></div>";
+        container.innerHTML = pageHeader("Customer Groups", '<a class="button" href="/admin/customers/groups/new" data-link id="new-customer-group-btn">New group</a>') + "<div id=\"customer-groups-grid\"></div>";
         var grid = document.getElementById("customer-groups-grid");
 
         probeCustomerGroupsApi().then(function (probe) {
@@ -5464,8 +5485,7 @@
                 }
 
                 var groups = normalizeCustomerGroups(body && body.data && body.data.groups);
-                var html = '<div style="margin-bottom:1rem"><a class="button" href="/admin/customers/groups/new" data-link id="new-customer-group-btn">New group</a></div>' +
-                    '<p class="settings-scope-note">Group-specific variant prices are managed via the B2B group price API. See <code>plugins/b2b/README.md#group-prices</code>.</p>' +
+                var html = '<p class="settings-scope-note">Group-specific variant prices are managed via the B2B group price API. See <code>plugins/b2b/README.md#group-prices</code>.</p>' +
                     '<table class="admin-table admin-table-list"><thead><tr><th>Name</th><th>Code</th><th>Description</th><th>Updated</th></tr></thead><tbody>';
 
                 if (groups.length === 0) {
@@ -5503,8 +5523,8 @@
         var isCreate = !groupID;
         var title = isCreate ? "New Customer Group" : "Edit Customer Group";
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/customers/groups" data-link>Back to customer groups</a></p>' +
             "<h2>" + title + "</h2>" +
-            '<p><a href="/admin/customers/groups" data-link>Back to customer groups</a></p>' +
             '<div id="customer-group-form-msg"></div>' +
             '<form id="customer-group-form"><p>Loading…</p></form>' +
             (isCreate ? "" : '<section style="margin-top:2rem"><h3>Members</h3><div id="customer-group-members"></div></section>');
@@ -6120,8 +6140,8 @@
 
     function renderReturnDetail(container, returnID) {
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/sales/returns" data-link>Back to returns</a></p>' +
             '<h2>Return Detail</h2>' +
-            '<p><a href="/admin/sales/returns" data-link>Back to returns</a></p>' +
             '<div id="return-detail-msg"></div>' +
             '<div id="return-detail-body">Loading…</div>';
 
@@ -6283,7 +6303,7 @@
     }
 
     function renderPromotionsGrid(container) {
-        container.innerHTML = '<h2>Promotions</h2><div id="promotions-grid"></div>';
+        container.innerHTML = pageHeader('Promotions', '<a class="button" href="/admin/marketing/promotions/new" data-link id="new-promotion-btn">New Promotion</a>') + '<div id="promotions-grid"></div>';
 
         var grid = document.getElementById("promotions-grid");
         api("/admin/promotions?offset=0&limit=50").then(function (body) {
@@ -6298,7 +6318,7 @@
                 return;
             }
 
-            var html = '<div style="margin-bottom:1rem"><a class="button" href="/admin/marketing/promotions/new" data-link id="new-promotion-btn">New Promotion</a></div>';
+            var html = '';
             html += '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Name</th><th>Type</th><th>Discount</th><th>Status</th><th>Updated</th>' +
                 '</tr></thead><tbody>';
@@ -6839,8 +6859,8 @@
     function renderPromotionForm(container, promotionID) {
         var title = promotionID ? 'Edit Promotion' : 'New Promotion';
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/marketing/promotions" data-link>Back to promotions</a></p>' +
             '<h2>' + title + '</h2>' +
-            '<p><a href="/admin/marketing/promotions" data-link>Back to promotions</a></p>' +
             '<div id="promotion-form-msg"></div>' +
             '<form id="promotion-form"><p>Loading…</p></form>';
 
@@ -6920,7 +6940,7 @@
     }
 
     function renderCouponsGrid(container) {
-        container.innerHTML = '<h2>Coupons</h2><div id="coupons-grid"></div>';
+        container.innerHTML = pageHeader('Coupons', '<a class="button" href="/admin/marketing/coupons/new" data-link id="new-coupon-btn">New Coupon</a>') + '<div id="coupons-grid"></div>';
 
         var grid = document.getElementById("coupons-grid");
         api("/admin/coupons?offset=0&limit=50").then(function (body) {
@@ -6935,7 +6955,7 @@
                 return;
             }
 
-            var html = '<div style="margin-bottom:1rem"><a class="button" href="/admin/marketing/coupons/new" data-link id="new-coupon-btn">New Coupon</a></div>';
+            var html = '';
             html += '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Code</th><th>Promotion</th><th>Usage</th><th>Status</th><th>Updated</th>' +
                 '</tr></thead><tbody>';
@@ -6999,8 +7019,8 @@
     function renderCouponForm(container, couponID) {
         var title = couponID ? 'Edit Coupon' : 'New Coupon';
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/marketing/coupons" data-link>Back to coupons</a></p>' +
             '<h2>' + title + '</h2>' +
-            '<p><a href="/admin/marketing/coupons" data-link>Back to coupons</a></p>' +
             '<div id="coupon-form-msg"></div>' +
             '<form id="coupon-form"><p>Loading…</p></form>';
 
@@ -7110,7 +7130,10 @@
     }
 
     function renderAttributesGrid(container) {
-        container.innerHTML = '<h2>Attributes</h2><div id="attributes-grid"></div>';
+        container.innerHTML = pageHeader('Attributes',
+            '<a class="button secondary" href="/admin/catalog/attribute-groups/new" data-link id="new-attribute-group-btn">New Group</a>' +
+            '<a class="button" href="/admin/catalog/attributes/new" data-link id="new-attribute-btn">New Attribute</a>') +
+            '<div id="attributes-grid"></div>';
 
         var grid = document.getElementById("attributes-grid");
         Promise.all([
@@ -7132,12 +7155,7 @@
                 return;
             }
 
-            var html = '<div style="margin-bottom:1rem">' +
-                '<a class="button" href="/admin/catalog/attributes/new" data-link id="new-attribute-btn">New Attribute</a> ' +
-                '<a class="button" href="/admin/catalog/attribute-groups/new" data-link id="new-attribute-group-btn">New Group</a>' +
-                '</div>';
-
-            html += '<h3>Attribute Groups</h3><table class="admin-table admin-table-list"><thead><tr><th>Code</th><th>Label</th><th>Attributes</th></tr></thead><tbody>';
+            var html = '<h3>Attribute Groups</h3><table class="admin-table admin-table-list"><thead><tr><th>Code</th><th>Label</th><th>Attributes</th></tr></thead><tbody>';
             if (groups.length === 0) {
                 html += emptyStateCell(3, "No groups defined.");
             } else {
@@ -7258,8 +7276,8 @@
     function renderAttributeForm(container, attributeCode) {
         var title = attributeCode ? 'Edit Attribute' : 'New Attribute';
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/catalog/attributes" data-link>Back to attributes</a></p>' +
             '<h2>' + title + '</h2>' +
-            '<p><a href="/admin/catalog/attributes" data-link>Back to attributes</a></p>' +
             '<div id="attribute-form-msg"></div>' +
             '<form id="attribute-form"><p>Loading…</p></form>';
 
@@ -7352,8 +7370,8 @@
     function renderAttributeGroupForm(container, groupCode) {
         var title = groupCode ? 'Edit Attribute Group' : 'New Attribute Group';
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/catalog/attributes" data-link>Back to attributes</a></p>' +
             '<h2>' + title + '</h2>' +
-            '<p><a href="/admin/catalog/attributes" data-link>Back to attributes</a></p>' +
             '<div id="attribute-group-form-msg"></div>' +
             '<form id="attribute-group-form"><p>Loading…</p></form>';
 
@@ -8461,8 +8479,8 @@
     function renderExtensionFieldForm(container, fieldCode) {
         var title = fieldCode ? "Edit Extension Field" : "New Extension Field";
         container.innerHTML =
+            "<p class=\"admin-back\"><a href=\"/admin/settings/extension-fields\" data-link>Back to extension fields</a></p>" +
             "<h2>" + title + "</h2>" +
-            "<p><a href=\"/admin/settings/extension-fields\" data-link>Back to extension fields</a></p>" +
             "<div id=\"extension-field-form-msg\"></div>" +
             "<form id=\"extension-field-form\"><p>Loading…</p></form>";
 
@@ -8617,7 +8635,7 @@
     }
 
     function renderPagesGrid(container) {
-        container.innerHTML = '<h2>Pages</h2><div id="pages-grid"></div>';
+        container.innerHTML = pageHeader('Pages', '<a class="button" href="/admin/content/pages/new" data-link id="new-page-btn">New Page</a>') + '<div id="pages-grid"></div>';
 
         var grid = document.getElementById("pages-grid");
         api("/admin/pages?offset=0&limit=50").then(function (body) {
@@ -8633,7 +8651,7 @@
             }
 
             var pages = normalizePages(pagesRaw);
-            var html = '<div style="margin-bottom:1rem"><a class="button" href="/admin/content/pages/new" data-link id="new-page-btn">New Page</a></div>';
+            var html = '';
             html += '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Title</th><th>Slug</th><th>Language</th><th>Status</th><th>Updated</th>' +
                 '</tr></thead><tbody>';
@@ -8686,8 +8704,8 @@
     function renderPageForm(container, pageID) {
         var title = pageID ? 'Edit Page' : 'New Page';
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/content/pages" data-link>Back to pages</a></p>' +
             '<h2>' + title + '</h2>' +
-            '<p><a href="/admin/content/pages" data-link>Back to pages</a></p>' +
             '<div id="page-form-msg"></div>' +
             '<form id="page-form"><p>Loading…</p></form>' +
             (pageID ? '<section style="margin-top:2rem"><h3>Content blocks</h3>' +
@@ -9137,8 +9155,8 @@
 
     function renderCustomerDetail(container, customerID) {
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/customers" data-link>Back to customers</a></p>' +
             '<h2>Customer Detail</h2>' +
-            '<p><a href="/admin/customers" data-link>Back to customers</a></p>' +
             '<div id="customer-detail-body">Loading…</div>';
 
         var bodyBox = document.getElementById("customer-detail-body");
@@ -9690,8 +9708,8 @@
 
     function renderEmailTemplateEdit(container, templateName) {
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/content/email-templates" data-link>Back to email templates</a></p>' +
             "<h2>" + esc(emailTemplateLabel(templateName)) + "</h2>" +
-            '<p><a href="/admin/content/email-templates" data-link>Back to email templates</a></p>' +
             '<p class="admin-form-hint"><code>' + esc(templateName) + "</code></p>" +
             '<div id="email-template-msg"></div>' +
             '<div id="email-template-editor"><p>Loading…</p></div>';
@@ -12013,8 +12031,8 @@
         var storeID = ticket.storeID;
         var fill = storeID ? storeAddressesFillGate.begin(storeID) : null;
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/settings/store-addresses" data-link>Back to Store Addresses</a></p>' +
             "<h2>" + esc(meta.label || "Store Address") + "</h2>" +
-            '<p><a href="/admin/settings/store-addresses" data-link>Back to Store Addresses</a></p>' +
             '<div id="store-addresses-scope-banner" class="settings-scope-banner"></div>' +
             '<div id="store-address-role-msg"></div>' +
             '<form id="store-address-role-form" data-role="' + storeAddressesUI.escAttr(normalizedRole) + '"><p class="settings-scope-note">Loading…</p></form>';
@@ -12338,8 +12356,8 @@
 
     function renderIntegrationIdempotencyGrid(container) {
         container.innerHTML =
+            "<p class=\"admin-back\"><a href=\"/admin/integrations\" data-link>Back to integrations</a></p>" +
             "<h2>Inbound Idempotency</h2>" +
-            "<p><a href=\"/admin/integrations\" data-link>Back to integrations</a></p>" +
             "<p class=\"settings-scope-note\">Shows stored responses for integration callbacks that used <code>Idempotency-Key</code>. Completed records replay the stored HTTP response on ERP retries.</p>" +
             "<div id=\"idempotency-grid\"></div>";
 
@@ -12391,8 +12409,8 @@
 
     function renderIntegrationIdempotencyDetail(container, pluginSlug, idempotencyKey) {
         container.innerHTML =
+            "<p class=\"admin-back\"><a href=\"/admin/integrations/idempotency\" data-link>Back to idempotency list</a></p>" +
             "<h2>Idempotency Record</h2>" +
-            "<p><a href=\"/admin/integrations/idempotency\" data-link>Back to idempotency list</a></p>" +
             "<div id=\"idempotency-detail\"></div>";
 
         var panel = document.getElementById("idempotency-detail");
@@ -12458,8 +12476,8 @@
 
     function renderWebhooksGrid(container) {
         container.innerHTML =
+            "<p class=\"admin-back\"><a href=\"/admin/integrations\" data-link>Back to integrations</a></p>" +
             "<h2>Outbound Webhooks</h2>" +
-            "<p><a href=\"/admin/integrations\" data-link>Back to integrations</a></p>" +
             "<div id=\"webhooks-grid\"></div>";
 
         var grid = document.getElementById("webhooks-grid");
@@ -12533,8 +12551,8 @@
         var isCreate = !webhookID;
         var title = isCreate ? "New Webhook" : "Edit Webhook";
         container.innerHTML =
+            "<p class=\"admin-back\"><a href=\"/admin/integrations/webhooks\" data-link>Back to webhooks</a></p>" +
             "<h2>" + title + "</h2>" +
-            "<p><a href=\"/admin/integrations/webhooks\" data-link>Back to webhooks</a></p>" +
             "<div id=\"webhook-form-msg\"></div>" +
             "<form id=\"webhook-form\"><p>Loading…</p></form>";
 
@@ -14270,8 +14288,8 @@
 
     function renderOrderDetail(container, orderID) {
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/orders" data-link>Back to orders</a></p>' +
             '<h2>Order Detail</h2>' +
-            '<p><a href="/admin/orders" data-link>Back to orders</a></p>' +
             '<div id="order-detail-msg"></div>' +
             '<div id="order-detail-body">Loading…</div>';
 
@@ -14783,8 +14801,8 @@
 
     function renderJobDetail(container, jobID) {
         container.innerHTML =
+            '<p class="admin-back"><a href="/admin/operations/jobs" data-link>Back to jobs</a></p>' +
             "<h2>Job Detail</h2>" +
-            '<p><a href="/admin/operations/jobs" data-link>Back to jobs</a></p>' +
             '<div id="job-detail-msg"></div>' +
             '<div id="job-detail"></div>';
         var panel = document.getElementById("job-detail");

@@ -83,9 +83,9 @@ The bar is contrast, visible focus, and keyboard use. Text 4.5:1. Large text and
 
 **Chosen:** compact controls. 5 Dec 2026. Changes D6: tables were already compact; forms keep their field spacing but not Pico’s control size.
 
-UI text is `--font-size-sm` (14px): body, labels, tables, nav. Inputs, selects, and buttons are 36px tall (`--admin-control-height`), with a 28px small size for row actions. Field spacing stays `--space-4`. The page title is 1.375rem / 600. The page action sits in the title row, right-aligned; a back link becomes a breadcrumb above the title. Scope chips show only “Translatable”; “Global” is the unmarked default.
+UI text is `--font-size-sm` (14px): body, labels, tables, nav. Inputs, selects, and buttons are 36px tall (`--admin-control-height`), with a 28px small size for row actions. Field spacing stays `--space-4`. The page title is 1.375rem / 600. The page action sits in the title row, right-aligned; a back link becomes a breadcrumb above the title. Scope chips show only the exceptions (“Translatable”, “Store”); “Global” is the unmarked default.
 
-`--pico-font-size` moves from 1rem to `--font-size-sm`. It stays fixed — no Pico breakpoint ladder.
+`--pico-font-size` stays fixed at 1rem, so rem tokens keep their size; body text and controls use `--font-size-sm` (PR-1316). No Pico breakpoint ladder.
 
 ### D11 — Admin top bar
 
@@ -97,7 +97,7 @@ UI text is `--font-size-sm` (14px): body, labels, tables, nav. Inputs, selects, 
 
 **Chosen:** collapsible rail and collapsible groups. 5 Dec 2026.
 
-Expanded 232px. A “Collapse” button at the foot of the sidebar switches to a 56px icon rail; the choice is stored in `localStorage` (`shopanda-admin-nav`). In the rail each link keeps its text for assistive tech and shows it as a tooltip on hover and focus. Groups are disclosure buttons (`aria-expanded`); the group holding the current page opens, the others are closed by default and remember what the user opened. 641–1023px starts as the rail. Up to 640px the off-canvas drawer stays, and focus returns to the menu button when it closes.
+Expanded 232px. A “Collapse” button at the foot of the sidebar switches to a 56px icon rail; the choice is stored in `localStorage` (`shopanda-admin-nav`). In the rail each link keeps its text for assistive tech and shows it as a tooltip on hover and focus. Groups are disclosure buttons (`aria-expanded`); the group holding the current page opens, the others are closed by default and remember what the user opened. 641–1023px starts as the rail. Up to 640px the off-canvas drawer stays, and focus returns to the menu button when it closes. In the rail all groups show their icons, separated by rules (PR-1317).
 
 ### D13 — Storefront structure
 
