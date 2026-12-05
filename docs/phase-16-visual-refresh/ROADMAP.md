@@ -104,7 +104,7 @@ Make the default theme easier to extend: smaller partials a child theme can over
 | --- | --- | --- |
 | PR-1333 | PDP details partial | `_product_details.html` and the `pdp.details` slot. **Done.** |
 | PR-1334 | PDP buy box partials | `_product_offer.html`, `_product_buy_form.html`; assignment and review scripts move to `static/js`; `static_url` template function. **Done.** |
-| PR-1335 | Listing partials | `_listing_toolbar.html`, `_pagination.html`, `_breadcrumbs.html`; `plp.filters` and `plp.results` slots; range filter script to `static/js`. |
+| PR-1335 | Listing partials | `_listing_toolbar.html`, `_pagination.html`, `_breadcrumbs.html`; `plp.filters` and `plp.results` slots; range filter script to `static/js`. **Done.** |
 | PR-1336 | Home categories + override guide | `_home_categories.html` and the `home.categories` slot; “which file to override” table in THEME_SLOTS. |
 
 ## Out of scope (phase)

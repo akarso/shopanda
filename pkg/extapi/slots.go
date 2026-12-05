@@ -37,6 +37,8 @@ const (
 	SlotPDPActions        SlotAnchor = "pdp.actions"
 	SlotPDPDetails        SlotAnchor = "pdp.details"
 	SlotPLPToolbar        SlotAnchor = "plp.toolbar"
+	SlotPLPFilters        SlotAnchor = "plp.filters"
+	SlotPLPResults        SlotAnchor = "plp.results"
 	SlotCartItems         SlotAnchor = "cart.items"
 	SlotCartSummary       SlotAnchor = "cart.summary"
 	SlotCheckoutProgress  SlotAnchor = "checkout.progress"
@@ -60,6 +62,8 @@ var slotAnchorOrder = []SlotAnchor{
 	SlotPDPActions,
 	SlotPDPDetails,
 	SlotPLPToolbar,
+	SlotPLPFilters,
+	SlotPLPResults,
 	SlotCartItems,
 	SlotCartSummary,
 	SlotCheckoutProgress,

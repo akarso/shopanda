@@ -207,10 +207,13 @@ func TestStorefrontListing_FilterColumnSortMenuAndPlaceholder(t *testing.T) {
 			t.Fatalf("_listing_filters.html missing %q", needle)
 		}
 	}
+	if !strings.Contains(read("_listing_toolbar.html"), `<details class="listing-sort">`) {
+		t.Fatal("_listing_toolbar.html missing the sort menu")
+	}
 	for _, name := range []string{"product_list.html", "category.html"} {
 		tpl := read(name)
 		for _, needle := range []string{
-			`<details class="listing-sort">`,
+			`{{ template "_listing_toolbar.html" . }}`,
 			`<div class="listing-layout{{ if .Filters }} listing-layout--filters{{ end }}">`,
 			`<div class="listing-results">`,
 		} {
@@ -220,7 +223,7 @@ func TestStorefrontListing_FilterColumnSortMenuAndPlaceholder(t *testing.T) {
 		}
 	}
 	category := read("category.html")
-	if strings.Index(category, `class="breadcrumbs"`) > strings.Index(category, `class="page-intro listing-intro"`) {
+	if strings.Index(category, `{{ template "_breadcrumbs.html" . }}`) > strings.Index(category, `class="page-intro listing-intro"`) {
 		t.Fatal("category breadcrumbs must sit above the title")
 	}
 	css, err := os.ReadFile(filepath.Join(repoThemesRoot(t), "default", "static", "css", "style.css"))
