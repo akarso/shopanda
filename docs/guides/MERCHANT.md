@@ -427,7 +427,7 @@ Legal name, phone, opening hours, sales/support/general emails, and tax IDs are 
 ### Appearance
 
 - **Themes** (`/admin/appearance/themes`): the confirm dialog says this process reloads the storefront unless another store is the default. This process reloads only when the activated store is its default store. Other replicas that use that same default store pick the theme up on restart. A non-default store’s code is stored and is not what this process renders after restart.
-- **Site Identity** (`/admin/appearance/site-identity`): title, tagline, logo, and favicon. An empty title keeps the store name. Logo and favicon come from the media library. A missing logo leaves the “S” mark.
+- **Site Identity** (`/admin/appearance/site-identity`): title, tagline, logo, and favicon. An empty title keeps the store name. Logo and favicon come from the media library. The library accepts JPEG, PNG, GIF, WebP, and ICO (`image/x-icon`). A missing logo leaves the “S” mark.
 
 ### Localization
 

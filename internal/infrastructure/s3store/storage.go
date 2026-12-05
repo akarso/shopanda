@@ -460,6 +460,8 @@ func mimeFromPath(path string) string {
 		return "image/webp"
 	case ".svg":
 		return "image/svg+xml"
+	case ".ico":
+		return "image/x-icon"
 	case ".pdf":
 		return "application/pdf"
 	default:

@@ -9301,11 +9301,11 @@
         container.innerHTML =
             '<div class="media-toolbar">' +
             '<h2>Media Library</h2>' +
-            '<input type="file" id="media-upload-input" accept="image/*" multiple>' +
+            '<input type="file" id="media-upload-input" accept="image/*,.ico,image/x-icon" multiple>' +
             '</div>' +
             '<label class="media-private-download"><input type="checkbox" id="media-private-download"> Private download (store under private/downloads/ for downloadable products)</label>' +
             '<div id="media-msg"></div>' +
-            '<div id="media-dropzone" class="media-dropzone">Drop images here or use the file picker.</div>' +
+            '<div id="media-dropzone" class="media-dropzone">Drop images or an .ico favicon here, or use the file picker.</div>' +
             '<progress id="media-upload-progress" value="0" max="100" style="display:none"></progress>' +
             '<div id="media-grid" class="media-grid"></div>';
 
