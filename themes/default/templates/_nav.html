@@ -1,5 +1,6 @@
 <details class="site-nav-disclosure" open>
     <summary class="site-nav-disclosure__summary">{{ if .Layout.IconsURL }}<svg class="site-icon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#menu"></use></svg>{{ end }}Menu</summary>
+<div class="site-nav-panel">
 {{slot . "layout.nav" "before"}}
 <nav class="site-nav" aria-label="Primary">
     {{slot . "layout.nav" "prepend"}}
@@ -14,23 +15,26 @@
 {{slot . "layout.category_nav" "before"}}
 <nav class="site-category-nav" aria-labelledby="site-category-nav-label">
     {{slot . "layout.category_nav" "prepend"}}
-    <p class="site-category-nav__label" id="site-category-nav-label">Categories</p>
-    <ul>
-        {{ range .Layout.Categories }}
-        <li>
-            <a href="{{ .URL }}">{{ .Label }}</a>
-            {{ if .Children }}
-            <ul>
-                {{ range .Children }}
-                <li><a href="{{ .URL }}">{{ .Label }}</a></li>
+    <details class="site-category-menu">
+        <summary class="site-category-menu__summary"><span id="site-category-nav-label">Categories</span>{{ if .Layout.IconsURL }}<svg class="site-icon site-icon--sm" aria-hidden="true" width="16" height="16"><use href="{{ .Layout.IconsURL }}#chevron-down"></use></svg>{{ end }}</summary>
+        <ul>
+            {{ range .Layout.Categories }}
+            <li>
+                <a href="{{ .URL }}">{{ .Label }}</a>
+                {{ if .Children }}
+                <ul>
+                    {{ range .Children }}
+                    <li><a href="{{ .URL }}">{{ .Label }}</a></li>
+                    {{ end }}
+                </ul>
                 {{ end }}
-            </ul>
+            </li>
             {{ end }}
-        </li>
-        {{ end }}
-    </ul>
+        </ul>
+    </details>
     {{slot . "layout.category_nav" "append"}}
 </nav>
 {{slot . "layout.category_nav" "after"}}
 {{ end }}
+</div>
 </details>

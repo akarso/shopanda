@@ -1,16 +1,18 @@
 {{slot_container "layout.footer"}}
 <footer class="site-shell site-footer">
-    <div>
+    <div class="site-footer__brand">
         <strong>{{ .Layout.SiteName }}</strong>
         {{ if .Layout.Tagline }}<p>{{ .Layout.Tagline }}</p>{{ end }}
     </div>
     <nav class="site-footer__links" aria-label="Footer shortcuts">
+        <p class="site-footer__heading">Shop</p>
         <a href="/">Home</a>
         <a href="/categories">Categories</a>
         <a href="{{ .Layout.AccountURL }}">Account</a>
     </nav>
     {{ if .Layout.Footer }}
     <nav class="site-footer__menu" aria-label="Footer">
+        <p class="site-footer__heading">Information</p>
         <ul>
             {{ template "footer-items" .Layout.Footer }}
         </ul>
@@ -18,6 +20,7 @@
     {{ end }}
     {{ if or .Layout.LegalName .Layout.StoreAddress .Layout.StorePhone .Layout.TaxIDLine .Layout.EmailGeneral .Layout.StoreHours }}
     <div class="site-footer__identity">
+        <p class="site-footer__heading">Contact</p>
         {{ if .Layout.LegalName }}<span>{{ .Layout.LegalName }}</span>{{ end }}
         {{ if .Layout.StoreAddress }}<span>{{ .Layout.StoreAddress }}</span>{{ end }}
         {{ if .Layout.StorePhone }}<span>{{ .Layout.StorePhone }}</span>{{ end }}
@@ -26,11 +29,11 @@
         {{ if .Layout.StoreHours }}<span class="site-footer__hours">{{ .Layout.StoreHours }}</span>{{ end }}
     </div>
     {{ end }}
-    <div>
+    <div class="site-footer__bottom">
+        <span>© {{ .Layout.CurrentYear }} {{ .Layout.SiteName }}</span>
         {{ if .Layout.WeeeFooterEnabled }}
         <span class="weee-footer">WEEE producer reg.: {{ .Layout.WeeeProducerReg }}</span>
         {{ end }}
-        <span>© {{ .Layout.CurrentYear }}</span>
     </div>
 </footer>
 {{/slot_container}}

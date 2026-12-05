@@ -103,7 +103,7 @@ Expanded 232px. A “Collapse” button at the foot of the sidebar switches to a
 
 **Chosen:** open sections. 5 Dec 2026.
 
-Sections sit on the page, separated by space and 1px `--border-subtle` rules (`#e2dbd1` light, `#3a352f` dark; decorative only); a bordered surface is kept only where it groups a task (order summary, sign-in card, filter panel on phones). Controls use `--radius-control` (4px): primary filled ink, secondary outline, tertiary text link. Pills stay for chips and badges only. The header is one row: wordmark, primary nav with a “Shop” category menu, search field with an icon, account icon, cart icon with a count that opens the cart preview. On phones: menu, wordmark, search, cart.
+Sections sit on the page, separated by space and 1px `--border-subtle` rules (`#e2dbd1` light, `#3a352f` dark; decorative only); a bordered surface is kept only where it groups a task (order summary, sign-in card, filter panel on phones). Controls use `--radius-control` (4px): primary filled ink, secondary outline, tertiary text link. Pills stay for chips and badges only. The header has two rows (amended in PR-1329, because merchant nav length is unknown): wordmark, search field with an icon, account icon, and cart icon with its count and preview toggle; then the primary nav and a “Categories” menu. On phones: menu, wordmark, account, cart, then the search field.
 
 Listing: filters in a 240px left column from 900px up, groups as disclosures with one Apply; under 900px a “Filters (n)” button opens them. Breadcrumb above the title. Product page: gallery 7/12, buy box 5/12 and sticky; details as open sections below, specifications as a two-column definition list capped at 72ch.
 

@@ -99,8 +99,13 @@ func TestStorefrontHeader_Disclosure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(string(icons), "<symbol ") != 1 || !strings.Contains(string(icons), `id="menu"`) {
-		t.Fatal("storefront sprite should contain only the menu symbol")
+	for _, id := range []string{"menu", "search", "shopping-bag", "user", "chevron-down"} {
+		if !strings.Contains(string(icons), `id="`+id+`"`) {
+			t.Fatalf("storefront sprite missing %s", id)
+		}
+	}
+	if strings.Count(string(icons), "<symbol ") != 5 {
+		t.Fatal("storefront sprite should hold the five header symbols only")
 	}
 }
 
@@ -130,7 +135,7 @@ func TestStorefrontHeader_SignedInCartDisclosure(t *testing.T) {
 		`<a class="cart-pill" href="/cart">`,
 		`<details class="cart-widget__details">`,
 		`aria-label="Open mini-cart"`,
-		`>Cart preview</summary>`,
+		`<span class="sr-only">Cart preview</span></summary>`,
 	} {
 		if !strings.Contains(body, needle) {
 			t.Fatalf("signed-in home missing %q", needle)
@@ -176,4 +181,59 @@ func disclosureChunk(t *testing.T, body string) string {
 		t.Fatal("disclosure is not closed")
 	}
 	return body[start : start+end]
+}
+
+// D13 (PR-1329): header bar with search and icon links, a category menu
+// disclosure, footer columns with a bottom bar, and a hidden skip link.
+func TestStorefrontHeader_ChromeLayout(t *testing.T) {
+	body := renderThemeHome(t, loadDefaultTheme(t))
+	for _, needle := range []string{
+		`<header class="site-header">`,
+		`<div class="site-shell site-header__bar">`,
+		`#search"></use></svg><span class="sr-only">Search</span>`,
+		`#user"></use></svg><span class="site-utility__label">`,
+		`#shopping-bag"></use></svg>`,
+		`<div class="site-nav-panel">`,
+		`<div class="site-footer__bottom">`,
+		`<p class="site-footer__heading">Shop</p>`,
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("home missing %q", needle)
+		}
+	}
+	css, err := os.ReadFile(filepath.Join(repoThemesRoot(t), "default", "static", "css", "style.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cssText := string(css)
+	for _, needle := range []string{
+		"--border-subtle: #e2dbd1;",
+		"\"brand search utility\"\n        \"nav nav nav\";",
+		"\"menu brand utility\"\n            \"search search search\";",
+		"transform: translateY(calc(-100% - 2rem));",
+		".site-category-menu > ul {",
+		".site-footer > .site-footer__bottom {",
+	} {
+		if !strings.Contains(cssText, needle) {
+			t.Fatalf("style.css missing %q", needle)
+		}
+	}
+	// Buttons and fields use the 4px control radius; the pill alias stays for chips.
+	for _, sel := range []string{".button-link {", ".checkout-form button {", ".range-filter button {", ".site-search input {"} {
+		at := strings.Index(cssText, sel)
+		if at < 0 {
+			t.Fatalf("style.css missing %q", sel)
+		}
+		block := cssText[at : at+strings.Index(cssText[at:], "}")]
+		if strings.Contains(block, "var(--radius-sm)") || !strings.Contains(block, "var(--radius-control)") {
+			t.Fatalf("%s must use --radius-control:\n%s", sel, block)
+		}
+	}
+	custom, err := os.ReadFile(filepath.Join(repoThemesRoot(t), "default", "static", "css", "custom.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(custom), ".site-utility") || strings.Contains(string(custom), "account-pill") {
+		t.Fatal("default custom.css is for merchant overrides; header rules live in style.css")
+	}
 }
