@@ -97,7 +97,7 @@ UI text is `--font-size-sm` (14px): body, labels, tables, nav. Inputs, selects, 
 
 **Chosen:** collapsible rail and collapsible groups. 5 Dec 2026.
 
-Expanded 232px. A “Collapse” button at the foot of the sidebar switches to a 56px icon rail; the choice is stored in `localStorage` (`shopanda-admin-nav`). In the rail each link keeps its text for assistive tech and shows it as a tooltip on hover and focus. Groups are disclosure buttons (`aria-expanded`); the group holding the current page opens, the others are closed by default and remember what the user opened. 641–1023px starts as the rail. Up to 640px the off-canvas drawer stays, and focus returns to the menu button when it closes.
+Expanded 232px. A “Collapse” button at the foot of the sidebar switches to a 56px icon rail; the choice is stored in `localStorage` (`shopanda-admin-nav`). In the rail each link keeps its text for assistive tech and shows it as a tooltip on hover and focus. Groups are disclosure buttons (`aria-expanded`); the group holding the current page opens, the others are closed by default and remember what the user opened. 641–1023px starts as the rail. Up to 640px the off-canvas drawer stays, and focus returns to the menu button when it closes. In the rail all groups show their icons, separated by rules (PR-1317).
 
 ### D13 — Storefront structure
 

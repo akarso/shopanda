@@ -4682,6 +4682,16 @@
             currencyOptions.push({ value: currencies[k], label: currencies[k] });
         }
         renderContextSelect(currencySelect, currencyOptions, adminScope.currency, "No currencies");
+        syncScopeSummary();
+    }
+
+    // syncScopeSummary writes "Store · language · currency" on the header scope button.
+    function syncScopeSummary() {
+        if (typeof ShopandaAdminNav === "undefined") {
+            return;
+        }
+        var store = findStoreByID(adminScopeStores, adminScope.store_id);
+        ShopandaAdminNav.setScopeSummary(store ? (store.name || store.code || store.id) : "", adminScope.language, adminScope.currency);
     }
 
     function loadContextSwitcherData() {
@@ -4726,6 +4736,7 @@
         languageSelect.addEventListener("change", function () {
             adminScope.language = languageSelect.value;
             saveAdminScope();
+            syncScopeSummary();
             if (headerContextChangeRequiresRemount(location.pathname)) {
                 handleRoute();
             }
@@ -4734,6 +4745,7 @@
         currencySelect.addEventListener("change", function () {
             adminScope.currency = currencySelect.value;
             saveAdminScope();
+            syncScopeSummary();
             if (headerContextChangeRequiresRemount(location.pathname)) {
                 handleRoute();
             }
@@ -4828,6 +4840,9 @@
                 links[i].removeAttribute("aria-current");
             }
         }
+        if (typeof ShopandaAdminNav !== "undefined") {
+            ShopandaAdminNav.syncGroups();
+        }
     }
 
     function navDrawerQuery() {
@@ -4844,7 +4859,7 @@
     function setDrawerBlocked(blocked) {
         var nodes = [
             document.getElementById("admin-content"),
-            document.querySelector(".admin-context-switcher"),
+            document.querySelector(".admin-scope"),
             document.querySelector(".admin-header .user-info"),
             document.querySelector(".admin-header .logo")
         ];
