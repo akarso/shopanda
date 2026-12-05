@@ -557,3 +557,75 @@ func TestRateLimitMiddleware_LoginAndMFASeparateBudgets(t *testing.T) {
 		t.Fatalf("mfa should use its own budget, got %d", rr.Code)
 	}
 }
+
+func TestRateLimitMiddleware_StaticAssetsSkipLimiter(t *testing.T) {
+	cfg := config.RateLimitConfig{
+		Enabled: true,
+		Default: config.RateLimitRule{Rate: 1, Burst: 1},
+	}
+	mw := shared.RateLimitMiddleware(cfg, testLog())
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	do := func(method, path string) int {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, nil)
+		req.RemoteAddr = "10.0.0.9:1234"
+		handler.ServeHTTP(rr, req)
+		return rr.Code
+	}
+
+	// One admin page load: the SPA shell, then ~20 embedded files.
+	if code := do(http.MethodGet, "/admin/dashboard"); code != http.StatusOK {
+		t.Fatalf("shell: status = %d, want 200", code)
+	}
+	assets := []string{"/admin/admin.js", "/admin/admin.css", "/admin/vendor/pico.min.css", "/admin/icons.svg", "/static/css/style.css", "/static/fonts/newsreader-400.woff2"}
+	for round := 0; round < 5; round++ {
+		for _, p := range assets {
+			if code := do(http.MethodGet, p); code != http.StatusOK {
+				t.Fatalf("round %d %s: status = %d, want 200", round, p, code)
+			}
+		}
+	}
+	if code := do(http.MethodHead, "/admin/admin.js"); code != http.StatusOK {
+		t.Fatalf("HEAD asset: status = %d, want 200", code)
+	}
+
+	// The bucket still counts pages, API calls, and non-GET requests.
+	if code := do(http.MethodGet, "/admin/orders"); code != http.StatusTooManyRequests {
+		t.Fatalf("admin route: status = %d, want 429", code)
+	}
+	if code := do(http.MethodGet, "/api/v1/products"); code != http.StatusTooManyRequests {
+		t.Fatalf("api: status = %d, want 429", code)
+	}
+	if code := do(http.MethodPost, "/static/css/style.css"); code != http.StatusTooManyRequests {
+		t.Fatalf("POST static: status = %d, want 429", code)
+	}
+}
+
+func TestIsStaticAssetRequest(t *testing.T) {
+	cases := []struct {
+		method, path string
+		want         bool
+	}{
+		{http.MethodGet, "/admin/admin.js", true},
+		{http.MethodGet, "/admin/vendor/pico.min.css", true},
+		{http.MethodGet, "/static/img/logo.png", true},
+		{http.MethodHead, "/static/css/style.css", true},
+		{http.MethodGet, "/admin", false},
+		{http.MethodGet, "/admin/", false},
+		{http.MethodGet, "/admin/orders/aa2e03ee-2679-4ece-adc4-e2e123864c07", false},
+		{http.MethodGet, "/admin/index.html", false},
+		{http.MethodGet, "/static/", false},
+		{http.MethodGet, "/api/v1/admin/products.csv", false},
+		{http.MethodGet, "/products/cotton-tshirt", false},
+		{http.MethodPost, "/admin/admin.js", false},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		if got := shared.IsStaticAssetRequest(req); got != tc.want {
+			t.Errorf("%s %s = %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+}
