@@ -29,7 +29,18 @@ See [`ROADMAP.md`](ROADMAP.md), [`specs/VISUAL_REFRESH.md`](specs/VISUAL_REFRESH
 
 ## Status
 
-**In progress.** PR-1300 and PR-1301 are merged. PR-1302 (redesign audit, D10–D14) and PR-1303 (default flat rate currency) are done. PR-1310 through PR-1315 are merged. PR-1313’s spec stays in progress until composition and visibility markup land. PR-1320 through PR-1325 are done. PR-1327 and PR-1328 are done. PR-1316–1319 (admin) and PR-1329, PR-1331, PR-1332, and PR-1326 (storefront) are done; PR-1330 (closeout) is next. Range **PR-1300–1339**.
+**Done.** PR-1300–1304, PR-1310–1319, PR-1320–1332, and PR-1330 are complete (PR-1313’s spec keeps its note about composition and visibility markup). Range **PR-1300–1339**. Before/after: `baseline/` vs `after/1330/`; findings closed in `specs/DESIGN_AUDIT.md`.
+
+### Backlog (next phase)
+
+- Home page “New in” products (home handler query + full-page-cache tags).
+- Product edit split into sections or tabs; a richer empty state for Media.
+- One Apply for all listing filters; an active-filter count on the phone Filters button.
+- Cart line thumbnails (cart items need an image URL); a −/+ quantity stepper.
+- Themed 404 page; a title on CMS pages.
+- Guest email on the admin order list (list API field).
+- Dashboard “Revenue today” mixes currencies; `/api/v1/admin/customer-groups` 404 on every admin load.
+- Remove the legacy storefront token aliases (deprecated in THEME_SLOTS).
 
 ## Relationship
 
@@ -38,4 +49,4 @@ See [`ROADMAP.md`](ROADMAP.md), [`specs/VISUAL_REFRESH.md`](specs/VISUAL_REFRESH
 | Phase 6 | Merchant-complete admin SPA | Shipped |
 | Phase 7 Track F / 14 | Theme inheritance, slots, `theme:init`, headless | Shipped |
 | Phase 15 | Store identity, email templates admin, Appearance (themes, logo, tagline) | Shipped — see coordination in ROADMAP |
-| **Phase 16** | Visual refresh: admin + default theme | **In progress** — PR-1313 |
+| **Phase 16** | Visual refresh: admin + default theme | **Done** — PR-1330 |

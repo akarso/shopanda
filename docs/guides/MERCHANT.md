@@ -342,6 +342,16 @@ Open **Marketing → Abandoned Cart** at `/admin/marketing/abandoned-cart` to en
 - **Blocks** (`/admin/content/blocks`): reusable content sections; use **Home page blocks** from the blocks grid to manage homepage placements.
 - **Media** (`/admin/media`): shared asset library.
 
+### Admin layout
+
+- **Collapse the menu:** “Collapse menu” at the bottom of the sidebar folds it to icons (hover or focus an icon for its name). The choice stays per browser. Tablets start folded; phones use the Menu button.
+- **Menu groups:** only the group of the current page is open; click a group name to open or close it. Opened groups stay open per browser.
+- **Store, language, and currency:** one button in the top bar (“Store · language · currency”) opens the three selects. What you pick there decides which store override or translation you edit.
+
+### Storefront color scheme
+
+The default theme follows the shopper’s system light or dark setting. Shoppers can switch it with the moon/sun button in the header (System → Light → Dark); the choice stays in their browser and does not affect page caching. A child theme that changes colors should also set its dark values (see [THEME_SLOTS.md — Design tokens](THEME_SLOTS.md#design-tokens-default-theme)).
+
 ## Operations
 
 ### Inventory

@@ -92,7 +92,7 @@ When Phase 16 ships:
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1330 | Closeout | After screenshots vs PR-1300 baseline; token reference in THEME_SLOTS; MERCHANT/DEVELOPER/RUNBOOK notes. |
+| PR-1330 | Closeout | After screenshots vs PR-1300 baseline; token reference in THEME_SLOTS; MERCHANT/DEVELOPER/RUNBOOK notes. **Done.** |
 
 ## Out of scope (phase)
 

@@ -305,6 +305,49 @@ If you change PDP markup but keep the same anchors, existing plugins keep workin
 
 If you rename `pdp.info` → `product.sidebar`, plugins registering on `pdp.info` will not render until plugin authors update — treat renames as a **breaking theme change**.
 
+### Design tokens (default theme)
+
+The default theme’s colors, type, spacing, and radii are CSS custom properties on `:root` in `static/css/style.css` (Phase 16). A child theme restyles by overriding a few of them in its own `static/css/custom.css`, which loads after `style.css`:
+
+```css
+/* themes/<child>/static/css/custom.css */
+:root {
+    --accent: #1f3a5f;          /* button fill, focus ring partner */
+    --accent-contrast: #ffffff; /* label on --accent */
+    --font-display: "Fraunces", Georgia, serif;
+}
+```
+
+| Token | Light | Use |
+| --- | --- | --- |
+| `--surface` | `#f7f4ef` | Page background |
+| `--surface-raised` | `#fffcf8` | Header band, cards that group a task, popovers, fields |
+| `--surface-muted` | `#efeae3` | Hover fills, sort menu active row |
+| `--text` | `#1a1814` | Body text |
+| `--text-muted` | `#5e584f` | Secondary text, labels, footer links |
+| `--border` | `#8a7b70` | Control outlines (3:1 boundary) |
+| `--border-subtle` | `#e2dbd1` | Decorative rules only (header line, section breaks, list separators) |
+| `--accent` / `--accent-contrast` | `#1a1814` / `#ffffff` | Primary button fill and its label |
+| `--accent-soft` | `#efeae3` | Image placeholders, category tiles |
+| `--focus-ring` | `#1a1814` | `:focus-visible` outline |
+| `--danger`, `--warning`, `--success` (+ `-soft`) | `#9f2d2d`, `#8a5a00`, `#1d6b3a` | Status text and badge fills |
+| `--font-display` / `--font-sans` | Newsreader / system UI | Headings, prices / body and controls |
+| `--font-size-xs` … `--font-size-2xl` | 0.75–2.25rem | Type scale |
+| `--space-1` … `--space-8` | 4–64px | Spacing scale |
+| `--radius-control` / `--radius-surface` / `--radius-chip` | 4px / 8px / 999px | Buttons and fields / cards and media / chips and badges |
+| `--shadow-popover` | `0 8px 24px rgb(0 0 0 / 0.12)` | Menus, mini-cart, dialogs |
+
+**Dark scheme.** The same roles are redefined for `prefers-color-scheme: dark` (unless the visitor chose light) and for `:root[data-theme="dark"]` (the header toggle; stored in `localStorage` as `shopanda-theme`). A child theme that changes a light color should set the dark value in both blocks too:
+
+```css
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --accent: #9cc3ff; --accent-contrast: #0b1b33; }
+}
+:root[data-theme="dark"] { --accent: #9cc3ff; --accent-contrast: #0b1b33; }
+```
+
+**Legacy aliases (deprecated).** `--bg`, `--panel`, `--panel-strong`, `--muted`, `--accent-deep`, `--shadow`, `--radius-lg`, `--radius-md`, and `--radius-sm` still resolve to the tokens above so older child themes keep working. `--radius-sm` is the pill radius, not a control radius. Use the semantic names in new themes; the aliases are scheduled for removal in a later phase.
+
 ### CSS and JavaScript
 
 | Need | Use |
