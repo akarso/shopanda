@@ -170,10 +170,10 @@ func storefrontCarouselProducts(raw interface{}) []StorefrontProductCard {
 	out := make([]StorefrontProductCard, 0, len(items))
 	for _, item := range items {
 		out = append(out, StorefrontProductCard{
-			Name:        stringValue(item, "name"),
-			Slug:        stringValue(item, "slug"),
-			Description: stringValue(item, "description"),
-			ImageURL:    stringValue(item, "image_url"),
+			Name:     stringValue(item, "name"),
+			Slug:     stringValue(item, "slug"),
+			ImageURL: stringValue(item, "image_url"),
+			TitleTag: "h3",
 		})
 	}
 	return out

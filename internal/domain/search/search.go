@@ -18,6 +18,9 @@ type SearchQuery struct {
 	Filters map[string]interface{}
 	// FacetAttributes lists product attribute codes to compute facet counts for.
 	FacetAttributes []string
+	// RangeAttributes lists number-attribute codes whose min and max should
+	// be computed on the filtered set, ignoring that attribute's own range.
+	RangeAttributes []string
 	Sort            string
 	StoreID         string
 	Currency        string
@@ -112,11 +115,24 @@ type Category struct {
 	ProductCount int
 }
 
+// AttributeRange is the numeric span of one product attribute.
+// Min and Max are decimal strings. The span ignores that attribute's own range filter.
+type AttributeRange struct {
+	Min string
+	Max string
+}
+
 // SearchResult holds the outcome of a search query.
 type SearchResult struct {
 	Products []Product
 	Total    int
 	Facets   map[string][]FacetValue
+	// HasPriceRange reports that PriceMin and PriceMax are the minor-unit
+	// span of the filtered set before the price bound is applied.
+	HasPriceRange   bool
+	PriceMin        int64
+	PriceMax        int64
+	AttributeRanges map[string]AttributeRange
 }
 
 // Suggestion is a single autocomplete result.

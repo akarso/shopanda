@@ -1,0 +1,7 @@
+<ol class="checkout-progress" aria-label="Checkout progress">
+    {{ range .Progress }}
+    <li class="checkout-progress__step{{ if .Current }} checkout-progress__step--current{{ end }}{{ if .Complete }} checkout-progress__step--complete{{ end }}"{{ if .Current }} aria-current="step"{{ end }}>
+        <span>{{ .Label }}</span>
+    </li>
+    {{ end }}
+</ol>

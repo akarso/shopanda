@@ -12,11 +12,13 @@
 | PR-1315 | B | done | [Admin accessibility + dark mode](PR-1315.md) |
 | PR-1320 | C | done | [Storefront foundation](PR-1320.md) |
 | PR-1321 | C | done | [Header, nav, footer](PR-1321.md) |
-| PR-1322 | C | planned | [Home + listing](PR-1322.md) |
-| PR-1323 | C | planned | [Product page](PR-1323.md) |
-| PR-1324 | C | planned | [Cart + checkout](PR-1324.md) |
-| PR-1325 | C | planned | [Account area](PR-1325.md) |
+| PR-1322 | C | done | [Home + listing](PR-1322.md) |
+| PR-1323 | C | done | [Product page](PR-1323.md) |
+| PR-1324 | C | done | [Cart + checkout](PR-1324.md) |
+| PR-1325 | C | done | [Account area](PR-1325.md) |
 | PR-1326 | C | planned | [Storefront accessibility + responsive](PR-1326.md) |
+| PR-1327 | C | done | [Product details](PR-1327.md) |
+| PR-1328 | C | done | [Listing ranges](PR-1328.md) |
 | PR-1330 | D | planned | [Closeout](PR-1330.md) |
 
 Roadmap: [`../ROADMAP.md`](../ROADMAP.md)

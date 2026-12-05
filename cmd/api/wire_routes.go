@@ -516,6 +516,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithAssets(rt.assetRegistry).
 			WithLayeredNavAttributes(rt.attributeStore).
 			WithAdvancedSearchAttributes(rt.attributeStore).
+			WithProductAttributes(rt.attributeStore).
 			WithCSPEnabled(cfg.Frontend.CSPEnabled)
 		if cfg.Payment.Stripe.Enabled {
 			sfHandler = sfHandler.WithStripePublishableKey(cfg.Payment.Stripe.PublishableKey)

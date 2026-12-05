@@ -28,7 +28,7 @@ func (h *StorefrontHandler) fetchAdvancedSearchAttributes(ctx context.Context) (
 	return h.advancedSearchAttrs.ListAdvancedSearchAttributes(ctx)
 }
 
-func storefrontAdvancedSearchOnlyFilterGroups(r *http.Request, params storefrontListingParams, facets map[string][]search.FacetValue, layeredNav, advancedSearch []catalog.Attribute) []StorefrontFilterGroup {
+func storefrontAdvancedSearchOnlyFilterGroups(r *http.Request, params storefrontListingParams, facets map[string][]search.FacetValue, layeredNav, advancedSearch []catalog.Attribute, spans map[string]search.AttributeRange) []StorefrontFilterGroup {
 	layeredSet := storefrontAllowedAttributeSet(layeredNav)
 	advancedOnly := make([]catalog.Attribute, 0, len(advancedSearch))
 	for _, attr := range advancedSearch {
@@ -37,5 +37,5 @@ func storefrontAdvancedSearchOnlyFilterGroups(r *http.Request, params storefront
 		}
 		advancedOnly = append(advancedOnly, attr)
 	}
-	return storefrontAttributeFilterGroups(r, params, facets, advancedOnly)
+	return storefrontAttributeFilterGroups(r, params, facets, advancedOnly, spans)
 }

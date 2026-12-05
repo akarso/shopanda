@@ -15,15 +15,15 @@
 | --- | --- | --- | --- |
 | **A** | Audit + direction | PR-1300–1301 | Baseline screenshots, findings, maintainer-approved `DESIGN_DIRECTION.md` |
 | **B** | Admin | PR-1310–1315 | Vendored Pico + tokens, shell/nav, tables, forms, dashboard/feedback, a11y + dark mode |
-| **C** | Storefront default theme | PR-1320–1326 | Tokens + fonts, header/footer, home/PLP, PDP, cart/checkout, account, a11y/responsive |
+| **C** | Storefront default theme | PR-1320–1328 | Tokens + fonts, header/footer, home/PLP, PDP, cart/checkout, account, product details, listing ranges, a11y/responsive |
 | **D** | Closeout | PR-1330 | After screenshots, theme token reference, product docs |
 
-Recommended order: **A** first. Then **B 1310** and **C 1320** in parallel. Page PRs in each track in numeric order; a11y passes (1315, 1326) last per track. **D** last.
+Recommended order: **A** first. Then **B 1310** and **C 1320** in parallel. Page PRs in each track in numeric order, with PR-1327 and PR-1328 before the storefront a11y pass. A11y passes (1315, 1326) last per track. **D** last.
 
 ```text
 1300 → 1301 ─┬─> 1310 → 1311 → 1312 → 1313 → 1314 → 1315 ─┐
              │                                              ├──> 1330
-             └─> 1320 → 1321 → 1322 → 1323 → 1324 → 1325 → 1326 ─┘
+             └─> 1320 → 1321 → 1322 → 1323 → 1324 → 1325 → 1327 → 1328 → 1326 ─┘
 ```
 
 ## Coordination with Phase 15
@@ -66,17 +66,19 @@ When Phase 16 ships:
 | PR-1314 | Admin dashboard + feedback | Stat cards, alerts/toasts, loading states, confirm dialogs. **Done.** |
 | PR-1315 | Admin accessibility + dark mode | Contrast, focus rings, keyboard nav, landmarks; admin dark scheme (D7 chose both surfaces; storefront dark is PR-1326). **Done.** |
 
-## Track C — Storefront default theme (PR-1320–1326)
+## Track C — Storefront default theme (PR-1320–1328)
 
 | PR | Title | Short description |
 | --- | --- | --- |
 | PR-1320 | Storefront foundation | Two-layer tokens with legacy aliases; self-hosted Newsreader; literal colors in `style.css` point at the tokens. **Done.** |
 | PR-1321 | Header, nav, footer | Closed cart and account disclosures; menu disclosure under 640px; text nav vs labeled categories. **Done.** |
-| PR-1322 | Home + listing | `home.html`, `category.html`, `product_list.html`, product card. |
-| PR-1323 | Product page | `product.html`: gallery, price block, variant/options, add-to-cart, details. |
-| PR-1324 | Cart + checkout | `cart.html`, `checkout_*.html`: step indicator, summary, forms. |
-| PR-1325 | Account area | `account_*.html`, `_account_nav.html`. |
+| PR-1322 | Home + listing | `home.html`, `category.html`, `product_list.html`, product card. **Done.** |
+| PR-1323 | Product page | `product.html`: gallery, price block, variant/options, add-to-cart, details. **Done.** |
+| PR-1324 | Cart + checkout | `cart.html`, `checkout_*.html`: step indicator, summary, forms. **Done.** |
+| PR-1325 | Account area | `account_*.html`, `_account_nav.html`. **Done.** |
 | PR-1326 | Storefront accessibility + responsive | Contrast, focus, keyboard, 390px/900px breakpoints, `page.html`, storefront dark scheme (D7). |
+| PR-1327 | Product details | Description, specifications, and reviews under the buy box. **Done.** |
+| PR-1328 | Listing ranges | Price first, then a min/max for number attributes. **Done.** |
 
 ## Track D — Closeout (PR-1330)
 

@@ -1,48 +1,44 @@
 {{ define "title" }}Returns{{ end }}
 
 {{ define "content" }}
-<section class="account-shell">
-    <div class="page-intro">
-        <span class="eyebrow">Account</span>
+<section class="account-shell account-shell--app">
+    <div class="account-nav-slot">{{ template "_account_nav.html" . }}</div>
+    <div class="account-main">
         <h1>Returns</h1>
-        <p>Track return requests and their status.</p>
-    </div>
-
-    {{ template "_account_nav.html" . }}
-
-    <section class="account-panel">
-        {{ if .Returns }}
-        <div class="account-orders-table" role="table" aria-label="Return requests">
-            <div class="account-orders-table__head" role="row">
-                <span role="columnheader">Return</span>
-                <span role="columnheader">Order</span>
-                <span role="columnheader">Date</span>
-                <span role="columnheader">Status</span>
-                <span role="columnheader">Action</span>
+        <section class="account-panel">
+            {{ if .Returns }}
+            <div class="account-orders-table account-orders-table--returns" role="table" aria-label="Return requests">
+                <div class="account-orders-table__head" role="row">
+                    <span role="columnheader">Return</span>
+                    <span role="columnheader">Order</span>
+                    <span role="columnheader">Date</span>
+                    <span role="columnheader">Status</span>
+                    <span role="columnheader">Action</span>
+                </div>
+                {{ range .Returns }}
+                <div class="account-orders-table__row" role="row">
+                    <span role="cell">{{ .ID }}</span>
+                    <span role="cell"><a href="{{ .URL }}">{{ .OrderID }}</a></span>
+                    <span role="cell">{{ .DateText }}</span>
+                    <span role="cell">{{ .Status }}</span>
+                    <span role="cell">
+                        {{ if .CanCancel }}
+                        <form action="/account/returns/{{ .ID }}/cancel" method="post">
+                            <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
+                            <button type="submit" class="account-quiet-button">Cancel</button>
+                        </form>
+                        {{ else }}
+                        —
+                        {{ end }}
+                    </span>
+                </div>
+                {{ end }}
             </div>
-            {{ range .Returns }}
-            <div class="account-orders-table__row" role="row">
-                <span role="cell">{{ .ID }}</span>
-                <span role="cell"><a href="{{ .URL }}">{{ .OrderID }}</a></span>
-                <span role="cell">{{ .DateText }}</span>
-                <span role="cell">{{ .Status }}</span>
-                <span role="cell">
-                    {{ if .CanCancel }}
-                    <form action="/account/returns/{{ .ID }}/cancel" method="post" style="display:inline">
-                        <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
-                        <button type="submit" class="chip">Cancel</button>
-                    </form>
-                    {{ else }}
-                    —
-                    {{ end }}
-                </span>
-            </div>
+            {{ else }}
+            <p class="muted-note">{{ .EmptyMessage }}</p>
             {{ end }}
-        </div>
-        {{ else }}
-        <p>{{ .EmptyMessage }}</p>
-        {{ end }}
-    </section>
+        </section>
+    </div>
 </section>
 {{ end }}
 

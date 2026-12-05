@@ -68,6 +68,10 @@ type StorefrontAccountOrdersPageData struct {
 }
 
 type StorefrontAccountOrderItem struct {
+	// ProductName is filled only on checkout confirmation, from the live
+	// catalog. Account and returns leave it empty and render Name. A catalog
+	// rename can make this title differ from the snapshotted line.
+	ProductName   string
 	Name          string
 	SKU           string
 	VariantID     string
