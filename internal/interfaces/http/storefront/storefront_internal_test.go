@@ -18,6 +18,26 @@ import (
 	"github.com/akarso/shopanda/internal/platform/logger"
 )
 
+func TestStorefrontCategoryImageURL(t *testing.T) {
+	if got := storefrontCategoryImageURL(map[string]interface{}{"image_url": "  /media/audio.jpg  "}); got != "/media/audio.jpg" {
+		t.Fatalf("image = %q", got)
+	}
+	if got := storefrontCategoryImageURL(map[string]interface{}{"description": "Hi"}); got != "" {
+		t.Fatalf("missing image = %q", got)
+	}
+	parent := "root"
+	tree := storefrontCategoryTree([]catalog.Category{
+		{ID: "root", Name: "Audio", Slug: "audio", Meta: map[string]interface{}{"image_url": "/media/audio.jpg"}},
+		{ID: "child", ParentID: &parent, Name: "Speakers", Slug: "speakers"},
+	})
+	if len(tree) != 1 || tree[0].ImageURL != "/media/audio.jpg" {
+		t.Fatalf("root = %+v", tree)
+	}
+	if len(tree[0].Children) != 1 || tree[0].Children[0].ImageURL != "" {
+		t.Fatalf("child = %+v", tree[0].Children)
+	}
+}
+
 func TestStorefrontProductProperties_SkipsImageAndUsesLabels(t *testing.T) {
 	got := storefrontProductProperties(map[string]interface{}{
 		"image_url":      "/media/mouse.jpg",

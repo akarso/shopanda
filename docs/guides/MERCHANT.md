@@ -145,7 +145,7 @@ The media library shows a thumbnail, file name, file size, public URL, and delet
 ### Organize products into categories
 
 1. Open **Catalog → Categories** at `/admin/catalog/categories`.
-2. Create or edit categories in the tree.
+2. Create or edit categories in the tree. **Image** picks a media-library file. The home page category tile crops it to the tile (`object-fit: cover`). The URL is stored as `image_url` in the category meta.
 3. On a product edit page, use the **Categories** checkbox tree to assign the product.
 
 For very large catalog migrations, CSV workflows remain available.
