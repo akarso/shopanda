@@ -1,0 +1,18 @@
+{{/* Listing view toggle and sort menu, shared by product_list.html and
+     category.html (PR-1335). Keep the plp.toolbar slot. */}}
+{{slot_container "plp.toolbar"}}
+<div class="listing-toolbar">
+    <div class="listing-toolbar__group listing-view" aria-label="View mode">
+        <a class="listing-view__option{{ if eq .View "grid" }} is-active{{ end }}" href="{{ .GridURL }}"{{ if eq .View "grid" }} aria-current="true"{{ end }}>Grid</a>
+        <a class="listing-view__option{{ if eq .View "list" }} is-active{{ end }}" href="{{ .ListURL }}"{{ if eq .View "list" }} aria-current="true"{{ end }}>List</a>
+    </div>
+    <details class="listing-sort">
+        <summary class="listing-sort__summary">Sort: {{ range .SortOptions }}{{ if .Selected }}{{ .Label }}{{ end }}{{ end }}</summary>
+        <div class="listing-toolbar__group listing-sort__menu" aria-label="Sort products">
+            {{ range .SortOptions }}
+            <a class="listing-sort__option{{ if .Selected }} is-active{{ end }}" href="{{ .URL }}"{{ if .Selected }} aria-current="true"{{ end }}>{{ .Label }}</a>
+            {{ end }}
+        </div>
+    </details>
+</div>
+{{/slot_container}}

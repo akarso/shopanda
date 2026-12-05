@@ -18,6 +18,9 @@ func TestPublicHandler_ServesUploadAndHidesPrivate(t *testing.T) {
 	if err := s.Save("uploads/a/dot.png", strings.NewReader("png-bytes")); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Save("uploads/a/favicon.ico", strings.NewReader("ico-bytes")); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Save("private/downloads/secret.bin", strings.NewReader("secret-bytes")); err != nil {
 		t.Fatal(err)
 	}
@@ -38,6 +41,15 @@ func TestPublicHandler_ServesUploadAndHidesPrivate(t *testing.T) {
 	}
 	if cc := ok.Header().Get("Cache-Control"); !strings.HasPrefix(cc, "public") {
 		t.Fatalf("Cache-Control = %q", cc)
+	}
+
+	ico := httptest.NewRecorder()
+	mux.ServeHTTP(ico, httptest.NewRequest(http.MethodGet, "/media/uploads/a/favicon.ico", nil))
+	if ico.Code != http.StatusOK {
+		t.Fatalf("ico status = %d body=%s", ico.Code, ico.Body.String())
+	}
+	if ct := ico.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/x-icon") {
+		t.Fatalf("ico Content-Type = %q", ct)
 	}
 
 	for _, u := range []string{

@@ -1,17 +1,7 @@
 {{ define "title" }}{{ .Category.Name }}{{ end }}
 
 {{ define "content" }}
-{{ if .Breadcrumbs }}
-<nav class="breadcrumbs" aria-label="Breadcrumbs">
-    {{ range .Breadcrumbs }}
-    {{ if .Current }}
-    <span aria-current="page">{{ .Label }}</span>
-    {{ else }}
-    <a href="{{ .URL }}">{{ .Label }}</a>
-    {{ end }}
-    {{ end }}
-</nav>
-{{ end }}
+{{ template "_breadcrumbs.html" . }}
 <section class="page-intro listing-intro">
     <div>
         <span class="eyebrow">{{ .Eyebrow }}</span>
@@ -19,22 +9,7 @@
         {{ if .Category.Description }}<p>{{ .Category.Description }}</p>{{ end }}
         <p>{{ .ResultSummary }}</p>
     </div>
-    {{slot_container "plp.toolbar"}}
-    <div class="listing-toolbar">
-        <div class="listing-toolbar__group listing-view" aria-label="View mode">
-            <a class="listing-view__option{{ if eq .View "grid" }} is-active{{ end }}" href="{{ .GridURL }}"{{ if eq .View "grid" }} aria-current="true"{{ end }}>Grid</a>
-            <a class="listing-view__option{{ if eq .View "list" }} is-active{{ end }}" href="{{ .ListURL }}"{{ if eq .View "list" }} aria-current="true"{{ end }}>List</a>
-        </div>
-        <details class="listing-sort">
-            <summary class="listing-sort__summary">Sort: {{ range .SortOptions }}{{ if .Selected }}{{ .Label }}{{ end }}{{ end }}</summary>
-            <div class="listing-toolbar__group listing-sort__menu" aria-label="Sort products">
-                {{ range .SortOptions }}
-                <a class="listing-sort__option{{ if .Selected }} is-active{{ end }}" href="{{ .URL }}"{{ if .Selected }} aria-current="true"{{ end }}>{{ .Label }}</a>
-                {{ end }}
-            </div>
-        </details>
-    </div>
-    {{/slot_container}}
+    {{ template "_listing_toolbar.html" . }}
 </section>
 
 
@@ -51,6 +26,7 @@
 
 <div class="listing-layout{{ if .Filters }} listing-layout--filters{{ end }}">
 {{ template "_listing_filters.html" . }}
+{{slot_container "plp.results"}}
 <div class="listing-results">
 
 {{ if .Products }}
@@ -68,20 +44,9 @@
 </section>
 {{ end }}
 
-{{ if .Pagination.TotalPages }}
-<nav class="pagination" aria-label="Pagination">
-    {{ if .Pagination.HasPrev }}
-    <a class="chip" href="{{ .Pagination.PrevURL }}">Previous</a>
-    {{ end }}
-    {{ range .Pagination.Links }}
-    <a class="chip{{ if .Current }} chip--active{{ end }}" href="{{ .URL }}"{{ if .Current }} aria-current="page"{{ end }}>{{ .Label }}</a>
-    {{ end }}
-    {{ if .Pagination.HasNext }}
-    <a class="chip" href="{{ .Pagination.NextURL }}">Next</a>
-    {{ end }}
-</nav>
-{{ end }}
+{{ template "_pagination.html" . }}
 </div>
+{{/slot_container}}
 </div>
 {{ end }}
 

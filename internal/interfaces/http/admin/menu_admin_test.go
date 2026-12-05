@@ -133,17 +133,17 @@ func TestMenuAdminHandlerUpdate_ReplacesClientTempIDs(t *testing.T) {
 			{"id": existingID, "label": "Home", "link_type": "url", "link_target": "/", "position": 0},
 			{"id": "new-1796404268161-1", "label": "Shop", "link_type": "url", "link_target": "/products", "position": 1},
 			{"id": "new-1796404268161-2", "parent_id": "new-1796404268161-1", "label": "Mouse", "link_type": "url", "link_target": "/products/wireless-mouse", "position": 2},
+			{"id": "new-1", "parent_id": "new-1796404268161-1", "label": "Audio", "link_type": "category", "link_target": "cat-2", "position": 3},
 		},
 	}
 	raw, _ := json.Marshal(body)
-	req := httptest.NewRequest("PUT", "/api/v1/admin/menus/"+menu.ID(), bytes.NewReader(raw))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/menus/"+menu.ID(), bytes.NewReader(raw))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if saved == nil || len(saved.Items) != 3 {
+	if saved == nil || len(saved.Items) != 4 {
 		t.Fatalf("saved items = %v", saved)
 	}
 	byLabel := map[string]*cms.MenuItem{}
@@ -158,6 +158,9 @@ func TestMenuAdminHandlerUpdate_ReplacesClientTempIDs(t *testing.T) {
 	}
 	if byLabel["Mouse"].ParentID() != byLabel["Shop"].ID() {
 		t.Fatalf("parent = %q, shop = %q", byLabel["Mouse"].ParentID(), byLabel["Shop"].ID())
+	}
+	if byLabel["Audio"].ParentID() != byLabel["Shop"].ID() {
+		t.Fatalf("audio parent = %q, shop = %q", byLabel["Audio"].ParentID(), byLabel["Shop"].ID())
 	}
 }
 

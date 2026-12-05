@@ -1,0 +1,14 @@
+{{/* Listing pagination (PR-1335). Expects .Pagination. */}}
+{{ if .Pagination.TotalPages }}
+<nav class="pagination" aria-label="Pagination">
+    {{ if .Pagination.HasPrev }}
+    <a class="chip" href="{{ .Pagination.PrevURL }}">Previous</a>
+    {{ end }}
+    {{ range .Pagination.Links }}
+    <a class="chip{{ if .Current }} chip--active{{ end }}" href="{{ .URL }}"{{ if .Current }} aria-current="page"{{ end }}>{{ .Label }}</a>
+    {{ end }}
+    {{ if .Pagination.HasNext }}
+    <a class="chip" href="{{ .Pagination.NextURL }}">Next</a>
+    {{ end }}
+</nav>
+{{ end }}
