@@ -658,13 +658,9 @@ func redactSecretValue(value interface{}) interface{} {
 func keysForGroup(group string, pluginConfigs *plugin.ConfigRegistry) ([]string, error) {
 	if group == "plugins" {
 		if pluginConfigs == nil {
-			return nil, fmt.Errorf("unknown config group")
+			return []string{}, nil
 		}
-		keys := pluginConfigs.Keys()
-		if len(keys) == 0 {
-			return nil, fmt.Errorf("unknown config group")
-		}
-		return keys, nil
+		return pluginConfigs.Keys(), nil
 	}
 	if group == "" {
 		keys := make([]string, 0)
