@@ -30,6 +30,9 @@ func TestAdminDensity_CompactControlTokens(t *testing.T) {
 		".admin-page-header {",
 		".admin-back a::before {",
 		".settings-scope-badge-global {\n    display: none;",
+		// Secondary buttons and the file picker sit on the wash; their label
+		// must be text, not Pico's white default (about 1.2:1 before).
+		"--pico-secondary-inverse: var(--text);",
 	} {
 		if !strings.Contains(css, needle) {
 			t.Errorf("admin.css missing %q", needle)
