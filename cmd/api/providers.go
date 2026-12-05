@@ -16,7 +16,6 @@ import (
 	"github.com/akarso/shopanda/internal/domain/mail"
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/search"
-	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/tax"
 	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
@@ -240,7 +239,7 @@ func resolveShippingRegistry(app *plugin.App) (*shipping.ProviderRegistry, error
 		return reg, nil
 	}
 	reg := shipping.NewProviderRegistry()
-	reg.Register(flatrate.NewProvider(shared.MustNewMoney(500, "USD")))
+	reg.Register(flatrate.NewAnyCurrencyProvider(500))
 	return reg, nil
 }
 
