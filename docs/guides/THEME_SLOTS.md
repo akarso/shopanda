@@ -136,6 +136,10 @@ Default theme split:
 | `_header.html` | Brand bar, search, account/cart widgets | `layout.header` (container) |
 | `_nav.html` | Primary + category navigation | `layout.nav`, `layout.category_nav` |
 | `_footer.html` | Site footer | `layout.footer` (container) |
+| `_listing_toolbar.html` | Listing view toggle and sort menu | `plp.toolbar` (container) |
+| `_listing_filters.html` | Listing filter column | `plp.filters` (container) |
+| `_pagination.html` | Listing pagination | — |
+| `_breadcrumbs.html` | Breadcrumb trail from `.Breadcrumbs` | — |
 | `_product_offer.html` | Product name, price, stock | inside `pdp.info` |
 | `_product_buy_form.html` | Add-to-cart form, options, linked-card choice | inside `pdp.actions` |
 | `_product_details.html` | Product description, specifications, reviews | `pdp.details` (container) |
@@ -281,6 +285,8 @@ Canonical names live in `internal/application/slots/catalog.go` (`slots.Standard
 | `pdp.actions` | PDP add-to-cart | Extra buttons, financing |
 | `pdp.details` | PDP details sections (`_product_details.html`) | Extra sections such as shipping and returns, size guide |
 | `plp.toolbar` | Category / PLP | Sort/filter plugins |
+| `plp.filters` | Listing filter column (`_listing_filters.html`, when filters exist) | Extra filters, promos beside the grid |
+| `plp.results` | Listing results (grid, empty state, pagination) | Banners above the grid, recommendations below |
 | `cart.items` | Cart line table | Per-line upsells |
 | `cart.summary` | Cart aside | Shipping estimator |
 | `checkout.progress` | Checkout steps | Step indicators |

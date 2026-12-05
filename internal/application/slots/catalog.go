@@ -41,6 +41,8 @@ func StandardAnchors() []StandardAnchor {
 		{Name: "pdp.actions", Group: GroupPDP, Description: "PDP add-to-cart actions"},
 		{Name: "pdp.details", Group: GroupPDP, Description: "PDP details sections (description, specifications, reviews)"},
 		{Name: "plp.toolbar", Group: GroupPLP, Description: "Category / product list toolbar"},
+		{Name: "plp.filters", Group: GroupPLP, Description: "Listing filter column (when filters exist)"},
+		{Name: "plp.results", Group: GroupPLP, Description: "Listing results: product grid, empty state, pagination"},
 		{Name: "cart.items", Group: GroupCart, Description: "Cart line items table"},
 		{Name: "cart.summary", Group: GroupCart, Description: "Cart summary aside"},
 		{Name: "checkout.progress", Group: GroupCheckout, Description: "Checkout step indicator"},

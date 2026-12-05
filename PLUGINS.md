@@ -182,6 +182,8 @@ app.Slots("acme/badges").RegisterRenderer("pdp.info", slots.PlacementAppend, 100
 | `pdp.actions` | PDP add-to-cart actions |
 | `pdp.details` | PDP details sections (description, specifications, reviews) |
 | `plp.toolbar` | Category / product list toolbar |
+| `plp.filters` | Listing filter column (when filters exist) |
+| `plp.results` | Listing results: product grid, empty state, pagination |
 | `cart.items` | Cart line items table |
 | `cart.summary` | Cart summary aside |
 | `checkout.progress` | Checkout step indicator |
