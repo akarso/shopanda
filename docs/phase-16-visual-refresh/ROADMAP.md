@@ -69,7 +69,7 @@ When Phase 16 ships:
 | PR-1316 | Admin density | D10: 14px UI text, 36px controls, action in the title row, breadcrumb back links, no “Global” chips. **Done.** |
 | PR-1317 | Admin shell | D11/D12: light top bar, one scope switcher, sidebar collapses to an icon rail, collapsible groups, 641–850px overlap fixed, drawer focus verified. **Done.** |
 | PR-1318 | Admin lists | Table surface, inline toolbar, sticky header, short IDs, Guest marker, local dates, sideways scroll under 1024px. **Done.** |
-| PR-1319 | Admin order detail + dashboard | Two-column order detail with grouped cards and aligned totals; uniform stat tiles. |
+| PR-1319 | Admin order detail + dashboard | Two-column order detail with grouped cards and aligned totals; uniform stat tiles. **Done.** |
 
 ## Track C — Storefront default theme (PR-1320–1328)
 
