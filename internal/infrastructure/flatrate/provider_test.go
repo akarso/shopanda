@@ -69,3 +69,31 @@ func TestProvider_CalculateRate_IgnoresItemCount(t *testing.T) {
 		t.Fatalf("rates differ: %d vs %d", rate1.Cost.Amount(), rate2.Cost.Amount())
 	}
 }
+
+func TestAnyCurrencyProvider_QuotesInRequestedCurrency(t *testing.T) {
+	p := flatrate.NewAnyCurrencyProvider(500)
+
+	for _, currency := range []string{"PLN", "USD", "EUR"} {
+		rate, err := p.CalculateRate(context.Background(), "order-1", currency, 2)
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", currency, err)
+		}
+		if rate.Cost.Amount() != 500 {
+			t.Fatalf("%s: Cost.Amount() = %d, want 500", currency, rate.Cost.Amount())
+		}
+		if rate.Cost.Currency() != currency {
+			t.Fatalf("Cost.Currency() = %q, want %q", rate.Cost.Currency(), currency)
+		}
+		if rate.ProviderRef != "flat_rate:order-1" {
+			t.Fatalf("ProviderRef = %q, want %q", rate.ProviderRef, "flat_rate:order-1")
+		}
+	}
+}
+
+func TestAnyCurrencyProvider_RejectsInvalidCurrency(t *testing.T) {
+	p := flatrate.NewAnyCurrencyProvider(500)
+
+	if _, err := p.CalculateRate(context.Background(), "order-1", "pln", 1); err == nil {
+		t.Fatal("expected error for invalid currency code, got nil")
+	}
+}
