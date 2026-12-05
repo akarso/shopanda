@@ -4,11 +4,31 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
+    <meta name="theme-color" content="#f4f6f8">
     <title>Admin — Shopanda</title>
+    <script>
+        window.ShopandaAdminThemeBoot = function (stored, systemDark) {
+            if (stored === "dark" || stored === "light") {
+                return stored;
+            }
+            return systemDark ? "dark" : "light";
+        };
+        window.ShopandaAdminThemeColor = { light: "#f4f6f8", dark: "#101418" };
+        (function () {
+            var stored = null;
+            try { stored = localStorage.getItem("shopanda-admin-theme"); } catch (e) {}
+            var systemDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+            var theme = window.ShopandaAdminThemeBoot(stored, systemDark);
+            document.documentElement.setAttribute("data-theme", theme);
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute("content", window.ShopandaAdminThemeColor[theme]);
+        })();
+    </script>
     <link rel="stylesheet" href="/admin/vendor/pico.min.css">
     <link rel="stylesheet" href="/admin/admin.css">
 </head>
 <body>
+    <a class="admin-skip" href="#admin-content">Skip to content</a>
     <div id="admin-layout" class="admin-layout" data-auth="false">
         <header class="admin-header">
             <button type="button" class="admin-nav-toggle" id="admin-nav-toggle" aria-controls="admin-sidebar" aria-expanded="false">
@@ -30,16 +50,18 @@
                     <select id="admin-context-currency"></select>
                 </label>
             </div>
+            <button type="button" class="admin-theme-toggle" id="admin-theme-toggle"><span class="admin-nav-toggle-label">Color scheme</span><span id="admin-theme-value">System</span></button>
             <div class="user-info">
                 <a href="/admin/account" data-link id="admin-user-name"></a>
                 <a href="#" id="admin-logout">Logout</a>
             </div>
         </header>
+        <script src="/admin/admin_theme.js"></script>
         <div class="admin-body">
             <button type="button" class="admin-nav-scrim" id="admin-nav-scrim" tabindex="-1" aria-label="Close menu"></button>
             <aside class="admin-sidebar" id="admin-sidebar">
                 <button type="button" class="admin-nav-close" id="admin-nav-close">Close</button>
-                <nav>
+                <nav aria-label="Admin">
                     <ul>
                         <li><a href="/admin/dashboard" data-link><svg class="admin-icon" aria-hidden="true"><use href="/admin/icons.svg#layout-dashboard"></use></svg> Dashboard</a></li>
                     </ul>
@@ -137,7 +159,7 @@
                     </section>
                 </nav>
             </aside>
-            <main id="admin-content" class="admin-content">
+            <main id="admin-content" class="admin-content" tabindex="-1">
                 <noscript>
                     <p>JavaScript is required for the admin panel.</p>
                 </noscript>
@@ -145,7 +167,7 @@
         </div>
     </div>
     <div id="admin-toasts" class="admin-toasts" aria-live="polite"></div>
-    <dialog id="admin-confirm" class="admin-confirm">
+    <dialog id="admin-confirm" class="admin-confirm" aria-labelledby="admin-confirm-message">
         <article>
             <form method="dialog">
                 <p id="admin-confirm-message"></p>

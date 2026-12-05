@@ -154,13 +154,34 @@ func (s *Service) GenerateFromOrder(ctx context.Context, input GenerateInput) (*
 	}
 
 	orderItems := ord.Items()
-	invoiceItems := make([]domainInvoice.Item, len(orderItems))
+	invoiceItems := make([]domainInvoice.Item, len(orderItems), len(orderItems)+2)
 	for i, oi := range orderItems {
 		ii, err := domainInvoice.NewItem(oi.VariantID, oi.SKU, oi.Name, oi.Quantity, oi.UnitPrice)
 		if err != nil {
 			return nil, fmt.Errorf("invoice: convert item %d: %w", i, err)
 		}
+		// D6: the line shows its gross unit price, its discount and its net.
+		if err := ii.SetDiscount(oi.Discount()); err != nil {
+			return nil, fmt.Errorf("invoice: convert item %d: %w", i, err)
+		}
 		invoiceItems[i] = ii
+	}
+	// D7: shipping is a net line; its VAT is in the order tax amount.
+	if ord.ShippingAmount.IsPositive() {
+		ship, err := domainInvoice.NewShippingItem(ord.ShippingAmount)
+		if err != nil {
+			return nil, fmt.Errorf("invoice: shipping line: %w", err)
+		}
+		invoiceItems = append(invoiceItems, ship)
+	}
+	// PR-1927: one net line for the plugin pricing fees (the order keeps
+	// their total, not each fee code).
+	if ord.FeeAmount.IsPositive() {
+		fees, err := domainInvoice.NewFeesItem(ord.FeeAmount)
+		if err != nil {
+			return nil, fmt.Errorf("invoice: fees line: %w", err)
+		}
+		invoiceItems = append(invoiceItems, fees)
 	}
 
 	inv, err := domainInvoice.NewInvoice(

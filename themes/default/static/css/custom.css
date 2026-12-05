@@ -5,12 +5,12 @@
 }
 
 .account-widget {
-	display: grid;
-	gap: 0.5rem;
+	position: relative;
 	justify-items: end;
 }
 
-.account-pill {
+a.account-pill,
+summary.account-pill {
 	border: 1px solid var(--border);
 	border-radius: var(--radius-sm);
 	background: var(--panel-strong);
@@ -21,16 +21,18 @@
 	align-items: center;
 	justify-content: center;
 	white-space: nowrap;
+	list-style: none;
+	cursor: pointer;
 }
 
-.account-widget__panel {
-	width: min(320px, 100%);
+/* Shown only while the account disclosure is open. style.css positions it. */
+.account-widget[open] > .account-widget__panel {
+	width: min(20rem, calc(100vw - var(--space-6)));
 	background: var(--panel);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
-	box-shadow: var(--shadow);
+	box-shadow: var(--shadow-popover);
 	padding: 0.85rem 1rem;
-	display: grid;
 	gap: 0.6rem;
 }
 
@@ -59,18 +61,12 @@
 
 @media (max-width: 820px) {
 	.site-utility,
-	.account-widget,
-	.cart-widget {
+	.account-widget {
 		justify-items: stretch;
 	}
 
-	.account-pill,
-	.cart-pill {
-		width: 100%;
-	}
-
-	.account-widget__panel,
-	.mini-cart-shell {
+	a.account-pill,
+	summary.account-pill {
 		width: 100%;
 	}
 

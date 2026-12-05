@@ -2,6 +2,7 @@ package storefront
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -115,15 +116,31 @@ func (h *OrderHandler) List() http.HandlerFunc {
 
 // ── response types ──────────────────────────────────────────────────────
 
+// OrderResponse is the order JSON (storefront and admin). total_amount is the
+// goods NET total, after line discounts (PR-1917, D6): subtotal_amount (gross,
+// Σ unit_price × quantity) − discount_amount. PR-1913 (D7): tax_amount
+// includes shipping_tax_amount; grand_total = total_amount + shipping_amount +
+// fee_amount + tax_amount; payable_amount = grand_total − store_credit_applied
+// (the amount charged). PR-1927: fee_amount is the total of the plugin
+// pricing fee adjustments (net; core tax does not tax fees).
 type OrderResponse struct {
-	ID          string            `json:"id"`
-	CustomerID  string            `json:"customer_id"`
-	Status      order.OrderStatus `json:"status"`
-	Currency    string            `json:"currency"`
-	Items       []orderItemResp   `json:"items"`
-	TotalAmount int64             `json:"total_amount"`
-	CreatedAt   string            `json:"created_at"`
-	UpdatedAt   string            `json:"updated_at"`
+	ID                 string            `json:"id"`
+	CustomerID         string            `json:"customer_id"`
+	Status             order.OrderStatus `json:"status"`
+	Currency           string            `json:"currency"`
+	Items              []orderItemResp   `json:"items"`
+	SubtotalAmount     int64             `json:"subtotal_amount"`
+	DiscountAmount     int64             `json:"discount_amount"`
+	TotalAmount        int64             `json:"total_amount"`
+	ShippingAmount     int64             `json:"shipping_amount"`
+	ShippingTaxAmount  int64             `json:"shipping_tax_amount"`
+	FeeAmount          int64             `json:"fee_amount"`
+	TaxAmount          int64             `json:"tax_amount"`
+	GrandTotal         int64             `json:"grand_total"`
+	StoreCreditApplied int64             `json:"store_credit_applied"`
+	PayableAmount      int64             `json:"payable_amount"`
+	CreatedAt          string            `json:"created_at"`
+	UpdatedAt          string            `json:"updated_at"`
 }
 
 func ToOrderResponse(ctx context.Context, extensions extensionapp.ValueAPI, o *order.Order) (OrderResponse, error) {
@@ -146,23 +163,45 @@ func ToOrderResponseWithFieldErrors(ctx context.Context, extensions extensionapp
 	items := make([]orderItemResp, 0, len(orderItems))
 	for _, item := range orderItems {
 		items = append(items, orderItemResp{
-			VariantID:  item.VariantID,
-			SKU:        item.SKU,
-			Name:       item.Name,
-			Quantity:   item.Quantity,
-			UnitPrice:  item.UnitPrice.Amount(),
-			Currency:   item.UnitPrice.Currency(),
-			Extensions: orderItemExtensionsFromMap(extByVariant, item.VariantID),
+			VariantID:      item.VariantID,
+			SKU:            item.SKU,
+			Name:           item.Name,
+			Quantity:       item.Quantity,
+			UnitPrice:      item.UnitPrice.Amount(),
+			DiscountAmount: item.Discount().Amount(),
+			Currency:       item.UnitPrice.Currency(),
+			Extensions:     orderItemExtensionsFromMap(extByVariant, item.VariantID),
 		})
 	}
+	subtotal, err := o.Subtotal()
+	if err != nil {
+		return OrderResponse{}, fmt.Errorf("order response: subtotal: %w", err)
+	}
+	grand, err := o.GrandTotal()
+	if err != nil {
+		return OrderResponse{}, fmt.Errorf("order response: grand total: %w", err)
+	}
+	payable, err := o.PayableAmount()
+	if err != nil {
+		return OrderResponse{}, fmt.Errorf("order response: payable amount: %w", err)
+	}
 	return OrderResponse{
-		ID:          o.ID,
-		CustomerID:  o.CustomerID,
-		Status:      o.Status(),
-		Currency:    o.Currency,
-		Items:       items,
-		TotalAmount: o.TotalAmount.Amount(),
-		CreatedAt:   o.CreatedAt.UTC().Format(time.RFC3339),
-		UpdatedAt:   o.UpdatedAt.UTC().Format(time.RFC3339),
+		ID:                 o.ID,
+		CustomerID:         o.CustomerID,
+		Status:             o.Status(),
+		Currency:           o.Currency,
+		Items:              items,
+		SubtotalAmount:     subtotal.Amount(),
+		DiscountAmount:     subtotal.Amount() - o.TotalAmount.Amount(),
+		TotalAmount:        o.TotalAmount.Amount(),
+		ShippingAmount:     o.ShippingAmount.Amount(),
+		ShippingTaxAmount:  o.ShippingTaxAmount.Amount(),
+		FeeAmount:          o.FeeAmount.Amount(),
+		TaxAmount:          o.TaxAmount.Amount(),
+		GrandTotal:         grand.Amount(),
+		StoreCreditApplied: o.StoreCreditApplied.Amount(),
+		PayableAmount:      payable.Amount(),
+		CreatedAt:          o.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt:          o.UpdatedAt.UTC().Format(time.RFC3339),
 	}, nil
 }

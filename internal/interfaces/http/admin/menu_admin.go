@@ -210,12 +210,10 @@ func (h *MenuAdminHandler) Update() http.HandlerFunc {
 			menu.SetActive(*req.IsActive)
 		}
 
+		assignMenuItemIDs(req.Items)
 		items := make([]*cms.MenuItem, 0, len(req.Items))
 		for _, raw := range req.Items {
 			itemID := raw.ID
-			if itemID == "" {
-				itemID = id.New()
-			}
 			active := true
 			if raw.IsActive != nil {
 				active = *raw.IsActive
@@ -280,5 +278,27 @@ func (h *MenuAdminHandler) Update() http.HandlerFunc {
 			"items_count": len(saved.Items),
 		}, nil)
 		httpshared.JSON(w, http.StatusOK, toAdminMenuDetail(saved))
+	}
+}
+
+// assignMenuItemIDs replaces client placeholders such as "new-<ms>-<n>" with
+// UUIDs and rewrites parent links that still point at those placeholders.
+// An id that is already a UUID is left alone.
+func assignMenuItemIDs(items []updateMenuItemRequest) {
+	remap := make(map[string]string)
+	for i := range items {
+		if id.IsValid(items[i].ID) {
+			continue
+		}
+		next := id.New()
+		if items[i].ID != "" {
+			remap[items[i].ID] = next
+		}
+		items[i].ID = next
+	}
+	for i := range items {
+		if next, ok := remap[items[i].ParentID]; ok {
+			items[i].ParentID = next
+		}
 	}
 }

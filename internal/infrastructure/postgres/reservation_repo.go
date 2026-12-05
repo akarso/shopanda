@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/akarso/shopanda/internal/domain/inventory"
+	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/id"
 )
@@ -524,4 +525,83 @@ func (r *ReservationRepo) ReleaseForOrder(ctx context.Context, orderID string) (
 		return nil, fmt.Errorf("reservation_repo: commit: %w", err)
 	}
 	return released, nil
+}
+
+// reserveAgainForOrderTx holds the order's stock again for a late payment
+// (PR-1920), inside the caller's transaction. Holds that are still active
+// (order.failed not handled yet) are released first, so every hold is
+// taken once. Then each released hold of the order is reserved again: a
+// conditional stock decrement and a new reservation row linked to the
+// order, already confirmed (the payment has settled). The old rows stay
+// released as history. A decrement that finds too little stock returns
+// *order.ReviveRefusedError; the caller rolls the transaction back.
+// Returns how many holds were reserved again.
+func reserveAgainForOrderTx(ctx context.Context, tx *sql.Tx, orderID string, now time.Time) (int, error) {
+	if !id.IsValid(orderID) {
+		return 0, fmt.Errorf("reservation_repo: reserve again for order: invalid order id %q", orderID)
+	}
+	const incr = `UPDATE stock SET quantity = quantity + $1, updated_at = $2
+		WHERE variant_id = $3`
+	const releaseActive = `UPDATE reservations SET status = 'released'
+		WHERE order_id = $1 AND status = 'active'
+		RETURNING variant_id, quantity`
+	stillActive, err := scanVariantQuantities(tx.QueryContext(ctx, releaseActive, orderID))
+	if err != nil {
+		return 0, fmt.Errorf("reservation_repo: reserve again: release active: %w", err)
+	}
+	for _, rr := range stillActive {
+		if _, err := tx.ExecContext(ctx, incr, rr.Quantity, now, rr.VariantID); err != nil {
+			return 0, fmt.Errorf("reservation_repo: reserve again: restore stock: %w", err)
+		}
+	}
+
+	// Variant order keeps the stock row locks in one order across callers.
+	const selReleased = `SELECT variant_id, quantity FROM reservations
+		WHERE order_id = $1 AND status = 'released'
+		ORDER BY variant_id, id`
+	held, err := scanVariantQuantities(tx.QueryContext(ctx, selReleased, orderID))
+	if err != nil {
+		return 0, fmt.Errorf("reservation_repo: reserve again: list released: %w", err)
+	}
+	const decr = `UPDATE stock SET quantity = quantity - $1, updated_at = $2
+		WHERE variant_id = $3 AND quantity >= $1`
+	const ins = `INSERT INTO reservations (id, variant_id, quantity, status, expires_at, created_at, order_id)
+		VALUES ($1, $2, $3, 'confirmed', $4, $4, $5)`
+	for _, h := range held {
+		res, err := tx.ExecContext(ctx, decr, h.Quantity, now, h.VariantID)
+		if err != nil {
+			return 0, fmt.Errorf("reservation_repo: reserve again: decrement stock: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, fmt.Errorf("reservation_repo: reserve again: rows affected: %w", err)
+		}
+		if n == 0 {
+			return 0, &order.ReviveRefusedError{
+				Reason: order.ReviveRefusedStock,
+				Detail: fmt.Sprintf("variant %s needs %d", h.VariantID, h.Quantity),
+			}
+		}
+		if _, err := tx.ExecContext(ctx, ins, id.New(), h.VariantID, h.Quantity, now, orderID); err != nil {
+			return 0, fmt.Errorf("reservation_repo: reserve again: insert reservation: %w", err)
+		}
+	}
+	return len(held), nil
+}
+
+// scanVariantQuantities reads (variant_id, quantity) rows.
+func scanVariantQuantities(rows *sql.Rows, err error) ([]inventory.ReleasedReservation, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []inventory.ReleasedReservation
+	for rows.Next() {
+		var rr inventory.ReleasedReservation
+		if err := rows.Scan(&rr.VariantID, &rr.Quantity); err != nil {
+			return nil, err
+		}
+		out = append(out, rr)
+	}
+	return out, rows.Err()
 }

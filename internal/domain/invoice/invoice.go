@@ -123,7 +123,7 @@ func (inv Invoice) Status() InvoiceStatus {
 // Currency returns the invoice currency code.
 func (inv Invoice) Currency() string { return inv.currency }
 
-// SubtotalAmount returns the invoice subtotal (sum of line totals).
+// SubtotalAmount returns the invoice subtotal (sum of line net totals).
 func (inv Invoice) SubtotalAmount() shared.Money { return inv.subtotalAmount }
 
 // TaxAmount returns the invoice tax amount.
@@ -225,7 +225,7 @@ func (inv *Invoice) SetItemsFromDB(items []Item) error {
 	return nil
 }
 
-// computeSubtotal sums item line totals with overflow checking.
+// computeSubtotal sums item line net totals with overflow checking.
 func computeSubtotal(items []Item, currency string) (shared.Money, error) {
 	total, err := shared.Zero(currency)
 	if err != nil {

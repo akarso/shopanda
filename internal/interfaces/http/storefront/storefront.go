@@ -136,6 +136,16 @@ type StorefrontCategorySummary struct {
 	Description string
 }
 
+// StorefrontFontFace is one file of the display family. URL is the same
+// string the browser will request, including the content hash. Family is
+// the @font-face name so the template does not hard-code it.
+type StorefrontFontFace struct {
+	Family       string
+	URL          string
+	Weight       string
+	UnicodeRange string
+}
+
 type StorefrontLayoutData struct {
 	SiteName            string
 	Tagline             string // Site Identity (PR-1223); omit in theme when empty
@@ -148,6 +158,10 @@ type StorefrontLayoutData struct {
 	CartLabel           string
 	StyleCSSURL         string
 	CustomCSSURL        string
+	DisplayFontURL      string // display-face preload; empty when that file is absent from the theme
+	FontFaces           []StorefrontFontFace
+	IconsURL            string // Lucide sprite; empty when icons.svg is absent from the theme
+	ShellScriptURL      string // header disclosure behavior; empty when the file is absent
 	HtmxJSURL           string
 	EnableCart          bool
 	CSRFToken           string
@@ -1352,6 +1366,49 @@ func (h *StorefrontHandler) applyClaimNotice(w http.ResponseWriter, r *http.Requ
 	return layout
 }
 
+// Display-face files shipped with the default theme. They are resolved
+// whenever those files are visible on the inherited static roots, including
+// for a child theme. The tags appear only if layout.html prints
+// DisplayFontURL and FontFaces. Changing --font-display does not drop them.
+const (
+	storefrontDisplayFamily  = "Newsreader"
+	storefrontFontLatinRange = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+	storefrontFontExtRange   = "U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF"
+)
+
+func storefrontDisplayFonts(roots []string) (string, []StorefrontFontFace) {
+	type faceFile struct {
+		rel     string
+		weight  string
+		ranges  string
+		preload bool
+	}
+	files := []faceFile{
+		{"fonts/newsreader-400.woff2", "400", storefrontFontLatinRange, false},
+		{"fonts/newsreader-ext-400.woff2", "400", storefrontFontExtRange, false},
+		{"fonts/newsreader-600.woff2", "600", storefrontFontLatinRange, true},
+		{"fonts/newsreader-ext-600.woff2", "600", storefrontFontExtRange, false},
+	}
+	var faces []StorefrontFontFace
+	var preload string
+	for _, file := range files {
+		if _, err := themefs.ResolveStaticFile(roots, file.rel); err != nil {
+			continue
+		}
+		url := themefs.StaticURL(roots, file.rel)
+		faces = append(faces, StorefrontFontFace{
+			Family:       storefrontDisplayFamily,
+			URL:          url,
+			Weight:       file.weight,
+			UnicodeRange: file.ranges,
+		})
+		if file.preload {
+			preload = url
+		}
+	}
+	return preload, faces
+}
+
 func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalog.Category, cacheable bool) StorefrontLayoutData {
 	themeCfg := h.themeMeta().Storefront
 	siteName := h.themeMeta().Name
@@ -1412,11 +1469,21 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 	weeeFooterEnabled, weeeProducerReg := h.weeeFooterData(r, storeID)
 	cspNonce := h.newCSPNonce()
 	styleCSS, customCSS, htmxJS := "/static/css/style.css", "/static/css/custom.css", "/static/js/htmx.min.js"
+	var roots []string
 	if e := h.theme(); e != nil {
-		roots := e.StaticRoots()
+		roots = e.StaticRoots()
 		styleCSS = themefs.StaticURL(roots, "css/style.css")
 		customCSS = themefs.StaticURL(roots, "css/custom.css")
 		htmxJS = themefs.StaticURL(roots, "js/htmx.min.js")
+	}
+	displayFont, fontFaces := storefrontDisplayFonts(roots)
+	iconsURL := ""
+	if _, err := themefs.ResolveStaticFile(roots, "icons.svg"); err == nil {
+		iconsURL = themefs.StaticURL(roots, "icons.svg")
+	}
+	shellScript := ""
+	if _, err := themefs.ResolveStaticFile(roots, "js/nav-disclosure.js"); err == nil {
+		shellScript = themefs.StaticURL(roots, "js/nav-disclosure.js")
 	}
 	tagline, logoURL, faviconURL, faviconType := "", "", "", ""
 	if h.siteIdentity != nil && storeID != "" {
@@ -1462,6 +1529,10 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 		CartLabel:           cartLabel,
 		StyleCSSURL:         styleCSS,
 		CustomCSSURL:        customCSS,
+		DisplayFontURL:      displayFont,
+		FontFaces:           fontFaces,
+		IconsURL:            iconsURL,
+		ShellScriptURL:      shellScript,
 		HtmxJSURL:           htmxJS,
 		EnableCart:          h.carts != nil,
 		CSRFToken:           csrfToken,

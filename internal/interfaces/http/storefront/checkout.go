@@ -52,20 +52,30 @@ type checkoutOrderResponse struct {
 	Status             order.OrderStatus `json:"status"`
 	Currency           string            `json:"currency"`
 	Items              []orderItemResp   `json:"items"`
+	SubtotalAmount     int64             `json:"subtotal_amount"`
+	DiscountAmount     int64             `json:"discount_amount"`
 	TotalAmount        int64             `json:"total_amount"`
+	ShippingAmount     int64             `json:"shipping_amount"`
+	ShippingTaxAmount  int64             `json:"shipping_tax_amount"`
+	FeeAmount          int64             `json:"fee_amount"`
+	TaxAmount          int64             `json:"tax_amount"`
+	GrandTotal         int64             `json:"grand_total"`
 	StoreCreditApplied int64             `json:"store_credit_applied"`
 	PayableAmount      int64             `json:"payable_amount"`
 	CreatedAt          string            `json:"created_at"`
 }
 
 type orderItemResp struct {
-	VariantID  string                      `json:"variant_id"`
-	SKU        string                      `json:"sku"`
-	Name       string                      `json:"name"`
-	Quantity   int                         `json:"quantity"`
-	UnitPrice  int64                       `json:"unit_price"`
-	Currency   string                      `json:"currency"`
-	Extensions []cartItemExtensionResponse `json:"extensions,omitempty"`
+	VariantID string `json:"variant_id"`
+	SKU       string `json:"sku"`
+	Name      string `json:"name"`
+	Quantity  int    `json:"quantity"`
+	UnitPrice int64  `json:"unit_price"`
+	// DiscountAmount is the line discount (PR-1917); the line net is
+	// unit_price × quantity − discount_amount.
+	DiscountAmount int64                       `json:"discount_amount"`
+	Currency       string                      `json:"currency"`
+	Extensions     []cartItemExtensionResponse `json:"extensions,omitempty"`
 }
 
 // ── handler ─────────────────────────────────────────────────────────────
@@ -123,7 +133,14 @@ func (h *CheckoutHandler) StartCheckout() http.HandlerFunc {
 				Status:             cctx.Order.Status(),
 				Currency:           cctx.Order.Currency,
 				Items:              orderResp.Items,
+				SubtotalAmount:     orderResp.SubtotalAmount,
+				DiscountAmount:     orderResp.DiscountAmount,
 				TotalAmount:        cctx.Order.TotalAmount.Amount(),
+				ShippingAmount:     orderResp.ShippingAmount,
+				ShippingTaxAmount:  orderResp.ShippingTaxAmount,
+				FeeAmount:          orderResp.FeeAmount,
+				TaxAmount:          orderResp.TaxAmount,
+				GrandTotal:         orderResp.GrandTotal,
 				StoreCreditApplied: cctx.Order.StoreCreditApplied.Amount(),
 				PayableAmount:      payable.Amount(),
 				CreatedAt:          cctx.Order.CreatedAt.UTC().Format(time.RFC3339),

@@ -55,7 +55,12 @@ func (c *FlatRateCalculator) Calculate(_ context.Context, pctx extapi.PricingCon
 			continue
 		}
 
-		taxAmount, err := extapi.CalculateTax(item.Total, rate, mode)
+		// Tax base is the line after its discounts and cart discount share.
+		base, err := item.NetTotal()
+		if err != nil {
+			return fmt.Errorf("taxdemo calculator: variant %s: net total: %w", item.VariantID, err)
+		}
+		taxAmount, err := extapi.CalculateTax(base, rate, mode)
 		if err != nil {
 			return fmt.Errorf("taxdemo calculator: variant %s: %w", item.VariantID, err)
 		}

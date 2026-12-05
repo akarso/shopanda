@@ -13,6 +13,12 @@ import (
 
 // CartPromotionStep applies cart-level promotions as context-wide discount
 // adjustments after catalog line discounts are computed.
+//
+// Promotions run in priority order. min_cart_total is checked against the
+// cart value after line discounts. Each promotion is computed on the cart
+// value left after line discounts and earlier cart-level discounts, and
+// capped at it. Fixed amounts and min_cart_total apply only when their
+// currency matches the cart currency.
 type CartPromotionStep struct {
 	promotions promotion.PromotionRepository
 	coupons    promotion.CouponRepository
@@ -43,13 +49,16 @@ func (s *CartPromotionStep) Apply(ctx context.Context, pctx *domain.PricingConte
 		return nil
 	}
 
-	subtotal := shared.MustZero(pctx.Currency)
+	// afterLines is the cart value after line (catalog) discounts. It is the
+	// base for min_cart_total eligibility, so a threshold does not depend on
+	// the order of cart promotions.
+	afterLines := shared.MustZero(pctx.Currency)
 	for _, item := range pctx.Items {
-		net, err := itemNetTotal(item)
+		net, err := lineRemaining(item)
 		if err != nil {
 			return fmt.Errorf("cart promotions: item net total: %w", err)
 		}
-		subtotal, err = subtotal.Add(net)
+		afterLines, err = afterLines.Add(net)
 		if err != nil {
 			return fmt.Errorf("cart promotions: subtotal: %w", err)
 		}
@@ -79,7 +88,7 @@ func (s *CartPromotionStep) Apply(ctx context.Context, pctx *domain.PricingConte
 		if err != nil {
 			return fmt.Errorf("cart promotions: %q: conditions: %w", p.Name, err)
 		}
-		ok, err := cond.matches(ctx, subtotal, s.evaluators)
+		ok, err := cond.matches(ctx, afterLines, s.evaluators)
 		if err != nil {
 			return fmt.Errorf("cart promotions: %q: condition: %w", p.Name, err)
 		}
@@ -91,9 +100,20 @@ func (s *CartPromotionStep) Apply(ctx context.Context, pctx *domain.PricingConte
 		if err != nil {
 			return fmt.Errorf("cart promotions: %q: actions: %w", p.Name, err)
 		}
-		discount, err := act.compute(ctx, subtotal, pctx.Currency, s.evaluators)
+		remaining, err := cartRemaining(afterLines, pctx.Adjustments)
+		if err != nil {
+			return fmt.Errorf("cart promotions: %q: remaining: %w", p.Name, err)
+		}
+		if remaining.IsZero() {
+			continue
+		}
+		discount, err := act.compute(ctx, remaining, s.evaluators)
 		if err != nil {
 			return fmt.Errorf("cart promotions: %q: compute: %w", p.Name, err)
+		}
+		discount, err = capDiscount(discount, remaining)
+		if err != nil {
+			return fmt.Errorf("cart promotions: %q: cap: %w", p.Name, err)
 		}
 		if discount.IsZero() {
 			continue
@@ -112,6 +132,7 @@ func (s *CartPromotionStep) Apply(ctx context.Context, pctx *domain.PricingConte
 type cartCondition struct {
 	typ       string
 	value     int
+	currency  string
 	raw       []byte
 	usePlugin bool
 }
@@ -129,7 +150,7 @@ func decodeCartCondition(data []byte, reg *promotion.EvaluatorRegistry) (cartCon
 		if cfg.Value <= 0 {
 			return cartCondition{}, fmt.Errorf("min_cart_total value must be positive")
 		}
-		return cartCondition{typ: cfg.Type, value: cfg.Value}, nil
+		return cartCondition{typ: cfg.Type, value: cfg.Value, currency: cfg.Currency}, nil
 	default:
 		if reg != nil && reg.HasCartCondition(cfg.Type) {
 			return cartCondition{typ: cfg.Type, raw: append([]byte(nil), data...), usePlugin: true}, nil
@@ -144,6 +165,11 @@ func (c cartCondition) matches(ctx context.Context, subtotal shared.Money, reg *
 	}
 	switch c.typ {
 	case "min_cart_total":
+		if c.currency != subtotal.Currency() {
+			// No currency (saved before PR-1914) or another currency: the
+			// threshold is in unknown units for this cart, so it never matches.
+			return false, nil
+		}
 		return subtotal.Amount() >= int64(c.value), nil
 	default:
 		return false, nil
@@ -154,6 +180,7 @@ type cartAction struct {
 	typ        string
 	percentage int
 	amount     int64
+	currency   string
 	raw        []byte
 	usePlugin  bool
 }
@@ -176,7 +203,7 @@ func decodeCartAction(data []byte, reg *promotion.EvaluatorRegistry) (cartAction
 		if cfg.Amount <= 0 {
 			return cartAction{}, fmt.Errorf("fixed amount must be positive")
 		}
-		return cartAction{typ: cfg.Type, amount: cfg.Amount}, nil
+		return cartAction{typ: cfg.Type, amount: cfg.Amount, currency: cfg.Currency}, nil
 	default:
 		if reg != nil && reg.HasCartAction(cfg.Type) {
 			return cartAction{typ: cfg.Type, raw: append([]byte(nil), data...), usePlugin: true}, nil
@@ -185,29 +212,31 @@ func decodeCartAction(data []byte, reg *promotion.EvaluatorRegistry) (cartAction
 	}
 }
 
-func (a cartAction) compute(ctx context.Context, subtotal shared.Money, currency string, reg *promotion.EvaluatorRegistry) (shared.Money, error) {
+// compute returns the promotion's discount on remaining (the cart value left
+// after line discounts and earlier cart-level discounts). Plugin actions get
+// remaining as their subtotal. The caller caps the result at remaining.
+func (a cartAction) compute(ctx context.Context, remaining shared.Money, reg *promotion.EvaluatorRegistry) (shared.Money, error) {
+	currency := remaining.Currency()
 	if a.usePlugin {
-		return reg.EvalCartAction(ctx, a.typ, a.raw, subtotal, currency)
+		return reg.EvalCartAction(ctx, a.typ, a.raw, remaining, currency)
 	}
 	switch a.typ {
 	case "percentage":
-		raw := subtotal.Amount() * int64(a.percentage) / 100
-		return shared.NewMoney(raw, currency)
+		return percentOf(remaining, a.percentage)
 	case "fixed":
-		discount, err := shared.NewMoney(a.amount, currency)
-		if err != nil {
-			return shared.Money{}, err
+		if a.currency != currency {
+			// No currency (saved before PR-1914) or another currency.
+			return shared.Zero(currency)
 		}
-		if discount.Amount() > subtotal.Amount() {
-			return subtotal, nil
-		}
-		return discount, nil
+		return shared.NewMoney(a.amount, currency)
 	default:
 		return shared.Money{}, fmt.Errorf("unsupported cart action: %q", a.typ)
 	}
 }
 
-func itemNetTotal(item domain.PricingItem) (shared.Money, error) {
+// lineRemaining returns the line total minus its discount adjustments so
+// far, never below zero.
+func lineRemaining(item domain.PricingItem) (shared.Money, error) {
 	net := item.Total
 	for _, adj := range item.Adjustments {
 		if adj.Type == domain.AdjustmentDiscount {
@@ -218,5 +247,48 @@ func itemNetTotal(item domain.PricingItem) (shared.Money, error) {
 			net = reduced
 		}
 	}
+	if net.IsNegative() {
+		return shared.Zero(net.Currency())
+	}
 	return net, nil
+}
+
+// cartRemaining returns the cart value after line discounts minus the
+// cart-level discounts already recorded, never below zero.
+func cartRemaining(afterLines shared.Money, adjustments []domain.Adjustment) (shared.Money, error) {
+	rem := afterLines
+	for _, adj := range adjustments {
+		if adj.Type != domain.AdjustmentDiscount {
+			continue
+		}
+		reduced, err := rem.Sub(adj.Amount)
+		if err != nil {
+			return shared.Money{}, err
+		}
+		rem = reduced
+	}
+	if rem.IsNegative() {
+		return shared.Zero(rem.Currency())
+	}
+	return rem, nil
+}
+
+// capDiscount limits discount to limit and refuses a negative or
+// wrong-currency discount.
+func capDiscount(discount, limit shared.Money) (shared.Money, error) {
+	if discount.Currency() != limit.Currency() {
+		return shared.Money{}, fmt.Errorf("discount currency %s, want %s", discount.Currency(), limit.Currency())
+	}
+	if discount.IsNegative() {
+		return shared.Money{}, fmt.Errorf("negative discount %d", discount.Amount())
+	}
+	if discount.Amount() > limit.Amount() {
+		return limit, nil
+	}
+	return discount, nil
+}
+
+// percentOf returns pct percent of m, rounded down.
+func percentOf(m shared.Money, pct int) (shared.Money, error) {
+	return shared.NewMoney(m.Amount()*int64(pct)/100, m.Currency())
 }

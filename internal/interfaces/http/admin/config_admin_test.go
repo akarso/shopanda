@@ -826,6 +826,42 @@ func TestConfigAdmin_Update_AuditFailureOmitsPartialScopeContext(t *testing.T) {
 	}
 }
 
+func TestConfigAdmin_Get_GroupPluginsEmpty(t *testing.T) {
+	h := testConfigAdminHandler(newMockConfigRepo(), func(context.Context, admin.SMTPTestConfig, string) error { return nil })
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=plugins", nil)
+	h.Get().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	var envelope struct {
+		Data struct {
+			Entries   map[string]interface{}   `json:"entries"`
+			FieldDefs []map[string]interface{} `json:"field_defs"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(envelope.Data.Entries) != 0 {
+		t.Fatalf("entries = %#v, want empty", envelope.Data.Entries)
+	}
+	if len(envelope.Data.FieldDefs) != 0 {
+		t.Fatalf("field_defs = %#v, want empty", envelope.Data.FieldDefs)
+	}
+
+	emptyReg := plugin.NewConfigRegistry()
+	h = admin.NewConfigAdminHandler(newMockConfigRepo(), &appconfig.Config{}, func(context.Context, admin.SMTPTestConfig, string) error { return nil }, adminapp.NewAuditor(logger.NewWithWriter(io.Discard, "error")), emptyReg)
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=plugins", nil)
+	h.Get().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("empty registry status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+}
+
 func TestConfigAdmin_Get_GroupPlugins(t *testing.T) {
 	repo := newMockConfigRepo()
 	cfg := &appconfig.Config{

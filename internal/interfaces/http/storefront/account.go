@@ -152,11 +152,15 @@ type accountCustomer struct {
 }
 
 type accountOrder struct {
-	ID          string `json:"id"`
-	Status      string `json:"status"`
-	Currency    string `json:"currency"`
-	TotalAmount int64  `json:"total_amount"`
-	CreatedAt   string `json:"created_at"`
+	ID             string `json:"id"`
+	Status         string `json:"status"`
+	Currency       string `json:"currency"`
+	DiscountAmount int64  `json:"discount_amount"`
+	TotalAmount    int64  `json:"total_amount"` // goods net total (PR-1917)
+	ShippingAmount int64  `json:"shipping_amount"`
+	FeeAmount      int64  `json:"fee_amount"`
+	TaxAmount      int64  `json:"tax_amount"`
+	CreatedAt      string `json:"created_at"`
 }
 
 // GetData handles GET /api/v1/account/data — returns all personal data.
@@ -245,11 +249,15 @@ func toAccountOrders(orders []order.Order) []accountOrder {
 	result := make([]accountOrder, 0, len(orders))
 	for i := range orders {
 		result = append(result, accountOrder{
-			ID:          orders[i].ID,
-			Status:      string(orders[i].Status()),
-			Currency:    orders[i].Currency,
-			TotalAmount: orders[i].TotalAmount.Amount(),
-			CreatedAt:   orders[i].CreatedAt.UTC().Format(time.RFC3339),
+			ID:             orders[i].ID,
+			Status:         string(orders[i].Status()),
+			Currency:       orders[i].Currency,
+			DiscountAmount: orders[i].DiscountAmount.Amount(),
+			TotalAmount:    orders[i].TotalAmount.Amount(),
+			ShippingAmount: orders[i].ShippingAmount.Amount(),
+			FeeAmount:      orders[i].FeeAmount.Amount(),
+			TaxAmount:      orders[i].TaxAmount.Amount(),
+			CreatedAt:      orders[i].CreatedAt.UTC().Format(time.RFC3339),
 		})
 	}
 	return result

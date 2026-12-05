@@ -102,7 +102,7 @@ func (h *fragmentHelper) render(args ...interface{}) template.HTML {
 	case FragmentMiniCart, "minicart":
 		class = "mini-cart-shell"
 		swap = "innerHTML"
-		trigger = "load, cart-updated from:body"
+		trigger = "intersect"
 	}
 	classAttr := ""
 	if class != "" {

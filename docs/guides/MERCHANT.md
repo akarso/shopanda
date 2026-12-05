@@ -240,7 +240,9 @@ Use these transitions consistently:
 - move to `cancelled` when the order should not be fulfilled
 - move to `failed` when checkout or payment did not complete successfully
 
-Online checkout payments (manual payment, Stripe, and free orders) move the order to `paid` automatically once the payment settles. A payment that settles on a `failed` or `cancelled` order does not reopen it; the server logs `order.settle_payment.order_not_payable` for follow-up.
+Online checkout payments (manual payment, Stripe, and free orders) move the order to `paid` automatically once the payment settles. A payment that settles on a `cancelled` order does not reopen it; the server logs `order.settle_payment.order_not_payable` for follow-up.
+
+A declined card fails the order (stock, store credit and the coupon use are given back). If the shopper then retries and the payment succeeds, the order comes back: it takes its stock and store credit again and becomes `paid` as usual. If the stock or the store credit is no longer there, the payment is refunded in full automatically and the order stays `failed`; the server logs `checkout.late_payment.refunded`. Orders with ticket/unit assignment lines are always refunded in this case. If the coupon has been used up meanwhile, the order is still revived at the price the shopper paid.
 
 ### Update shipment / tracking
 
@@ -259,12 +261,14 @@ On the order detail page, open the **Refund** section when the payment provider 
 - Only **full** refunds of the captured Stripe amount are supported in admin.
 - If the button is disabled, read the eligibility message (wrong provider, already refunded, missing permission, etc.).
 - Manual refunds outside Stripe must be recorded in your payment provider.
+- A full refund (from admin or from the Stripe dashboard) ends the order's digital goods: download links stop working and voucher codes that can still be used are voided. Voucher codes already used in full stay as they are; the server logs `refund.full_refund.redeemed_vouchers` with the order id and the codes so you can follow up (a partly used code is voided and listed there too). A partial refund in the Stripe dashboard changes nothing. The order status stays as it is.
 
 ### View and download invoices
 
 On the order detail page, the **Invoices** panel lists issued invoices for that order.
 
 - Select **Download PDF** to save the invoice file.
+- Each invoice line shows the unit price, its discount and the net amount. The invoice total equals the order total (net goods + shipping + tax) before store credit.
 - Customers still receive invoice emails with PDF attachments when invoice creation is wired in your deployment.
 
 ## Sales Operations
@@ -274,6 +278,12 @@ On the order detail page, the **Invoices** panel lists issued invoices for that 
 1. Open **Sales → Returns** at `/admin/sales/returns`.
 2. Open a return to review line items and status.
 3. Approve, reject, or mark received/refunded according to your workflow.
+
+A return refunds what the customer paid for the returned units, not the shelf price: the line's net amount (after discounts) shared by units, rounded to the cent. When the last units of a line come back, the refund is exactly what is left, so returning every unit refunds the full line net. The return shows this refund amount when it is requested.
+
+The refund also gives back the VAT paid on the returned units (shared the same way). When a return brings back the last items of the order, so that the whole order has been returned, it also refunds the shipping and its VAT, once per order. A partial return refunds no shipping. Fees are not refunded. The return page in admin shows each line's refund and VAT, the shipping refund (when there is one) and the refund total.
+
+**Refund** sends the money through the payment provider (Stripe) first; the return becomes **refunded** only when the provider has accepted it. If the provider fails, the return stays **received** and you can press **Refund** again; a retry never pays twice. A refund larger than what is left of the card payment (for example when store credit paid part of the order) is refused; return the difference by hand. For manual payments nothing is sent: the return is marked refunded and you return the money yourself.
 
 ### Payment transactions
 
@@ -308,7 +318,12 @@ Without a license, the groups screen shows setup instructions instead of the gri
 ### Promotions and coupons
 
 - **Promotions** (`/admin/marketing/promotions`): create catalog or cart promotions using templates (percentage, tiered quantity, buy-X-get-Y, fixed cart discount) or the **Advanced JSON** tab for power users.
-- **Coupons** (`/admin/marketing/coupons`): attach coupon codes to promotions.
+- **Stacking:** several promotions can apply to the same line or cart. They run in priority order (lower number first). Each one is taken from what is left after the earlier ones, so percentages compound and the total discount never exceeds the line or cart value. Example: two 60% catalog promotions on a 10.00 line give 6.00 + 2.40 = 8.40 off (1.60 left), not 12.00. Two fixed 7.00 promotions on a 10.00 line give 7.00 + 3.00. Cart promotions work the same way on the cart value after line discounts.
+- **Minimum cart total** is checked against the cart value after line (catalog) discounts, before any cart promotion.
+- **Currency:** a fixed amount and a minimum cart total need a currency (e.g. EUR). The promotion then applies only to carts in that currency; a 10.00 EUR promotion does nothing in a JPY cart. Promotions saved before this rule have no currency and do not apply until you edit them and set one.
+- **Coupons** (`/admin/marketing/coupons`): attach coupon codes to promotions. A coupon works with a catalog or a cart promotion that is marked coupon-bound and is active. Codes are stored in upper case; shoppers can type them in any case, with or without surrounding spaces ("save10" finds "SAVE10"). A code that differs from an existing one only by case is refused. A coupon applied to the cart is also used when checkout re-prices the cart. **Usage limit:** one use is counted for each order placed with the coupon (0 = unlimited). When the limit is reached, checkout with that coupon is refused ("coupon is no longer available") and no order is created. An order that fails (payment declined or checkout not completed) gives its use back. Editing a coupon does not reset its usage count.
+- Discounts reach the order: each order line keeps its discount (cart discounts are shared across lines by value), and the shopper pays the discounted amount plus VAT on it. The order view, confirmation email and invoice show subtotal, discount, shipping, tax and total.
+- Fees added by a plugin's pricing step (for example a handling fee shown in the cart) are charged on the order. The order view, confirmation email and account page show a "Fees" row; the invoice has a "Fees" line. Fees carry no VAT unless the plugin adds it. Store credit can pay for fees. A return does not refund fees.
 - **Vouchers** (`/admin/marketing/vouchers`): staff register for codes issued from paid **virtual** products with voucher settings enabled. Lookup, redeem, unredeem, and PDF. Not a cart discount and not store credit.
 
 ### Abandoned cart recovery
@@ -338,6 +353,8 @@ Open **Operations → Shipping** at `/admin/operations/shipping` to configure:
 - shipping zones and rates
 - tax defaults
 - EU compliance toggles (Omnibus, WEEE, EPR, GPSR, OSS export helpers)
+
+The shipping rate the shopper picks is charged on the order, net, plus VAT at the order's main rate: the VAT rate of the products with the highest value in the cart (a tie takes the higher rate). The order total, the charge, the invoice (a "Shipping" line) and the confirmation email all include shipping and its VAT. Store credit can pay for shipping. Orders that contain only virtual or downloadable products have no shipping charge.
 
 ### Payments display
 

@@ -18,9 +18,11 @@ import (
 
 type mockRefunder struct {
 	refundFn func(ctx context.Context, providerRef string, amount int64, currency string) (payment.RefundResult, error)
+	refs     []string
 }
 
-func (m *mockRefunder) Refund(ctx context.Context, providerRef string, amount int64, currency string) (payment.RefundResult, error) {
+func (m *mockRefunder) Refund(ctx context.Context, providerRef string, amount int64, currency, reference string) (payment.RefundResult, error) {
+	m.refs = append(m.refs, reference)
 	if m.refundFn != nil {
 		return m.refundFn(ctx, providerRef, amount, currency)
 	}

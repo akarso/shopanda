@@ -1526,13 +1526,16 @@ paths:
       description: >
         Called by external payment providers. Requires HMAC signature
         in the X-Webhook-Signature header. Body limited to 1 MB.
+        A provider without a configured secret is refused (401) unless it is
+        `manual` and `webhooks.allow_unsigned_manual` is on. `stripe` is never
+        handled here (404); Stripe uses /api/v1/payments/webhook/stripe.
       parameters:
         - name: provider
           in: path
           required: true
           schema:
             type: string
-          example: stripe
+          example: manual
         - name: X-Webhook-Signature
           in: header
           required: true
@@ -1565,6 +1568,8 @@ paths:
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Provider not handled on this route (stripe)
 
   # ── Admin: Products ────────────────────────────────────
   /api/v1/admin/products:

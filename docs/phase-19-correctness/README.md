@@ -10,7 +10,7 @@ This phase fixes them. It does not add merchant features.
 
 ## Status
 
-**Active.** Audit and roadmap recorded (PR-1900). Track A (order close-out) is next.
+**Active.** Track A (order close-out, PR-1900–1904) is done. Track B (charged amount, PR-1909–1917) is implemented. Track C (payments and refunds) is in progress (plan: PR-1919).
 
 ## Relationship
 

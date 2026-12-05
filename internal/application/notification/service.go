@@ -594,12 +594,41 @@ func (s *Service) HandleOrderPaid(ctx context.Context, evt event.Event) error {
 	displayLang := s.orderDisplayLanguage(ctx, o, storeLang)
 	tmplItems := s.orderConfirmedItems(ctx, o, displayLang)
 
+	// Total is goods net + shipping + fees + tax (the invoice total); Paid is
+	// what was charged after store credit (PR-1913, PR-1927). Subtotal is the goods total
+	// before discounts and Discount what the lines took off (PR-1917).
+	subtotal, err := o.Subtotal()
+	if err != nil {
+		return fmt.Errorf("notification: order %s subtotal: %w", data.OrderID, err)
+	}
+	discount, err := subtotal.Sub(o.TotalAmount)
+	if err != nil {
+		return fmt.Errorf("notification: order %s discount: %w", data.OrderID, err)
+	}
+	grand, err := o.GrandTotal()
+	if err != nil {
+		return fmt.Errorf("notification: order %s total: %w", data.OrderID, err)
+	}
+	paid, err := o.PayableAmount()
+	if err != nil {
+		return fmt.Errorf("notification: order %s payable: %w", data.OrderID, err)
+	}
 	ed.Data = map[string]interface{}{
-		"OrderID":   data.OrderID,
-		"FirstName": recipient.FirstName,
-		"Guest":     recipient.Guest,
-		"Items":     tmplItems,
-		"Total":     o.TotalAmount.String(),
+		"OrderID":     data.OrderID,
+		"FirstName":   recipient.FirstName,
+		"Guest":       recipient.Guest,
+		"Items":       tmplItems,
+		"Subtotal":    subtotal.String(),
+		"Discount":    discount.String(),
+		"HasDiscount": discount.IsPositive(),
+		"Shipping":    o.ShippingAmount.String(),
+		"HasShipping": o.ShippingAmount.IsPositive(),
+		"Fees":        o.FeeAmount.String(),
+		"HasFees":     o.FeeAmount.IsPositive(),
+		"Tax":         o.TaxAmount.String(),
+		"StoreCredit": o.StoreCreditApplied.String(),
+		"Total":       grand.String(),
+		"Paid":        paid.String(),
 	}
 
 	msg, err := s.renderEmail(ctx, "order_confirmed", recipient.Email, ed, storeID, locale)
@@ -630,11 +659,13 @@ func (s *Service) orderConfirmedItems(ctx context.Context, o *order.Order, lang 
 	for i, it := range items {
 		variantIDs[i] = it.VariantID
 		tmplItems[i] = map[string]interface{}{
-			"Name":      it.Name,
-			"Qty":       it.Quantity,
-			"Price":     it.UnitPrice.String(),
-			"VariantID": it.VariantID,
-			"SKU":       it.SKU,
+			"Name":        it.Name,
+			"Qty":         it.Quantity,
+			"Price":       it.UnitPrice.String(),
+			"Discount":    it.Discount().String(),
+			"HasDiscount": it.Discount().IsPositive(),
+			"VariantID":   it.VariantID,
+			"SKU":         it.SKU,
 		}
 	}
 	if s == nil || len(items) == 0 {
@@ -1234,9 +1265,11 @@ func (s *Service) HandleInvoiceCreated(ctx context.Context, evt event.Event) err
 	tmplItems := make([]map[string]interface{}, len(items))
 	for i, it := range items {
 		tmplItems[i] = map[string]interface{}{
-			"Name":  it.Name,
-			"Qty":   it.Quantity,
-			"Price": it.UnitPrice.String(),
+			"Name":        it.Name,
+			"Qty":         it.Quantity,
+			"Price":       it.UnitPrice.String(),
+			"Discount":    it.Discount().String(),
+			"HasDiscount": it.Discount().IsPositive(),
 		}
 	}
 

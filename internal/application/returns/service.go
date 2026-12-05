@@ -20,6 +20,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/inventory"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/payment"
+	"github.com/akarso/shopanda/internal/domain/pricing"
 	domainReturns "github.com/akarso/shopanda/internal/domain/returns"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -53,6 +54,13 @@ type lockingStockRepo interface {
 type restockReturnRepo interface {
 	LockForRestock(ctx context.Context, id string) (*domainReturns.Return, error)
 	UpdateIfUnrestocked(ctx context.Context, ret *domainReturns.Return) error
+}
+
+// orderReturnLocker locks the order row for the caller's transaction so
+// return requests of one order run one at a time (PR-1923). It runs on the
+// transaction-bound return repo; false means the order does not exist.
+type orderReturnLocker interface {
+	LockOrderForReturns(ctx context.Context, orderID string) (bool, error)
 }
 
 // assignmentHooks is the ProductAssignment surface returns needs
@@ -396,23 +404,35 @@ func (s *Service) RequestReturn(ctx context.Context, orderID, customerID, reason
 		return nil, apperror.Validation("order does not belong to customer")
 	}
 
-	orderItems := indexOrderItems(ord.Items())
-	returnItems, err := s.buildReturnItems(orderItems, lines)
+	basis, err := newRefundBasis(ord)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.validateReturnQuantities(ctx, orderID, orderItems, returnItems); err != nil {
+	returnItems, err := s.buildReturnItems(basis.items, lines)
+	if err != nil {
+		return nil, err
+	}
+	// Early check for a fast error; persistNewReturnLocked re-checks under
+	// the order lock and that check is the authority (PR-1923, F11).
+	if _, err := s.validateReturnQuantities(ctx, s.returns, orderID, basis, returnItems); err != nil {
 		return nil, err
 	}
 	if err := s.assertParentsReturnable(ctx, orderID, returnItems); err != nil {
 		return nil, err
 	}
 
-	ret, err := domainReturns.NewReturn(id.New(), orderID, ord.CustomerID, reason, ord.Currency, returnItems)
-	if err != nil {
-		return nil, apperror.Validation(err.Error())
+	build := func(items []domainReturns.Item, shipping returnShipping) (domainReturns.Return, error) {
+		ret, err := domainReturns.NewReturn(id.New(), orderID, ord.CustomerID, reason, ord.Currency, items)
+		if err != nil {
+			return domainReturns.Return{}, apperror.Validation(err.Error())
+		}
+		if err := ret.SetShippingRefund(shipping.amount, shipping.tax); err != nil {
+			return domainReturns.Return{}, apperror.Validation(err.Error())
+		}
+		return ret, nil
 	}
-	if err := s.persistNewReturnLocked(ctx, &ret, orderItems); err != nil {
+	ret, err := s.persistNewReturnLocked(ctx, orderID, basis, returnItems, build)
+	if err != nil {
 		return nil, err
 	}
 	s.publish(ctx, domainReturns.EventReturnRequested, ret)
@@ -635,12 +655,21 @@ func (s *Service) Receive(ctx context.Context, returnID string) (*domainReturns.
 	return locked, nil
 }
 
-// Refund transitions received → refunded and issues a provider refund when configured.
+// Refund sends the provider refund and then commits received → refunded.
 //
-// PR-1072: parent gate re-checks; status transition runs first; revoke +
-// Update share one transaction. Revoke is idempotent so a return approved
-// before assignment wiring, or a child rebound outside Flow, still ends
-// revoked.
+// PR-1921 (F09): the provider is called first, with the return id as the
+// refund reference (PR-1922), and the return is marked refunded only after it
+// succeeds. A provider failure leaves the return received and returns the
+// error so the admin can retry. When the provider succeeded but the commit
+// fails, a retry calls the provider again with the same reference (the
+// provider replays the earlier refund) and then commits.
+//
+// Manual payments (and stores without a refunder) send nothing: the return
+// is marked refunded and the money is handled offline.
+//
+// PR-1072: parent gate re-checks; revoke + Update share one transaction.
+// Revoke is idempotent so a return approved before assignment wiring, or a
+// child rebound outside Flow, still ends revoked.
 func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.Return, error) {
 	ret, err := s.loadReturn(ctx, returnID)
 	if err != nil {
@@ -664,27 +693,87 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 	if err := s.assertParentsReturnable(ctx, ret.OrderID, ret.Items()); err != nil {
 		return nil, err
 	}
+	// Refusals the commit would raise are checked before money moves; the
+	// in-transaction check stays the authority.
+	if s.vouchers != nil {
+		if err := assertNoRedeemedVouchersOnReturn(ctx, s.vouchers, ret); err != nil {
+			return nil, err
+		}
+	}
 
+	// The transition is checked in memory before the provider call; nothing
+	// is stored until the provider has accepted the refund.
 	now := time.Now().UTC()
 	if err := ret.MarkRefunded(now); err != nil {
 		return nil, apperror.Validation(err.Error())
 	}
-	if err := s.persistReturnWithAssignmentRevoke(ctx, ret, assignmentapp.RevokeReasonReturnRefunded, "refund"); err != nil {
+	// Each line refunds its share of the order line net (PR-1917).
+	total, err := ret.TotalAmount()
+	if err != nil {
+		return nil, fmt.Errorf("returns: total amount: %w", err)
+	}
+	if err := s.assertWithinCapture(ctx, ret, p, total); err != nil {
 		return nil, err
 	}
 
-	if s.refunder != nil && p.ProviderRef != "" {
-		total, err := ret.TotalAmount()
-		if err != nil {
-			return nil, fmt.Errorf("returns: total amount: %w", err)
-		}
-		if _, err := s.refunder.Refund(ctx, p.ProviderRef, total.Amount(), total.Currency()); err != nil {
+	if s.sendsProviderRefund(p) {
+		// The return id names the refund: a retry keeps the provider
+		// idempotency key, another return of the same value gets its own.
+		if _, err := s.refunder.Refund(ctx, p.ProviderRef, total.Amount(), total.Currency(), ret.ID); err != nil {
 			return nil, fmt.Errorf("returns: provider refund: %w", err)
 		}
 	}
 
+	if err := s.persistReturnWithAssignmentRevoke(ctx, ret, assignmentapp.RevokeReasonReturnRefunded, "refund"); err != nil {
+		if s.sendsProviderRefund(p) {
+			s.log.Error("returns.refund.commit_failed_after_provider", err, map[string]interface{}{
+				"return_id": ret.ID,
+				"order_id":  ret.OrderID,
+				"amount":    total.Amount(),
+			})
+		}
+		return nil, err
+	}
+
 	s.publish(ctx, domainReturns.EventReturnRefunded, *ret)
 	return ret, nil
+}
+
+// sendsProviderRefund reports whether the refund goes through the payment
+// provider. Manual payments are settled offline; without a refunder (or a
+// provider reference) nothing can be sent.
+func (s *Service) sendsProviderRefund(p *payment.Payment) bool {
+	return s.refunder != nil && p.ProviderRef != "" && p.Method != payment.MethodManual
+}
+
+// assertWithinCapture refuses a refund that, with the refunds already made by
+// other returns of the order, would exceed the captured payment amount
+// (PR-1921). The payment row does not track refunded amounts, so earlier
+// refunds are the other refunded returns of the order (one payment per
+// order).
+func (s *Service) assertWithinCapture(ctx context.Context, ret *domainReturns.Return, p *payment.Payment, total shared.Money) error {
+	if total.Currency() != p.Amount.Currency() {
+		return apperror.Validation("refund currency does not match the payment")
+	}
+	list, err := s.returns.FindByOrderID(ctx, ret.OrderID)
+	if err != nil {
+		return fmt.Errorf("returns: list order returns: %w", err)
+	}
+	var earlier int64
+	for _, other := range list {
+		if other.ID == ret.ID || other.Status() != domainReturns.StatusRefunded {
+			continue
+		}
+		t, err := other.TotalAmount()
+		if err != nil {
+			return fmt.Errorf("returns: earlier refund amount: %w", err)
+		}
+		earlier += t.Amount()
+	}
+	if total.Amount() > p.Amount.Amount()-earlier {
+		return apperror.Validation("refund exceeds the amount left on the payment")
+	}
+	return nil
 }
 
 // Get loads a return by ID.
@@ -878,43 +967,85 @@ func (s *Service) assertParentsReturnable(ctx context.Context, orderID string, i
 	return nil
 }
 
-// persistNewReturnLocked saves a new RMA under the same per-unit advisory
-// locks assignment / voucher issue / redeem take, then re-checks the parent
-// gate and partial-downloadable/voucher rules so a concurrent IssueForOrder
-// cannot land codes under a partial return.
-func (s *Service) persistNewReturnLocked(ctx context.Context, ret *domainReturns.Return, orderItems map[string]order.Item) error {
-	if ret == nil {
-		return nil
-	}
+// persistNewReturnLocked saves a new RMA. With a transaction it first locks
+// the order row (serialising return requests of the order), re-checks the
+// quantities and refund shares against the returns that still hold units,
+// then takes the per-unit advisory locks assignment / voucher issue / redeem
+// take and re-checks the parent gate and partial-downloadable/voucher rules
+// so a concurrent IssueForOrder cannot land codes under a partial return.
+// build turns the re-checked lines and the shipping refund into the return.
+// Without a transaction (in-memory wiring) the quantity check runs once,
+// unlocked.
+func (s *Service) persistNewReturnLocked(
+	ctx context.Context,
+	orderID string,
+	basis refundBasis,
+	items []domainReturns.Item,
+	build func([]domainReturns.Item, returnShipping) (domainReturns.Return, error),
+) (domainReturns.Return, error) {
+	orderItems := basis.items
 	txReturns, ok := s.returns.(txReturnRepo)
-	needLock := s.assignments != nil || s.vouchers != nil || s.grants != nil
-	if !needLock || s.txStarter == nil || !ok {
-		if err := s.assertNoPartialDownloadableReturn(ctx, ret.OrderID, orderItems, ret.Items()); err != nil {
-			return err
+	if s.txStarter == nil || !ok {
+		unlocked := make([]domainReturns.Item, len(items))
+		copy(unlocked, items)
+		shipping, err := s.validateReturnQuantities(ctx, s.returns, orderID, basis, unlocked)
+		if err != nil {
+			return domainReturns.Return{}, err
 		}
-		return persistReturnSave(s.returns.Save(ctx, ret))
+		ret, err := build(unlocked, shipping)
+		if err != nil {
+			return domainReturns.Return{}, err
+		}
+		if err := s.assertNoPartialDownloadableReturn(ctx, orderID, orderItems, ret.Items()); err != nil {
+			return domainReturns.Return{}, err
+		}
+		return ret, persistReturnSave(s.returns.Save(ctx, &ret))
 	}
 	tx, err := s.txStarter.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("returns: begin tx: %w", err)
+		return domainReturns.Return{}, fmt.Errorf("returns: begin tx: %w", err)
 	}
 	defer tx.Rollback()
-	if err := assignmentapp.LockAssignmentUnits(ctx, tx, returnUnitIDs(ret)...); err != nil {
-		return err
+	bound := txReturns.WithTx(tx)
+	locker, ok := bound.(orderReturnLocker)
+	if !ok {
+		return domainReturns.Return{}, apperror.Internal("returns: return repository cannot lock the order")
 	}
-	if err := s.assertParentsReturnable(ctx, ret.OrderID, ret.Items()); err != nil {
-		return err
+	found, err := locker.LockOrderForReturns(ctx, orderID)
+	if err != nil {
+		return domainReturns.Return{}, err
 	}
-	if err := s.assertNoPartialDownloadableReturn(ctx, ret.OrderID, orderItems, ret.Items()); err != nil {
-		return err
+	if !found {
+		return domainReturns.Return{}, apperror.NotFound("order not found")
 	}
-	if err := persistReturnSave(txReturns.WithTx(tx).Save(ctx, ret)); err != nil {
-		return err
+	locked := make([]domainReturns.Item, len(items))
+	copy(locked, items)
+	shipping, err := s.validateReturnQuantities(ctx, bound, orderID, basis, locked)
+	if err != nil {
+		return domainReturns.Return{}, err
+	}
+	ret, err := build(locked, shipping)
+	if err != nil {
+		return domainReturns.Return{}, err
+	}
+	if s.assignments != nil || s.vouchers != nil || s.grants != nil {
+		if err := assignmentapp.LockAssignmentUnits(ctx, tx, returnUnitIDs(&ret)...); err != nil {
+			return domainReturns.Return{}, err
+		}
+		if err := s.assertParentsReturnable(ctx, orderID, ret.Items()); err != nil {
+			return domainReturns.Return{}, err
+		}
+	}
+	if err := s.assertNoPartialDownloadableReturn(ctx, orderID, orderItems, ret.Items()); err != nil {
+		return domainReturns.Return{}, err
+	}
+	if err := persistReturnSave(bound.Save(ctx, &ret)); err != nil {
+		return domainReturns.Return{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("returns: save commit: %w", err)
+		return domainReturns.Return{}, fmt.Errorf("returns: save commit: %w", err)
 	}
-	return nil
+	return ret, nil
 }
 
 func persistReturnSave(err error) error {
@@ -1336,25 +1467,176 @@ func (s *Service) buildReturnItems(orderItems map[string]order.Item, lines []Req
 	return out, nil
 }
 
-func (s *Service) validateReturnQuantities(ctx context.Context, orderID string, orderItems map[string]order.Item, newItems []domainReturns.Item) error {
-	existing, err := s.returns.FindByOrderID(ctx, orderID)
+// refundBasis is what the returns of one order can refund (D6, D9): each
+// line's net and VAT, and the order shipping with its VAT.
+type refundBasis struct {
+	items       map[string]order.Item
+	lineTax     map[string]int64
+	shipping    shared.Money
+	shippingTax shared.Money
+}
+
+func newRefundBasis(ord *order.Order) (refundBasis, error) {
+	lineTax, err := orderLineTaxes(ord)
 	if err != nil {
-		return fmt.Errorf("returns: list existing: %w", err)
+		return refundBasis{}, err
+	}
+	shipping, err := shared.NewMoney(ord.ShippingAmount.Amount(), ord.Currency)
+	if err != nil {
+		return refundBasis{}, fmt.Errorf("returns: order shipping: %w", err)
+	}
+	shippingTax, err := shared.NewMoney(ord.ShippingTaxAmount.Amount(), ord.Currency)
+	if err != nil {
+		return refundBasis{}, fmt.Errorf("returns: order shipping tax: %w", err)
+	}
+	return refundBasis{
+		items:       indexOrderItems(ord.Items()),
+		lineTax:     lineTax,
+		shipping:    shipping,
+		shippingTax: shippingTax,
+	}, nil
+}
+
+// orderLineTaxes returns each order line's VAT by variant id. Orders created
+// since PR-1926 store it on the line. Older orders have none: when no line
+// has VAT but the order's goods VAT (tax − shipping tax) is positive, that
+// VAT is spread over the lines by line net, largest remainder (the stored
+// order is not changed). Goods VAT above the goods net cannot be spread that
+// way and is left out (the lines then refund their net only, as before).
+func orderLineTaxes(ord *order.Order) (map[string]int64, error) {
+	items := ord.Items()
+	out := make(map[string]int64, len(items))
+	recorded := false
+	for _, item := range items {
+		tax := item.Tax()
+		out[item.VariantID] = tax.Amount()
+		if tax.IsPositive() {
+			recorded = true
+		}
+	}
+	goodsTax := ord.TaxAmount.Amount() - ord.ShippingTaxAmount.Amount()
+	if recorded || goodsTax <= 0 {
+		return out, nil
+	}
+	weights := make([]int64, len(items))
+	for i, item := range items {
+		net, err := item.LineTotal()
+		if err != nil {
+			return nil, fmt.Errorf("returns: order line net: %w", err)
+		}
+		weights[i] = net.Amount()
+	}
+	shares, err := pricing.SplitByWeight(goodsTax, weights)
+	if err != nil {
+		return out, nil
+	}
+	for i, item := range items {
+		out[item.VariantID] = shares[i]
+	}
+	return out, nil
+}
+
+// returnShipping is the shipping and shipping VAT a return refunds.
+type returnShipping struct {
+	amount shared.Money
+	tax    shared.Money
+}
+
+// validateReturnQuantities checks the new lines against the units earlier
+// returns of the order still hold (rejected and cancelled returns free
+// theirs) and sets each new line's refund: its share of the order line net
+// (PR-1917, D6) and of the line VAT (PR-1926, D9), after what those earlier
+// returns take. It returns the shipping the new return refunds: the order
+// shipping and its VAT when this return makes every order line fully
+// returned and no earlier return still holding units carries it (D9), else
+// zero.
+func (s *Service) validateReturnQuantities(ctx context.Context, returns domainReturns.Repository, orderID string, basis refundBasis, newItems []domainReturns.Item) (returnShipping, error) {
+	noShipping := returnShipping{amount: shared.MustZero(basis.shipping.Currency()), tax: shared.MustZero(basis.shipping.Currency())}
+	existing, err := returns.FindByOrderID(ctx, orderID)
+	if err != nil {
+		return noShipping, fmt.Errorf("returns: list existing: %w", err)
 	}
 	already := make(map[string]int)
+	refunded := make(map[string]int64)
+	refundedTax := make(map[string]int64)
+	shippingTaken := false
 	for _, ret := range existing {
 		if ret.Status().IsTerminal() && ret.Status() != domainReturns.StatusRefunded {
 			continue
 		}
+		if ret.ShippingRefundAmount().IsPositive() || ret.ShippingTaxRefundAmount().IsPositive() {
+			shippingTaken = true
+		}
 		for _, item := range ret.Items() {
 			already[item.VariantID] += item.Quantity
+			line, err := item.LineTotal()
+			if err != nil {
+				return noShipping, fmt.Errorf("returns: earlier refund amount: %w", err)
+			}
+			refunded[item.VariantID] += line.Amount()
+			refundedTax[item.VariantID] += item.RefundTax().Amount()
 		}
 	}
-	for _, item := range newItems {
-		ordered := orderItems[item.VariantID].Quantity
-		if already[item.VariantID]+item.Quantity > ordered {
-			return apperror.Validation("return quantity exceeds remaining returnable quantity")
+	returning := make(map[string]int, len(newItems))
+	for i := range newItems {
+		item := &newItems[i]
+		orderItem := basis.items[item.VariantID]
+		prev := lineRefundTaken{qty: already[item.VariantID], net: refunded[item.VariantID], tax: refundedTax[item.VariantID]}
+		if prev.qty+item.Quantity > orderItem.Quantity {
+			return noShipping, apperror.Validation("return quantity exceeds remaining returnable quantity")
 		}
+		if err := setReturnRefund(item, orderItem, basis.lineTax[item.VariantID], prev); err != nil {
+			return noShipping, err
+		}
+		returning[item.VariantID] += item.Quantity
+	}
+	if shippingTaken {
+		return noShipping, nil
+	}
+	for variantID, orderItem := range basis.items {
+		if already[variantID]+returning[variantID] < orderItem.Quantity {
+			return noShipping, nil
+		}
+	}
+	return returnShipping{amount: basis.shipping, tax: basis.shippingTax}, nil
+}
+
+// lineRefundTaken is what earlier returns of an order line still hold: units,
+// net refund and VAT refund.
+type lineRefundTaken struct {
+	qty int
+	net int64
+	tax int64
+}
+
+// setReturnRefund sets the refund for a return line: its share of the order
+// line net and of the line VAT (lineTax), by RefundShare.
+func setReturnRefund(item *domainReturns.Item, orderItem order.Item, lineTax int64, prev lineRefundTaken) error {
+	net, err := orderItem.LineTotal()
+	if err != nil {
+		return fmt.Errorf("returns: order line net: %w", err)
+	}
+	share, err := domainReturns.RefundShare(net.Amount(), orderItem.Quantity, prev.qty, item.Quantity, prev.net)
+	if err != nil {
+		return apperror.Validation(err.Error())
+	}
+	amount, err := shared.NewMoney(share, net.Currency())
+	if err != nil {
+		return fmt.Errorf("returns: refund amount: %w", err)
+	}
+	if err := item.SetRefundAmount(amount); err != nil {
+		return apperror.Validation(err.Error())
+	}
+	taxShare, err := domainReturns.RefundShare(lineTax, orderItem.Quantity, prev.qty, item.Quantity, prev.tax)
+	if err != nil {
+		return apperror.Validation(err.Error())
+	}
+	tax, err := shared.NewMoney(taxShare, net.Currency())
+	if err != nil {
+		return fmt.Errorf("returns: refund tax: %w", err)
+	}
+	if err := item.SetRefundTax(tax); err != nil {
+		return apperror.Validation(err.Error())
 	}
 	return nil
 }

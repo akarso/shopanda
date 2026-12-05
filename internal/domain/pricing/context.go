@@ -51,6 +51,53 @@ type PricingItem struct {
 	Total     shared.Money
 
 	Adjustments []Adjustment
+
+	// CartDiscount is this line's share of the cart-level discount
+	// adjustments (PricingContext.Adjustments), set by
+	// CartDiscountSplitStep. It is not an adjustment: FinalizeStep still
+	// counts the cart-level adjustment once. Zero before the split runs.
+	CartDiscount shared.Money
+}
+
+// NetTotal returns Total minus the line's discount adjustments minus its
+// CartDiscount share, never below zero. This is the line's tax base.
+func (i PricingItem) NetTotal() (shared.Money, error) {
+	net, err := i.discountedTotal()
+	if err != nil {
+		return shared.Money{}, err
+	}
+	if i.CartDiscount.Currency() == "" || i.CartDiscount.IsZero() {
+		return net, nil
+	}
+	net, err = net.Sub(i.CartDiscount)
+	if err != nil {
+		return shared.Money{}, err
+	}
+	return floorZero(net)
+}
+
+// discountedTotal returns Total minus the line's discount adjustments,
+// never below zero.
+func (i PricingItem) discountedTotal() (shared.Money, error) {
+	net := i.Total
+	for _, adj := range i.Adjustments {
+		if adj.Type != AdjustmentDiscount {
+			continue
+		}
+		reduced, err := net.Sub(adj.Amount)
+		if err != nil {
+			return shared.Money{}, err
+		}
+		net = reduced
+	}
+	return floorZero(net)
+}
+
+func floorZero(m shared.Money) (shared.Money, error) {
+	if m.IsNegative() {
+		return shared.Zero(m.Currency())
+	}
+	return m, nil
 }
 
 // NewPricingItem creates a PricingItem with the required fields.

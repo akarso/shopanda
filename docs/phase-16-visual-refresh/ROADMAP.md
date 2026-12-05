@@ -62,16 +62,16 @@ When Phase 16 ships:
 | PR-1310 | Admin foundation | Vendor Pico v2; token layer mapped onto Pico vars; type scale; icon sprite (if D8). Logo flex is the only layout change. **Done.** |
 | PR-1311 | Admin shell + navigation | Header, sidebar groups, active state, context switcher, mobile collapse. **Done.** |
 | PR-1312 | Admin lists + tables | Table density, toolbars/filters, pagination, status badges/chips, empty states. **Done.** |
-| PR-1313 | Admin forms + settings | Field groups, hints, scope badges/notes, validation states, save bar. **In progress.** |
+| PR-1313 | Admin forms + settings | Field groups, hints, scope badges/notes, validation states, save bar. **Merged.** Spec stays in progress until composition and visibility markup land. |
 | PR-1314 | Admin dashboard + feedback | Stat cards, alerts/toasts, loading states, confirm dialogs. **Done.** |
-| PR-1315 | Admin accessibility + dark mode | Contrast, focus rings, keyboard nav, landmarks; admin dark scheme (D7 chose both surfaces; storefront dark is PR-1326). |
+| PR-1315 | Admin accessibility + dark mode | Contrast, focus rings, keyboard nav, landmarks; admin dark scheme (D7 chose both surfaces; storefront dark is PR-1326). **Done.** |
 
 ## Track C — Storefront default theme (PR-1320–1326)
 
 | PR | Title | Short description |
 | --- | --- | --- |
-| PR-1320 | Storefront foundation | Two-layer tokens with legacy aliases; self-hosted font (if D4); replace literal values in `style.css`. |
-| PR-1321 | Header, nav, footer | `_header.html`, `_nav.html`, `_footer.html`, account widget. |
+| PR-1320 | Storefront foundation | Two-layer tokens with legacy aliases; self-hosted Newsreader; literal colors in `style.css` point at the tokens. **Done.** |
+| PR-1321 | Header, nav, footer | Closed cart and account disclosures; menu disclosure under 640px; text nav vs labeled categories. **Done.** |
 | PR-1322 | Home + listing | `home.html`, `category.html`, `product_list.html`, product card. |
 | PR-1323 | Product page | `product.html`: gallery, price block, variant/options, add-to-cart, details. |
 | PR-1324 | Cart + checkout | `cart.html`, `checkout_*.html`: step indicator, summary, forms. |

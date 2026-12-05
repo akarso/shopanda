@@ -1,3 +1,5 @@
+<details class="site-nav-disclosure" open>
+    <summary class="site-nav-disclosure__summary">{{ if .Layout.IconsURL }}<svg class="site-icon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#menu"></use></svg>{{ end }}Menu</summary>
 {{slot . "layout.nav" "before"}}
 <nav class="site-nav" aria-label="Primary">
     {{slot . "layout.nav" "prepend"}}
@@ -10,8 +12,9 @@
 
 {{ if .Layout.Categories }}
 {{slot . "layout.category_nav" "before"}}
-<nav class="site-category-nav" aria-label="Categories">
+<nav class="site-category-nav" aria-labelledby="site-category-nav-label">
     {{slot . "layout.category_nav" "prepend"}}
+    <p class="site-category-nav__label" id="site-category-nav-label">Categories</p>
     <ul>
         {{ range .Layout.Categories }}
         <li>
@@ -30,3 +33,4 @@
 </nav>
 {{slot . "layout.category_nav" "after"}}
 {{ end }}
+</details>

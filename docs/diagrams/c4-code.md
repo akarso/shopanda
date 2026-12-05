@@ -81,7 +81,14 @@ classDiagram
         +string CustomerID
         +string Status
         +Money TotalAmount
+        +Money DiscountAmount
+        +Money ShippingAmount
+        +Money ShippingTaxAmount
+        +Money FeeAmount
+        +Money TaxAmount
         +[]OrderItem Items
+        +Subtotal() Money
+        +PayableAmount() Money
     }
 
     class OrderItem {
@@ -90,6 +97,9 @@ classDiagram
         +string Name
         +int Quantity
         +Money UnitPrice
+        +Money DiscountAmount
+        +Money TaxAmount
+        +LineTotal() Money
     }
 
     class ProductAssignment {
@@ -488,6 +498,9 @@ classDiagram
     class BasePriceStep {
         -prices PriceRepository
     }
+    class CartDiscountSplitStep {
+        +Apply(ctx, *PricingContext) error
+    }
     class PostgresSearchEngine {
         -db *sql.DB
     }
@@ -773,6 +786,7 @@ classDiagram
     ConfigRepository <|.. PostgresConfigRepo : implements
     Templates --> Message : produces
     PricingStep <|.. BasePriceStep : implements
+    PricingStep <|.. CartDiscountSplitStep : implements
     SearchHandler --> SearchEngine : uses
     SchemaHandler --> AdminRegistry : reads schemas
     StorefrontHandler --> ThemeEngine : renders pages
@@ -816,6 +830,10 @@ classDiagram
 **DownloadGrant (PR-1075):** `download.DownloadGrant` + `download.Repository` / `SettingsRepository` + `postgres.DownloadGrantRepo` / `DownloadableGrantSettingsRepo`. `order.paid` is published from sync `InitiatePaymentStep` success, `$0`/`payment_skipped`, `payment.completed` webhooks, and admin/integration `ApplyStatus(paid)` — not from `checkout.completed`. Already-completed webhook / already-paid admin/`ApplyStatus` retries republish `order.paid` (heal). `application/download.Issuer` (async) refuses unpaid orders, fails closed on missing files/variant/product and nil bundle components, walks required downloadable leaves of non-exploded bundles, inserts all grants for an order in one TX, and publishes `grant.issued` only after Commit. `IssueIdempotent` never resurrects revoked rows. UNIQUE `(order_item_id, asset_id)`; `order_item_id` reuses `assignment.UnitID`. Returns approve/refund revokes grants with assignments; partial downloadable qty rejected. `media.Service` counts live grants before asset delete. No delivery HTTP in this PR. No new container.
 
 **Order settle on payment (PR-1902):** `order.ConditionalStatusWriter` (`UpdateStatusIf`, compare-and-set on the stored status) is a narrow port next to `OrderRepository`, implemented by `postgres.OrderRepo`. `application/order.PaymentSettler` is called where money settles (`InitiatePaymentStep` sync success and `$0`/`payment_skipped`, generic and Stripe payment webhooks): `pending`/`confirmed` → `paid` via `Order.SettlePayment`, then `order.paid` with the real previous status; already `paid` republishes; `failed`/`cancelled` are left unchanged and logged. Admin and integration status changes keep `StatusService`. No new container.
+
+**Late payment on a failed order (PR-1920):** `order.LatePaymentReviver` (domain port, `ReviveForLatePayment`) is implemented by `postgres.LatePaymentRepo`: one transaction moves the payment `failed → completed` and the order `failed → pending` (both guarded by the stored status; a lost guard is `order.ErrLatePaymentResolved`), holds the order's released reservations again (confirmed, linked), takes the store credit again and counts the coupon use again when the coupon allows it. Missing stock or credit, or assignment rows on the order, return `*order.ReviveRefusedError`. `application/checkout.LatePayment` is called by the generic and Stripe payment webhooks for a success on a `failed` payment: revive, then `PaymentSettler` (`pending → paid`, `order.paid`); on a refusal it refunds the full amount through the provider's `payment.Refunder` and marks the payment `refunded`. A completed payment whose order is `failed` is refunded too. New domain transitions: `Payment.CompleteAfterFailure`, `Order.ReopenForLatePayment`. No new container.
+
+**Full refund outside returns (PR-1925):** `application/refund.RevokeOnFullRefund` subscribes to `payment.refunded` (`OnAsync` in `cmd/api`). It reloads the payment and acts only when it is stored `refunded` (only a full refund sets that status). In one transaction under `assignment.LockAssignmentUnits` for the order's units it calls `download.Service.RevokeForOrderItem` per line (reason `payment_refunded`) and `voucher.Service.VoidForRefund` (voids live vouchers with uses left; fully redeemed ones are returned and logged). Events `download.grant.revoked` / `voucher.voided` after commit. The download and voucher `Issuer`s refuse an order whose payment is `refunded`. No new container.
 
 **Product assignment (PR-1069 / PR-1070 / PR-1071 / PR-1072):** `assignment.ProductAssignment` + `ProductAssignmentRepository` + `postgres.ProductAssignmentRepo`. Binds one purchased/issued child unit to one purchased parent unit. State machine `unassigned → assigned → revoked`, or `unassigned → revoked` with a null parent. Unit ids are minted as `orderID/variantID`. The order UUID is canonicalized to lowercase. `application/assignment.Flow` writes at checkout (`RecordPurchase` on a shared order transaction, otherwise fail closed) and after purchase (`AssignOwned`). Ownership is payment completed or payable 0. Checkout `Workflow.WithUnpaidOrderCompensation` fails a still-pending unpaid order, restores redeemed store credit via `storecredit.Restore` (no issuance cap), and revokes current rows when a later step fails; an accepted pending payment (pending + provider ref) is left for the webhook. `InitiatePaymentStep` revokes on decline and provider error. One `payment.failed` handler fails a still-pending order, restores `StoreCreditApplied` with an order-id idempotency key, then revokes. A `payment.failed` retry on an already-failed payment publishes again. Exploded linked leaves are the units and collapse when two bundles share a leaf. Cart HTTP stamps `AssignmentContext`. Storefront account routes list owned eligible parents and assign. `WithTx` is adapter-only on the assignment and order postgres repos. Admin HTTP is `AssignmentAdminHandler` with `assignments.read` / `assignments.write` (Admin, Manager, Support). `AdminAssign` refuses a new bind that does not require a linked parent, and refuses cancelled, failed, or unpaid orders unless `force` and a reason are set. Force is stored as `forced_at` / `forced_reason` only when a side is not bindable. JSON uses `reason` for that text. A reason over 500 characters is rejected only when `force` is true. List, current, and revoke return live unit facts. `FactsForUnits` loads orders with `OrderRepository.FindByIDs`, lowercases a UUID order id, and keys facts by `CanonicalUnitID`. A fact-read failure on list, current, or revoke is still 200 with empty fact fields. `Validate` does not cap `forced_reason`; writes do, and migration `103` checks `char_length(forced_reason) <= 500`. PR-1072: `returns.Service.WithAssignmentFlow` + `Flow.WithOpenReturnChecker`: parent return blocked unless children are on the same RMA; revoke on Approve/Refund after in-memory transition in one TX; assign blocked on open RMA; `ReturnableLines` hides blocked parents; publishes `assignment.revoked` with `return_approved` / `return_refunded`. Checkout, account, compensation, and returns behavior is in `docs/guides/DEVELOPER.md`. No new container. CSV and the admin GUI are PR-1073.
 

@@ -1,1 +1,22 @@
-/* Child-theme overrides. Parent style.css is inherited via /static/. */
+/* Child-theme overrides. Parent style.css is inherited via /static/.
+   Restyle colors and type by overriding semantic tokens. The block below
+   is an example; it is not active.
+
+   Alias changes in the parent:
+   - --radius-lg is 8px (was 24px). --radius-md is 4px (was 16px).
+     --radius-sm is still the pill (999px).
+   - --shadow is the popover shadow. Panels use a 1px border and no drop
+     shadow. Menus and the mini-cart use --shadow-popover.
+   - The display face is preloaded from the parent layout. Overriding
+     --font-display does not stop that request. Replace layout.html to
+     drop or swap the preload. Keep the ShellScriptURL script tag in
+     that copy: it opens the desktop nav and dismisses the account and
+     cart panels. Replacing _header.html does not remove it.
+
+   :root {
+     --surface: #f7f4ef;
+     --text: #1a1814;
+     --accent: #1a1814;
+     --font-display: Newsreader, serif;
+   }
+*/

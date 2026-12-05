@@ -3,6 +3,13 @@ package extapi
 import "context"
 
 // AdjustmentType classifies a price adjustment.
+//
+// AdjustmentFee (cart-level via AddAdjustment or line-level via
+// AddItemAdjustment) adds to Fees() and GrandTotal(). Checkout charges the
+// fee total as the order's fee amount (PR-1927). Core tax does not tax fees:
+// a step that needs VAT on its fee adds a matching AdjustmentTax, which goes
+// into the order tax total. The fee total must not be negative (checkout
+// refuses the order); use AdjustmentDiscount to lower a price.
 type AdjustmentType string
 
 const (
@@ -31,6 +38,43 @@ type PricingLine struct {
 	// AddItemAdjustment (e.g. a per-line tax or discount). Cart-level
 	// adjustments (AddAdjustment) are not included here — see Adjustments().
 	Adjustments []PricingAdjustment
+	// CartDiscount is this line's share of the cart-level discount
+	// adjustments, set by the core "cart_discount_split" step (after
+	// "cart_promotions", before "tax"). Zero before that step. It is not an
+	// adjustment: the cart-level discount is still counted once in
+	// Discounts(). Read-only in the view.
+	CartDiscount Money
+}
+
+// NetTotal returns Total minus the line's discount adjustments minus
+// CartDiscount, never below zero. Core tax uses it as the line's tax base;
+// a replacement tax calculator should do the same.
+func (l PricingLine) NetTotal() (Money, error) {
+	net := l.Total
+	for _, adj := range l.Adjustments {
+		if adj.Type != AdjustmentDiscount {
+			continue
+		}
+		reduced, err := net.Sub(adj.Amount)
+		if err != nil {
+			return Money{}, err
+		}
+		net = reduced
+	}
+	if net.IsNegative() {
+		net = Money{amount: 0, currency: net.currency}
+	}
+	if l.CartDiscount.IsZero() {
+		return net, nil
+	}
+	reduced, err := net.Sub(l.CartDiscount)
+	if err != nil {
+		return Money{}, err
+	}
+	if reduced.IsNegative() {
+		return Money{amount: 0, currency: reduced.currency}, nil
+	}
+	return reduced, nil
 }
 
 // PricingContext is the mutable view plugins use in pricing steps.

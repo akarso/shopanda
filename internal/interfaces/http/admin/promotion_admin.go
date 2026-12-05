@@ -53,6 +53,7 @@ type promotionWriteRequest struct {
 	ActionTiers      []admin.PromotionTierForm `json:"action_tiers"`
 	ActionBuyQty     int                       `json:"action_buy_qty"`
 	ActionGetQty     int                       `json:"action_get_qty"`
+	Currency         string                    `json:"currency"`
 	RulesMode        string                    `json:"rules_mode"`
 	Conditions       json.RawMessage           `json:"conditions"`
 	Actions          json.RawMessage           `json:"actions"`
@@ -80,6 +81,7 @@ type adminPromotionResponse struct {
 	ActionTiers      []adminPromotionTierResponse `json:"action_tiers,omitempty"`
 	ActionBuyQty     int                          `json:"action_buy_qty,omitempty"`
 	ActionGetQty     int                          `json:"action_get_qty,omitempty"`
+	Currency         string                       `json:"currency,omitempty"`
 	Conditions       json.RawMessage              `json:"conditions,omitempty"`
 	Actions          json.RawMessage              `json:"actions,omitempty"`
 	CreatedAt        string                       `json:"created_at"`
@@ -150,6 +152,7 @@ func (h *PromotionAdminHandler) toResponse(p *promotion.Promotion) (adminPromoti
 		ActionTiers:      toAdminPromotionTierResponses(rules.ActionTiers),
 		ActionBuyQty:     rules.ActionBuyQty,
 		ActionGetQty:     rules.ActionGetQty,
+		Currency:         rules.Currency,
 		Conditions:       cloneRawJSON(p.Conditions),
 		Actions:          cloneRawJSON(p.Actions),
 		CreatedAt:        p.CreatedAt.UTC().Format(time.RFC3339),
@@ -216,11 +219,15 @@ func applyGuidedRules(p *promotion.Promotion, req promotionWriteRequest, mergeRu
 		ActionTiers:      append([]admin.PromotionTierForm(nil), req.ActionTiers...),
 		ActionBuyQty:     req.ActionBuyQty,
 		ActionGetQty:     req.ActionGetQty,
+		Currency:         req.Currency,
 	}
 	if mergeRules {
 		existing, err := admin.DecodePromotionRules(p.Type, p.Conditions, p.Actions)
 		if err != nil {
 			return apperror.Validation(err.Error())
+		}
+		if strings.TrimSpace(req.Currency) == "" {
+			rules.Currency = existing.Currency
 		}
 		if req.ConditionType == "" {
 			rules.ConditionType = existing.ConditionType

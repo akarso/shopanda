@@ -34,7 +34,8 @@ const (
 	MethodStripe PaymentMethod = "stripe"
 )
 
-// IsValid returns true if m is a known payment method.
+// IsValid returns true if m is a known payment method. Keep the database
+// CHECK payments_method_check (migration 135) in sync with this list.
 func (m PaymentMethod) IsValid() bool {
 	switch m {
 	case MethodManual, MethodStripe:
@@ -99,6 +100,22 @@ func (p *Payment) Complete(providerRef string) error {
 	}
 	p.status = StatusCompleted
 	p.ProviderRef = providerRef
+	p.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
+// CompleteAfterFailure transitions a failed payment to completed. Use it
+// only when the provider reports success for a payment that was failed
+// before (a retry on the same PaymentIntent, PR-1920). An empty
+// providerRef keeps the stored reference.
+func (p *Payment) CompleteAfterFailure(providerRef string) error {
+	if p.status != StatusFailed {
+		return errors.New("payment: can only complete a failed payment after failure")
+	}
+	p.status = StatusCompleted
+	if providerRef != "" {
+		p.ProviderRef = providerRef
+	}
 	p.UpdatedAt = time.Now().UTC()
 	return nil
 }

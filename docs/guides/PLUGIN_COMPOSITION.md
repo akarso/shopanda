@@ -68,7 +68,7 @@ Plugins register steps during `Init`:
 - `RegisterCheckoutStep` — validation or side effects during checkout (`start`, `end`, `before:<step>`, `after:<step>`)
 - `RegisterCompositionStep("pdp"|"plp", …)` — enrich API/storefront responses
 
-Each step receives a **mutable checkout context** plus the request `context.Context` (`Execute(ctx, cctx)`). Plugin steps use `RegisterPricingStep(step, position...)` with `before:<step>`, `after:<step>`, or `replace:<step>` (aliases: `promotions`, `taxes`). Default position is `after:base`. Checkout steps use `RegisterCheckoutStep(step, position...)` with `start`, `end`, `before:<step>`, or `after:<step>` (aliases: `validate`, `order`, `payment`, …). Default checkout position is `end` (legacy append-only behavior).
+Each step receives a **mutable checkout context** plus the request `context.Context` (`Execute(ctx, cctx)`). Plugin steps use `RegisterPricingStep(step, position...)` with `before:<step>`, `after:<step>`, or `replace:<step>` (aliases: `promotions`, `taxes`). Default position is `after:base`. Cart-level discounts belong at `after:promotions`: `before:tax` now runs after the core `cart_discount_split` step, so a discount added there is not split onto lines or the tax base (PR-1910). Checkout steps use `RegisterCheckoutStep(step, position...)` with `start`, `end`, `before:<step>`, or `after:<step>` (aliases: `validate`, `order`, `payment`, …). Default checkout position is `end` (legacy append-only behavior).
 
 **Context rules for checkout steps:** pass request `ctx` into forward-progress blocking calls (DB reads/writes, payment initiate, inventory reserve). Do **not** reuse a possibly-canceled request `ctx` for compensating rollback/cleanup or for durably recording an already-committed side effect (PSP accepted the charge; order already saved — item extension snapshots) — use a detached bounded context (`context.WithoutCancel(parent)` + timeout, or `context.Background()` + timeout). Prefer `%w` so cancel/deadline remain detectable via `errors.Is`.
 
@@ -167,6 +167,8 @@ apply / remove coupon
        └─ pricing pipeline
   └─ persist
 ```
+
+**Checkout re-pricing** (`recalculate_pricing` step) runs the same pipeline with `PricingContext.Meta` built from checkout: `tax_country`, `tax_mode`, `tax_classes`, `store_id`, `customer_id`, and the cart's `coupon_code` (Phase 19 PR-1911). It does **not** run `cart.recalculate.before`, so meta that a plugin injects only through that hook is missing at checkout; use a pricing step or a checkout step that sets checkout meta instead.
 
 ### Pattern: custom price rule (two plugins)
 
@@ -421,6 +423,7 @@ Checkout submit
   └─ workflow
        ├─ validate_cart
        ├─ recalculate_pricing
+       ├─ quote_shipping (shipping + VAT priced before the order, PR-1913)
        ├─ …
        ├─ [before:create_order] acme/gift-wrap: validate enum + pricing side effects
        ├─ create_order (snapshots acme.gift.wrap_level → order_item)

@@ -2,6 +2,7 @@ package checkout_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	checkoutapp "github.com/akarso/shopanda/internal/application/checkout"
@@ -19,6 +20,7 @@ func coreWorkflow() []checkoutapp.Step {
 	return []checkoutapp.Step{
 		stubStep{name: "validate_cart"},
 		stubStep{name: "recalculate_pricing"},
+		stubStep{name: "quote_shipping"},
 		stubStep{name: "reserve_inventory"},
 		stubStep{name: "create_order"},
 		stubStep{name: "select_shipping"},
@@ -67,7 +69,7 @@ func TestMergePluginSteps_DefaultEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MergePluginSteps: %v", err)
 	}
-	want := []string{"validate_cart", "recalculate_pricing", "reserve_inventory", "create_order", "select_shipping", "initiate_payment", "plugin.audit"}
+	want := []string{"validate_cart", "recalculate_pricing", "quote_shipping", "reserve_inventory", "create_order", "select_shipping", "initiate_payment", "plugin.audit"}
 	if got := names(merged); len(got) != len(want) {
 		t.Fatalf("names = %v, want %v", got, want)
 	}
@@ -80,7 +82,7 @@ func TestMergePluginSteps_Start(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MergePluginSteps: %v", err)
 	}
-	want := []string{"plugin.preflight", "validate_cart", "recalculate_pricing", "reserve_inventory", "create_order", "select_shipping", "initiate_payment"}
+	want := []string{"plugin.preflight", "validate_cart", "recalculate_pricing", "quote_shipping", "reserve_inventory", "create_order", "select_shipping", "initiate_payment"}
 	if got := names(merged); len(got) != len(want) || got[0] != "plugin.preflight" {
 		t.Fatalf("names = %v, want %v", got, want)
 	}
@@ -93,8 +95,35 @@ func TestMergePluginSteps_BeforeCreateOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MergePluginSteps: %v", err)
 	}
-	want := []string{"validate_cart", "recalculate_pricing", "reserve_inventory", "plugin.fraud", "create_order", "select_shipping", "initiate_payment"}
-	if got := names(merged); len(got) != len(want) {
+	want := []string{"validate_cart", "recalculate_pricing", "quote_shipping", "reserve_inventory", "plugin.fraud", "create_order", "select_shipping", "initiate_payment"}
+	if got := names(merged); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("names = %v, want %v", got, want)
+	}
+}
+
+// PR-1913: quote_shipping is a core step between pricing and inventory.
+// Steps anchored on create_order keep their place; a plugin can anchor on
+// quote_shipping too.
+func TestMergePluginSteps_QuoteShippingAnchors(t *testing.T) {
+	if got := checkoutapp.CoreStepCatalog; strings.Join(got, ",") != "validate_cart,recalculate_pricing,quote_shipping,reserve_inventory,create_order,select_shipping,initiate_payment" {
+		t.Fatalf("CoreStepCatalog = %v", got)
+	}
+	merged, err := checkoutapp.MergePluginSteps(coreWorkflow(), []checkoutapp.PluginStepRegistration{
+		{Step: stubStep{name: "plugin.after_pricing"}, Position: "after:recalculate_pricing"},
+		{Step: stubStep{name: "plugin.after_quote"}, Position: "after:quote_shipping"},
+		{Step: stubStep{name: "plugin.before_order"}, Position: "before:create_order"},
+		{Step: stubStep{name: "plugin.after_order"}, Position: "after:create_order"},
+	})
+	if err != nil {
+		t.Fatalf("MergePluginSteps: %v", err)
+	}
+	want := []string{
+		"validate_cart", "recalculate_pricing", "plugin.after_pricing",
+		"quote_shipping", "plugin.after_quote", "reserve_inventory",
+		"plugin.before_order", "create_order", "plugin.after_order",
+		"select_shipping", "initiate_payment",
+	}
+	if got := names(merged); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("names = %v, want %v", got, want)
 	}
 }

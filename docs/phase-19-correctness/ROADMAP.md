@@ -18,8 +18,11 @@ Fix the defects in [`AUDIT.md`](AUDIT.md). Money and stock first, then payments/
 | D2 | What happens to the cart when checkout fails? | **Decided (PR-1903).** The cart is closed at the start of checkout (optimistic lock, so a parallel checkout loses). It is reopened only when no order was persisted. Once an order exists the cart stays closed; a shopper retry is a new cart (matches "shopper retry = new order"). |
 | D3 | Does an enrolled admin always get an MFA challenge? | **Proposed:** yes; the policy flag only forces enrollment. Needed before PR-1931. |
 | D4 | What does `stock.quantity` mean? | **Open.** Today it is "sellable" (holds already subtracted) for checkout and "on hand" for the admin view and search. Needed before PR-1950/1951. |
-| D5 | Does a full refund outside returns revoke download grants and vouchers? | **Open.** Needed before PR-1925. |
-| D6 | How are discounts stored on the order? | **Open.** Per-line discount plus order-level discount, and the tax base after discount. Needed before PR-1910. |
+| D5 | Does a full refund outside returns revoke download grants and vouchers? | **Decided.** Yes. A full refund (admin or provider dashboard) revokes the order's download grants and voids its unredeemed vouchers; vouchers already redeemed stay redeemed and are logged for staff. |
+| D6 | How are discounts stored on the order? | **Decided.** Per line. Catalog discounts stay on their line; cart-level discounts are split across lines in proportion to line value (largest remainder, so the split sums exactly). VAT is computed on each line after its discount. The order line stores its discount; the order keeps subtotal, discount total, tax and total. A returned line refunds its net amount. |
+| D7 | Is VAT charged on shipping? | **Decided.** Yes, at the order's main rate: the rate of the lines with the highest net value (EU: shipping follows the principal supply). The order stores the shipping amount and its tax; the shipping tax is part of the order tax total. |
+| D8 | A payment succeeds after its order was failed (declined card, then a retry on the same PaymentIntent). | **Decided.** Revive the order when possible: re-reserve its stock and re-take its store credit; if both succeed the order becomes paid as normal. If anything is missing, refund the payment automatically and log it; the order stays failed. |
+| D9 | Does a return refund include VAT and shipping? | **Decided.** Each returned line refunds its net amount plus its VAT. Shipping and its VAT are refunded only when the whole order is returned (EU withdrawal rule for standard delivery). |
 
 ## Track A — Order close-out (critical, first slice)
 
@@ -36,24 +39,44 @@ PR-1902, PR-1903 and PR-1904 are independent (PR-1904 reacts to `order.paid`, `o
 
 | PR | Finding | Responsibility | Status |
 | --- | --- | --- | --- |
-| PR-1910 | F04 | Carry pricing discounts and fees onto the order and the charge (needs D6) | planned |
-| PR-1911 | F05 | Forward the cart coupon code into checkout pricing | planned |
-| PR-1912 | F06 | Count coupon usage atomically at order commit; release on failure | planned |
-| PR-1913 | F07 | Add the shipping amount to the order and the charge | planned |
-| PR-1914 | F21 | Cap stacked promotions cumulatively; currency on fixed amounts | planned |
-| PR-1915 | F28 | Round VAT half-up per line | planned |
-| PR-1916 | F33 | Coupon-bound cart promotions; case-insensitive coupon lookup | planned |
+| [PR-1909](prs/PR-1909.md) | — | Track B plan: decisions D6/D7, specs | done |
+| [PR-1910](prs/PR-1910.md) | F04 | Pricing: split cart discounts onto lines; VAT on the net line amount | done |
+| [PR-1911](prs/PR-1911.md) | F05 | Forward the cart coupon code into checkout pricing | done |
+| [PR-1912](prs/PR-1912.md) | F06 | Count coupon usage atomically at order commit; release on failure | done |
+| [PR-1913](prs/PR-1913.md) | F07 | Charge shipping, with VAT at the main rate (D7) | done |
+| [PR-1914](prs/PR-1914.md) | F21 | Cap stacked promotions cumulatively; currency on fixed amounts | done |
+| [PR-1915](prs/PR-1915.md) | F28 | Round VAT half-up per line | done |
+| [PR-1916](prs/PR-1916.md) | F33 | Coupon-bound cart promotions; case-insensitive coupon lookup | done |
+| [PR-1917](prs/PR-1917.md) | F04 | Order lines store their discount; charge, invoice and refund use net amounts (D6) | done |
+
+Waves:
+
+1. PR-1910, PR-1911, PR-1913, PR-1915, PR-1916 — independent.
+2. PR-1917 after PR-1910 and PR-1913 (all three touch order totals). PR-1912 after PR-1911 and PR-1916 (coupons must apply first). PR-1914 after PR-1910.
+
+Migrations: PR-1913 uses 130, PR-1917 uses 131, PR-1912 uses 132.
 
 ## Track C — Payments and refunds
 
 | PR | Finding | Responsibility | Status |
 | --- | --- | --- | --- |
-| PR-1920 | F08 | Stripe: accept success after a failed attempt on the same PaymentIntent | planned |
-| PR-1921 | F09 | Refund: call the provider before marking refunded; retryable | planned |
-| PR-1922 | F10 | Refund idempotency key per refund, not per amount | planned |
-| PR-1923 | F11 | Re-check return quantities under the lock | planned |
-| PR-1924 | F26 | Require a webhook secret for non-manual providers | planned |
-| PR-1925 | F27 | React to full refunds (needs D5) | planned |
+| [PR-1919](prs/PR-1919.md) | — | Track C plan: decisions D5, D8, D9; findings F35, F36; specs | done |
+| [PR-1920](prs/PR-1920.md) | F08 | Late payment on a failed order: revive it or refund automatically (D8) | done |
+| [PR-1921](prs/PR-1921.md) | F09 | Refund: call the provider before marking refunded; retryable | done |
+| [PR-1922](prs/PR-1922.md) | F10 | Refund idempotency key per refund, not per amount | done |
+| [PR-1923](prs/PR-1923.md) | F11 | Re-check return quantities under the lock | done |
+| [PR-1924](prs/PR-1924.md) | F26 | Require a webhook secret for non-manual providers | done |
+| [PR-1925](prs/PR-1925.md) | F27 | Full refund revokes download grants and voids unredeemed vouchers (D5) | done |
+| [PR-1926](prs/PR-1926.md) | F35 | Return refunds include line VAT; shipping on a full return (D9) | done |
+| [PR-1927](prs/PR-1927.md) | F36 | Plugin pricing fees reach the order and the charge | done |
+| [PR-1928](prs/PR-1928.md) | F37 | Database accepts every payment and shipping method the domain accepts | done |
+
+Waves:
+
+1. PR-1920, PR-1922 → PR-1923 → PR-1924 (one after another; PR-1922 and PR-1923 both touch the returns service), PR-1927.
+2. PR-1921 (after PR-1922: same refund call), PR-1925, PR-1926 (after PR-1927: both touch order totals and create_order).
+
+Migrations: PR-1926 uses 133, PR-1927 uses 134, PR-1928 uses 135 (PR-1920 needed none).
 
 ## Track D — Access control
 

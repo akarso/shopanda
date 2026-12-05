@@ -302,3 +302,64 @@ func TestCouponRepo_Save_Nil(t *testing.T) {
 		t.Fatal("expected error for nil coupon")
 	}
 }
+
+func TestCouponRepo_FindByCode_CaseInsensitiveTrimmed(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	t.Cleanup(func() {
+		db.Exec("DELETE FROM coupons")
+		db.Exec("DELETE FROM promotions")
+	})
+
+	repo, err := postgres.NewCouponRepo(db)
+	if err != nil {
+		t.Fatalf("NewCouponRepo: %v", err)
+	}
+	ctx := context.Background()
+
+	c := mustNewCoupon(t, "SAVE10", seedPromotion(t, db))
+	if err := repo.Save(ctx, &c); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	for _, input := range []string{"save10", "Save10", "  SAVE10 ", "\tsave10\n"} {
+		got, err := repo.FindByCode(ctx, input)
+		if err != nil {
+			t.Fatalf("FindByCode(%q): %v", input, err)
+		}
+		if got == nil || got.ID != c.ID {
+			t.Fatalf("FindByCode(%q) = %+v, want coupon %s", input, got, c.ID)
+		}
+	}
+	if got, err := repo.FindByCode(ctx, "   "); err != nil || got != nil {
+		t.Fatalf("FindByCode(blank) = %+v, %v; want nil, nil", got, err)
+	}
+}
+
+// The coupons table only stores upper-case codes (CHECK constraint) and has a
+// unique index on code, so two codes that differ only by case cannot exist.
+func TestCouponRepo_LowerCaseCodeRejectedByDatabase(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	t.Cleanup(func() {
+		db.Exec("DELETE FROM coupons")
+		db.Exec("DELETE FROM promotions")
+	})
+
+	repo, err := postgres.NewCouponRepo(db)
+	if err != nil {
+		t.Fatalf("NewCouponRepo: %v", err)
+	}
+	ctx := context.Background()
+
+	c := mustNewCoupon(t, "SAVE10", seedPromotion(t, db))
+	if err := repo.Save(ctx, &c); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	lower := c
+	lower.ID = id.New()
+	lower.Code = "Save10"
+	if err := repo.Save(ctx, &lower); err == nil {
+		t.Fatal("expected the database to refuse a mixed-case code")
+	}
+}

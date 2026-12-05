@@ -23,6 +23,8 @@ import (
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shared"
+	"github.com/akarso/shopanda/internal/domain/shipping"
+	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
 	credit "github.com/akarso/shopanda/internal/domain/storecredit"
 	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -452,6 +454,12 @@ func checkoutSetup() (*stubCheckoutCartRepo, *stubCheckoutVariantRepo, *stubChec
 }
 
 func checkoutBuild(creditRepo *stubCheckoutStoreCreditRepo, withPayment bool) (*stubCheckoutCartRepo, *stubCheckoutVariantRepo, *stubCheckoutPriceRepo, *stubCheckoutStoreCreditRepo, *http.ServeMux) {
+	return checkoutBuildWithPricing(creditRepo, withPayment)
+}
+
+// checkoutBuildWithPricing is checkoutBuild with extra pricing steps between
+// base price and finalize (e.g. a plugin fee step).
+func checkoutBuildWithPricing(creditRepo *stubCheckoutStoreCreditRepo, withPayment bool, extra ...pricing.PricingStep) (*stubCheckoutCartRepo, *stubCheckoutVariantRepo, *stubCheckoutPriceRepo, *stubCheckoutStoreCreditRepo, *http.ServeMux) {
 	carts := newStubCheckoutCartRepo()
 	variants := newStubCheckoutVariantRepo()
 	prices := newStubCheckoutPriceRepo()
@@ -464,10 +472,10 @@ func checkoutBuild(creditRepo *stubCheckoutStoreCreditRepo, withPayment bool) (*
 	log := checkoutTestLogger()
 	bus := event.NewBus(log)
 
-	pipeline := pricing.NewPipeline(
-		appPricing.NewBasePriceStepLegacy(prices),
-		pricing.NewFinalizeStep(),
-	)
+	pricingSteps := []pricing.PricingStep{appPricing.NewBasePriceStepLegacy(prices)}
+	pricingSteps = append(pricingSteps, extra...)
+	pricingSteps = append(pricingSteps, pricing.NewFinalizeStep())
+	pipeline := pricing.NewPipeline(pricingSteps...)
 
 	validateStep := checkoutApp.NewValidateCartStep(variants, &mockStorefrontRepo{}, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock())
 	pricingStep := checkoutApp.NewRecalculatePricingStep(pipeline)
@@ -477,6 +485,7 @@ func checkoutBuild(creditRepo *stubCheckoutStoreCreditRepo, withPayment bool) (*
 	steps := []checkoutApp.Step{
 		validateStep,
 		pricingStep,
+		freeShippingQuoteStep(),
 		reserveStep,
 		createOrderStep,
 	}
@@ -916,6 +925,7 @@ func TestCheckoutHandler_StartCheckout_ExplodeValidationReleasesReservations(t *
 	steps := []checkoutApp.Step{
 		checkoutApp.NewValidateCartStep(variants, products, components, cartApp.PermissiveStock()),
 		checkoutApp.NewRecalculatePricingStep(pipeline),
+		freeShippingQuoteStep(),
 		checkoutApp.NewReserveInventoryStep(reservations, products, variants, components),
 		checkoutApp.NewCreateOrderStep(orders, variants, nil, nil, products, components, prices).
 			WithReservations(reservations),
@@ -977,6 +987,7 @@ func checkoutMuxWithLeadingStep(step checkoutApp.Step) (*stubCheckoutCartRepo, *
 		step,
 		checkoutApp.NewValidateCartStep(variants, &mockStorefrontRepo{}, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock()),
 		checkoutApp.NewRecalculatePricingStep(pipeline),
+		freeShippingQuoteStep(),
 		checkoutApp.NewReserveInventoryStep(&stubCheckoutReservationRepo{}, &mockStorefrontRepo{}, variants, cartApp.EmptyBundleComponents()),
 		checkoutApp.NewCreateOrderStep(&stubCheckoutOrderRepo{}, variants, nil, nil, &mockStorefrontRepo{}, cartApp.EmptyBundleComponents(), prices),
 	}
@@ -1061,4 +1072,12 @@ func TestCheckoutHandler_StartCheckout_PluginUnavailable503(t *testing.T) {
 	if errBody["message"] != "cart port down" {
 		t.Fatalf("message = %v", errBody["message"])
 	}
+}
+
+// freeShippingQuoteStep is quote_shipping with a zero flat rate, so JSON
+// checkout tests that do not care about shipping keep their totals.
+func freeShippingQuoteStep() *checkoutApp.QuoteShippingStep {
+	reg := shipping.NewProviderRegistry()
+	reg.Register(flatrate.NewProvider(shared.MustNewMoney(0, "EUR")))
+	return checkoutApp.NewQuoteShippingStep(reg)
 }

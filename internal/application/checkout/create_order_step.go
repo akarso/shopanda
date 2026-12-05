@@ -72,6 +72,9 @@ type CreateOrderStep struct {
 	bus               *event.Bus
 	log               logger.Logger
 	vouchers          voucherSettingsFinder
+	// coupons counts the cart coupon's use in the order-save transaction
+	// (PR-1912). Nil skips counting.
+	coupons couponUsageBinder
 }
 
 type assignmentTxBeginner interface {
@@ -289,7 +292,30 @@ func (s *CreateOrderStep) Execute(ctx context.Context, cctx *Context) (err error
 		return fmt.Errorf("create_order: %w", err)
 	}
 
-	if err := o.SetTaxSnapshot(cctx.Input.Address.Country, pctx.TaxTotal); err != nil {
+	// D7: the order carries its shipping charge and the shipping VAT; the
+	// order tax total includes the shipping tax (OSS).
+	shippingAmount, shippingTax, err := orderShippingCharge(cctx)
+	if err != nil {
+		return err
+	}
+	if err := o.SetShipping(shippingAmount, shippingTax); err != nil {
+		return fmt.Errorf("create_order: shipping: %w", err)
+	}
+	// PR-1927 (F36): fee adjustments from plugin pricing steps are charged.
+	// Core tax does not tax them; a plugin's tax on its fee is a tax
+	// adjustment and already part of pctx.TaxTotal.
+	fees, err := orderFeeCharge(cctx, pctx)
+	if err != nil {
+		return err
+	}
+	if err := o.SetFees(fees); err != nil {
+		return fmt.Errorf("create_order: fees: %w", err)
+	}
+	taxTotal, err := pctx.TaxTotal.AddChecked(shippingTax)
+	if err != nil {
+		return fmt.Errorf("create_order: tax total: %w", err)
+	}
+	if err := o.SetTaxSnapshot(cctx.Input.Address.Country, taxTotal); err != nil {
 		return fmt.Errorf("create_order: tax snapshot: %w", err)
 	}
 	// Persist only when WithLanguage set a value (do not invent "en" from an
@@ -316,6 +342,50 @@ func (s *CreateOrderStep) Execute(ctx context.Context, cctx *Context) (err error
 	cctx.SetMeta("created_order_id", o.ID)
 
 	return s.finishCreatedOrder(ctx, cctx, o.ID)
+}
+
+// orderShippingCharge returns the shipping amount and its VAT from the
+// quote_shipping quote. Without a quote the order charges no shipping, which
+// is only allowed when validate_cart found nothing to ship.
+func orderShippingCharge(cctx *Context) (shared.Money, shared.Money, error) {
+	zero, err := shared.Zero(cctx.Currency)
+	if err != nil {
+		return shared.Money{}, shared.Money{}, fmt.Errorf("create_order: %w", err)
+	}
+	quote, err := shippingQuoteFromMeta(cctx)
+	if err != nil {
+		return shared.Money{}, shared.Money{}, fmt.Errorf("create_order: %w", err)
+	}
+	if quote == nil {
+		if raw, ok := cctx.GetMeta(ShippingRequiredMetaKey); ok {
+			if needs, isBool := raw.(bool); !isBool || needs {
+				return shared.Money{}, shared.Money{}, fmt.Errorf("create_order: shipping not quoted (quote_shipping must run first)")
+			}
+		}
+		return zero, zero, nil
+	}
+	if !quote.Required {
+		return zero, zero, nil
+	}
+	return quote.Amount, quote.TaxAmount, nil
+}
+
+// orderFeeCharge returns the pricing fee total (cart-level and line-level fee
+// adjustments, summed by the finalize step). A pricing context built without
+// one charges no fee. A negative total is a plugin bug and fails the order.
+func orderFeeCharge(cctx *Context, pctx *pricing.PricingContext) (shared.Money, error) {
+	fees := pctx.FeesTotal
+	if fees.Currency() == "" {
+		zero, err := shared.Zero(cctx.Currency)
+		if err != nil {
+			return shared.Money{}, fmt.Errorf("create_order: %w", err)
+		}
+		return zero, nil
+	}
+	if fees.IsNegative() {
+		return shared.Money{}, fmt.Errorf("create_order: pricing fee total %d is negative", fees.Amount())
+	}
+	return fees, nil
 }
 
 // orderCreatedPublishedMeta is set only when every cart→order snapshot and
@@ -546,26 +616,39 @@ func (s *CreateOrderStep) persistOrder(ctx context.Context, cctx *Context, o *or
 	if err != nil {
 		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, err)
 	}
-	if len(lines) == 0 {
+	couponCode := s.couponToConsume(cctx)
+	if len(lines) == 0 && couponCode == "" {
 		if err := s.orders.Save(ctx, o); err != nil {
 			return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: save: %w", err))
 		}
 		return nil
 	}
 	binder, canBindOrder := s.orders.(orderTxBinder)
-	if s.assignments == nil || s.tx == nil || !canBindOrder || !s.assignments.BindsTx() {
+	if len(lines) > 0 && (s.assignments == nil || s.tx == nil || !canBindOrder || !s.assignments.BindsTx()) {
 		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: assignment writes require a shared transaction"))
+	}
+	if s.tx == nil || !canBindOrder {
+		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: coupon usage requires a shared transaction"))
 	}
 	tx, err := s.tx.BeginTx(ctx, nil)
 	if err != nil {
-		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: begin assignment tx: %w", err))
+		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: begin order tx: %w", err))
 	}
 	defer tx.Rollback()
+	// PR-1912: count the coupon use first, in the same transaction, so a
+	// used-up coupon saves no order and a failed save gives the use back.
+	if couponCode != "" {
+		if err := s.consumeCoupon(ctx, tx, o, couponCode); err != nil {
+			return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, err)
+		}
+	}
 	if err := binder.WithTx(tx).Save(ctx, o); err != nil {
 		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: save: %w", err))
 	}
-	if err := s.assignments.WithTx(tx).RecordPurchase(ctx, cctx.CustomerID, o.ID, lines); err != nil {
-		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: assignment: %w", err))
+	if len(lines) > 0 {
+		if err := s.assignments.WithTx(tx).RecordPurchase(ctx, cctx.CustomerID, o.ID, lines); err != nil {
+			return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: assignment: %w", err))
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return s.rollbackAppliedCredit(ctx, cctx, o, appliedCredit, fmt.Errorf("create_order: commit: %w", err))
@@ -754,7 +837,9 @@ func pricingStoreID(cctx *Context, pctx *pricing.PricingContext) string {
 // per required leaf and drops the parent. Every other row stays one line at
 // the pricing snapshot unit price. Exploded line totals must equal the cart
 // line total before included tax is removed from PricingItem.Total. Leaf
-// unit prices come from one batch of stored component prices.
+// unit prices come from one batch of stored component prices. Each line
+// carries its discount (PR-1917, D6); an exploded parent's discount is split
+// over its component lines by value.
 func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, ci cart.Item, pi pricing.PricingItem, storeID string) ([]order.Item, bool, error) {
 	v := cartVariantFromMeta(cctx, ci.VariantID)
 	if v == nil {
@@ -782,6 +867,20 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 	if product.Type != catalog.TypeBundle || !product.ExplodeOrderLines {
 		oi, err := order.NewItem(ci.VariantID, v.SKU, v.Name, ci.Quantity, pi.UnitPrice)
 		if err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s: %v", ci.VariantID, err))
+		}
+		discount, err := pricingLineDiscount(pi)
+		if err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s discount: %v", ci.VariantID, err))
+		}
+		if err := oi.SetDiscount(discount); err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s: %v", ci.VariantID, err))
+		}
+		tax, err := pricingLineTax(pi)
+		if err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s tax: %v", ci.VariantID, err))
+		}
+		if err := oi.SetTax(tax); err != nil {
 			return nil, false, orderLinesValidation(fmt.Sprintf("item %s: %v", ci.VariantID, err))
 		}
 		oi.Restockable = orderLineRestockable(product.Type)
@@ -853,7 +952,7 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 		return nil, false, orderLinesValidation(err.Error())
 	}
 	for _, item := range merged {
-		lineTotal, err := item.LineTotal()
+		lineTotal, err := item.GrossTotal()
 		if err != nil {
 			return nil, false, orderLinesValidation(fmt.Sprintf("line total %s: %v", item.VariantID, err))
 		}
@@ -869,7 +968,118 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 	if !sum.Equal(expected) {
 		return nil, false, orderLinesValidation(fmt.Sprintf("exploded total for variant %s does not match cart line total", ci.VariantID))
 	}
+	if err := splitExplodedDiscount(merged, pi); err != nil {
+		return nil, false, orderLinesValidation(fmt.Sprintf("exploded discount %s: %v", ci.VariantID, err))
+	}
+	if err := splitExplodedTax(merged, pi); err != nil {
+		return nil, false, orderLinesValidation(fmt.Sprintf("exploded tax %s: %v", ci.VariantID, err))
+	}
 	return merged, true, nil
+}
+
+// pricingLineTax is the line's VAT from pricing (PR-1926, D9): the sum of its
+// tax adjustments, the same amounts FinalizeStep adds to TaxTotal. Tax
+// adjustments on the cart (not on a line) stay on the order tax total only.
+func pricingLineTax(pi pricing.PricingItem) (shared.Money, error) {
+	total, err := shared.Zero(pi.Total.Currency())
+	if err != nil {
+		return shared.Money{}, err
+	}
+	for _, adj := range pi.Adjustments {
+		if adj.Type != pricing.AdjustmentTax {
+			continue
+		}
+		if adj.Amount.Currency() != total.Currency() {
+			return shared.Money{}, fmt.Errorf("tax currency mismatch")
+		}
+		total, err = total.AddChecked(adj.Amount)
+		if err != nil {
+			return shared.Money{}, err
+		}
+	}
+	return total, nil
+}
+
+// splitExplodedTax spreads the parent line's VAT over the component lines
+// in proportion to their net value (largest remainder, as the discount), so
+// the parts sum exactly to the parent VAT. Call after splitExplodedDiscount.
+func splitExplodedTax(lines []order.Item, pi pricing.PricingItem) error {
+	tax, err := pricingLineTax(pi)
+	if err != nil {
+		return err
+	}
+	if tax.IsZero() {
+		return nil
+	}
+	weights := make([]int64, len(lines))
+	for i := range lines {
+		net, err := lines[i].LineTotal()
+		if err != nil {
+			return err
+		}
+		weights[i] = net.Amount()
+	}
+	shares, err := pricing.SplitByWeight(tax.Amount(), weights)
+	if err != nil {
+		return err
+	}
+	for i, share := range shares {
+		m, err := shared.NewMoney(share, tax.Currency())
+		if err != nil {
+			return err
+		}
+		if err := lines[i].SetTax(m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pricingLineDiscount is the line's discount from pricing (D6): its catalog
+// discount adjustments plus its share of cart discounts, i.e. Total minus
+// NetTotal (NetTotal never goes below zero, so neither does the line net).
+func pricingLineDiscount(pi pricing.PricingItem) (shared.Money, error) {
+	net, err := pi.NetTotal()
+	if err != nil {
+		return shared.Money{}, err
+	}
+	return pi.Total.Sub(net)
+}
+
+// splitExplodedDiscount spreads the parent line's discount over the
+// component lines in proportion to their gross value (largest remainder),
+// so the parts sum exactly to the parent discount and the component nets
+// sum to the parent net.
+func splitExplodedDiscount(lines []order.Item, pi pricing.PricingItem) error {
+	discount, err := pricingLineDiscount(pi)
+	if err != nil {
+		return err
+	}
+	if discount.IsZero() {
+		return nil
+	}
+	weights := make([]int64, len(lines))
+	for i := range lines {
+		gross, err := lines[i].GrossTotal()
+		if err != nil {
+			return err
+		}
+		weights[i] = gross.Amount()
+	}
+	shares, err := pricing.SplitByWeight(discount.Amount(), weights)
+	if err != nil {
+		return err
+	}
+	for i, share := range shares {
+		m, err := shared.NewMoney(share, discount.Currency())
+		if err != nil {
+			return err
+		}
+		if err := lines[i].SetDiscount(m); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // explodedCompareTotal is the amount leaf catalog prices must match.
@@ -925,6 +1135,20 @@ func mergeOrderItems(groups [][]order.Item) ([]order.Item, error) {
 					return nil, orderLinesValidation(fmt.Sprintf("variant %s: %v", item.VariantID, err))
 				}
 				merged[i].Quantity = qty
+				discount, err := merged[i].Discount().AddChecked(item.Discount())
+				if err != nil {
+					return nil, orderLinesValidation(fmt.Sprintf("variant %s discount: %v", item.VariantID, err))
+				}
+				if err := merged[i].SetDiscount(discount); err != nil {
+					return nil, orderLinesValidation(fmt.Sprintf("variant %s: %v", item.VariantID, err))
+				}
+				tax, err := merged[i].Tax().AddChecked(item.Tax())
+				if err != nil {
+					return nil, orderLinesValidation(fmt.Sprintf("variant %s tax: %v", item.VariantID, err))
+				}
+				if err := merged[i].SetTax(tax); err != nil {
+					return nil, orderLinesValidation(fmt.Sprintf("variant %s: %v", item.VariantID, err))
+				}
 				continue
 			}
 			index[item.VariantID] = len(merged)
@@ -1186,8 +1410,13 @@ func (s *CreateOrderStep) applyStoreCredit(ctx context.Context, cctx *Context, o
 	if balance.Amount() < applyAmount {
 		applyAmount = balance.Amount()
 	}
-	if o.TotalAmount.Amount() < applyAmount {
-		applyAmount = o.TotalAmount.Amount()
+	// Credit covers goods, shipping and fees; tax stays payable.
+	limit, err := o.StoreCreditLimit()
+	if err != nil {
+		return nil, fmt.Errorf("create_order: store credit limit: %w", err)
+	}
+	if limit.Amount() < applyAmount {
+		applyAmount = limit.Amount()
 	}
 	if applyAmount <= 0 {
 		return nil, nil

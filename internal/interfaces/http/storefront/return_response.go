@@ -12,52 +12,78 @@ type returnItemResp struct {
 	Name      string `json:"name"`
 	Quantity  int    `json:"quantity"`
 	UnitPrice int64  `json:"unit_price"`
-	Currency  string `json:"currency"`
+	// RefundAmount is the line's share of the order line net (PR-1917).
+	RefundAmount int64 `json:"refund_amount"`
+	// RefundTaxAmount is the line's share of the order line VAT (PR-1926).
+	RefundTaxAmount int64  `json:"refund_tax_amount"`
+	Currency        string `json:"currency"`
 }
 
 type returnResp struct {
-	ID          string           `json:"id"`
-	OrderID     string           `json:"order_id"`
-	CustomerID  string           `json:"customer_id"`
-	Reason      string           `json:"reason"`
-	Status      string           `json:"status"`
-	Currency    string           `json:"currency"`
-	Items       []returnItemResp `json:"items"`
-	TotalAmount int64            `json:"total_amount"`
-	RestockedAt string           `json:"restocked_at,omitempty"`
-	RefundedAt  string           `json:"refunded_at,omitempty"`
-	CreatedAt   string           `json:"created_at"`
-	UpdatedAt   string           `json:"updated_at"`
+	ID         string           `json:"id"`
+	OrderID    string           `json:"order_id"`
+	CustomerID string           `json:"customer_id"`
+	Reason     string           `json:"reason"`
+	Status     string           `json:"status"`
+	Currency   string           `json:"currency"`
+	Items      []returnItemResp `json:"items"`
+	// GoodsAmount is the sum of the lines' refund_amount (net).
+	GoodsAmount int64 `json:"goods_amount"`
+	// GoodsTaxAmount is the sum of the lines' refund_tax_amount (VAT).
+	GoodsTaxAmount int64 `json:"goods_tax_amount"`
+	// ShippingAmount and ShippingTaxAmount are the shipping and its VAT
+	// refunded with this return (only on the return that completes a full
+	// order return; else 0).
+	ShippingAmount    int64 `json:"shipping_amount"`
+	ShippingTaxAmount int64 `json:"shipping_tax_amount"`
+	// TotalAmount is the refund total sent to the payment provider:
+	// goods + goods VAT + shipping + shipping VAT (PR-1926).
+	TotalAmount int64  `json:"total_amount"`
+	RestockedAt string `json:"restocked_at,omitempty"`
+	RefundedAt  string `json:"refunded_at,omitempty"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
 }
 
 func ToReturnResponse(ret *domainReturns.Return) returnResp {
 	items := make([]returnItemResp, 0, len(ret.Items()))
-	var total int64
+	var goods, goodsTax int64
 	for _, item := range ret.Items() {
-		line, err := item.LineTotal()
-		if err == nil {
-			total += line.Amount()
+		var refund int64
+		if line, err := item.LineTotal(); err == nil {
+			refund = line.Amount()
+			goods += refund
 		}
+		tax := item.RefundTax().Amount()
+		goodsTax += tax
 		items = append(items, returnItemResp{
-			VariantID: item.VariantID,
-			SKU:       item.SKU,
-			Name:      item.Name,
-			Quantity:  item.Quantity,
-			UnitPrice: item.UnitPrice.Amount(),
-			Currency:  item.UnitPrice.Currency(),
+			VariantID:       item.VariantID,
+			SKU:             item.SKU,
+			Name:            item.Name,
+			Quantity:        item.Quantity,
+			UnitPrice:       item.UnitPrice.Amount(),
+			RefundAmount:    refund,
+			RefundTaxAmount: tax,
+			Currency:        item.UnitPrice.Currency(),
 		})
 	}
+	shipping := ret.ShippingRefundAmount().Amount()
+	shippingTax := ret.ShippingTaxRefundAmount().Amount()
 	resp := returnResp{
-		ID:          ret.ID,
-		OrderID:     ret.OrderID,
-		CustomerID:  ret.CustomerID,
-		Reason:      ret.Reason,
-		Status:      string(ret.Status()),
-		Currency:    ret.Currency,
-		Items:       items,
-		TotalAmount: total,
-		CreatedAt:   ret.CreatedAt.UTC().Format(time.RFC3339),
-		UpdatedAt:   ret.UpdatedAt.UTC().Format(time.RFC3339),
+		ID:                ret.ID,
+		OrderID:           ret.OrderID,
+		CustomerID:        ret.CustomerID,
+		Reason:            ret.Reason,
+		Status:            string(ret.Status()),
+		Currency:          ret.Currency,
+		Items:             items,
+		GoodsAmount:       goods,
+		GoodsTaxAmount:    goodsTax,
+		ShippingAmount:    shipping,
+		ShippingTaxAmount: shippingTax,
+		TotalAmount:       goods + goodsTax + shipping + shippingTax,
+		CreatedAt:         ret.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt:         ret.UpdatedAt.UTC().Format(time.RFC3339),
 	}
 	if ret.RestockedAt != nil {
 		resp.RestockedAt = ret.RestockedAt.UTC().Format(time.RFC3339)
