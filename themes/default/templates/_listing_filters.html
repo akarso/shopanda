@@ -1,8 +1,11 @@
 {{ if .Filters }}
-<aside class="listing-filters page-intro" aria-label="Available filters">
-    {{ range .Filters }}
-    <section>
-        <span class="eyebrow">{{ .Name }}</span>
+<details class="listing-filters-disclosure" open>
+<summary class="listing-filters-disclosure__summary">Filters</summary>
+<aside class="listing-filters" aria-label="Available filters">
+    {{ range $i, $f := .Filters }}
+    {{ $open := or .Range (lt $i 3) }}{{ range .Values }}{{ if .Selected }}{{ $open = true }}{{ end }}{{ end }}
+    <details class="facet-group"{{ if $open }} open{{ end }}>
+        <summary class="facet-group__summary"><span class="eyebrow">{{ .Name }}</span></summary>
         {{ if .Range }}
         <form class="range-filter" data-range-filter method="get" action="{{ .Range.Action }}">
             {{ range .Range.Fields }}
@@ -32,9 +35,10 @@
             {{ end }}
         </div>
         {{ end }}
-    </section>
+    </details>
     {{ end }}
 </aside>
+</details>
 <script{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }}>
 (function () {
     document.querySelectorAll("[data-range-filter]").forEach(function (form) {

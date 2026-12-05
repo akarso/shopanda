@@ -7,7 +7,7 @@
         api.bind(document, window);
     }
 })(function () {
-    var utility = "details.account-widget[open], details.cart-widget__details[open], details.site-category-menu[open]";
+    var utility = "details.account-widget[open], details.cart-widget__details[open], details.site-category-menu[open], details.listing-sort[open]";
 
     function refreshMiniCart(shell, win) {
         if (!shell) {
@@ -58,13 +58,35 @@
             wide.addListener(syncNav);
         }
 
+        // Listing filters: a column from 900px, a closed disclosure below.
+        var filters = doc.querySelector(".listing-filters-disclosure");
+        var filtersWide = win.matchMedia("(min-width: 900px)");
+
+        function syncFilters() {
+            if (!filters) {
+                return;
+            }
+            if (filtersWide.matches) {
+                filters.setAttribute("open", "");
+                return;
+            }
+            filters.removeAttribute("open");
+        }
+
+        syncFilters();
+        if (typeof filtersWide.addEventListener === "function") {
+            filtersWide.addEventListener("change", syncFilters);
+        } else if (typeof filtersWide.addListener === "function") {
+            filtersWide.addListener(syncFilters);
+        }
+
         doc.addEventListener("toggle", function (event) {
             var details = event.target;
             if (!details || details.tagName !== "DETAILS" || !details.open) {
                 return;
             }
             if (!details.classList.contains("account-widget") && !details.classList.contains("cart-widget__details") &&
-                !details.classList.contains("site-category-menu")) {
+                !details.classList.contains("site-category-menu") && !details.classList.contains("listing-sort")) {
                 return;
             }
             var open = doc.querySelectorAll(utility);

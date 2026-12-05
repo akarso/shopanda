@@ -27,7 +27,7 @@
 | PR-1327 | C | done | [Product details](PR-1327.md) |
 | PR-1328 | C | done | [Listing ranges](PR-1328.md) |
 | PR-1329 | C | done | [Storefront chrome: header, footer, controls](PR-1329.md) |
-| PR-1331 | C | planned | [Storefront home and listing](PR-1331.md) |
+| PR-1331 | C | done | [Storefront home and listing](PR-1331.md) |
 | PR-1332 | C | planned | [Storefront product, cart, checkout](PR-1332.md) |
 | PR-1330 | D | planned | [Closeout](PR-1330.md) |
 

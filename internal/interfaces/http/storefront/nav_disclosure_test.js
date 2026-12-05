@@ -87,10 +87,10 @@ function matches(el, selector) {
     if (selector === ".site-nav-disclosure") {
         return el.classList.contains("site-nav-disclosure");
     }
-    if (selector === "details.account-widget[open], details.cart-widget__details[open], details.site-category-menu[open]") {
+    if (selector === "details.account-widget[open], details.cart-widget__details[open], details.site-category-menu[open], details.listing-sort[open]") {
         return el.tagName === "DETAILS" && el.open &&
             (el.classList.contains("account-widget") || el.classList.contains("cart-widget__details") ||
-                el.classList.contains("site-category-menu"));
+                el.classList.contains("site-category-menu") || el.classList.contains("listing-sort"));
     }
     return false;
 }
