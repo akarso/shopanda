@@ -87,7 +87,7 @@ When Phase 16 ships:
 | PR-1328 | Listing ranges | Price first, then a min/max for number attributes. **Done.** |
 | PR-1329 | Storefront chrome | D13: header band with search and icon links, nav row with a Categories menu, 4px controls, footer columns, skip link fix. **Done.** |
 | PR-1331 | Home + listing | Open hero and category tiles, borderless cards with the D14 placeholder, filter column / “Filters” panel, sort menu. **Done.** |
-| PR-1332 | Product, cart, checkout | Gallery + sticky buy box, open detail sections, steppers, numbered steps, non-stretching summary. |
+| PR-1332 | Product, cart, checkout | Gallery + sticky buy box, open detail sections, numbered steps, non-stretching summary. **Done.** |
 
 ## Track D — Closeout (PR-1330)
 
