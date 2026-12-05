@@ -36,6 +36,7 @@ func StandardAnchors() []StandardAnchor {
 		{Name: "layout.footer", Group: GroupLayout, Description: "Site footer"},
 		{Name: "layout.body_end", Group: GroupLayout, Description: "End of <body> (after footer scripts)"},
 		{Name: "home.hero", Group: GroupHome, Description: "Home page hero area"},
+		{Name: "home.categories", Group: GroupHome, Description: "Home page category tiles"},
 		{Name: "pdp.gallery", Group: GroupPDP, Description: "PDP media area"},
 		{Name: "pdp.info", Group: GroupPDP, Description: "PDP product info column"},
 		{Name: "pdp.actions", Group: GroupPDP, Description: "PDP add-to-cart actions"},

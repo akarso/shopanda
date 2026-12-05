@@ -124,6 +124,32 @@ Test fixtures: `internal/domain/theme/testdata/child_partial_footer/` (child rep
 
 ---
 
+## Which file do I override?
+
+Start from the smallest file. A child theme copies only what it changes; everything else, including slot markers and page scripts, comes from the parent.
+
+| I want to… | Override in the child theme | Keep |
+| --- | --- | --- |
+| Change colors, fonts, radii | `static/css/custom.css` (tokens, see [Design tokens](#design-tokens-default-theme)) | Dark values in both dark selectors |
+| Add a banner above the header | Nothing: a plugin on `layout.header` | — |
+| Change the header bar | `_header.html` | `layout.header`, the `data-scheme-toggle` button, cart fragments |
+| Change navigation or the category menu | `_nav.html` | `layout.nav`, `layout.category_nav`, the `site-nav-disclosure` details |
+| Change the footer | `_footer.html` | `layout.footer` |
+| Change the home hero | `home.html` (hero section) | `home.hero` |
+| Change the home category tiles | `_home_categories.html` | `home.categories`, `id="home-categories-label"` |
+| Restyle product cards | `_product_card.html` (used by listings and carousels) | Product link, price, badges |
+| Change the listing sort / view controls | `_listing_toolbar.html` | `plp.toolbar`, the sort and view URLs |
+| Change the filter column | `_listing_filters.html` | `plp.filters`, `data-range-filter` hooks, the `range-filter.js` tag |
+| Change pagination or breadcrumbs | `_pagination.html`, `_breadcrumbs.html` | `aria-current` on the current item |
+| Change price and stock on the product page | `_product_offer.html` | `.product-detail-card__price` for Omnibus tests and plugins |
+| Change the add-to-cart form | `_product_buy_form.html` | `data-assignment-*`, `#product-cart-status`, the `pdp-assignment.js` tag |
+| Show product details as tabs | `_product_details.html` | `pdp.details`, section heading ids, the `pdp-reviews.js` tag |
+| Rebuild the whole product page | `product.html` | `pdp.gallery`, `pdp.info`, `pdp.actions`, `pdp.details`, `layout.yaml` block names |
+| Change cart, checkout, or account pages | The page template (`cart.html`, `checkout_*.html`, `account_*.html`) | Their slot containers and form field names |
+| Ship your own page script | `static/js/<name>.js`, loaded with `static_url` | CSP nonce on the tag |
+
+Not covered by slots yet: content inside each product card (badges per card) needs a card-level context and is a later change.
+
 ## Layout partials
 
 `layout.html` is the HTML shell. Large regions are split into **`_*.html` partials** so you can override one region without forking the whole layout.
@@ -136,6 +162,7 @@ Default theme split:
 | `_header.html` | Brand bar, search, account/cart widgets | `layout.header` (container) |
 | `_nav.html` | Primary + category navigation | `layout.nav`, `layout.category_nav` |
 | `_footer.html` | Site footer | `layout.footer` (container) |
+| `_home_categories.html` | Home page category tiles | `home.categories` (container) |
 | `_listing_toolbar.html` | Listing view toggle and sort menu | `plp.toolbar` (container) |
 | `_listing_filters.html` | Listing filter column | `plp.filters` (container) |
 | `_pagination.html` | Listing pagination | — |
@@ -280,6 +307,7 @@ Canonical names live in `internal/application/slots/catalog.go` (`slots.Standard
 | `layout.footer` | Site footer | Legal, payment icons |
 | `layout.body_end` | End of `<body>` | Deferred scripts (prefer asset manifest) |
 | `home.hero` | Home hero | Campaign hero |
+| `home.categories` | Home category tiles (`_home_categories.html`) | Featured category promos |
 | `pdp.gallery` | PDP media | Badges on image |
 | `pdp.info` | PDP info column | Attributes, eco labels |
 | `pdp.actions` | PDP add-to-cart | Extra buttons, financing |

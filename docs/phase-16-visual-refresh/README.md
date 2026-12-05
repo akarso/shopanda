@@ -29,7 +29,7 @@ See [`ROADMAP.md`](ROADMAP.md), [`specs/VISUAL_REFRESH.md`](specs/VISUAL_REFRESH
 
 ## Status
 
-**Done; Track E in progress.** PR-1300–1304, PR-1310–1319, PR-1320–1332, and PR-1330 are complete. Track E (theme extension seams, PR-1333–1336) adds partials and slots; PR-1333–1335 are done. PR-1313’s spec keeps its note about composition and visibility markup. Range **PR-1300–1339**. Before/after: `baseline/` vs `after/1330/`; findings closed in `specs/DESIGN_AUDIT.md`.
+**Done.** PR-1300–1304, PR-1310–1319, PR-1320–1332, and PR-1330 are complete. Track E (theme extension seams, PR-1333–1336) adds partials and slots; PR-1333–1336 are done. PR-1313’s spec keeps its note about composition and visibility markup. Range **PR-1300–1339**. Before/after: `baseline/` vs `after/1330/`; findings closed in `specs/DESIGN_AUDIT.md`.
 
 ### Backlog (next phase)
 
@@ -41,6 +41,7 @@ See [`ROADMAP.md`](ROADMAP.md), [`specs/VISUAL_REFRESH.md`](specs/VISUAL_REFRESH
 - Guest email on the admin order list (list API field).
 - Dashboard “Revenue today” mixes currencies; `/api/v1/admin/customer-groups` 404 on every admin load.
 - Remove the legacy storefront token aliases (deprecated in THEME_SLOTS).
+- Card-level slots (badges on each product card) need a design for card context.
 
 ## Relationship
 

@@ -190,6 +190,7 @@ app.Slots("acme/badges").RegisterRenderer("pdp.info", slots.PlacementAppend, 100
 | `checkout.panel` | Checkout main form panel |
 | `checkout.summary` | Checkout order summary aside |
 | `home.hero` | Home page hero area |
+| `home.categories` | Home page category tiles |
 | `account.nav` | Signed-in account section navigation |
 
 Theme markers use `{{slot_container "anchor"}}…{{/slot_container}}` or explicit `{{slot . "anchor" "placement"}}`. Nested `slot_container` blocks are supported (depth-aware matching). Missing markers are a silent no-op — plugins do not auto-inject. Global CSS/JS belongs in the **asset manifest**, not slots.
