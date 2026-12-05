@@ -63,6 +63,14 @@ Compare against the blocked ranges in ["Outbound webhooks (SSRF)"](#outbound-web
 
 **Fix:** if the destination is genuinely private/reserved, this is the control working as intended — no fix needed. If it's a legitimate public endpoint that happens to resolve into a blocked range, **there is currently no allowlist or override** — onboarding it requires a code change to `internal/platform/ssrf`, not a config flag. Do not attempt to route around this check; escalate to engineering.
 
+### Payment webhook refused (401 / 404) or Stripe startup error
+
+**Symptom:** `POST /api/v1/payments/webhook/<provider>` returns 401 `webhook not configured for provider`; `POST /api/v1/payments/webhook/stripe` returns 404; or the API exits at startup with `payment.stripe.enabled requires SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET`.
+
+**Cause (PR-1924):** the generic webhook route refuses a provider without `SHOPANDA_WEBHOOKS_SECRET_<PROVIDER>` (it used to skip verification, so anyone who knew a payment id could mark it paid). `manual` is accepted unsigned only with `SHOPANDA_WEBHOOKS_ALLOW_UNSIGNED_MANUAL=true` (local demos). The generic route never handles `stripe`; the Stripe route is mounted only when Stripe is enabled with its signing secret.
+
+**Fix:** set the provider secret (and sign with `X-Webhook-Signature`); for Stripe set `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` (`whsec_…` from the Stripe dashboard endpoint) or disable Stripe. A 404 on `/webhook/stripe` means Stripe is disabled on this instance.
+
 ### Rate-limit / login lockouts
 
 **Symptom:** a specific user gets `429` / `too many login attempts, try again later` on login; or general API clients get `429` / `rate_limited`.
@@ -326,6 +334,7 @@ app extension-field retire <code> --purge-values --confirm-idle
 
 - Startup **rejects** DB passwords `changeme` / `shopanda` unless `SHOPANDA_DEV_MODE` is truthy (`1`/`true`/`yes`).
 - `sslmode=disable` / `prefer` / `allow` (or missing `sslmode` on `DATABASE_URL`) are allowed only with truthy `SHOPANDA_DEV_MODE` **and** a local DB host (`localhost`, `127.0.0.1`, `::1`, or compose service `postgres`). Otherwise use `require` / `verify-ca` / `verify-full`. When `DATABASE_URL` is set, only that DSN is checked (YAML/`SHOPANDA_DATABASE_*` are not merged).
+- Startup **fails** when `payment.stripe.enabled` is on and `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` is empty (PR-1924). Payment webhooks for a provider without a secret are refused; `webhooks.allow_unsigned_manual` (default `false`) is the only opt-out, for `manual` only.
 - Plaintext password-reset token logging requires **both** `SHOPANDA_DEV_MODE` and `SHOPANDA_DEV_LOG_RESET_TOKENS` truthy. See [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md).
 - Local `docker compose` defaults `SHOPANDA_DEV_MODE=true` and `SHOPANDA_DATABASE_SSLMODE=disable` (stock Postgres image has no TLS) via `${…:-…}` — **omit/empty still applies those defaults**. For production-like compose: set `SHOPANDA_DEV_MODE=false` (or `0`/`no`), override `SHOPANDA_DATABASE_PASSWORD` with a strong non-default value (**do not keep compose `changeme`**), and set `SHOPANDA_DATABASE_SSLMODE=require|verify-ca|verify-full`. `.env.example` leaves sslmode unset so the compose default applies after `cp`.
 
@@ -417,7 +426,7 @@ Long-term: keyset `(created_at, id)` or SQL-level visibility predicates (post-10
 3. Look up `download_grants` by `order_item_id = '<orderUUID>/<variantID>'` (same mint as assignment unit ids). Bundle leaf grants use the **parent** line's order_item_id.
 4. Global defaults: `catalog.downloadable.default_expiry` / `default_download_limit` (env `SHOPANDA_CATALOG_DOWNLOADABLE_*`). Explicit `default_download_limit: 0` is rejected. Product overrides: `downloadable_grant_settings`.
 5. Guest orders issue grants with empty `customer_id` — `ListByCustomer` rejects empty id; list by order item until account-link rebind (follow-up).
-6. Approve/refund of a return **revokes** grants for those lines (same TX as assignment revoke). Operator consequence: refunded downloadables lose access.
+6. Approve/refund of a return **revokes** grants for those lines (same TX as assignment revoke). Operator consequence: refunded downloadables lose access. A full payment refund outside returns (admin or Stripe dashboard) revokes all grants of the order (PR-1925).
 7. If `order.paid` published but the async issuer failed, there is no durable outbox in this PR — re-deliver the payment webhook / admin paid update / `ApplyStatus(paid)` (they republish `order.paid` on already-completed/already-paid) or call `IssueForOrder`. UNIQUE + IssueIdempotent leave existing rows unchanged (including revoked — paid redelivery does **not** resurrect). Support re-issue is admin `POST /api/v1/admin/download-grants/{id}/reissue` (or the order/customer GUI). Delivery endpoint is PR-1077. Confirmation email on republish is claimed in `notification_dedupe` `(subject_key, kind=order_confirmed)` as `pending` before enqueue and marked `completed` after success (queue job-id alone is not enough on SQS/RabbitMQ); enqueue failure deletes the pending claim so a later paid signal can retry.
 
 ## Digital-goods tax class (PR-1076)
@@ -460,7 +469,7 @@ WHERE country = 'FR' AND class = 'digital' AND store_id = '' AND rate = 0;
 - Checkout snapshots `voucher_codes_per_unit` / `voucher_max_redemptions` onto order lines. `order.paid` issues from that snapshot (legacy rows fall back to live settings).
 - Issuance is idempotent on `(order_id, variant_id, seq)`. Code unique collisions retry inside a SAVEPOINT. Publish `voucher.issued` only after commit. Issue, redeem, and return void share per-unit advisory locks; issuance rechecks blocking returns inside the TX. If the async handler fails, `POST …/vouchers/reissue` creates missing codes (and republishes when created=0); `POST …/vouchers/resend-email` with `force` clears the dedupe claim and enqueues a **new** `email.send` job id (dedupe key stays the hashed id set).
 - Email dedupe `subject_key` is a fixed-length hash of the sorted id set (btree-safe for 100+ codes). Job ids are fresh UUIDs. Enqueue failure clears the pending claim for retry.
-- Return approve/refund voids unused live codes in the same TX as grant revoke. Redeemed live codes refuse approve/refund. Redeem refuses while the line is on a blocking return. Voucher lines (snapshot or any live code) are full-quantity only.
+- Return approve/refund voids unused live codes in the same TX as grant revoke. Redeemed live codes refuse approve/refund. A full payment refund outside returns voids every code with uses left and logs fully redeemed ones (`refund.full_refund.redeemed_vouchers`, PR-1925). Redeem refuses while the line is on a blocking return. Voucher lines (snapshot or any live code) are full-quantity only.
 - Guest claim / contact-email link stamps `vouchers.customer_id` in the same transaction as the order link.
 - Staff register: `GET /api/v1/admin/vouchers`, `…/lookup?code=`, redeem/unredeem (`vouchers.write`; unredeem requires a note). PDF downloads use authenticated `fetch` + blob (Bearer). GUI gates nav / order panel on `vouchers.read`.
 - Not a coupon and not store credit — codes are redeemed by staff, not at checkout.
@@ -677,6 +686,7 @@ Stock is subtracted when checkout reserves it. What happens next:
 - If a hold expired or was released before `create_order` could link it, checkout fails with a conflict ("reserved stock is no longer held") and the order is marked failed.
 - An admin cancel does not release stock at once (`order.cancelled` is not published); the hold returns after the 24 h window.
 - A card payment that completes after 24 h is not deducted again.
+- A payment that succeeds after its order failed (declined card, then a retry) holds the stock again as new `confirmed` reservations, or is refunded when the stock is gone — see "Late payment on a failed order (PR-1920)".
 - Logs: `inventory.order_reservations.confirmed` / `inventory.order_reservations.released` with `order_id` and a count.
 - Check a hold: `SELECT status, order_id, expires_at FROM reservations WHERE order_id = '<order id>';`
 
@@ -689,6 +699,49 @@ A coupon use is counted when checkout saves the order, not when the shopper appl
 - `order.failed` (unpaid checkout compensation, `payment.failed`) gives the use back once; `orders.coupon_released_at` records it, so a repeated `order.failed` changes nothing. Log: `checkout.coupon_use.released` with `order_id`.
 - An admin cancel does not give the use back (`order.cancelled` is not published). Editing a coupon in admin never changes `usage_count`.
 - Check: `SELECT code, usage_limit, usage_count, active FROM coupons WHERE code = 'SAVE10';` and `SELECT id, status, coupon_code, coupon_released_at FROM orders WHERE coupon_code = 'SAVE10';`
+
+### Late payment on a failed order (PR-1920)
+
+A declined card fails the payment and the order (stock released, store credit restored, coupon use given back). If the shopper retries on the same PaymentIntent and it succeeds, the success webhook (Stripe `payment_intent.succeeded` or the generic payment webhook) now does one of these:
+
+| Situation | Result | Webhook `status` |
+| --- | --- | --- |
+| Stock and store credit still available | Order revived: one transaction moves the payment to `completed`, the order back to `pending`, holds the stock again (`confirmed` reservations linked to the order), takes the store credit again (ledger key `checkout:late-payment:<payment id>`) and counts the coupon use again; then the order becomes `paid` and `order.paid` is published | `revived` |
+| Coupon used up meanwhile | Still revived (the shopper paid the discounted price); warn log `checkout.late_payment.coupon_exhausted` | `revived` |
+| Too little stock or store credit, or the order has ticket/unit assignment lines | Nothing is taken back; the full payment is refunded through the provider, payment `refunded`, `payment.refunded` published, order stays `failed` | `refunded` |
+| Provider has no refund API (e.g. manual) | Order stays `failed`, payment `completed`; refund by hand | `refund_unavailable` |
+| Repeated or concurrent success | Revived or refunded once | `already_processed` |
+
+- **Log to watch (error level):** `checkout.late_payment.refunded` with `order_id`, `payment_id`, `reason` and `refund_ref`. Also `checkout.late_payment.refund_failed` (provider error; the webhook answers 500 so the provider retries, and the retry refunds) and `checkout.late_payment.refund_unavailable` (refund by hand). A revive logs `checkout.late_payment.revived` (info).
+- A refund first marks the payment `completed` (claim), so a retry or a parallel webhook never revives it. A `completed` payment whose order is `failed` is refunded on the next success webhook.
+- A database error during the revive answers 500 and changes nothing; the provider retry tries again.
+- If the success arrives before the decline compensation ran, the revive writes the compensation's restore entry (`checkout:payment-failed:<order id>`) itself, so the late compensation does not give the credit back.
+- Stripe refunds use the key `refund:<payment_intent>:<amount>` (full amount, so one per payment) until PR-1922 changes it.
+- Check: `SELECT status FROM payments WHERE order_id = '<order id>';`, `SELECT status, coupon_code, coupon_released_at FROM orders WHERE id = '<order id>';`, `SELECT status, quantity FROM reservations WHERE order_id = '<order id>';`
+
+### Full refund outside returns (PR-1925)
+
+A full refund from admin (`POST /api/v1/admin/orders/{id}/refund`) or from the Stripe dashboard (`charge.refunded` with the whole amount) marks the payment `refunded` and publishes `payment.refunded`. The handler (async) then, in one transaction:
+
+- revokes every download grant of the order (`expires_at = now`, event `download.grant.revoked`, reason `payment_refunded`);
+- voids every voucher that can still be used (event `voucher.voided`, reason `payment_refunded`); a partly used code keeps its `redeemed_count`;
+- leaves fully redeemed vouchers as they are.
+
+- **Log to watch (error level):** `refund.full_refund.redeemed_vouchers` with `order_id`, `payment_id`, `redeemed_codes` (used in full, still `redeemed`) and `partly_redeemed_codes` (now void). Staff follow up by hand. A change logs `refund.full_refund.revoked` (info) with counts.
+- A partial Stripe refund (`partial_refund_acknowledged`) and return refunds do not change the payment status, so nothing happens. Returns revoke their own lines as before; anything already revoked or void is skipped, so a repeated event changes nothing (the redeemed-voucher line is logged again).
+- The order status does not change (there is no refunded order status). The grant and voucher issuers refuse an order whose payment is `refunded`, so a later `order.paid` or a return reject/cancel retry does not issue again.
+- A handler error is logged by the bus as `event.async_handler.failed` (`event_name` `payment.refunded`); there is no retry queue, and a re-delivered webhook answers `already_processed` without publishing again. Revoke by hand then (admin download grants / vouchers).
+- Check: `SELECT status FROM payments WHERE order_id = '<order id>';`, `SELECT id, expires_at FROM download_grants WHERE order_item_id LIKE '<order id>/%';`, `SELECT code, redeemed_count, max_redemptions, voided_at FROM vouchers WHERE order_id = '<order id>';`
+
+### Return refund failed or retried (PR-1921)
+
+**Refund** on a received return calls the payment provider first and marks the return `refunded` only after the provider accepted the refund.
+
+- **Provider error** (network, 5xx, rejected): the admin call fails (500) and the return stays `received`. Press **Refund** again; the provider is called again.
+- **Provider accepted, database write failed:** the server logs `returns.refund.commit_failed_after_provider` (error, with `return_id`, `order_id`, `amount`) and the return stays `received`. Press **Refund** again: the provider gets the same refund reference (the return id; Stripe key `refund:<payment_intent>:<return id>`) and replays the earlier refund instead of paying twice, then the return is marked `refunded`. Stripe keeps idempotency keys for 24 hours: retry within that time, or check the Stripe dashboard before a later retry.
+- **Refund larger than the payment** (422 `refund exceeds the amount left on the payment`): the card part of the refund plus the card parts of earlier refunded returns of the order would exceed the captured amount. Nothing is sent. Since PR-1929 store credit on the order no longer causes this: the refund is split between card and store credit (see below).
+- **Manual payments** (and stores without Stripe): nothing is sent; the return is marked `refunded` and the money is returned offline. Before PR-1921 a manual payment on a store with Stripe enabled was sent to Stripe and failed.
+- Check: `SELECT id, status, refunded_at FROM order_returns WHERE order_id = '<order id>';`
 
 ### Shipping charge and VAT (PR-1913)
 
@@ -710,10 +763,48 @@ Promotions and coupons now lower what the shopper pays (before PR-1917 the order
 - Each order line stores its discount: its catalog discounts plus its share of cart discounts (split by line value). `order_items.unit_price` stays the shelf price; the line net is `unit_price × quantity − discount_amount`.
 - `orders.total_amount` is the goods **net** total; `orders.discount_amount` is the sum of the line discounts. Charged amount = net goods + shipping + tax − store credit. Store credit is capped at net goods + shipping. The OSS base is net goods + shipping.
 - Invoice lines show unit price, discount and net (PDF column "Discount", "Net"); invoice total = order total before store credit.
-- A return refunds the returned share of the line net: net × returned units / line units, rounded half-up, fixed when the return is requested. The return that brings the line to all units returned gets exactly what is left, so all returns of a line refund the line net. Rejected or cancelled returns free their share. VAT is not part of the return refund (unchanged).
+- A return refunds the returned share of the line net: net × returned units / line units, rounded half-up, fixed when the return is requested. The return that brings the line to all units returned gets exactly what is left, so all returns of a line refund the line net. Rejected or cancelled returns free their share. Since PR-1926 the return also refunds the line VAT (see below).
 - Orders and returns placed before migration 131 have zero discounts and `refund_amount = unit_price × quantity` (what they refunded before).
 - Check an order: `SELECT o.total_amount, o.discount_amount, i.variant_id, i.unit_price, i.quantity, i.discount_amount FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.id = '<order id>';`
 - Check return refunds: `SELECT r.id, r.status, i.variant_id, i.quantity, i.refund_amount FROM order_returns r JOIN order_return_items i ON i.return_id = r.id WHERE r.order_id = '<order id>';`
+
+### VAT and shipping in return refunds (PR-1926)
+
+A return refund now includes the VAT paid on the returned units, and the shipping (with its VAT) when the whole order comes back (decision D9). Before PR-1926 only the line net was refunded.
+
+- Each order line stores its VAT (`order_items.tax_amount`, from the checkout pricing; an exploded bundle's VAT is split over its component lines by net value). A return line stores `refund_tax_amount`: line VAT × returned units / line units, rounded half-up, fixed when the return is requested; the return that brings the line to all units returned gets exactly what is left.
+- **Shipping:** the return that makes every order line fully returned (counting returns that still hold units, i.e. not rejected or cancelled) also refunds `shipping_amount` + `shipping_tax_amount` (`order_returns.shipping_refund_amount`, `shipping_tax_refund_amount`). Only one such return per order; if it is rejected or cancelled, the next completing return carries the shipping. A partial return refunds no shipping.
+- **Fees** (PR-1927) are never refunded by a return. VAT added on the cart rather than on a line (for example a plugin's VAT on its fee) is not refunded either.
+- Refund sent to the provider = Σ (`refund_amount` + `refund_tax_amount`) + shipping refund + shipping VAT refund (`total_amount` in the return JSON).
+- **Orders placed before migration 133** have no line VAT. When every line has 0 and the order's goods VAT (`tax_amount − shipping_tax_amount`) is positive, a new return spreads that goods VAT over the lines by line net (largest remainder); stored orders are not changed. If the goods VAT is larger than the goods net it is not spread and the return refunds net only. Returns requested before migration 133 keep `refund_tax_amount = 0` and no shipping refund; the last return of a line then gets all VAT left on that line.
+- With store credit on the order the refund is split between card and store credit (PR-1929, below).
+- Check: `SELECT r.id, r.status, r.shipping_refund_amount, r.shipping_tax_refund_amount, i.variant_id, i.quantity, i.refund_amount, i.refund_tax_amount FROM order_returns r JOIN order_return_items i ON i.return_id = r.id WHERE r.order_id = '<order id>';` and `SELECT variant_id, quantity, discount_amount, tax_amount FROM order_items WHERE order_id = '<order id>';`
+
+### Return refunds split between card and store credit (PR-1929)
+
+An order paid partly with store credit is refunded the same way (decision D10). Before PR-1929 the whole refund went to the card, so a full return with store credit on the order was refused (422) and the store credit was never given back.
+
+- Split: with G = order grand total (goods net + shipping + fees + tax) and C = store credit used, all refunds of the order so far give back `round_half_up(refunded × C / G)` as store credit; this return gets that minus what earlier returns gave back (never above what is left of C, never above this refund), and the card gets the rest. All returns of an order together return exactly C to store credit and G − C to the card.
+- Order of work: split → provider refund of the card part (skipped when 0; reference = return id) → store credit of the store credit part to the order's customer (skipped when 0; idempotency key `return-refund:<return id>`, ledger note `return refund <return id> (order <order id>)`) → return marked `refunded` with the split stored (`order_returns.card_refund_amount`, `store_credit_refund_amount`).
+- **Store credit failed** (log `returns.refund.store_credit_failed`, with `provider_sent`): the return stays `received`. Press **Refund** again: the provider gets the same reference (replays) and the store credit is credited once. If another return of the same order was refunded between the failed attempt and the retry, the split can change; the ledger then refuses the key (`idempotency key … already used for …`) and Stripe may refuse the changed amount. Check the ledger and Stripe, then settle by hand.
+- **Order paid wholly by store credit** (no payment row): everything goes back as store credit; no provider call.
+- **Manual payments:** the card part is settled offline as before; the store credit part is still credited.
+- **Guest order with store credit** (should not exist): 422 `order paid with store credit has no customer…`; nothing is sent. Handle by hand.
+- 422 `refund exceeds the amount left on the payment` now means a real over-refund of the card part.
+- Returns refunded before migration 136 count as all card (the migration sets `card_refund_amount` to their refund total).
+- The admin full refund (`POST /admin/orders/{id}/refund`, outside returns) is unchanged: it refunds the card payment only and gives no store credit back.
+- Check: `SELECT id, status, card_refund_amount, store_credit_refund_amount FROM order_returns WHERE order_id = '<order id>';` and `SELECT amount, note, idempotency_key FROM store_credit_ledger WHERE idempotency_key LIKE 'return-refund:%' AND customer_id = '<customer id>';`
+
+### Plugin pricing fees on the order (PR-1927)
+
+Fees that plugin pricing steps add (`AdjustmentFee`) are now charged (before PR-1927 the cart showed them but the order dropped them).
+
+- The order stores `orders.fee_amount`: the pricing fee total (cart-level and line-level fees together). Charged amount = net goods + shipping + fees + tax − store credit. Store credit is capped at net goods + shipping + fees.
+- Core tax does not tax fees. A plugin that adds VAT for its fee adds a tax adjustment, which is part of `tax_amount`. The OSS taxable base stays net goods + shipping (fees not included).
+- The invoice has one "Fees" line (SKU `FEES`); invoice total = order total before store credit. Account pages, admin order view, confirmation email and order JSON (`fee_amount`) show the same numbers.
+- `create_order: pricing fee total … is negative` in logs: a plugin step added a negative fee; checkout refuses the order. Fix the plugin (use a discount adjustment instead).
+- Returns do not refund fees. Orders placed before migration 134 have `fee_amount = 0`.
+- Check an order: `SELECT total_amount, shipping_amount, fee_amount, tax_amount, store_credit_amount FROM orders WHERE id = '<order id>';`
 
 Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forward `ctx` vs detached compensate/persist).
 

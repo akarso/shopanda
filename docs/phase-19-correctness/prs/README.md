@@ -16,5 +16,16 @@
 | [PR-1915](PR-1915.md) | done | VAT rounded half-up |
 | [PR-1916](PR-1916.md) | done | Coupon-bound cart promotions; case-insensitive lookup |
 | [PR-1917](PR-1917.md) | done | Line discounts on the order; charge, invoice and refund net |
+| [PR-1919](PR-1919.md) | done | Track C plan (D5, D8, D9; F35, F36) |
+| [PR-1920](PR-1920.md) | done | Late payment on a failed order: revive or refund |
+| [PR-1921](PR-1921.md) | done | Return refund: provider first, then refunded; retryable |
+| [PR-1922](PR-1922.md) | done | Refund idempotency key per refund |
+| [PR-1923](PR-1923.md) | done | Return quantities checked under the lock |
+| [PR-1924](PR-1924.md) | done | Webhook secret required |
+| [PR-1925](PR-1925.md) | done | Full refund revokes download grants and voids unused vouchers |
+| [PR-1926](PR-1926.md) | done | Return refunds include line VAT; shipping on a full return |
+| [PR-1927](PR-1927.md) | done | Plugin fees reach the order |
+| [PR-1928](PR-1928.md) | done | Stripe payments (and all shipping methods) storable in the database |
+| [PR-1929](PR-1929.md) | done | Return refunds split between card and store credit |
 
 Tracks B–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts.

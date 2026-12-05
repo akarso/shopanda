@@ -352,9 +352,6 @@ func (i *Issuer) assertOrderPaid(ctx context.Context, o *order.Order) error {
 	if o.Status() == order.OrderStatusCancelled || o.Status() == order.OrderStatusFailed {
 		return apperror.Validation("download: order is not paid")
 	}
-	if o.Status() == order.OrderStatusPaid {
-		return nil
-	}
 	var py *payment.Payment
 	if i.payments != nil {
 		var err error
@@ -362,6 +359,14 @@ func (i *Issuer) assertOrderPaid(ctx context.Context, o *order.Order) error {
 		if err != nil {
 			return fmt.Errorf("download: find payment for order %s: %w", o.ID, err)
 		}
+	}
+	// A fully refunded order gets nothing new, even when it is still paid
+	// (PR-1925): the refund revoked what it had.
+	if py != nil && py.Status() == payment.StatusRefunded {
+		return apperror.Validation("download: order payment was refunded")
+	}
+	if o.Status() == order.OrderStatusPaid {
+		return nil
 	}
 	if py != nil {
 		if py.Status() == payment.StatusCompleted {

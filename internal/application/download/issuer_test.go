@@ -233,6 +233,52 @@ func TestIssuer_UnpaidRefused(t *testing.T) {
 	}
 }
 
+// PR-1925: a paid order whose payment was refunded in full gets no new
+// grants (e.g. a retry after a return was rejected).
+func TestIssuer_RefundedPaymentRefused(t *testing.T) {
+	orderID := id.New()
+	variantID := id.New()
+	item, err := order.NewItem(variantID, "SKU-1", "DL", 1, mustMoney(t))
+	if err != nil {
+		t.Fatalf("NewItem: %v", err)
+	}
+	o, err := order.NewOrder(orderID, "cust-1", "", "EUR", []order.Item{item})
+	if err != nil {
+		t.Fatalf("NewOrder: %v", err)
+	}
+	markPaid(t, &o)
+	py, err := payment.NewPayment(id.New(), orderID, payment.MethodStripe, mustMoney(t))
+	if err != nil {
+		t.Fatalf("NewPayment: %v", err)
+	}
+	if err := py.Complete("pi_1"); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if err := py.Refund(); err != nil {
+		t.Fatalf("Refund: %v", err)
+	}
+	repo := newMemGrantRepo()
+	svc := downloadapp.NewService(repo, nil)
+	issuer := downloadapp.NewIssuer(
+		stubOrders{o: &o},
+		stubVariants{variantID: {ID: variantID, ProductID: "p", SKU: "SKU-1", Name: "DL"}},
+		stubProducts{"p": {ID: "p", Type: catalog.TypeDownloadable, Status: catalog.StatusActive}},
+		stubFiles{"p": {{ProductID: "p", AssetID: "a"}}},
+		nil,
+		svc,
+		domain.Defaults{Expiry: time.Hour, DownloadLimit: 1},
+		nil,
+	).WithPayments(stubPayments{byOrder: map[string]*payment.Payment{orderID: &py}})
+	n, err := issuer.IssueForOrder(context.Background(), orderID)
+	if err == nil || !apperror.Is(err, apperror.CodeValidation) || n != 0 {
+		t.Fatalf("n=%d err=%v, want refunded validation", n, err)
+	}
+	rows, _ := svc.ListByOrderItem(context.Background(), domain.OrderItemID(orderID, variantID))
+	if len(rows) != 0 {
+		t.Fatalf("grants = %d, want 0", len(rows))
+	}
+}
+
 func TestIssuer_ZeroPayableAllowed(t *testing.T) {
 	orderID := id.New()
 	productID := id.New()

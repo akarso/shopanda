@@ -123,6 +123,7 @@ type StorefrontAccountOrderDetailPageData struct {
 	SubtotalText     string // goods total before discounts
 	DiscountText     string // empty when the order has no discount
 	ShippingText     string // empty when the order charged no shipping
+	FeesText         string // empty when the order charged no fees (PR-1927)
 	TaxText          string // includes the shipping VAT
 	Items            []StorefrontAccountOrderItem
 	Returns          []StorefrontAccountOrderReturnRow
@@ -700,7 +701,8 @@ func storefrontAccountOrderRow(o *order.Order) StorefrontAccountOrderRow {
 }
 
 // storefrontOrderTotalText is the order total on account pages: goods +
-// shipping + tax, before store credit (the invoice total, PR-1913).
+// shipping + fees + tax, before store credit (the invoice total, PR-1913,
+// PR-1927).
 func storefrontOrderTotalText(o *order.Order) string {
 	grand, err := o.GrandTotal()
 	if err != nil {

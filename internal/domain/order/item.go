@@ -20,6 +20,11 @@ type Item struct {
 	// share of cart-level discounts (PR-1917, D6). The zero value means no
 	// discount. Use SetDiscount; NewOrder and SetItemsFromDB validate it.
 	DiscountAmount shared.Money
+	// TaxAmount is the VAT charged on the line net (PR-1926, D9), from the
+	// pricing line's tax adjustments. The zero value means none recorded:
+	// orders created before PR-1926 have no line VAT (see Order.LineTaxes).
+	// Use SetTax.
+	TaxAmount shared.Money
 	// Restockable is snapshotted when the line is created. NewItem defaults
 	// it to true, the physical case. Virtual and downloadable products (the
 	// cart parent or an exploded leaf) are set false by checkout, as is a
@@ -70,6 +75,30 @@ func (i *Item) SetDiscount(amount shared.Money) error {
 	}
 	i.DiscountAmount = amount
 	return nil
+}
+
+// SetTax records the line VAT. It must be in the unit price currency and
+// non-negative.
+func (i *Item) SetTax(amount shared.Money) error {
+	if amount.Currency() != i.UnitPrice.Currency() {
+		return errors.New("order item: tax currency mismatch")
+	}
+	if amount.IsNegative() {
+		return errors.New("order item: tax must be non-negative")
+	}
+	i.TaxAmount = amount
+	return nil
+}
+
+// Tax returns the line VAT, or zero in the unit price currency when none is
+// set.
+func (i Item) Tax() shared.Money {
+	if i.TaxAmount.Currency() == "" {
+		if zero, err := shared.Zero(i.UnitPrice.Currency()); err == nil {
+			return zero
+		}
+	}
+	return i.TaxAmount
 }
 
 // GrossTotal returns unit_price * quantity (the line before discounts).

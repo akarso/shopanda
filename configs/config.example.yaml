@@ -362,9 +362,15 @@ cdn:
 webhooks:
   # Per-provider secrets for signature verification.
   # Set these via SHOPANDA_WEBHOOKS_SECRET_* environment variables.
+  # A provider without a secret is refused on POST /api/v1/payments/webhook/{provider}
+  # (401). Stripe never uses this route: it has /api/v1/payments/webhook/stripe.
   secrets:
-    # stripe: "whsec_..."
+    # manual: "..."
     # paypal: "..."
+  # Accept unsigned webhooks for the "manual" provider when it has no secret.
+  # Only for local demos; anyone who knows a payment id could mark it paid.
+  # Env: SHOPANDA_WEBHOOKS_ALLOW_UNSIGNED_MANUAL
+  allow_unsigned_manual: false
 
 # --- Rate Limiting ------------------------------------------------------------
 rate_limit:

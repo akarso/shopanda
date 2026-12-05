@@ -27,8 +27,8 @@ func NewReturnRepo(db *sql.DB) (*ReturnRepo, error) {
 	return &ReturnRepo{db: db}, nil
 }
 
-// WithTx returns a repo whose Save, Update, LockForRestock, and
-// UpdateIfUnrestocked run on tx. LockForRestock also loads return items
+// WithTx returns a repo whose reads, Save, Update, LockForRestock,
+// LockOrderForReturns, and UpdateIfUnrestocked run on tx. LockForRestock also loads return items
 // on that same tx. Receive and RequestReturn bind this so the return
 // write and any assignment locks commit together.
 func (r *ReturnRepo) WithTx(tx *sql.Tx) domainReturns.Repository {
@@ -64,24 +64,72 @@ func (r *ReturnRepo) LockForRestock(ctx context.Context, id string) (*domainRetu
 	return ret, nil
 }
 
+// LockOrderForReturns locks the order row for the caller's transaction so
+// return requests of one order are serialised (PR-1923). FOR NO KEY UPDATE
+// conflicts with itself and with order updates but not with the KEY SHARE
+// locks that inserts referencing the order take. Returns false when the
+// order does not exist. The caller must be inside a transaction.
+func (r *ReturnRepo) LockOrderForReturns(ctx context.Context, orderID string) (bool, error) {
+	if orderID == "" {
+		return false, fmt.Errorf("return_repo: lock order: empty order id")
+	}
+	if r.tx == nil {
+		return false, fmt.Errorf("return_repo: lock order: transaction required")
+	}
+	var one int
+	err := r.tx.QueryRowContext(ctx, `SELECT 1 FROM orders WHERE id = $1 FOR NO KEY UPDATE`, orderID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("return_repo: lock order: %w", err)
+	}
+	return true, nil
+}
+
 type returnScanner interface {
 	Scan(dest ...interface{}) error
 }
 
 const returnCols = `id, order_id, customer_id, reason, status, currency,
-	restocked_at, refunded_at, created_at, updated_at`
+	restocked_at, refunded_at, created_at, updated_at,
+	shipping_refund_amount, shipping_tax_refund_amount,
+	card_refund_amount, store_credit_refund_amount`
 
 func hydrateReturn(s returnScanner) (*domainReturns.Return, error) {
 	var ret domainReturns.Return
 	var status string
 	var restockedAt, refundedAt sql.NullTime
+	var shippingRefund, shippingTaxRefund, cardRefund, creditRefund int64
 	err := s.Scan(
 		&ret.ID, &ret.OrderID, &ret.CustomerID, &ret.Reason, &status, &ret.Currency,
 		&restockedAt, &refundedAt, &ret.CreatedAt, &ret.UpdatedAt,
+		&shippingRefund, &shippingTaxRefund,
+		&cardRefund, &creditRefund,
 	)
 	if err != nil {
 		return nil, err
 	}
+	shipping, err := shared.NewMoney(shippingRefund, ret.Currency)
+	if err != nil {
+		return nil, fmt.Errorf("return_repo: shipping refund: %w", err)
+	}
+	shippingTax, err := shared.NewMoney(shippingTaxRefund, ret.Currency)
+	if err != nil {
+		return nil, fmt.Errorf("return_repo: shipping tax refund: %w", err)
+	}
+	ret.ShippingRefund = shipping
+	ret.ShippingTaxRefund = shippingTax
+	card, err := shared.NewMoney(cardRefund, ret.Currency)
+	if err != nil {
+		return nil, fmt.Errorf("return_repo: card refund: %w", err)
+	}
+	credit, err := shared.NewMoney(creditRefund, ret.Currency)
+	if err != nil {
+		return nil, fmt.Errorf("return_repo: store credit refund: %w", err)
+	}
+	ret.CardRefund = card
+	ret.StoreCreditRefund = credit
 	if err := ret.SetStatusFromDB(status); err != nil {
 		return nil, err
 	}
@@ -126,19 +174,22 @@ type returnExecer interface {
 
 func (r *ReturnRepo) saveOn(ctx context.Context, exec returnExecer, ret *domainReturns.Return) error {
 	const headerQ = `INSERT INTO order_returns
-		(id, order_id, customer_id, reason, status, currency, restocked_at, refunded_at, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
+		(id, order_id, customer_id, reason, status, currency, restocked_at, refunded_at, created_at, updated_at,
+		 shipping_refund_amount, shipping_tax_refund_amount, card_refund_amount, store_credit_refund_amount)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`
 	_, err := exec.ExecContext(ctx, headerQ,
 		ret.ID, ret.OrderID, ret.CustomerID, ret.Reason, string(ret.Status()), ret.Currency,
 		nullTime(ret.RestockedAt), nullTime(ret.RefundedAt), ret.CreatedAt, ret.UpdatedAt,
+		ret.ShippingRefundAmount().Amount(), ret.ShippingTaxRefundAmount().Amount(),
+		ret.CardRefundAmount().Amount(), ret.StoreCreditRefundAmount().Amount(),
 	)
 	if err != nil {
 		return fmt.Errorf("return_repo: save header: %w", err)
 	}
 
 	const itemQ = `INSERT INTO order_return_items
-		(return_id, variant_id, sku, name, quantity, unit_price, currency, created_at, refund_amount)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
+		(return_id, variant_id, sku, name, quantity, unit_price, currency, created_at, refund_amount, refund_tax_amount)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
 	for _, item := range ret.Items() {
 		refund, err := item.LineTotal()
 		if err != nil {
@@ -147,6 +198,7 @@ func (r *ReturnRepo) saveOn(ctx context.Context, exec returnExecer, ret *domainR
 		_, err = exec.ExecContext(ctx, itemQ,
 			ret.ID, item.VariantID, item.SKU, item.Name, item.Quantity,
 			item.UnitPrice.Amount(), item.UnitPrice.Currency(), item.CreatedAt, refund.Amount(),
+			item.RefundTax().Amount(),
 		)
 		if err != nil {
 			return fmt.Errorf("return_repo: save item: %w", err)
@@ -209,7 +261,7 @@ func (r *ReturnRepo) FindByOrderID(ctx context.Context, orderID string) ([]domai
 }
 
 func (r *ReturnRepo) queryReturnsWithItems(ctx context.Context, q string, args ...interface{}) ([]domainReturns.Return, error) {
-	rows, err := r.db.QueryContext(ctx, q, args...)
+	rows, err := r.query(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("return_repo: query: %w", err)
 	}
@@ -227,6 +279,11 @@ func (r *ReturnRepo) queryReturnsWithItems(ctx context.Context, q string, args .
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("return_repo: rows: %w", err)
+	}
+	// Free the connection before loading items: on a tx-bound repo both
+	// queries share one connection.
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("return_repo: close rows: %w", err)
 	}
 	if len(list) == 0 {
 		return list, nil
@@ -247,7 +304,8 @@ func (r *ReturnRepo) queryReturnsWithItems(ctx context.Context, q string, args .
 
 // Update persists a status transition only while the row is still in
 // StoredStatus. restocked_at and refunded_at keep a value that is already
-// stored, so a stale transition cannot clear them.
+// stored, so a stale transition cannot clear them. The refund split
+// (PR-1929) is written with the transition.
 func (r *ReturnRepo) Update(ctx context.Context, ret *domainReturns.Return) error {
 	if ret == nil {
 		return fmt.Errorf("return_repo: update: return must not be nil")
@@ -256,10 +314,13 @@ func (r *ReturnRepo) Update(ctx context.Context, ret *domainReturns.Return) erro
 		SET status = $1,
 			restocked_at = COALESCE(restocked_at, $2),
 			refunded_at = COALESCE(refunded_at, $3),
-			updated_at = $4
+			updated_at = $4,
+			card_refund_amount = $7,
+			store_credit_refund_amount = $8
 		WHERE id = $5 AND status = $6`
 	result, err := r.exec(ctx, q,
 		string(ret.Status()), nullTime(ret.RestockedAt), nullTime(ret.RefundedAt), ret.UpdatedAt, ret.ID, string(ret.StoredStatus()),
+		ret.CardRefundAmount().Amount(), ret.StoreCreditRefundAmount().Amount(),
 	)
 	if err != nil {
 		return fmt.Errorf("return_repo: update: %w", err)
@@ -324,7 +385,7 @@ func (r *ReturnRepo) loadItems(ctx context.Context, returnID string) ([]domainRe
 }
 
 func (r *ReturnRepo) loadItemsBatch(ctx context.Context, returnIDs []string) (map[string][]domainReturns.Item, error) {
-	const q = `SELECT return_id, variant_id, sku, name, quantity, unit_price, currency, created_at, refund_amount
+	const q = `SELECT return_id, variant_id, sku, name, quantity, unit_price, currency, created_at, refund_amount, refund_tax_amount
 		FROM order_return_items WHERE return_id = ANY($1)
 		ORDER BY return_id, variant_id`
 	rows, err := r.query(ctx, q, returnIDs)
@@ -337,9 +398,9 @@ func (r *ReturnRepo) loadItemsBatch(ctx context.Context, returnIDs []string) (ma
 	for rows.Next() {
 		var returnID, variantID, sku, name, currency string
 		var qty int
-		var amount, refundAmount int64
+		var amount, refundAmount, refundTaxAmount int64
 		var createdAt time.Time
-		if err := rows.Scan(&returnID, &variantID, &sku, &name, &qty, &amount, &currency, &createdAt, &refundAmount); err != nil {
+		if err := rows.Scan(&returnID, &variantID, &sku, &name, &qty, &amount, &currency, &createdAt, &refundAmount, &refundTaxAmount); err != nil {
 			return nil, fmt.Errorf("return_repo: scan item: %w", err)
 		}
 		money, err := shared.NewMoney(amount, currency)
@@ -350,14 +411,19 @@ func (r *ReturnRepo) loadItemsBatch(ctx context.Context, returnIDs []string) (ma
 		if err != nil {
 			return nil, fmt.Errorf("return_repo: item refund money: %w", err)
 		}
+		refundTax, err := shared.NewMoney(refundTaxAmount, currency)
+		if err != nil {
+			return nil, fmt.Errorf("return_repo: item refund tax money: %w", err)
+		}
 		out[returnID] = append(out[returnID], domainReturns.Item{
-			VariantID:    variantID,
-			SKU:          sku,
-			Name:         name,
-			Quantity:     qty,
-			UnitPrice:    money,
-			RefundAmount: refund,
-			CreatedAt:    createdAt,
+			VariantID:       variantID,
+			SKU:             sku,
+			Name:            name,
+			Quantity:        qty,
+			UnitPrice:       money,
+			RefundAmount:    refund,
+			RefundTaxAmount: refundTax,
+			CreatedAt:       createdAt,
 		})
 	}
 	if err := rows.Err(); err != nil {

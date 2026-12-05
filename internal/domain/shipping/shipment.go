@@ -35,7 +35,8 @@ const (
 	MethodFreeShipping ShippingMethod = "free_shipping"
 )
 
-// IsValid returns true if m is a known shipping method.
+// IsValid returns true if m is a known shipping method. Keep the database
+// CHECK shipments_method_check (migration 135) in sync with this list.
 func (m ShippingMethod) IsValid() bool {
 	switch m {
 	case MethodFlatRate, MethodWeightBased, MethodFreeShipping:

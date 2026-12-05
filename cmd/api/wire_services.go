@@ -43,6 +43,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/pluginreport"
 	portsapp "github.com/akarso/shopanda/internal/application/ports"
 	appPricing "github.com/akarso/shopanda/internal/application/pricing"
+	refundApp "github.com/akarso/shopanda/internal/application/refund"
 	returnsApp "github.com/akarso/shopanda/internal/application/returns"
 	reviewsApp "github.com/akarso/shopanda/internal/application/reviews"
 	"github.com/akarso/shopanda/internal/application/rewrite"
@@ -813,6 +814,22 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithTxStarter(conn)
 	bus.OnAsync(order.EventOrderPaid, voucherIssuer.HandleOrderPaid)
 
+	// PR-1925 (F27, D5): a full refund outside the returns flow (admin
+	// refund, Stripe charge.refunded) revokes the order's download grants
+	// and voids its unused vouchers. Async like the order.paid handlers so
+	// an error never reaches the refund response; idempotent, so a repeated
+	// payment.refunded changes nothing.
+	fullRefundRevoker := refundApp.NewRevokeOnFullRefund(
+		repos.paymentRepo,
+		repos.orderRepo,
+		downloadGrantService,
+		voucherService,
+		conn,
+		bus,
+		log,
+	)
+	bus.OnAsync(payment.EventPaymentRefunded, fullRefundRevoker.HandlePaymentRefunded)
+
 	productAssignmentService := assignmentApp.NewService(repos.productAssignmentRepo)
 	assignmentFlow := assignmentApp.NewFlow(
 		productAssignmentService,
@@ -1157,29 +1174,45 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	statsAdmin := admin.NewStatsAdminHandler(repos.statsRepo)
 	authHandler := storefront.NewAuthHandler(authService, cfg.RateLimit.TrustedProxies...)
 	adminMFAHandler := admin.NewAdminMFAHandler(mfaService)
-	webhookVerifier := webhook.NewHMACVerifier(cfg.Webhooks.Secrets)
+	var verifierOpts []webhook.Option
+	if cfg.Webhooks.AllowUnsignedManual {
+		verifierOpts = append(verifierOpts, webhook.AllowUnsignedManual())
+		log.Warn("payment.webhook.unsigned_manual_allowed", map[string]interface{}{
+			"message": "webhooks.allow_unsigned_manual is on: unsigned manual payment webhooks are accepted",
+		})
+	}
+	webhookVerifier := webhook.NewHMACVerifier(cfg.Webhooks.Secrets, verifierOpts...)
+	// PR-1920: a success for a failed payment revives the failed order
+	// (stock, store credit, coupon taken back in one transaction) or
+	// refunds the payment through the provider.
+	lateRevivals, err := postgres.NewLatePaymentRepo(conn)
+	if err != nil {
+		return nil, fmt.Errorf("late payment repo: %w", err)
+	}
+	latePayment := checkoutApp.NewLatePayment(repos.paymentRepo, repos.orderRepo, lateRevivals, paymentSettler, payRegistry.Refunder, bus, log)
 	paymentWebhook := shophttp.NewPaymentWebhookHandler(repos.paymentRepo, bus, webhookVerifier).
-		WithPaymentSettler(paymentSettler)
+		WithPaymentSettler(paymentSettler).
+		WithLatePayment(latePayment)
 
 	// Stripe-specific webhook handler: verifies Stripe-Signature and parses
 	// Stripe event types (payment_intent.succeeded / payment_failed).
 	// The webhook secret is sourced exclusively from the
 	// SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET environment variable.
 	var stripeWebhook *shophttp.StripeWebhookHandler
-	webhookSecret := os.Getenv("SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET")
+	webhookSecret, err := stripeWebhookSecret(cfg.Payment.Stripe.Enabled, os.Getenv)
+	if err != nil {
+		return nil, err
+	}
 	if webhookSecret == "" && cfg.Payment.Stripe.WebhookSecret != "" {
 		log.Warn("payment.stripe.webhook_secret_ignored", map[string]interface{}{
 			"message": "Stripe webhook_secret in YAML is ignored; set SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET env var",
 		})
 	}
-	if cfg.Payment.Stripe.Enabled && webhookSecret != "" {
+	if webhookSecret != "" {
 		stripeWebhook = shophttp.NewStripeWebhookHandler(repos.paymentRepo, bus, webhookSecret).
-			WithPaymentSettler(paymentSettler)
+			WithPaymentSettler(paymentSettler).
+			WithLatePayment(latePayment)
 		log.Info("payment.stripe.webhook_handler_enabled", nil)
-	} else if cfg.Payment.Stripe.Enabled {
-		log.Warn("payment.stripe.no_webhook_secret", map[string]interface{}{
-			"message": "Stripe enabled but SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET not set; Stripe webhooks will not be handled",
-		})
 	}
 
 	// Refund handler: only available when the payment provider supports refunds.
@@ -1199,7 +1232,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithVouchers(voucherService).
 		WithVoucherIssuer(voucherIssuer).
 		WithVoucherSettings(repos.voucherSettingsRepo).
-		WithProducts(repos.productRepo)
+		WithProducts(repos.productRepo).
+		WithStoreCredit(storeCreditService) // PR-1929: store credit part of return refunds
 	assignmentFlow.WithTxStarter(conn).WithOpenReturnChecker(returnService)
 	// Skip grant issuance for lines on open/refunded returns (order.paid heal).
 	downloadGrantIssuer.WithBlockingReturnChecker(returnService)

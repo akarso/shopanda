@@ -51,10 +51,22 @@ type Return struct {
 	storedStatus Status
 	Currency     string
 	items        []Item
-	RestockedAt  *time.Time
-	RefundedAt   *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// ShippingRefund and ShippingTaxRefund are the order shipping and its
+	// VAT this return refunds (PR-1926, D9): set on the return that makes
+	// every order line fully returned, zero on every other return. The zero
+	// value means none.
+	ShippingRefund    shared.Money
+	ShippingTaxRefund shared.Money
+	// CardRefund and StoreCreditRefund are how the refund divides between
+	// the card and store credit (PR-1929, D10), set when the return is
+	// refunded; they sum to TotalAmount. Zero on a return refunded before
+	// PR-1929 (all card; migration 136 backfills it).
+	CardRefund        shared.Money
+	StoreCreditRefund shared.Money
+	RestockedAt       *time.Time
+	RefundedAt        *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // NewReturn creates a return in requested status.
@@ -131,8 +143,8 @@ func (r *Return) AcceptStoredStatus() {
 	r.storedStatus = r.status
 }
 
-// TotalAmount sums line totals for refund/restock calculations.
-func (r Return) TotalAmount() (shared.Money, error) {
+// GoodsAmount sums the lines' net refunds (refund_amount).
+func (r Return) GoodsAmount() (shared.Money, error) {
 	total, err := shared.Zero(r.Currency)
 	if err != nil {
 		return shared.Money{}, err
@@ -148,6 +160,76 @@ func (r Return) TotalAmount() (shared.Money, error) {
 		}
 	}
 	return total, nil
+}
+
+// GoodsTaxAmount sums the VAT the lines refund (refund_tax_amount).
+func (r Return) GoodsTaxAmount() (shared.Money, error) {
+	total, err := shared.Zero(r.Currency)
+	if err != nil {
+		return shared.Money{}, err
+	}
+	for i := range r.items {
+		total, err = total.AddChecked(r.items[i].RefundTax())
+		if err != nil {
+			return shared.Money{}, err
+		}
+	}
+	return total, nil
+}
+
+// ShippingRefundAmount returns the shipping this return refunds, or zero.
+func (r Return) ShippingRefundAmount() shared.Money {
+	return r.orZero(r.ShippingRefund)
+}
+
+// ShippingTaxRefundAmount returns the shipping VAT this return refunds, or
+// zero.
+func (r Return) ShippingTaxRefundAmount() shared.Money {
+	return r.orZero(r.ShippingTaxRefund)
+}
+
+// SetShippingRefund records the shipping and shipping VAT this return
+// refunds. Both must be in the return currency and non-negative.
+func (r *Return) SetShippingRefund(amount, tax shared.Money) error {
+	if amount.Currency() != r.Currency || tax.Currency() != r.Currency {
+		return errors.New("return: shipping refund currency mismatch")
+	}
+	if amount.IsNegative() || tax.IsNegative() {
+		return errors.New("return: shipping refund must not be negative")
+	}
+	r.ShippingRefund = amount
+	r.ShippingTaxRefund = tax
+	return nil
+}
+
+// TotalAmount is the refund total sent to the payment provider (D9): the
+// lines' net refunds + their VAT + the shipping and shipping VAT refunded
+// with this return.
+func (r Return) TotalAmount() (shared.Money, error) {
+	total, err := r.GoodsAmount()
+	if err != nil {
+		return shared.Money{}, err
+	}
+	tax, err := r.GoodsTaxAmount()
+	if err != nil {
+		return shared.Money{}, err
+	}
+	for _, m := range []shared.Money{tax, r.ShippingRefundAmount(), r.ShippingTaxRefundAmount()} {
+		total, err = total.AddChecked(m)
+		if err != nil {
+			return shared.Money{}, err
+		}
+	}
+	return total, nil
+}
+
+func (r Return) orZero(m shared.Money) shared.Money {
+	if m.Currency() == "" {
+		if zero, err := shared.Zero(r.Currency); err == nil {
+			return zero
+		}
+	}
+	return m
 }
 
 // Approve transitions requested → approved.

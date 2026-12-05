@@ -564,6 +564,41 @@ webhooks:
 	}
 }
 
+// PR-1924: webhooks.allow_unsigned_manual defaults to false; YAML, env and
+// flatten all carry it.
+func TestWebhooksConfig_AllowUnsignedManual(t *testing.T) {
+	withTestBaseURL(t)
+	path := writeYAML(t, "")
+	res, err := loadIsolated(t, path)
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if res.Config.Webhooks.AllowUnsignedManual {
+		t.Fatal("AllowUnsignedManual default = true, want false")
+	}
+	if got := Get("webhooks.allow_unsigned_manual"); got != "false" {
+		t.Errorf("Get(webhooks.allow_unsigned_manual) = %q, want false", got)
+	}
+
+	path = writeYAML(t, "webhooks:\n  allow_unsigned_manual: true\n")
+	res, err = loadIsolated(t, path)
+	if err != nil {
+		t.Fatalf("Load() yaml: %v", err)
+	}
+	if !res.Config.Webhooks.AllowUnsignedManual || Get("webhooks.allow_unsigned_manual") != "true" {
+		t.Fatalf("yaml true: field=%v flat=%q", res.Config.Webhooks.AllowUnsignedManual, Get("webhooks.allow_unsigned_manual"))
+	}
+
+	t.Setenv("SHOPANDA_WEBHOOKS_ALLOW_UNSIGNED_MANUAL", "false")
+	res, err = loadIsolated(t, path)
+	if err != nil {
+		t.Fatalf("Load() env: %v", err)
+	}
+	if res.Config.Webhooks.AllowUnsignedManual {
+		t.Fatal("env false over yaml true: want false")
+	}
+}
+
 func TestLoad_CacheDriverDefault(t *testing.T) {
 	withTestBaseURL(t)
 	path := writeYAML(t, "")

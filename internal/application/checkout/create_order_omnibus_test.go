@@ -104,11 +104,11 @@ func TestCreateOrderStep_ExplodedOrderTaxStaysOnOrder(t *testing.T) {
 		t.Fatal("virtual leaf Restockable = true, want false")
 	}
 	for _, item := range items {
-		assertOrderItemHasNoTaxField(t, item)
+		assertOrderItemFieldsKnown(t, item)
 	}
 }
 
-func assertOrderItemHasNoTaxField(t *testing.T, item order.Item) {
+func assertOrderItemFieldsKnown(t *testing.T, item order.Item) {
 	t.Helper()
 	allowed := map[string]struct{}{
 		"VariantID":               {},
@@ -117,6 +117,7 @@ func assertOrderItemHasNoTaxField(t *testing.T, item order.Item) {
 		"Quantity":                {},
 		"UnitPrice":               {},
 		"DiscountAmount":          {}, // PR-1917: line discount, not tax
+		"TaxAmount":               {}, // PR-1926: line VAT for return refunds (D9); the order tax total is unchanged
 		"Restockable":             {},
 		"VoucherCodesPerUnit":     {},
 		"VoucherMaxRedemptions":   {},
