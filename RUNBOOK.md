@@ -758,6 +758,10 @@ Orders charge the selected shipping rate (before PR-1913 it was shown but not ch
 - Orders placed before migration 130 have `shipping_amount = 0` (shipping was not charged).
 - Check an order: `SELECT total_amount, shipping_amount, shipping_tax_amount, tax_amount, store_credit_amount FROM orders WHERE id = '<order id>';`
 
+### Countries the shop sells to
+
+Checkout and saved addresses list countries from **active** shipping zones (**Operations → Shipping**). A country that is not on an active zone is refused at checkout (`this shop does not sell to that country`). Migration 137 inserts one zone, `Default`, with `DE`, `FR`, `IT`, `NL`, `ES`, and `US` only when `shipping_zones` is empty. Add `PL` on an active zone to offer Poland. With no active zone, the country menu is empty and checkout cannot continue.
+
 ### Discounts on the order, invoice and refunds (PR-1917)
 
 Promotions and coupons now lower what the shopper pays (before PR-1917 the order charged the full price plus VAT on the discounted amount).

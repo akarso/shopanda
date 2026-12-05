@@ -113,15 +113,6 @@ type storefrontCheckoutResumeState struct {
 
 const storefrontCheckoutResumeQueryParam = "checkout_resume"
 
-var storefrontCheckoutCountries = []StorefrontCheckoutOption{
-	{Value: "DE", Label: "Germany"},
-	{Value: "FR", Label: "France"},
-	{Value: "IT", Label: "Italy"},
-	{Value: "NL", Label: "Netherlands"},
-	{Value: "ES", Label: "Spain"},
-	{Value: "US", Label: "United States"},
-}
-
 func (h *StorefrontHandler) CheckoutAddress() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !h.hasTemplate("checkout_address") {
@@ -736,9 +727,16 @@ func (h *StorefrontHandler) checkoutAddressPageFromPost(w http.ResponseWriter, r
 	}
 	page.Address = storefrontCheckoutAddressFromRequest(r)
 	page.ContactEmail = storefrontCheckoutContactEmailFromRequest(r)
-	page.Countries = storefrontCheckoutCountryOptions(page.Address.Country)
+	page.Countries = h.checkoutCountryOptions(r.Context(), page.Address.Country)
 	if err := page.Address.Validate(); err != nil {
 		page.ErrorMessage = err.Error()
+		page.SecondaryURL = "/cart"
+		page.SecondaryLabel = "Back to cart"
+		h.renderPageStatus(w, "checkout_address", page, http.StatusUnprocessableEntity)
+		return nil, StorefrontCheckoutPageData{}, false
+	}
+	if message := h.unsoldCountryMessage(r.Context(), page.Address.Country); message != "" {
+		page.ErrorMessage = message
 		page.SecondaryURL = "/cart"
 		page.SecondaryLabel = "Back to cart"
 		h.renderPageStatus(w, "checkout_address", page, http.StatusUnprocessableEntity)
@@ -776,7 +774,7 @@ func (h *StorefrontHandler) prefillCheckoutFromDefaultAddress(r *http.Request, c
 		Postcode:  addr.Postcode,
 		Country:   addr.Country,
 	}
-	page.Countries = storefrontCheckoutCountryOptions(addr.Country)
+	page.Countries = h.checkoutCountryOptions(r.Context(), addr.Country)
 	if strings.TrimSpace(page.ContactEmail) == "" && h.auth != nil {
 		if profile, err := h.auth.Me(r.Context(), customerID); err == nil && profile != nil {
 			page.ContactEmail = profile.Email
@@ -865,8 +863,11 @@ func (h *StorefrontHandler) renderCheckoutResume(w http.ResponseWriter, r *http.
 		return false
 	}
 	page.Address = state.Address
-	page.Countries = storefrontCheckoutCountryOptions(page.Address.Country)
+	page.Countries = h.checkoutCountryOptions(r.Context(), page.Address.Country)
 	if err := page.Address.Validate(); err != nil {
+		return false
+	}
+	if !h.sellToCountryAllowed(r.Context(), page.Address.Country) {
 		return false
 	}
 	needsShipping := page.NeedsShipping
@@ -949,7 +950,7 @@ func (h *StorefrontHandler) buildCheckoutPageData(w http.ResponseWriter, r *http
 		Progress:       storefrontCheckoutProgress(step, needsShipping),
 		Items:          cartPage.Items,
 		Summary:        cartPage.Summary,
-		Countries:      storefrontCheckoutCountryOptions(""),
+		Countries:      h.checkoutCountryOptions(r.Context(), ""),
 		CSRFToken:      httpshared.CSRFToken(r),
 		NeedsShipping:  needsShipping,
 		PrimaryAction:  primary,
@@ -1085,15 +1086,6 @@ func storefrontSelectedRateCostText(rate *StorefrontCheckoutRate) string {
 		return ""
 	}
 	return rate.CostText
-}
-
-func storefrontCheckoutCountryOptions(selected string) []StorefrontCheckoutOption {
-	options := make([]StorefrontCheckoutOption, len(storefrontCheckoutCountries))
-	copy(options, storefrontCheckoutCountries)
-	for i := range options {
-		options[i].Selected = options[i].Value == selected
-	}
-	return options
 }
 
 func storefrontFindCheckoutRate(rates []StorefrontCheckoutRate, method string) *StorefrontCheckoutRate {

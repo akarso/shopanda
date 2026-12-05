@@ -17,6 +17,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/checkout"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/shared"
+	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/id"
@@ -583,6 +584,30 @@ func TestService_StartCheckout_InvalidCountry(t *testing.T) {
 	_, err := svc.StartCheckout(context.Background(), c.ID, "cust-1", input)
 	if err == nil {
 		t.Fatal("expected error for non-ISO country")
+	}
+}
+
+func TestService_StartCheckout_CountryNotSold(t *testing.T) {
+	bus := testBus(t)
+	log := testLogger()
+	wf := checkout.NewWorkflow(nil, bus, log)
+
+	c := activeCart(t, "cust-1")
+	repo := &mockCartRepo{cart: c}
+	zone, err := shipping.NewZone("z-pl", "Poland", []string{"PL"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := checkout.NewService(repo, repo, wf, log).WithShippingZones(&sellToZoneRepo{zones: []shipping.Zone{zone}})
+
+	input := validCheckoutInput()
+	input.Address.Country = "DE"
+	_, err = svc.StartCheckout(context.Background(), c.ID, "cust-1", input)
+	if err == nil || !strings.Contains(err.Error(), "does not sell") {
+		t.Fatalf("expected sell-to refusal, got %v", err)
+	}
+	if !apperror.Is(err, apperror.CodeValidation) {
+		t.Fatalf("expected validation, got %v", err)
 	}
 }
 
@@ -1190,3 +1215,26 @@ func TestEventConstants(t *testing.T) {
 		}
 	}
 }
+
+type sellToZoneRepo struct {
+	zones []shipping.Zone
+}
+
+func (r *sellToZoneRepo) ListZones(context.Context) ([]shipping.Zone, error) {
+	return r.zones, nil
+}
+func (r *sellToZoneRepo) FindZoneByID(context.Context, string) (*shipping.Zone, error) {
+	return nil, nil
+}
+func (r *sellToZoneRepo) CreateZone(context.Context, *shipping.Zone) error { return nil }
+func (r *sellToZoneRepo) UpdateZone(context.Context, *shipping.Zone) error { return nil }
+func (r *sellToZoneRepo) DeleteZone(context.Context, string) error         { return nil }
+func (r *sellToZoneRepo) ListRateTiers(context.Context, string) ([]shipping.RateTier, error) {
+	return nil, nil
+}
+func (r *sellToZoneRepo) CreateRateTier(context.Context, *shipping.RateTier) error { return nil }
+func (r *sellToZoneRepo) UpdateRateTier(context.Context, *shipping.RateTier) error { return nil }
+func (r *sellToZoneRepo) FindRateTierByID(context.Context, string) (*shipping.RateTier, error) {
+	return nil, nil
+}
+func (r *sellToZoneRepo) DeleteRateTier(context.Context, string) error { return nil }
