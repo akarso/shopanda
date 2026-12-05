@@ -877,18 +877,31 @@ process.stdout.write(JSON.stringify({
 }));
 `
 
+// extractInlineScript returns the linked-parent assignment script. The
+// layout also carries the color-scheme boot script in <head> (PR-1326), so
+// the first <script> on the page is not the one under test.
 func extractInlineScript(t *testing.T, page string) string {
 	t.Helper()
-	start := strings.Index(page, "<script")
-	if start < 0 {
-		t.Fatal("missing script")
+	rest := page
+	for {
+		start := strings.Index(rest, "<script")
+		if start < 0 {
+			t.Fatal("missing assignment script")
+		}
+		open := strings.Index(rest[start:], ">")
+		if open < 0 {
+			t.Fatal("script tag is not closed")
+		}
+		end := strings.Index(rest[start+open:], "</script>")
+		if end < 0 {
+			t.Fatal("script tag is not closed")
+		}
+		body := rest[start+open+1 : start+open+end]
+		if strings.Contains(body, "data-assignment-child") {
+			return body
+		}
+		rest = rest[start+open+end:]
 	}
-	open := strings.Index(page[start:], ">")
-	end := strings.Index(page[start+open:], "</script>")
-	if open < 0 || end < 0 {
-		t.Fatal("script tag is not closed")
-	}
-	return page[start+open+1 : start+open+end]
 }
 
 const linkedParentScriptRunner = `

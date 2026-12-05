@@ -99,13 +99,13 @@ func TestStorefrontHeader_Disclosure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"menu", "search", "shopping-bag", "user", "chevron-down"} {
+	for _, id := range []string{"menu", "search", "shopping-bag", "user", "chevron-down", "moon", "sun"} {
 		if !strings.Contains(string(icons), `id="`+id+`"`) {
 			t.Fatalf("storefront sprite missing %s", id)
 		}
 	}
-	if strings.Count(string(icons), "<symbol ") != 5 {
-		t.Fatal("storefront sprite should hold the five header symbols only")
+	if strings.Count(string(icons), "<symbol ") != 7 {
+		t.Fatal("storefront sprite should hold the seven header symbols only")
 	}
 }
 

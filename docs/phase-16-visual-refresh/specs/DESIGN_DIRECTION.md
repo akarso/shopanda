@@ -256,3 +256,25 @@ Soft fills are static hexes, an 18% mix of the role color into the panel. Each r
 | `--surface-wash` | `#262d37` | — | 11.75:1 |
 
 The popover shadow on the dark scheme is `0 8px 24px rgb(0 0 0 / 0.4)`. Chevron, date, time, search, and close strokes use the dark border `rgb(92, 111, 130)`. Invalid and valid strokes use `rgb(255, 180, 176)` and `rgb(143, 212, 168)`.
+
+### Storefront dark contrast (PR-1326)
+
+WCAG 2.2 relative luminance. Page `#161410`, panel `#221f1b`, muted surface `#2c2823` (tiles, placeholders, hover).
+
+| Pair | Page | Panel | Muted surface |
+| --- | --- | --- | --- |
+| Text `#f7f4ef` | 16.77 | 14.96 | 13.34 |
+| Muted `#b7aea3` | 8.41 | 7.50 | 6.69 |
+| Border `#7a726a` | 3.89 | 3.47 | — |
+| Focus ring `#f7f4ef` | 16.77 | 14.96 | — |
+| Ink label `#1a1814` on the paper button `#f7f4ef` | 16.16 | | |
+
+| Role on its soft fill | Fill | Ratio | Same role on the page |
+| --- | --- | --- | --- |
+| Danger `#ffb4b0` | `#4a3a36` | 6.36 | 10.87 |
+| Warning `#f0c27a` | `#473c2c` | 6.51 | 11.13 |
+| Success `#8fd4a8` | `#364034` | 6.26 | 10.64 |
+
+`--border-subtle` (`#34302a`, 1.40 on the page) is decorative only: section rules, header and footer lines, list separators. Every control keeps `--border`.
+
+The toggle (PR-1326) sits in the header utility row as an icon button and cycles System → Light → Dark. The choice is stored in `localStorage` (`shopanda-theme`) and applied by an inline, nonce-carrying script before the stylesheet, so there is no flash and full-page cache entries stay scheme-neutral.
