@@ -767,10 +767,6 @@ dialog.admin-confirm button:focus-visible {
     margin: 0 0 var(--space-4);
 }
 
-.admin-toolbar .admin-toolbar-primary {
-    margin-left: auto;
-}
-
 .admin-pagination {
     display: flex;
     flex-wrap: wrap;
@@ -1441,4 +1437,150 @@ dialog.admin-confirm > article footer button {
     height: 0.75rem;
     border-radius: var(--radius-control);
     background: var(--surface-wash);
+}
+
+/* D10 — compact controls (PR-1316).
+   The root stays 16px (--pico-font-size: 1rem) so every rem token keeps its
+   size; body text and controls drop to --font-size-sm instead. Inputs and
+   selects get their height from Pico’s own formula: 1rem × 1.5 line height
+   + 2 × the vertical spacing + 2px border = 36px. Buttons match with a
+   min-height. Field spacing stays --space-4 (Pico’s --pico-spacing). */
+:root {
+    --admin-control-height: 2.25rem;
+    --admin-control-height-sm: 1.75rem;
+    --pico-form-element-spacing-vertical: 0.3125rem;
+    --pico-form-element-spacing-horizontal: var(--space-3);
+}
+
+body {
+    font-size: var(--font-size-sm);
+}
+
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
+select,
+textarea {
+    font-size: var(--font-size-sm);
+}
+
+select:not([multiple], [size]) {
+    height: var(--admin-control-height);
+}
+
+label,
+legend {
+    font-size: var(--font-size-sm);
+}
+
+/* Grid forms space fields with the grid gap; drop Pico’s extra margin under
+   each control so rows sit --space-4 apart, not twice that. */
+:is(.settings-grid form, #product-form, .product-bundle-modes, form[data-grant-settings-form],
+    form[data-attach-file-form], form[data-private-upload-form], form[data-add-parent-form],
+    form[data-add-category-form], #tax-rates-save, #product-extensions-form, #store-identity-form,
+    #store-address-role-form, #settings-legal-form) > label > :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    margin-bottom: 0;
+}
+
+.admin-content :is(button, [type="submit"], [type="button"], [type="reset"], [role="button"], a.button),
+dialog.admin-confirm button {
+    --pico-form-element-spacing-horizontal: var(--space-4);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: var(--admin-control-height);
+    padding-block: 0;
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.admin-content a.button {
+    padding-inline: var(--space-4);
+    border: var(--pico-border-width) solid var(--accent);
+    border-radius: var(--radius-control);
+    background: var(--accent);
+    color: var(--accent-contrast);
+    text-decoration: none;
+}
+
+.admin-content a.button:hover {
+    border-color: var(--accent-hover);
+    background: var(--accent-hover);
+    color: var(--accent-contrast);
+}
+
+.admin-content a.button.secondary {
+    border-color: var(--border);
+    background: var(--surface-raised);
+    color: var(--text);
+}
+
+.admin-content a.button.secondary:hover {
+    background: var(--surface-wash);
+    color: var(--text);
+}
+
+/* Row actions stay small inside tables. */
+.admin-table :is(button, [type="submit"], [type="button"], a.button) {
+    --pico-form-element-spacing-horizontal: var(--space-2);
+    min-height: var(--admin-control-height-sm);
+    font-size: var(--font-size-xs);
+}
+
+/* Title row: title left, actions right (pageHeader in admin.js). */
+.admin-content h2 {
+    --pico-font-size: 1.375rem;
+    --pico-line-height: 1.25;
+    margin: 0 0 var(--space-4);
+    font-weight: 600;
+}
+
+.admin-content h3 {
+    --pico-font-size: var(--font-size-md);
+    --pico-line-height: 1.3;
+    font-weight: 600;
+}
+
+.admin-page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin: 0 0 var(--space-4);
+}
+
+.admin-page-header h2 {
+    margin: 0;
+}
+
+.admin-page-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+/* Back link reads as a breadcrumb above the title. */
+.admin-back {
+    margin: 0 0 var(--space-1);
+    font-size: var(--font-size-sm);
+}
+
+.admin-back a {
+    color: var(--text-muted);
+    text-decoration: none;
+}
+
+.admin-back a::before {
+    content: "← " / "";
+}
+
+.admin-back a:hover {
+    color: var(--link);
+    text-decoration: underline;
+}
+
+/* Global is the default scope, so only the exceptions carry a chip. */
+.settings-scope-badge-global {
+    display: none;
 }

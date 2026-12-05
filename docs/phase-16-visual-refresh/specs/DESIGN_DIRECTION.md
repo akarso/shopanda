@@ -83,9 +83,9 @@ The bar is contrast, visible focus, and keyboard use. Text 4.5:1. Large text and
 
 **Chosen:** compact controls. 5 Dec 2026. Changes D6: tables were already compact; forms keep their field spacing but not Pico’s control size.
 
-UI text is `--font-size-sm` (14px): body, labels, tables, nav. Inputs, selects, and buttons are 36px tall (`--admin-control-height`), with a 28px small size for row actions. Field spacing stays `--space-4`. The page title is 1.375rem / 600. The page action sits in the title row, right-aligned; a back link becomes a breadcrumb above the title. Scope chips show only “Translatable”; “Global” is the unmarked default.
+UI text is `--font-size-sm` (14px): body, labels, tables, nav. Inputs, selects, and buttons are 36px tall (`--admin-control-height`), with a 28px small size for row actions. Field spacing stays `--space-4`. The page title is 1.375rem / 600. The page action sits in the title row, right-aligned; a back link becomes a breadcrumb above the title. Scope chips show only the exceptions (“Translatable”, “Store”); “Global” is the unmarked default.
 
-`--pico-font-size` moves from 1rem to `--font-size-sm`. It stays fixed — no Pico breakpoint ladder.
+`--pico-font-size` stays fixed at 1rem, so rem tokens keep their size; body text and controls use `--font-size-sm` (PR-1316). No Pico breakpoint ladder.
 
 ### D11 — Admin top bar
 
