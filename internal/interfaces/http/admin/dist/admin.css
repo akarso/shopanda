@@ -1743,3 +1743,91 @@ dialog.admin-confirm button {
 .settings-scope-badge-global {
     display: none;
 }
+
+/* Lists (PR-1318): each table is a raised surface with subtle row rules and
+   short monospace ids. Under 1024px the table’s parent scrolls sideways (the
+   table keeps its 36rem minimum, so the cut-off edge shows there is more);
+   the sticky header applies from 1024px, where the content pane scrolls. */
+.admin-table {
+    margin-bottom: var(--space-4);
+    background: var(--surface-raised);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-surface);
+}
+
+.admin-table th,
+.admin-table td {
+    border-bottom-color: var(--border-subtle);
+}
+
+.admin-table td {
+    background: var(--surface-raised);
+}
+
+.admin-table th {
+    border-bottom-color: var(--border);
+}
+
+.admin-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.admin-table thead th:first-child {
+    border-top-left-radius: var(--radius-surface);
+}
+
+.admin-table thead th:last-child {
+    border-top-right-radius: var(--radius-surface);
+}
+
+.admin-table tbody tr:last-child td:first-child {
+    border-bottom-left-radius: var(--radius-surface);
+}
+
+.admin-table tbody tr:last-child td:last-child {
+    border-bottom-right-radius: var(--radius-surface);
+}
+
+.admin-ref {
+    padding: 0;
+    background: none;
+    color: inherit;
+    font-size: var(--font-size-xs);
+    white-space: nowrap;
+}
+
+.admin-table a .admin-ref {
+    color: var(--link);
+}
+
+.admin-muted {
+    color: var(--text-muted);
+}
+
+.admin-toolbar {
+    align-items: center;
+}
+
+.admin-toolbar label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    color: var(--text-muted);
+}
+
+.admin-toolbar label > :is(select, input:not([type="checkbox"], [type="radio"])) {
+    width: auto;
+    min-width: 10rem;
+    margin: 0;
+}
+
+@media (max-width: 1023px) {
+    .admin-content :has(> .admin-table) {
+        overflow-x: auto;
+    }
+
+    .admin-table th {
+        position: static;
+    }
+}
