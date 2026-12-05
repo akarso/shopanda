@@ -98,6 +98,7 @@ type StorefrontHandler struct {
 	catNav               *localcache.Store[[]catalog.Category]
 	layeredNavAttrs      LayeredNavAttributeLister
 	advancedSearchAttrs  AdvancedSearchAttributeLister
+	productAttrs         ProductAttributeLister
 	assets               *assetsApp.Registry
 	cspEnabled           bool
 	trustedProxies       []*net.IPNet
@@ -213,6 +214,7 @@ type StorefrontProductPageData struct {
 	NeedsAssignmentStamp      bool
 	AssignmentAssignLaterOnly bool
 	AssignmentLeaves          []StorefrontAssignmentLeaf
+	Properties                []StorefrontProductProperty
 }
 
 // StorefrontAssignmentLeaf is one required ticket on an exploded kit page.
@@ -866,6 +868,12 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
 		imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(product, form, ctx)
 		layout := h.layoutForCacheablePage(w, r, nil)
+		var attrDefs []catalog.Attribute
+		if h.productAttrs != nil {
+			if listed, attrErr := h.productAttrs.ListAttributes(r.Context(), ""); attrErr == nil {
+				attrDefs = listed
+			}
+		}
 		page := StorefrontProductPageData{
 			ProductContext:            ctx,
 			Layout:                    layout,
@@ -879,6 +887,7 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			NeedsAssignmentStamp:      needsStamp,
 			AssignmentAssignLaterOnly: assignLaterOnly,
 			AssignmentLeaves:          assignmentLeaves,
+			Properties:                storefrontProductProperties(product.Attributes, attrDefs),
 		}
 		cacheapp.AddPageTags(r.Context(), cacheapp.ProductTag(product.ID))
 		h.addProductCategoryTags(r.Context(), product.ID)

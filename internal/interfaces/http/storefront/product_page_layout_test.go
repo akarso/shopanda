@@ -61,6 +61,9 @@ func TestStorefrontProduct_BuyBox(t *testing.T) {
 	if strings.Contains(body, `disabled>Add to cart</button>`) {
 		t.Fatal("in-stock add was disabled")
 	}
+	if !strings.Contains(body, `id="product-description-label"`) || !strings.Contains(body, "No reviews yet.") {
+		t.Fatal("product page is missing the description and reviews sections")
+	}
 	for _, gone := range []string{
 		"Server-rendered product pages",
 		"Back to home",
@@ -100,6 +103,43 @@ func TestStorefrontProduct_UnavailableOmitsAdd(t *testing.T) {
 	})
 	if !strings.Contains(body, "This product is not for sale.") || strings.Contains(body, ">Add to cart</button>") {
 		t.Fatalf("unavailable product:\n%s", body)
+	}
+}
+
+func TestStorefrontProduct_SpecificationsAndReviews(t *testing.T) {
+	body := renderProductPage(t, storefront.StorefrontProductPageData{
+		ProductContext: &composition.ProductContext{
+			Product: &catalog.Product{ID: "p1", Name: "Wireless Mouse", Slug: "wireless-mouse"},
+			Blocks: []composition.Block{{
+				Type: "product_reviews",
+				Data: map[string]interface{}{
+					"average_rating": 4.5,
+					"review_count":   2,
+					"reviews": []interface{}{
+						map[string]interface{}{"reviewer_name": "Ada", "rating": 5, "title": "Quiet", "body": "No click.", "created_at": "2026-12-01"},
+					},
+				},
+			}},
+		},
+		Properties: []storefront.StorefrontProductProperty{{Label: "Brand", Value: "Northline"}},
+		Layout:     storefront.StorefrontLayoutData{AccountSignedIn: true},
+	})
+	for _, needle := range []string{
+		`id="product-specs-label"`,
+		"<dt>Brand</dt>",
+		"<dd>Northline</dd>",
+		"Ada",
+		"No click.",
+		"4.5 / 5",
+		`data-review-form`,
+		`action="/api/v1/products/p1/reviews"`,
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("missing %q\n%s", needle, body)
+		}
+	}
+	if strings.Contains(body, "No reviews yet.") {
+		t.Fatal("empty review copy showed beside published reviews")
 	}
 }
 
