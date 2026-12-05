@@ -54,6 +54,7 @@ When Phase 16 ships:
 | --- | --- | --- |
 | PR-1300 | Design audit + baseline | Playwright baseline screenshots of admin and storefront routes; findings by severity; per-PR fix list. Docs only. **Done.** |
 | PR-1301 | Design direction | Put decisions D1–D9 to the maintainer with recommendations and rendered swatches; record answers in `specs/DESIGN_DIRECTION.md`. Docs only. **Done.** |
+| PR-1303 | Default flat rate currency | Found during the redesign audit: the core flat rate quotes in the order currency, so a fresh PLN install can check out. **Done.** |
 | PR-1304 | Static assets skip the rate limiter | Found during the redesign audit: embedded admin files and theme `/static/` no longer spend the per-IP bucket, so admin reloads do not 429. **Done.** |
 
 ## Track B — Admin (PR-1310–1315)
