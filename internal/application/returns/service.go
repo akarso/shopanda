@@ -119,6 +119,22 @@ type Service struct {
 	voucherIssuer   voucherIssuer
 	voucherSettings voucherSettingsFinder
 	products        catalog.ProductRepository
+	storeCredit     storeCreditRestorer
+}
+
+// storeCreditRestorer gives store credit back to a customer; a repeat call
+// with the same idempotency key credits once. *storecreditapp.Service
+// satisfies it (Restore: the customer's own money, no issuance cap).
+type storeCreditRestorer interface {
+	Restore(ctx context.Context, customerID string, amount shared.Money, note, idempotencyKey string) error
+}
+
+// WithStoreCredit wires the store credit service that return refunds give
+// the store credit part back through (PR-1929). Without it, a refund with a
+// store credit part fails before any money moves.
+func (s *Service) WithStoreCredit(credits storeCreditRestorer) *Service {
+	s.storeCredit = credits
+	return s
 }
 
 // voucherSettingsFinder looks up live voucher_settings for partial-return
@@ -667,6 +683,13 @@ func (s *Service) Receive(ctx context.Context, returnID string) (*domainReturns.
 // Manual payments (and stores without a refunder) send nothing: the return
 // is marked refunded and the money is handled offline.
 //
+// PR-1929 (F38, D10): the refund is split like the payment. The card part
+// goes to the provider (skipped when zero); the store credit part is given
+// back to the order's customer with the key return-refund:<return id>
+// (skipped when zero), after the provider call and before the commit. A
+// failure after the provider call leaves the return received; a retry
+// repeats both (each idempotent) and commits. The split is stored.
+//
 // PR-1072: parent gate re-checks; revoke + Update share one transaction.
 // Revoke is idempotent so a return approved before assignment wiring, or a
 // child rebound outside Flow, still ends revoked.
@@ -679,14 +702,27 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 		return ret, nil
 	}
 
+	ord, err := s.orders.FindByID(ctx, ret.OrderID)
+	if err != nil {
+		return nil, fmt.Errorf("returns: find order: %w", err)
+	}
+	if ord == nil {
+		return nil, apperror.NotFound("order not found")
+	}
+	paid, err := newOrderPaidSplit(ord)
+	if err != nil {
+		return nil, err
+	}
 	p, err := s.payments.FindByOrderID(ctx, ret.OrderID)
 	if err != nil {
 		return nil, fmt.Errorf("returns: find payment: %w", err)
 	}
 	if p == nil {
-		return nil, apperror.Validation("payment not found for order")
-	}
-	if p.Status() != payment.StatusCompleted {
+		// An order paid wholly by store credit has no payment (PR-1929).
+		if paid.card() > 0 {
+			return nil, apperror.Validation("payment not found for order")
+		}
+	} else if p.Status() != payment.StatusCompleted {
 		return nil, apperror.Validation("payment is not in a refundable state")
 	}
 
@@ -707,29 +743,67 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 	if err := ret.MarkRefunded(now); err != nil {
 		return nil, apperror.Validation(err.Error())
 	}
-	// Each line refunds its share of the order line net (PR-1917).
+	// Each line refunds its net + VAT share; a full return adds shipping
+	// (PR-1917, PR-1926).
 	total, err := ret.TotalAmount()
 	if err != nil {
 		return nil, fmt.Errorf("returns: total amount: %w", err)
 	}
-	if err := s.assertWithinCapture(ctx, ret, p, total); err != nil {
+	split, err := s.splitRefund(ctx, ret, paid, p, total)
+	if err != nil {
 		return nil, err
 	}
+	if split.StoreCredit > 0 {
+		if s.storeCredit == nil {
+			return nil, fmt.Errorf("returns: store credit refund of %d needed but store credit is not wired", split.StoreCredit)
+		}
+		if strings.TrimSpace(ord.CustomerID) == "" {
+			return nil, apperror.Validation("order paid with store credit has no customer to give the store credit back to")
+		}
+	}
+	cardMoney, err := shared.NewMoney(split.Card, total.Currency())
+	if err != nil {
+		return nil, fmt.Errorf("returns: card refund: %w", err)
+	}
+	creditMoney, err := shared.NewMoney(split.StoreCredit, total.Currency())
+	if err != nil {
+		return nil, fmt.Errorf("returns: store credit refund: %w", err)
+	}
+	if err := ret.SetRefundSplit(cardMoney, creditMoney); err != nil {
+		return nil, fmt.Errorf("returns: refund split: %w", err)
+	}
 
-	if s.sendsProviderRefund(p) {
+	sentToProvider := split.Card > 0 && p != nil && s.sendsProviderRefund(p)
+	if sentToProvider {
 		// The return id names the refund: a retry keeps the provider
 		// idempotency key, another return of the same value gets its own.
-		if _, err := s.refunder.Refund(ctx, p.ProviderRef, total.Amount(), total.Currency(), ret.ID); err != nil {
+		if _, err := s.refunder.Refund(ctx, p.ProviderRef, split.Card, total.Currency(), ret.ID); err != nil {
 			return nil, fmt.Errorf("returns: provider refund: %w", err)
+		}
+	}
+	if split.StoreCredit > 0 {
+		// The key makes a retry (after a later failure) credit once.
+		if err := s.storeCredit.Restore(ctx, ord.CustomerID, creditMoney,
+			returnRefundCreditNote(ret), returnRefundCreditKey(ret.ID)); err != nil {
+			s.log.Error("returns.refund.store_credit_failed", err, map[string]interface{}{
+				"return_id":     ret.ID,
+				"order_id":      ret.OrderID,
+				"card_amount":   split.Card,
+				"credit_amount": split.StoreCredit,
+				"provider_sent": sentToProvider,
+			})
+			return nil, fmt.Errorf("returns: store credit refund: %w", err)
 		}
 	}
 
 	if err := s.persistReturnWithAssignmentRevoke(ctx, ret, assignmentapp.RevokeReasonReturnRefunded, "refund"); err != nil {
-		if s.sendsProviderRefund(p) {
+		if sentToProvider || split.StoreCredit > 0 {
 			s.log.Error("returns.refund.commit_failed_after_provider", err, map[string]interface{}{
-				"return_id": ret.ID,
-				"order_id":  ret.OrderID,
-				"amount":    total.Amount(),
+				"return_id":     ret.ID,
+				"order_id":      ret.OrderID,
+				"amount":        total.Amount(),
+				"card_amount":   split.Card,
+				"credit_amount": split.StoreCredit,
 			})
 		}
 		return nil, err
@@ -739,6 +813,16 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 	return ret, nil
 }
 
+// returnRefundCreditKey is the store credit idempotency key of a return
+// refund (PR-1929): one credit per return, however often Refund is retried.
+func returnRefundCreditKey(returnID string) string {
+	return "return-refund:" + returnID
+}
+
+func returnRefundCreditNote(ret *domainReturns.Return) string {
+	return fmt.Sprintf("return refund %s (order %s)", ret.ID, ret.OrderID)
+}
+
 // sendsProviderRefund reports whether the refund goes through the payment
 // provider. Manual payments are settled offline; without a refunder (or a
 // provider reference) nothing can be sent.
@@ -746,34 +830,71 @@ func (s *Service) sendsProviderRefund(p *payment.Payment) bool {
 	return s.refunder != nil && p.ProviderRef != "" && p.Method != payment.MethodManual
 }
 
-// assertWithinCapture refuses a refund that, with the refunds already made by
-// other returns of the order, would exceed the captured payment amount
-// (PR-1921). The payment row does not track refunded amounts, so earlier
-// refunds are the other refunded returns of the order (one payment per
-// order).
-func (s *Service) assertWithinCapture(ctx context.Context, ret *domainReturns.Return, p *payment.Payment, total shared.Money) error {
-	if total.Currency() != p.Amount.Currency() {
-		return apperror.Validation("refund currency does not match the payment")
+// orderPaidSplit is how the order was paid (D10): grand total and the part
+// store credit covered.
+type orderPaidSplit struct {
+	grand  shared.Money
+	credit int64
+}
+
+func newOrderPaidSplit(ord *order.Order) (orderPaidSplit, error) {
+	grand, err := ord.GrandTotal()
+	if err != nil {
+		return orderPaidSplit{}, fmt.Errorf("returns: order grand total: %w", err)
+	}
+	credit := ord.StoreCreditApplied.Amount()
+	if credit < 0 || credit > grand.Amount() {
+		return orderPaidSplit{}, fmt.Errorf("returns: order store credit %d outside 0..%d", credit, grand.Amount())
+	}
+	return orderPaidSplit{grand: grand, credit: credit}, nil
+}
+
+// card is what the order charged to the payment: grand total − store credit.
+func (o orderPaidSplit) card() int64 {
+	return o.grand.Amount() - o.credit
+}
+
+// splitRefund divides the refund between card and store credit like the
+// payment (PR-1929, D10), counting what the order's other refunded returns
+// sent to each side (a return refunded before PR-1929 counts as all card).
+// It refuses a card part above what is left on the payment (PR-1921 guard;
+// manual payments too): that is a real over-refund. Without a payment row
+// (order paid wholly by store credit) nothing may go to the card.
+func (s *Service) splitRefund(ctx context.Context, ret *domainReturns.Return, paid orderPaidSplit, p *payment.Payment, total shared.Money) (domainReturns.RefundSplit, error) {
+	if total.Currency() != paid.grand.Currency() {
+		return domainReturns.RefundSplit{}, apperror.Validation("refund currency does not match the order")
+	}
+	var cardCap int64
+	if p != nil {
+		if total.Currency() != p.Amount.Currency() {
+			return domainReturns.RefundSplit{}, apperror.Validation("refund currency does not match the payment")
+		}
+		cardCap = p.Amount.Amount()
 	}
 	list, err := s.returns.FindByOrderID(ctx, ret.OrderID)
 	if err != nil {
-		return fmt.Errorf("returns: list order returns: %w", err)
+		return domainReturns.RefundSplit{}, fmt.Errorf("returns: list order returns: %w", err)
 	}
-	var earlier int64
+	var prevCard, prevCredit int64
 	for _, other := range list {
 		if other.ID == ret.ID || other.Status() != domainReturns.StatusRefunded {
 			continue
 		}
-		t, err := other.TotalAmount()
+		earlier, err := other.RefundedSplit()
 		if err != nil {
-			return fmt.Errorf("returns: earlier refund amount: %w", err)
+			return domainReturns.RefundSplit{}, fmt.Errorf("returns: earlier refund amount: %w", err)
 		}
-		earlier += t.Amount()
+		prevCard += earlier.Card
+		prevCredit += earlier.StoreCredit
 	}
-	if total.Amount() > p.Amount.Amount()-earlier {
-		return apperror.Validation("refund exceeds the amount left on the payment")
+	split, err := domainReturns.SplitRefund(total.Amount(), paid.grand.Amount(), paid.credit, prevCard, prevCredit)
+	if err != nil {
+		return domainReturns.RefundSplit{}, fmt.Errorf("returns: refund split: %w", err)
 	}
-	return nil
+	if split.Card > cardCap-prevCard {
+		return domainReturns.RefundSplit{}, apperror.Validation("refund exceeds the amount left on the payment")
+	}
+	return split, nil
 }
 
 // Get loads a return by ID.

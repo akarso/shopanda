@@ -4462,6 +4462,8 @@
             goods_tax_amount: pick(raw, "goods_tax_amount", "GoodsTaxAmount"),
             shipping_amount: pick(raw, "shipping_amount", "ShippingAmount"),
             shipping_tax_amount: pick(raw, "shipping_tax_amount", "ShippingTaxAmount"),
+            card_refund_amount: pick(raw, "card_refund_amount", "CardRefundAmount"),
+            store_credit_refund_amount: pick(raw, "store_credit_refund_amount", "StoreCreditRefundAmount"),
             created_at: pick(raw, "created_at", "CreatedAt"),
             updated_at: pick(raw, "updated_at", "UpdatedAt"),
             items: normalizeReturnItems(pick(raw, "items", "Items"))
@@ -6175,6 +6177,14 @@
                         '<p><strong>Shipping VAT:</strong> ' + formatMoney(Number(ret.shipping_tax_amount || 0), ret.currency) + '</p>';
                 }
 
+                // Refund split (PR-1929): card part and store credit given
+                // back, like the order payment. Shown once refunded.
+                var splitHtml = '';
+                if (ret.status === 'refunded') {
+                    splitHtml = '<p><strong>Refunded to card:</strong> ' + formatMoney(Number(ret.card_refund_amount || 0), ret.currency) + '</p>' +
+                        '<p><strong>Refunded as store credit:</strong> ' + formatMoney(Number(ret.store_credit_refund_amount || 0), ret.currency) + '</p>';
+                }
+
                 bodyBox.innerHTML =
                     '<article>' +
                     '<p><strong>Return ID:</strong> ' + esc(ret.id) + '</p>' +
@@ -6187,6 +6197,7 @@
                     '<h3>Items</h3>' + itemsHtml +
                     refundHtml +
                     '<p><strong>Refund total:</strong> ' + formatMoney(Number(ret.total_amount || 0), ret.currency) + '</p>' +
+                    splitHtml +
                     '</article>';
 
                 var buttons = bodyBox.querySelectorAll('.return-action');

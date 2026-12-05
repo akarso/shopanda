@@ -739,7 +739,7 @@ A full refund from admin (`POST /api/v1/admin/orders/{id}/refund`) or from the S
 
 - **Provider error** (network, 5xx, rejected): the admin call fails (500) and the return stays `received`. Press **Refund** again; the provider is called again.
 - **Provider accepted, database write failed:** the server logs `returns.refund.commit_failed_after_provider` (error, with `return_id`, `order_id`, `amount`) and the return stays `received`. Press **Refund** again: the provider gets the same refund reference (the return id; Stripe key `refund:<payment_intent>:<return id>`) and replays the earlier refund instead of paying twice, then the return is marked `refunded`. Stripe keeps idempotency keys for 24 hours: retry within that time, or check the Stripe dashboard before a later retry.
-- **Refund larger than the payment** (422 `refund exceeds the amount left on the payment`): the refund plus earlier refunded returns of the order would exceed the captured amount, for example when store credit paid part of the order. Nothing is sent. Refund the difference by hand (store credit is not given back by a return).
+- **Refund larger than the payment** (422 `refund exceeds the amount left on the payment`): the card part of the refund plus the card parts of earlier refunded returns of the order would exceed the captured amount. Nothing is sent. Since PR-1929 store credit on the order no longer causes this: the refund is split between card and store credit (see below).
 - **Manual payments** (and stores without Stripe): nothing is sent; the return is marked `refunded` and the money is returned offline. Before PR-1921 a manual payment on a store with Stripe enabled was sent to Stripe and failed.
 - Check: `SELECT id, status, refunded_at FROM order_returns WHERE order_id = '<order id>';`
 
@@ -777,8 +777,23 @@ A return refund now includes the VAT paid on the returned units, and the shippin
 - **Fees** (PR-1927) are never refunded by a return. VAT added on the cart rather than on a line (for example a plugin's VAT on its fee) is not refunded either.
 - Refund sent to the provider = Σ (`refund_amount` + `refund_tax_amount`) + shipping refund + shipping VAT refund (`total_amount` in the return JSON).
 - **Orders placed before migration 133** have no line VAT. When every line has 0 and the order's goods VAT (`tax_amount − shipping_tax_amount`) is positive, a new return spreads that goods VAT over the lines by line net (largest remainder); stored orders are not changed. If the goods VAT is larger than the goods net it is not spread and the return refunds net only. Returns requested before migration 133 keep `refund_tax_amount = 0` and no shipping refund; the last return of a line then gets all VAT left on that line.
-- A refund larger than what is left of the card payment is refused (PR-1921): with store credit on the order, a full return can exceed the capture. Refund the rest by hand.
+- With store credit on the order the refund is split between card and store credit (PR-1929, below).
 - Check: `SELECT r.id, r.status, r.shipping_refund_amount, r.shipping_tax_refund_amount, i.variant_id, i.quantity, i.refund_amount, i.refund_tax_amount FROM order_returns r JOIN order_return_items i ON i.return_id = r.id WHERE r.order_id = '<order id>';` and `SELECT variant_id, quantity, discount_amount, tax_amount FROM order_items WHERE order_id = '<order id>';`
+
+### Return refunds split between card and store credit (PR-1929)
+
+An order paid partly with store credit is refunded the same way (decision D10). Before PR-1929 the whole refund went to the card, so a full return with store credit on the order was refused (422) and the store credit was never given back.
+
+- Split: with G = order grand total (goods net + shipping + fees + tax) and C = store credit used, all refunds of the order so far give back `round_half_up(refunded × C / G)` as store credit; this return gets that minus what earlier returns gave back (never above what is left of C, never above this refund), and the card gets the rest. All returns of an order together return exactly C to store credit and G − C to the card.
+- Order of work: split → provider refund of the card part (skipped when 0; reference = return id) → store credit of the store credit part to the order's customer (skipped when 0; idempotency key `return-refund:<return id>`, ledger note `return refund <return id> (order <order id>)`) → return marked `refunded` with the split stored (`order_returns.card_refund_amount`, `store_credit_refund_amount`).
+- **Store credit failed** (log `returns.refund.store_credit_failed`, with `provider_sent`): the return stays `received`. Press **Refund** again: the provider gets the same reference (replays) and the store credit is credited once. If another return of the same order was refunded between the failed attempt and the retry, the split can change; the ledger then refuses the key (`idempotency key … already used for …`) and Stripe may refuse the changed amount. Check the ledger and Stripe, then settle by hand.
+- **Order paid wholly by store credit** (no payment row): everything goes back as store credit; no provider call.
+- **Manual payments:** the card part is settled offline as before; the store credit part is still credited.
+- **Guest order with store credit** (should not exist): 422 `order paid with store credit has no customer…`; nothing is sent. Handle by hand.
+- 422 `refund exceeds the amount left on the payment` now means a real over-refund of the card part.
+- Returns refunded before migration 136 count as all card (the migration sets `card_refund_amount` to their refund total).
+- The admin full refund (`POST /admin/orders/{id}/refund`, outside returns) is unchanged: it refunds the card payment only and gives no store credit back.
+- Check: `SELECT id, status, card_refund_amount, store_credit_refund_amount FROM order_returns WHERE order_id = '<order id>';` and `SELECT amount, note, idempotency_key FROM store_credit_ledger WHERE idempotency_key LIKE 'return-refund:%' AND customer_id = '<customer id>';`
 
 ### Plugin pricing fees on the order (PR-1927)
 

@@ -57,6 +57,12 @@ type Return struct {
 	// value means none.
 	ShippingRefund    shared.Money
 	ShippingTaxRefund shared.Money
+	// CardRefund and StoreCreditRefund are how the refund divides between
+	// the card and store credit (PR-1929, D10), set when the return is
+	// refunded; they sum to TotalAmount. Zero on a return refunded before
+	// PR-1929 (all card; migration 136 backfills it).
+	CardRefund        shared.Money
+	StoreCreditRefund shared.Money
 	RestockedAt       *time.Time
 	RefundedAt        *time.Time
 	CreatedAt         time.Time
