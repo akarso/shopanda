@@ -49,4 +49,14 @@ func TestStorefrontHome_CategoriesPartialAndSlot(t *testing.T) {
 	if empty := render(nil); strings.Contains(empty, "home.categories") || strings.Contains(empty, "home-categories") {
 		t.Fatal("no categories must render neither the tiles nor the slot")
 	}
+	withImage := render([]storefront.StorefrontCategoryNavItem{{
+		Label: "Audio", URL: "/categories/audio", ImageURL: "/media/uploads/audio.jpg",
+	}})
+	if !strings.Contains(withImage, `class="home-categories__tile home-categories__tile--image"`) ||
+		!strings.Contains(withImage, `src="/media/uploads/audio.jpg"`) {
+		t.Fatal("category image missing from the home tile")
+	}
+	if strings.Contains(body, "<img") {
+		t.Fatal("tile without an image must not render an img")
+	}
 }

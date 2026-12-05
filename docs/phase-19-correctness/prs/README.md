@@ -30,5 +30,6 @@
 | [PR-1960](PR-1960.md) | done | Public local uploads are served at their media URL |
 | [PR-1961](PR-1961.md) | done | Header menu is a picker of pages, categories, and custom links |
 | [PR-1962](PR-1962.md) | done | Media library accepts ICO favicons |
+| [PR-1963](PR-1963.md) | done | Category image, cropped to the home tile |
 
 Tracks B–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts.

@@ -122,6 +122,7 @@ type StorefrontNavLink struct {
 type StorefrontCategoryNavItem struct {
 	Label    string
 	URL      string
+	ImageURL string // category meta image_url; empty when unset
 	Children []StorefrontCategoryNavItem
 }
 
@@ -2295,7 +2296,11 @@ func storefrontCategoryTree(all []catalog.Category) []StorefrontCategoryNavItem 
 	nodes := make(map[string]*navNode, len(all))
 	roots := make([]string, 0)
 	for _, category := range all {
-		nodes[category.ID] = &navNode{id: category.ID, item: StorefrontCategoryNavItem{Label: category.Name, URL: "/categories/" + category.Slug}}
+		nodes[category.ID] = &navNode{id: category.ID, item: StorefrontCategoryNavItem{
+			Label:    category.Name,
+			URL:      "/categories/" + category.Slug,
+			ImageURL: storefrontCategoryImageURL(category.Meta),
+		}}
 		if category.ParentID == nil {
 			roots = append(roots, category.ID)
 		}
@@ -2404,6 +2409,17 @@ func storefrontCategorySummary(category catalog.Category) StorefrontCategorySumm
 		URL:         "/categories/" + category.Slug,
 		Description: storefrontCategoryDescription(category.Meta),
 	}
+}
+
+func storefrontCategoryImageURL(meta map[string]interface{}) string {
+	if meta == nil {
+		return ""
+	}
+	raw, ok := meta["image_url"].(string)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(raw)
 }
 
 func storefrontCategoryDescription(meta map[string]interface{}) string {
