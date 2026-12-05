@@ -23,6 +23,7 @@ Fix the defects in [`AUDIT.md`](AUDIT.md). Money and stock first, then payments/
 | D7 | Is VAT charged on shipping? | **Decided.** Yes, at the order's main rate: the rate of the lines with the highest net value (EU: shipping follows the principal supply). The order stores the shipping amount and its tax; the shipping tax is part of the order tax total. |
 | D8 | A payment succeeds after its order was failed (declined card, then a retry on the same PaymentIntent). | **Decided.** Revive the order when possible: re-reserve its stock and re-take its store credit; if both succeed the order becomes paid as normal. If anything is missing, refund the payment automatically and log it; the order stays failed. |
 | D9 | Does a return refund include VAT and shipping? | **Decided.** Each returned line refunds its net amount plus its VAT. Shipping and its VAT are refunded only when the whole order is returned (EU withdrawal rule for standard delivery). |
+| D10 | How is a return refunded when store credit paid part of the order? | **Decided (PR-1929).** By the same split as the payment. With G = order grand total and C = store credit used, all refunds of the order so far give back round_half_up(refunded × C / G) as store credit (cumulative rounding), the card gets the rest; all returns together return exactly C to store credit and G − C to the card. A return refunded earlier counts as all card. Only a card part above what is left of the payment is refused. The admin full refund outside returns is unchanged. |
 
 ## Track A — Order close-out (critical, first slice)
 
@@ -70,13 +71,16 @@ Migrations: PR-1913 uses 130, PR-1917 uses 131, PR-1912 uses 132.
 | [PR-1926](prs/PR-1926.md) | F35 | Return refunds include line VAT; shipping on a full return (D9) | done |
 | [PR-1927](prs/PR-1927.md) | F36 | Plugin pricing fees reach the order and the charge | done |
 | [PR-1928](prs/PR-1928.md) | F37 | Database accepts every payment and shipping method the domain accepts | done |
+| [PR-1929](prs/PR-1929.md) | F38 | Return refunds split between card and store credit like the payment (D10) | done |
 
 Waves:
 
 1. PR-1920, PR-1922 → PR-1923 → PR-1924 (one after another; PR-1922 and PR-1923 both touch the returns service), PR-1927.
 2. PR-1921 (after PR-1922: same refund call), PR-1925, PR-1926 (after PR-1927: both touch order totals and create_order).
 
-Migrations: PR-1926 uses 133, PR-1927 uses 134, PR-1928 uses 135 (PR-1920 needed none).
+Migrations: PR-1926 uses 133, PR-1927 uses 134, PR-1928 uses 135, PR-1929 uses 136 (PR-1920 needed none).
+
+PR-1929 came after PR-1921, PR-1925 and PR-1926 (same refund path).
 
 ## Track D — Access control
 

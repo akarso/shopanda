@@ -283,7 +283,9 @@ A return refunds what the customer paid for the returned units, not the shelf pr
 
 The refund also gives back the VAT paid on the returned units (shared the same way). When a return brings back the last items of the order, so that the whole order has been returned, it also refunds the shipping and its VAT, once per order. A partial return refunds no shipping. Fees are not refunded. The return page in admin shows each line's refund and VAT, the shipping refund (when there is one) and the refund total.
 
-**Refund** sends the money through the payment provider (Stripe) first; the return becomes **refunded** only when the provider has accepted it. If the provider fails, the return stays **received** and you can press **Refund** again; a retry never pays twice. A refund larger than what is left of the card payment (for example when store credit paid part of the order) is refused; return the difference by hand. For manual payments nothing is sent: the return is marked refunded and you return the money yourself.
+**Refund** sends the money through the payment provider (Stripe) first; the return becomes **refunded** only when the provider has accepted it. If the provider fails, the return stays **received** and you can press **Refund** again; a retry never pays twice. A refund larger than what is left of the card payment is refused. For manual payments nothing is sent: the return is marked refunded and you return the money yourself.
+
+When the customer paid part of the order with store credit, a return is refunded the same way: the card share goes back to the card and the store credit share goes back to the customer's store credit balance (for example, an order of 10.00 paid with 4.00 store credit and 6.00 by card: a full return gives 6.00 to the card and 4.00 as store credit). All returns of an order together give back exactly what each was paid with. The return page shows "Refunded to card" and "Refunded as store credit" once refunded. An order paid entirely with store credit is refunded entirely as store credit. A full refund of the order outside returns (order page **Refund**) refunds only the card payment.
 
 ### Payment transactions
 

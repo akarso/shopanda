@@ -38,11 +38,16 @@ type returnResp struct {
 	ShippingTaxAmount int64 `json:"shipping_tax_amount"`
 	// TotalAmount is the refund total sent to the payment provider:
 	// goods + goods VAT + shipping + shipping VAT (PR-1926).
-	TotalAmount int64  `json:"total_amount"`
-	RestockedAt string `json:"restocked_at,omitempty"`
-	RefundedAt  string `json:"refunded_at,omitempty"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	TotalAmount int64 `json:"total_amount"`
+	// CardRefundAmount and StoreCreditRefundAmount are how the refund was
+	// split between the card and store credit (PR-1929, D10); both 0 until
+	// the return is refunded.
+	CardRefundAmount        int64  `json:"card_refund_amount"`
+	StoreCreditRefundAmount int64  `json:"store_credit_refund_amount"`
+	RestockedAt             string `json:"restocked_at,omitempty"`
+	RefundedAt              string `json:"refunded_at,omitempty"`
+	CreatedAt               string `json:"created_at"`
+	UpdatedAt               string `json:"updated_at"`
 }
 
 func ToReturnResponse(ret *domainReturns.Return) returnResp {
@@ -84,6 +89,12 @@ func ToReturnResponse(ret *domainReturns.Return) returnResp {
 		TotalAmount:       goods + goodsTax + shipping + shippingTax,
 		CreatedAt:         ret.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:         ret.UpdatedAt.UTC().Format(time.RFC3339),
+	}
+	if ret.Status() == domainReturns.StatusRefunded {
+		if split, err := ret.RefundedSplit(); err == nil {
+			resp.CardRefundAmount = split.Card
+			resp.StoreCreditRefundAmount = split.StoreCredit
+		}
 	}
 	if ret.RestockedAt != nil {
 		resp.RestockedAt = ret.RestockedAt.UTC().Format(time.RFC3339)

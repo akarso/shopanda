@@ -10,7 +10,7 @@ This phase fixes them. It does not add merchant features.
 
 ## Status
 
-**Active.** Track A (order close-out, PR-1900–1904) is done. Track B (charged amount, PR-1909–1917) is implemented. Track C (payments and refunds) is in progress (plan: PR-1919).
+**Active.** Track A (order close-out, PR-1900–1904), Track B (charged amount, PR-1909–1917) and Track C (payments and refunds, PR-1919–1929) are done. Tracks D (access control), E (background work) and F (stock, cart, plugins) are next.
 
 ## Relationship
 
