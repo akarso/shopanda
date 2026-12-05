@@ -493,7 +493,7 @@
                         var col = grid.columns[k];
                         var val = p[col.name];
                         if ((col.name === "created_at" || col.name === "updated_at") && val) {
-                            val = String(val).substring(0, 10);
+                            val = formatDate(val);
                         }
                         if (col.name === "type") {
                             var typeRaw = val == null ? "" : String(val);
@@ -502,7 +502,7 @@
                         }
                         if (col.name === "id") {
                             var idRaw = val == null ? "" : String(val);
-                            html += '<td class="truncate" title="' + esc(idRaw) + '"><span>' + esc(idRaw) + '</span></td>';
+                            html += refCell(idRaw, idRaw ? "/admin/products/" + encodeURIComponent(idRaw) : "");
                             continue;
                         }
                         if (col.name === "status") {
@@ -3824,7 +3824,7 @@
                         '<td><a href="' + editHref + '" data-link>' + esc(menu.title || menu.code || menu.id || "") + "</a></td>" +
                         "<td>" + esc(menu.code || "") + "</td>" +
                         "<td>" + statusBadge(menu.is_active ? "active" : "inactive") + "</td>" +
-                        "<td>" + esc(menu.updated_at ? String(menu.updated_at).substring(0, 10) : "") + "</td>" +
+                        "<td>" + esc(formatDate(menu.updated_at)) + "</td>" +
                         "</tr>";
                 }
             }
@@ -3949,7 +3949,7 @@
                         "<td><a href=\"" + editHref + "\" data-link>" + esc(block.title || block.id || "") + "</a></td>" +
                         "<td>" + esc(formatBlockTypeLabel(block.block_type)) + "</td>" +
                         "<td>" + statusBadge(block.is_active ? "active" : "inactive") + "</td>" +
-                        "<td>" + esc(block.updated_at ? String(block.updated_at).substring(0, 10) : "") + "</td>" +
+                        "<td>" + esc(formatDate(block.updated_at)) + "</td>" +
                         "</tr>";
                 }
             }
@@ -5133,7 +5133,7 @@
 
     function renderDashboard(container) {
         container.innerHTML =
-            '<h2>Dashboard</h2>' +
+            pageHeader('Dashboard') +
             '<div class="stats-cards">' +
             '  <article class="stat-card stat-card-primary" id="stat-orders"><header>Orders Today</header><p>—</p></article>' +
             '  <article class="stat-card stat-card-primary" id="stat-revenue"><header>Revenue Today</header><p>—</p></article>' +
@@ -5173,11 +5173,11 @@
                 var customerID = o.customer_id || "";
                 rows +=
                     "<tr>" +
-                    '<td class="truncate" title="' + esc(orderID) + '"><span>' + esc(orderID) + "</span></td>" +
-                    '<td class="truncate" title="' + esc(customerID) + '"><span>' + esc(customerID) + "</span></td>" +
+                    refCell(orderID, orderID ? "/admin/orders/" + encodeURIComponent(orderID) : "") +
+                    customerCell(customerID) +
                     '<td class="num">' + formatMoney(o.total_amount, o.currency) + "</td>" +
                     "<td>" + statusBadge(o.status) + "</td>" +
-                    "<td>" + esc(o.created_at ? String(o.created_at).substring(0, 10) : "") + "</td>" +
+                    "<td>" + esc(formatDate(o.created_at)) + "</td>" +
                     "</tr>";
             }
             tbody.innerHTML = rows;
@@ -5266,8 +5266,8 @@
 
     function renderOrdersGrid(container) {
         container.innerHTML =
-            '<h2>Orders</h2>' +
-            '<div class="admin-toolbar"><label>Status Filter<select id="orders-status-filter">' +
+            pageHeader('Orders') +
+            '<div class="admin-toolbar"><label>Status<select id="orders-status-filter">' +
             '<option value="">All</option>' +
             '<option value="pending">pending</option>' +
             '<option value="confirmed">confirmed</option>' +
@@ -5304,12 +5304,12 @@
                 for (var j = 0; j < orders.length; j++) {
                     var o = orders[j];
                     html += '<tr>' +
-                        '<td class="truncate" title="' + esc(o.id) + '"><span>' + esc(o.id) + '</span></td>' +
-                        '<td class="truncate" title="' + esc(o.customer_id || '') + '"><span>' + esc(o.customer_id || '') + '</span></td>' +
+                        refCell(o.id, "/admin/orders/" + encodeURIComponent(o.id)) +
+                        customerCell(o.customer_id) +
                         '<td class="num">' + formatMoney(orderGrandTotal(o), o.currency) + '</td>' +
                         '<td>' + statusBadge(o.status) + '</td>' +
                         '<td>' + statusBadge(derivePaymentStatus(o.status)) + '</td>' +
-                        '<td>' + esc(o.created_at ? String(o.created_at).substring(0, 10) : '') + '</td>' +
+                        '<td>' + esc(formatDate(o.created_at)) + '</td>' +
                         '<td><a href="/admin/orders/' + esc(o.id) + '" data-link>View</a></td>' +
                         '</tr>';
                 }
@@ -5498,7 +5498,7 @@
                             '<td><a href="' + editHref + '" data-link>' + esc(group.name || group.code || group.id || "") + "</a></td>" +
                             "<td>" + esc(group.code || "") + "</td>" +
                             "<td>" + esc(group.description || "—") + "</td>" +
-                            "<td>" + esc(group.updated_at ? String(group.updated_at).substring(0, 10) : "") + "</td>" +
+                            "<td>" + esc(formatDate(group.updated_at)) + "</td>" +
                             "</tr>";
                     }
                 }
@@ -5938,7 +5938,7 @@
                         '<td>' + esc(customer.role || '') + '</td>' +
                         '<td>' + statusBadge(customer.status || 'unknown') + '</td>' +
                         '<td>' + esc(customer.email_verified_at ? 'Verified' : 'Pending') + '</td>' +
-                        '<td>' + esc(customer.created_at ? String(customer.created_at).substring(0, 10) : '') + '</td>' +
+                        '<td>' + esc(formatDate(customer.created_at)) + '</td>' +
                         '</tr>';
                 }
             }
@@ -6126,7 +6126,7 @@
                         '<td>' + esc(ret.customer_id || '') + '</td>' +
                         '<td>' + statusBadge(ret.status || '') + '</td>' +
                         '<td class="num">' + formatMoney(Number(ret.total_amount || 0), ret.currency) + '</td>' +
-                        '<td>' + esc(ret.created_at ? String(ret.created_at).substring(0, 10) : '') + '</td>' +
+                        '<td>' + esc(formatDate(ret.created_at)) + '</td>' +
                         '<td><a href="/admin/sales/returns/' + esc(ret.id || '') + '" data-link>View</a></td>' +
                         '</tr>';
                 }
@@ -6286,7 +6286,7 @@
                             '<td>' + statusBadge(pay.status || '') + '</td>' +
                             '<td class="num">' + formatMoney(Number(pay.amount || 0), pay.currency) + '</td>' +
                             '<td>' + esc(pay.provider_ref || '—') + '</td>' +
-                            '<td>' + esc(pay.created_at ? String(pay.created_at).substring(0, 10) : '') + '</td>' +
+                            '<td>' + esc(formatDate(pay.created_at)) + '</td>' +
                             '<td><a href="/admin/orders/' + esc(pay.order_id || '') + '" data-link>View order</a></td>' +
                             '</tr>';
                     }
@@ -6335,7 +6335,7 @@
                         '<td>' + esc(promo.type || '') + '</td>' +
                         '<td>' + discount + '</td>' +
                         '<td>' + statusBadge(promo.active ? 'active' : 'inactive') + '</td>' +
-                        '<td>' + esc(promo.updated_at ? String(promo.updated_at).substring(0, 10) : '') + '</td>' +
+                        '<td>' + esc(formatDate(promo.updated_at)) + '</td>' +
                         '</tr>';
                 }
             }
@@ -6972,7 +6972,7 @@
                         '<td>' + esc(coupon.promotion_name || coupon.promotion_id || '—') + '</td>' +
                         '<td>' + esc(usageText) + '</td>' +
                         '<td>' + statusBadge(coupon.active ? 'active' : 'inactive') + '</td>' +
-                        '<td>' + esc(coupon.updated_at ? String(coupon.updated_at).substring(0, 10) : '') + '</td>' +
+                        '<td>' + esc(formatDate(coupon.updated_at)) + '</td>' +
                         '</tr>';
                 }
             }
@@ -7933,7 +7933,7 @@
                             '<td><a href="' + productHref + '" data-link>' + esc(review.product_id || "") + "</a></td>" +
                             "<td>" + esc(review.reviewer_name || review.customer_id || "—") + "</td>" +
                             "<td>" + renderReviewStatusBadge(review.status) + "</td>" +
-                            "<td>" + esc(review.created_at ? String(review.created_at).substring(0, 10) : "") + "</td>";
+                            "<td>" + esc(formatDate(review.created_at)) + "</td>";
                         if (canWrite) {
                             html += "<td>";
                             if (String(review.status || "").toLowerCase() === "pending") {
@@ -8620,7 +8620,7 @@
                         "<td>" + renderReviewRatingStars(review.rating) + "</td>" +
                         "<td>" + esc(review.title || review.id || "") + "</td>" +
                         "<td>" + renderReviewStatusBadge(review.status) + "</td>" +
-                        "<td>" + esc(review.created_at ? String(review.created_at).substring(0, 10) : "") + "</td>" +
+                        "<td>" + esc(formatDate(review.created_at)) + "</td>" +
                         "</tr>";
                 }
                 html += "</tbody></table>";
@@ -8667,7 +8667,7 @@
                         '<td>' + esc(page.slug || '') + '</td>' +
                         '<td>' + esc(page.language || '—') + '</td>' +
                         '<td>' + statusBadge(page.is_active ? 'active' : 'draft') + '</td>' +
-                        '<td>' + esc(page.updated_at ? String(page.updated_at).substring(0, 10) : '') + '</td>' +
+                        '<td>' + esc(formatDate(page.updated_at)) + '</td>' +
                         '</tr>';
                 }
             }
@@ -9084,7 +9084,7 @@
                         for (var i = 0; i < ledger.length; i++) {
                             var entry = ledger[i];
                             html += "<tr>" +
-                                "<td>" + esc(entry.created_at ? String(entry.created_at).substring(0, 10) : "") + "</td>" +
+                                "<td>" + esc(formatDate(entry.created_at)) + "</td>" +
                                 "<td>" + esc(entry.kind || "") + "</td>" +
                                 "<td>" + esc(formatMoney(entry.amount, entry.currency || balanceCurrency)) + "</td>" +
                                 "<td>" + esc(entry.note || "—") + "</td>" +
@@ -9184,8 +9184,8 @@
                 '<p><strong>Role:</strong> ' + esc(customer.role || '') + '</p>' +
                 '<p><strong>Status:</strong> ' + statusBadge(customer.status || 'unknown') + '</p>' +
                 '<p><strong>Email Verification:</strong> ' + esc(customer.email_verified_at ? 'Verified' : 'Pending') + '</p>' +
-                '<p><strong>Created:</strong> ' + esc(customer.created_at ? String(customer.created_at).substring(0, 10) : '') + '</p>' +
-                '<p><strong>Updated:</strong> ' + esc(customer.updated_at ? String(customer.updated_at).substring(0, 10) : '') + '</p>' +
+                '<p><strong>Created:</strong> ' + esc(formatDate(customer.created_at)) + '</p>' +
+                '<p><strong>Updated:</strong> ' + esc(formatDate(customer.updated_at)) + '</p>' +
                 '<p><strong>Customer ID:</strong> ' + esc(customer.id || '') + '</p>' +
                 '</div>' +
                 '<section style="margin-top:2rem"><h3>Customer Group</h3><div id="customer-group-panel"></div></section>' +
@@ -12508,7 +12508,7 @@
                         "<td><a href=\"" + editHref + "\" data-link>" + esc(endpoint.url || endpoint.id || "") + "</a></td>" +
                         "<td>" + esc(eventsText || "—") + "</td>" +
                         "<td>" + statusBadge(endpoint.active ? "active" : "inactive") + "</td>" +
-                        "<td>" + esc(endpoint.updated_at ? String(endpoint.updated_at).substring(0, 10) : "") + "</td>" +
+                        "<td>" + esc(formatDate(endpoint.updated_at)) + "</td>" +
                         "</tr>";
                 }
             }
@@ -14088,7 +14088,7 @@
                 var filename = "invoice-" + String(inv.invoice_number || inv.id || "download") + ".pdf";
                 html += "<tr>" +
                     "<td>" + esc(String(inv.invoice_number || inv.id || "")) + "</td>" +
-                    "<td>" + esc(inv.created_at ? String(inv.created_at).substring(0, 10) : "") + "</td>" +
+                    "<td>" + esc(formatDate(inv.created_at)) + "</td>" +
                     '<td><button type="button" class="order-invoice-download-btn" data-invoice-id="' + esc(inv.id || "") + '" data-filename="' + esc(filename) + '">Download PDF</button></td>' +
                     "</tr>";
             }
@@ -14289,7 +14289,7 @@
     function renderOrderDetail(container, orderID) {
         container.innerHTML =
             '<p class="admin-back"><a href="/admin/orders" data-link>Back to orders</a></p>' +
-            '<h2>Order Detail</h2>' +
+            '<h2 id="order-detail-title">Order Detail</h2>' +
             '<div id="order-detail-msg"></div>' +
             '<div id="order-detail-body">Loading…</div>';
 
@@ -14305,7 +14305,7 @@
                 }
 
                 var next = getNextOrderStatuses(order.status);
-                var statusForm = '<p>No further status transitions available.</p>';
+                var statusForm = '<p class="admin-muted">No further status transitions available.</p>';
                 if (next.length > 0) {
                     statusForm = '<form id="order-status-form">' +
                         '<label>Change Status<select name="status">';
@@ -14316,9 +14316,12 @@
                 }
 
                 var items = order.items || [];
-                var itemsHtml = '<table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th><th>Discount</th><th>Line Total</th><th>Extensions</th></tr></thead><tbody>';
+                var hasExtensions = items.some(function (item) { return item && item.extensions && item.extensions.length > 0; });
+                var itemColumns = hasExtensions ? 7 : 6;
+                var itemsHtml = '<table class="admin-table"><thead><tr><th scope="col">Product</th><th scope="col">SKU</th><th scope="col" class="num">Qty</th><th scope="col" class="num">Price</th><th scope="col" class="num">Discount</th><th scope="col" class="num">Line Total</th>' +
+                    (hasExtensions ? '<th scope="col">Extensions</th>' : '') + '</tr></thead><tbody>';
                 if (items.length === 0) {
-                    itemsHtml += emptyStateCell(7, "No items.");
+                    itemsHtml += emptyStateCell(itemColumns, "No items.");
                 } else {
                     for (var j = 0; j < items.length; j++) {
                         var it = items[j];
@@ -14339,47 +14342,66 @@
                         itemsHtml += '<tr>' +
                             '<td>' + esc(it.name || '') + '</td>' +
                             '<td>' + esc(it.sku || '') + '</td>' +
-                            '<td>' + esc(String(qty)) + '</td>' +
-                            '<td>' + formatMoney(unit, it.currency || order.currency) + '</td>' +
-                            '<td>' + (lineDiscount > 0 ? '-' + formatMoney(lineDiscount, it.currency || order.currency) : '—') + '</td>' +
-                            '<td>' + formatMoney(unit * qty - lineDiscount, it.currency || order.currency) + '</td>' +
-                            '<td>' + extHtml + '</td>' +
+                            '<td class="num">' + esc(String(qty)) + '</td>' +
+                            '<td class="num">' + formatMoney(unit, it.currency || order.currency) + '</td>' +
+                            '<td class="num">' + (lineDiscount > 0 ? '-' + formatMoney(lineDiscount, it.currency || order.currency) : '—') + '</td>' +
+                            '<td class="num">' + formatMoney(unit * qty - lineDiscount, it.currency || order.currency) + '</td>' +
+                            (hasExtensions ? '<td>' + extHtml + '</td>' : '') +
                             '</tr>';
                     }
                 }
                 itemsHtml += '</tbody></table>';
 
-                bodyBox.innerHTML =
-                    '<article>' +
-                    '<p><strong>Order ID:</strong> ' + esc(order.id) + '</p>' +
-                    '<p><strong>Status:</strong> ' + statusBadge(order.status) + '</p>' +
-                    statusForm +
-                    '<p><strong>Customer:</strong> ' + esc(order.customer_id || '') + '</p>' +
-                    '<p><strong>Date:</strong> ' + esc(order.created_at || '') + '</p>' +
-                    '<h3>Items</h3>' + itemsHtml +
-                    '<p><strong>Subtotal:</strong> ' + formatMoney(orderSubtotal(order), order.currency) + '</p>' +
+                function totalRow(label, value, cls) {
+                    return '<dt' + (cls ? ' class="' + cls + '"' : '') + '>' + label + '</dt>' +
+                        '<dd' + (cls ? ' class="' + cls + '"' : '') + '>' + value + '</dd>';
+                }
+                var totalsHtml = '<dl class="order-totals">' +
+                    totalRow('Subtotal', formatMoney(orderSubtotal(order), order.currency)) +
                     (Number(order.discount_amount || 0) > 0
-                        ? '<p><strong>Discount:</strong> -' + formatMoney(Number(order.discount_amount), order.currency) + '</p>'
+                        ? totalRow('Discount', '-' + formatMoney(Number(order.discount_amount), order.currency))
                         : '') +
-                    '<p><strong>Shipping:</strong> ' + formatMoney(Number(order.shipping_amount || 0), order.currency) + '</p>' +
+                    totalRow('Shipping', formatMoney(Number(order.shipping_amount || 0), order.currency)) +
                     (Number(order.fee_amount || 0) > 0
-                        ? '<p><strong>Fees:</strong> ' + formatMoney(Number(order.fee_amount), order.currency) + '</p>'
+                        ? totalRow('Fees', formatMoney(Number(order.fee_amount), order.currency))
                         : '') +
-                    '<p><strong>Tax:</strong> ' + formatMoney(Number(order.tax_amount || 0), order.currency) + '</p>' +
-                    '<p><strong>Total:</strong> ' + formatMoney(orderGrandTotal(order), order.currency) + '</p>' +
+                    totalRow('Tax', formatMoney(Number(order.tax_amount || 0), order.currency)) +
+                    totalRow('Total', formatMoney(orderGrandTotal(order), order.currency), 'order-total') +
                     (Number(order.store_credit_applied || 0) > 0
-                        ? '<p><strong>Store credit:</strong> ' + formatMoney(Number(order.store_credit_applied), order.currency) + '</p>' +
-                          '<p><strong>Charged:</strong> ' + formatMoney(Number(order.payable_amount || 0), order.currency) + '</p>'
+                        ? totalRow('Store credit', formatMoney(Number(order.store_credit_applied), order.currency)) +
+                          totalRow('Charged', formatMoney(Number(order.payable_amount || 0), order.currency))
                         : '') +
-                    '<h3>Shipping</h3>' +
-                    '<div id="order-shipment-panel">Loading shipment…</div>' +
-                    '<h3>Payment & Refund</h3>' +
-                    '<div id="order-refund-panel"></div>' +
-                    '<h3>Invoices</h3>' +
-                    '<div id="order-invoices-panel"></div>' +
+                    '</dl>';
+
+                var title = document.getElementById("order-detail-title");
+                if (title) title.textContent = "Order " + shortRef(order.id);
+
+                // Two columns from 1024px (PR-1319): items, totals, payment, and
+                // invoices on the left; the order record and shipping on the right.
+                bodyBox.innerHTML =
+                    '<div class="order-detail">' +
+                    '<div class="order-detail-main">' +
+                    '<section class="admin-panel"><h3>Items</h3>' + itemsHtml + totalsHtml + '</section>' +
+                    '<section class="admin-panel"><h3>Payment & Refund</h3><div id="order-refund-panel"></div></section>' +
+                    '<section class="admin-panel"><h3>Invoices</h3><div id="order-invoices-panel"></div></section>' +
                     '<div id="order-download-grants-panel"></div>' +
                     '<div id="order-vouchers-panel"></div>' +
-                    '</article>';
+                    '</div>' +
+                    '<div class="order-detail-side">' +
+                    '<section class="admin-panel"><h3>Order</h3>' +
+                    '<dl class="admin-dl">' +
+                    '<dt>Status</dt><dd>' + statusBadge(order.status) + '</dd>' +
+                    '<dt>Placed</dt><dd>' + esc(formatDateTime(order.created_at)) + '</dd>' +
+                    '<dt>Customer</dt><dd>' + (order.customer_id
+                        ? '<a href="/admin/customers/' + esc(encodeURIComponent(order.customer_id)) + '" data-link><code class="admin-ref" title="' + esc(order.customer_id) + '">' + esc(shortRef(order.customer_id)) + '</code></a>'
+                        : '<span class="admin-muted">Guest</span>') + '</dd>' +
+                    '<dt>ID</dt><dd><code class="admin-ref">' + esc(order.id) + '</code></dd>' +
+                    '</dl>' +
+                    statusForm +
+                    '</section>' +
+                    '<section class="admin-panel"><h3>Shipping</h3><div id="order-shipment-panel">Loading shipment…</div></section>' +
+                    '</div>' +
+                    '</div>';
 
                 mountOrderShipmentPanel(document.getElementById("order-shipment-panel"), order.id, msg);
                 mountOrderRefundPanel(document.getElementById("order-refund-panel"), order);
@@ -14434,14 +14456,16 @@
                 mountEl.innerHTML = "<p>No shipment for this order (digital or not created).</p>";
                 return;
             }
-            var html = '<p><strong>Status:</strong> ' + statusBadge(sh.status || "") + "</p>" +
-                "<p><strong>Method:</strong> " + esc(sh.method || "") + "</p>";
+            var html = '<dl class="admin-dl">' +
+                "<dt>Status</dt><dd>" + statusBadge(sh.status || "") + "</dd>" +
+                "<dt>Method</dt><dd>" + esc(sh.method || "") + "</dd>";
             if (sh.tracking_number) {
-                html += "<p><strong>Tracking:</strong> " + esc(sh.tracking_number) + "</p>";
+                html += "<dt>Tracking</dt><dd>" + esc(sh.tracking_number) + "</dd>";
             }
             if (sh.provider_ref) {
-                html += "<p><strong>Provider ref:</strong> " + esc(sh.provider_ref) + "</p>";
+                html += "<dt>Provider ref</dt><dd>" + esc(sh.provider_ref) + "</dd>";
             }
+            html += "</dl>";
             if (sh.status === "pending") {
                 html += '<form id="order-shipment-ship-form">' +
                     '<label>Tracking number <input name="tracking_number" required autocomplete="off"></label> ' +
@@ -14577,6 +14601,44 @@
     function setStat(id, value) {
         var el = document.getElementById(id);
         if (el) el.querySelector("p").textContent = value;
+    }
+
+    // shortRef shows a record id as its first UUID block, e.g. "#aa2e03ee" (PR-1318).
+    function shortRef(id) {
+        var raw = id == null ? "" : String(id);
+        if (!raw) return "";
+        return "#" + raw.split("-")[0].slice(0, 8);
+    }
+
+    // refCell renders a short id cell; the full id stays in the title.
+    function refCell(id, href) {
+        var raw = id == null ? "" : String(id);
+        if (!raw) return "<td></td>";
+        var ref = '<code class="admin-ref">' + esc(shortRef(raw)) + "</code>";
+        return '<td title="' + esc(raw) + '">' +
+            (href ? '<a href="' + esc(href) + '" data-link>' + ref + "</a>" : ref) + "</td>";
+    }
+
+    // customerCell links a registered customer and marks a guest order.
+    function customerCell(customerID) {
+        if (!customerID) return '<td class="admin-muted">Guest</td>';
+        return refCell(customerID, "/admin/customers/" + encodeURIComponent(customerID));
+    }
+
+    // formatDateTime shows a timestamp as a local date and time (order detail).
+    function formatDateTime(value) {
+        if (!value) return "";
+        var d = new Date(value);
+        if (isNaN(d.getTime())) return String(value);
+        return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    }
+
+    // formatDate shows a timestamp as a short local date ("5 Dec 2026").
+    function formatDate(value) {
+        if (!value) return "";
+        var d = new Date(value);
+        if (isNaN(d.getTime())) return String(value).substring(0, 10);
+        return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
     }
 
     function formatMoney(amount, currency) {

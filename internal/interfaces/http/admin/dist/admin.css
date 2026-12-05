@@ -790,17 +790,23 @@ dialog.admin-confirm button:focus-visible {
     margin-bottom: var(--space-5);
 }
 
+/* Stat tiles share one width and one figure size (PR-1319); the primary
+   pair keeps its order and the accent rule, not a bigger figure. */
 .stat-card {
     margin: 0;
     padding: var(--space-4);
     text-align: start;
     background: var(--surface-raised);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-surface);
+    box-shadow: none;
 }
 
 .stat-card header {
     margin: 0;
+    padding: 0;
+    background: none;
+    border: 0;
     color: var(--text-muted);
     font-size: var(--font-size-xs);
     font-weight: 600;
@@ -810,12 +816,17 @@ dialog.admin-confirm button:focus-visible {
 
 .stat-card p {
     margin: var(--space-2) 0 0;
-    font-size: var(--font-size-lg);
+    font-size: 1.5rem;
     font-weight: 600;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.stat-card-primary {
+    border-top: 3px solid var(--accent);
 }
 
 .stat-card-primary p {
-    font-size: var(--font-size-xl);
     font-weight: 700;
 }
 
@@ -836,7 +847,7 @@ dialog.admin-confirm button:focus-visible {
 
 @media (min-width: 1100px) {
     .stats-cards {
-        grid-template-columns: 1.4fr 1.4fr 1fr 1fr;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 }
 
@@ -1752,4 +1763,194 @@ dialog.admin-confirm button {
 /* Global is the default scope, so only the exceptions carry a chip. */
 .settings-scope-badge-global {
     display: none;
+}
+
+/* Lists (PR-1318): each table is a raised surface with subtle row rules and
+   short monospace ids. Under 1024px the table’s parent scrolls sideways (the
+   table keeps its 36rem minimum, so the cut-off edge shows there is more);
+   the sticky header applies from 1024px, where the content pane scrolls. */
+.admin-table {
+    margin-bottom: var(--space-4);
+    background: var(--surface-raised);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-surface);
+}
+
+.admin-table th,
+.admin-table td {
+    border-bottom-color: var(--border-subtle);
+}
+
+.admin-table td {
+    background: var(--surface-raised);
+}
+
+.admin-table th {
+    border-bottom-color: var(--border);
+}
+
+.admin-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.admin-table thead th:first-child {
+    border-top-left-radius: var(--radius-surface);
+}
+
+.admin-table thead th:last-child {
+    border-top-right-radius: var(--radius-surface);
+}
+
+.admin-table tbody tr:last-child td:first-child {
+    border-bottom-left-radius: var(--radius-surface);
+}
+
+.admin-table tbody tr:last-child td:last-child {
+    border-bottom-right-radius: var(--radius-surface);
+}
+
+.admin-ref {
+    padding: 0;
+    background: none;
+    color: inherit;
+    font-size: var(--font-size-xs);
+    white-space: nowrap;
+}
+
+.admin-table a .admin-ref {
+    color: var(--link);
+}
+
+.admin-muted {
+    color: var(--text-muted);
+}
+
+.admin-toolbar {
+    align-items: center;
+}
+
+.admin-toolbar label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    color: var(--text-muted);
+}
+
+.admin-toolbar label > :is(select, input:not([type="checkbox"], [type="radio"])) {
+    width: auto;
+    min-width: 10rem;
+    margin: 0;
+}
+
+@media (max-width: 1023px) {
+    .admin-content :has(> .admin-table) {
+        overflow-x: auto;
+    }
+
+    .admin-table th {
+        position: static;
+    }
+}
+
+/* Order detail (PR-1319): two columns from 1024px; record and shipping on
+   the right, items, totals, payment, and invoices on the left. */
+.admin-panel,
+.order-detail :is(#order-download-grants-panel, #order-vouchers-panel) > section {
+    margin: 0;
+    padding: var(--space-4);
+    background: var(--surface-raised);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-surface);
+}
+
+.admin-panel > h3,
+.order-detail :is(#order-download-grants-panel, #order-vouchers-panel) > section > h3 {
+    margin: 0 0 var(--space-3);
+}
+
+.admin-panel .admin-table {
+    margin-bottom: 0;
+    border: 0;
+}
+
+.order-detail {
+    display: grid;
+    gap: var(--space-4);
+    align-items: start;
+}
+
+.order-detail-main,
+.order-detail-side {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+}
+
+.order-detail-main > div:empty {
+    display: none;
+}
+
+/* One column: the record and its actions come first. */
+.order-detail-side {
+    order: -1;
+}
+
+@media (min-width: 1024px) {
+    .order-detail {
+        grid-template-columns: minmax(0, 1fr) 20rem;
+    }
+
+    .order-detail-side {
+        order: 0;
+    }
+}
+
+.admin-dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--space-2) var(--space-4);
+    margin: 0 0 var(--space-4);
+}
+
+.admin-dl dt {
+    color: var(--text-muted);
+    font-weight: 400;
+}
+
+.admin-dl dd {
+    margin: 0;
+    min-width: 0;
+}
+
+.admin-dl .admin-ref {
+    white-space: normal;
+    word-break: break-all;
+}
+
+.order-totals {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    row-gap: var(--space-1);
+    max-width: 22rem;
+    margin: var(--space-4) 0 0 auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.order-totals dt {
+    color: var(--text-muted);
+}
+
+.order-totals dd {
+    margin: 0;
+    padding-left: var(--space-5);
+    text-align: right;
+}
+
+.order-totals .order-total {
+    margin-top: var(--space-1);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
+    color: var(--text);
+    font-weight: 700;
 }

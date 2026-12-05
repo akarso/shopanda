@@ -15,8 +15,8 @@
 | PR-1315 | B | done | [Admin accessibility + dark mode](PR-1315.md) |
 | PR-1316 | B | done | [Admin density](PR-1316.md) |
 | PR-1317 | B | done | [Admin shell: light bar, scope switcher, collapsible sidebar](PR-1317.md) |
-| PR-1318 | B | planned | [Admin lists: table surface and toolbar](PR-1318.md) |
-| PR-1319 | B | planned | [Admin order detail and dashboard](PR-1319.md) |
+| PR-1318 | B | done | [Admin lists: table surface and toolbar](PR-1318.md) |
+| PR-1319 | B | done | [Admin order detail and dashboard](PR-1319.md) |
 | PR-1320 | C | done | [Storefront foundation](PR-1320.md) |
 | PR-1321 | C | done | [Header, nav, footer](PR-1321.md) |
 | PR-1322 | C | done | [Home + listing](PR-1322.md) |
