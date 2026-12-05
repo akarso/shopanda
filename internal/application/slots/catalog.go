@@ -39,6 +39,7 @@ func StandardAnchors() []StandardAnchor {
 		{Name: "pdp.gallery", Group: GroupPDP, Description: "PDP media area"},
 		{Name: "pdp.info", Group: GroupPDP, Description: "PDP product info column"},
 		{Name: "pdp.actions", Group: GroupPDP, Description: "PDP add-to-cart actions"},
+		{Name: "pdp.details", Group: GroupPDP, Description: "PDP details sections (description, specifications, reviews)"},
 		{Name: "plp.toolbar", Group: GroupPLP, Description: "Category / product list toolbar"},
 		{Name: "cart.items", Group: GroupCart, Description: "Cart line items table"},
 		{Name: "cart.summary", Group: GroupCart, Description: "Cart summary aside"},
