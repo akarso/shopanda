@@ -32,10 +32,14 @@ const (
 	SlotLayoutFooter      SlotAnchor = "layout.footer"
 	SlotLayoutBodyEnd     SlotAnchor = "layout.body_end"
 	SlotHomeHero          SlotAnchor = "home.hero"
+	SlotHomeCategories    SlotAnchor = "home.categories"
 	SlotPDPGallery        SlotAnchor = "pdp.gallery"
 	SlotPDPInfo           SlotAnchor = "pdp.info"
 	SlotPDPActions        SlotAnchor = "pdp.actions"
+	SlotPDPDetails        SlotAnchor = "pdp.details"
 	SlotPLPToolbar        SlotAnchor = "plp.toolbar"
+	SlotPLPFilters        SlotAnchor = "plp.filters"
+	SlotPLPResults        SlotAnchor = "plp.results"
 	SlotCartItems         SlotAnchor = "cart.items"
 	SlotCartSummary       SlotAnchor = "cart.summary"
 	SlotCheckoutProgress  SlotAnchor = "checkout.progress"
@@ -54,10 +58,14 @@ var slotAnchorOrder = []SlotAnchor{
 	SlotLayoutFooter,
 	SlotLayoutBodyEnd,
 	SlotHomeHero,
+	SlotHomeCategories,
 	SlotPDPGallery,
 	SlotPDPInfo,
 	SlotPDPActions,
+	SlotPDPDetails,
 	SlotPLPToolbar,
+	SlotPLPFilters,
+	SlotPLPResults,
 	SlotCartItems,
 	SlotCartSummary,
 	SlotCheckoutProgress,

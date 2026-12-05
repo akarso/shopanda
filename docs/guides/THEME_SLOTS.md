@@ -117,10 +117,38 @@ Test fixtures: `internal/domain/theme/testdata/child_partial_footer/` (child rep
 | --- | --- |
 | Tweak footer legal links | Child `_footer.html` only |
 | New PDP layout | Child `product.html` — **keep `pdp.*` anchors** |
+| PDP details as tabs or accordion | Child `_product_details.html` only — keep `pdp.details` and the section heading ids |
+| Restyle the buy box | Child `_product_offer.html` and/or `_product_buy_form.html` — keep the `data-assignment-*` hooks and the `pdp-assignment.js` tag |
 | Full rebrand | Child theme with `parent: ../default`; override partials incrementally |
 | Unrelated greenfield theme | New theme directory; declare your own anchors and document them |
 
 ---
+
+## Which file do I override?
+
+Start from the smallest file. A child theme copies only what it changes; everything else, including slot markers and page scripts, comes from the parent.
+
+| I want to… | Override in the child theme | Keep |
+| --- | --- | --- |
+| Change colors, fonts, radii | `static/css/custom.css` (tokens, see [Design tokens](#design-tokens-default-theme)) | Dark values in both dark selectors |
+| Add a banner above the header | Nothing: a plugin on `layout.header` | — |
+| Change the header bar | `_header.html` | `layout.header`, the `data-scheme-toggle` button, cart fragments |
+| Change navigation or the category menu | `_nav.html` | `layout.nav`, `layout.category_nav`, the `site-nav-disclosure` details |
+| Change the footer | `_footer.html` | `layout.footer` |
+| Change the home hero | `home.html` (hero section) | `home.hero` |
+| Change the home category tiles | `_home_categories.html` | `home.categories`, `id="home-categories-label"` |
+| Restyle product cards | `_product_card.html` (used by listings and carousels) | Product link, price, badges |
+| Change the listing sort / view controls | `_listing_toolbar.html` | `plp.toolbar`, the sort and view URLs |
+| Change the filter column | `_listing_filters.html` | `plp.filters`, `data-range-filter` hooks, the `range-filter.js` tag |
+| Change pagination or breadcrumbs | `_pagination.html`, `_breadcrumbs.html` | `aria-current` on the current item |
+| Change price and stock on the product page | `_product_offer.html` | `.product-detail-card__price` for Omnibus tests and plugins |
+| Change the add-to-cart form | `_product_buy_form.html` | `data-assignment-*`, `#product-cart-status`, the `pdp-assignment.js` tag |
+| Show product details as tabs | `_product_details.html` | `pdp.details`, section heading ids, the `pdp-reviews.js` tag |
+| Rebuild the whole product page | `product.html` | `pdp.gallery`, `pdp.info`, `pdp.actions`, `pdp.details`, `layout.yaml` block names |
+| Change cart, checkout, or account pages | The page template (`cart.html`, `checkout_*.html`, `account_*.html`) | Their slot containers and form field names |
+| Ship your own page script | `static/js/<name>.js`, loaded with `static_url` | CSP nonce on the tag |
+
+Not covered by slots yet: content inside each product card (badges per card) needs a card-level context and is a later change.
 
 ## Layout partials
 
@@ -132,8 +160,16 @@ Default theme split:
 | --- | --- | --- |
 | `layout.html` | `<head>`, `<body>`, main wrapper | `layout.head`, `layout.body_start`, `layout.main`, `layout.body_end` |
 | `_header.html` | Brand bar, search, account/cart widgets | `layout.header` (container) |
-| `_nav.html` | Primary + category navigation | `layout.nav`, `layout.category_nav` |
+| `_nav.html` | Primary navigation. Category links are menu items. | `layout.nav`, `layout.category_nav` |
 | `_footer.html` | Site footer | `layout.footer` (container) |
+| `_home_categories.html` | Home page category tiles | `home.categories` (container) |
+| `_listing_toolbar.html` | Listing view toggle and sort menu | `plp.toolbar` (container) |
+| `_listing_filters.html` | Listing filter column | `plp.filters` (container) |
+| `_pagination.html` | Listing pagination | — |
+| `_breadcrumbs.html` | Breadcrumb trail from `.Breadcrumbs` | — |
+| `_product_offer.html` | Product name, price, stock | inside `pdp.info` |
+| `_product_buy_form.html` | Add-to-cart form, options, linked-card choice | inside `pdp.actions` |
+| `_product_details.html` | Product description, specifications, reviews | `pdp.details` (container) |
 
 `layout.html` includes partials with:
 
@@ -266,15 +302,19 @@ Canonical names live in `internal/application/slots/catalog.go` (`slots.Standard
 | `layout.body_start` | Start of `<body>` | Body-open widgets |
 | `layout.header` | Site header | Announcement bar, trust badges |
 | `layout.nav` | Primary nav | Extra nav links |
-| `layout.category_nav` | Category nav | Category promos |
+| `layout.category_nav` | Beside the primary nav | Category promos. The default theme does not list every category here. |
 | `layout.main` | Main content wrapper | Page-level banners |
 | `layout.footer` | Site footer | Legal, payment icons |
 | `layout.body_end` | End of `<body>` | Deferred scripts (prefer asset manifest) |
 | `home.hero` | Home hero | Campaign hero |
+| `home.categories` | Home category tiles (`_home_categories.html`) | Featured category promos |
 | `pdp.gallery` | PDP media | Badges on image |
 | `pdp.info` | PDP info column | Attributes, eco labels |
 | `pdp.actions` | PDP add-to-cart | Extra buttons, financing |
+| `pdp.details` | PDP details sections (`_product_details.html`) | Extra sections such as shipping and returns, size guide |
 | `plp.toolbar` | Category / PLP | Sort/filter plugins |
+| `plp.filters` | Listing filter column (`_listing_filters.html`, when filters exist) | Extra filters, promos beside the grid |
+| `plp.results` | Listing results (grid, empty state, pagination) | Banners above the grid, recommendations below |
 | `cart.items` | Cart line table | Per-line upsells |
 | `cart.summary` | Cart aside | Shipping estimator |
 | `checkout.progress` | Checkout steps | Step indicators |
@@ -347,6 +387,16 @@ The default theme’s colors, type, spacing, and radii are CSS custom properties
 ```
 
 **Legacy aliases (deprecated).** `--bg`, `--panel`, `--panel-strong`, `--muted`, `--accent-deep`, `--shadow`, `--radius-lg`, `--radius-md`, and `--radius-sm` still resolve to the tokens above so older child themes keep working. `--radius-sm` is the pill radius, not a control radius. Use the semantic names in new themes; the aliases are scheduled for removal in a later phase.
+
+### Page scripts and `static_url`
+
+Page behavior ships as files under `static/js/` (for example `pdp-assignment.js`, `pdp-reviews.js`), not inline `<script>` blocks, so overriding a template does not copy or lose logic. Load them with the `static_url` template function, which returns a content-versioned URL and falls back to the parent theme’s file:
+
+```html
+<script src="{{ static_url "js/pdp-reviews.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
+```
+
+`/static/*` is served with a one-year cache outside dev mode, so always use `static_url` for theme files you reference from templates; a plain `/static/...` path would keep serving the old file after an upgrade. A child theme can replace a script by shipping a file with the same path.
 
 ### CSS and JavaScript
 

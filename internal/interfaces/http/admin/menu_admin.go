@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
@@ -173,6 +174,34 @@ func (h *MenuAdminHandler) Get() http.HandlerFunc {
 	}
 }
 
+// assignMenuItemIDs replaces editor placeholders (new-…) with UUID v4 values
+// and rewrites parent_id to match. Existing UUID v4 ids, including seeded
+// ones, stay. The menu_items.id column is UUID, so a client temp id cannot
+// be inserted as-is.
+func assignMenuItemIDs(items []updateMenuItemRequest) {
+	replaced := make(map[string]string, len(items))
+	for i := range items {
+		raw := strings.TrimSpace(items[i].ID)
+		if id.IsValid(raw) {
+			items[i].ID = raw
+			continue
+		}
+		next := id.New()
+		if raw != "" {
+			replaced[raw] = next
+		}
+		items[i].ID = next
+	}
+	for i := range items {
+		parent := strings.TrimSpace(items[i].ParentID)
+		if next, ok := replaced[parent]; ok {
+			items[i].ParentID = next
+			continue
+		}
+		items[i].ParentID = parent
+	}
+}
+
 // Update handles PUT /api/v1/admin/menus/{id}.
 func (h *MenuAdminHandler) Update() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -278,27 +307,5 @@ func (h *MenuAdminHandler) Update() http.HandlerFunc {
 			"items_count": len(saved.Items),
 		}, nil)
 		httpshared.JSON(w, http.StatusOK, toAdminMenuDetail(saved))
-	}
-}
-
-// assignMenuItemIDs replaces client placeholders such as "new-<ms>-<n>" with
-// UUIDs and rewrites parent links that still point at those placeholders.
-// An id that is already a UUID is left alone.
-func assignMenuItemIDs(items []updateMenuItemRequest) {
-	remap := make(map[string]string)
-	for i := range items {
-		if id.IsValid(items[i].ID) {
-			continue
-		}
-		next := id.New()
-		if items[i].ID != "" {
-			remap[items[i].ID] = next
-		}
-		items[i].ID = next
-	}
-	for i := range items {
-		if next, ok := remap[items[i].ParentID]; ok {
-			items[i].ParentID = next
-		}
 	}
 }

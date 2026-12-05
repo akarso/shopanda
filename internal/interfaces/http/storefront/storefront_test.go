@@ -1375,8 +1375,10 @@ func TestStorefrontHandler_Product_DefaultThemeBundleLeafStamp(t *testing.T) {
 		if !strings.Contains(body, `data-assignment-child="`+id+`"`) || !strings.Contains(body, `name="assignment_leaf_deferred_`+id+`"`) || !strings.Contains(body, `name="assignment_leaf_unit_`+id+`"`) {
 			t.Fatalf("exploded kit missing ticket %s:\n%s", id, body)
 		}
-		if !strings.Contains(body, "child_product_id="+id) && !strings.Contains(body, "encodeURIComponent(child)") {
-			t.Fatalf("exploded kit must load cards for %s:\n%s", id, body)
+		// The owned-card loader lives in static/js/pdp-assignment.js (PR-1334)
+		// and reads each fieldset's data-assignment-child.
+		if !strings.Contains(body, "/static/js/pdp-assignment.js") {
+			t.Fatalf("exploded kit must load the assignment script for %s:\n%s", id, body)
 		}
 	}
 	bundle.ExplodeOrderLines = false

@@ -1,0 +1,74 @@
+{{/* Product details: description, specifications, reviews (PR-1333).
+     A child theme can override this partial alone, for example to show the
+     sections as tabs. Keep the pdp.details slot and the section ids
+     (product-description-label, product-specs-label, product-reviews-label);
+     plugins and deep links use them. */}}
+{{slot_container "pdp.details"}}
+<section class="product-details">
+    {{ if .Product.Description }}
+    <article class="product-details__section" aria-labelledby="product-description-label">
+        <h2 id="product-description-label">Description</h2>
+        <div class="product-details__prose"><p>{{ .Product.Description }}</p></div>
+    </article>
+    {{ end }}
+    {{ if .Properties }}
+    <article class="product-details__section" aria-labelledby="product-specs-label">
+        <h2 id="product-specs-label">Specifications</h2>
+        <dl class="product-specs">
+            {{ range .Properties }}
+            <div>
+                <dt>{{ .Label }}</dt>
+                <dd>{{ .Value }}</dd>
+            </div>
+            {{ end }}
+        </dl>
+    </article>
+    {{ end }}
+    <article class="product-details__section product-reviews" aria-labelledby="product-reviews-label">
+        <h2 id="product-reviews-label">Reviews</h2>
+        {{ $shownReviews := false }}
+        {{ range .Blocks }}
+        {{ if eq .Type "product_reviews" }}
+        <p class="product-reviews__summary">{{ printf "%.1f" (index .Data "average_rating") }} / 5 · {{ index .Data "review_count" }} review(s)</p>
+        <ul class="product-reviews__list">
+            {{ range index .Data "reviews" }}
+            <li class="product-reviews__item">
+                <p class="product-reviews__meta"><strong>{{ index . "reviewer_name" }}</strong> · {{ index . "rating" }}/5 · {{ index . "created_at" }}</p>
+                {{ if index . "title" }}<p class="product-reviews__title">{{ index . "title" }}</p>{{ end }}
+                <p>{{ index . "body" }}</p>
+            </li>
+            {{ end }}
+        </ul>
+        {{ $shownReviews = true }}
+        {{ end }}
+        {{ end }}
+        {{ if not $shownReviews }}
+        <p class="muted-note">No reviews yet.</p>
+        {{ end }}
+        {{ if .Layout.AccountSignedIn }}
+        <form class="product-review-form" data-review-form action="/api/v1/products/{{ .Product.ID }}/reviews" method="post">
+            <label>Rating
+                <select name="rating" required>
+                    <option value="5">5</option>
+                    <option value="4">4</option>
+                    <option value="3">3</option>
+                    <option value="2">2</option>
+                    <option value="1">1</option>
+                </select>
+            </label>
+            <label>Title
+                <input name="title" maxlength="120">
+            </label>
+            <label>Review
+                <textarea name="body" rows="4" required></textarea>
+            </label>
+            <button type="submit">Submit review</button>
+            <p class="muted-note" data-review-status role="status"></p>
+        </form>
+        <script src="{{ static_url "js/pdp-reviews.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
+        {{ else }}
+        <p class="account-switch"><a href="/account/login?redirect_to={{ printf "/products/%s" .Product.Slug | urlquery }}">Sign in to write a review</a></p>
+        {{ end }}
+    </article>
+</section>
+{{/slot_container}}

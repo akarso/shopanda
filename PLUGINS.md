@@ -173,20 +173,24 @@ app.Slots("acme/badges").RegisterRenderer("pdp.info", slots.PlacementAppend, 100
 | `layout.body_start` | Start of `<body>` |
 | `layout.header` | Site header shell |
 | `layout.nav` | Primary navigation |
-| `layout.category_nav` | Category navigation (when categories exist) |
+| `layout.category_nav` | Extra category navigation (chosen categories are header menu items) |
 | `layout.main` | Main content wrapper |
 | `layout.footer` | Site footer |
 | `layout.body_end` | End of `<body>` (after footer scripts) |
 | `pdp.gallery` | PDP media area |
 | `pdp.info` | PDP product info column |
 | `pdp.actions` | PDP add-to-cart actions |
+| `pdp.details` | PDP details sections (description, specifications, reviews) |
 | `plp.toolbar` | Category / product list toolbar |
+| `plp.filters` | Listing filter column (when filters exist) |
+| `plp.results` | Listing results: product grid, empty state, pagination |
 | `cart.items` | Cart line items table |
 | `cart.summary` | Cart summary aside |
 | `checkout.progress` | Checkout step indicator |
 | `checkout.panel` | Checkout main form panel |
 | `checkout.summary` | Checkout order summary aside |
 | `home.hero` | Home page hero area |
+| `home.categories` | Home page category tiles |
 | `account.nav` | Signed-in account section navigation |
 
 Theme markers use `{{slot_container "anchor"}}…{{/slot_container}}` or explicit `{{slot . "anchor" "placement"}}`. Nested `slot_container` blocks are supported (depth-aware matching). Missing markers are a silent no-op — plugins do not auto-inject. Global CSS/JS belongs in the **asset manifest**, not slots.

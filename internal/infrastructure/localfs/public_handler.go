@@ -54,6 +54,11 @@ func (s *Storage) PublicHandler() http.Handler {
 		}
 		w.Header().Set("Cache-Control", "public, max-age=86400")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// nosniff would otherwise keep a host mime of image/vnd.microsoft.icon
+		// or octet-stream. The storefront link type is image/x-icon.
+		if strings.EqualFold(path.Ext(st.Name()), ".ico") {
+			w.Header().Set("Content-Type", "image/x-icon")
+		}
 		http.ServeContent(w, r, st.Name(), st.ModTime(), f)
 	})
 }

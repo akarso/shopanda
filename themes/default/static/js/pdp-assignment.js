@@ -1,0 +1,140 @@
+// Linked-card choice on the product page (PR-1334; was inline in product.html).
+// Each [data-assignment-child] fieldset picks "Assign later" or an owned card;
+// Add to cart stays off until every fieldset has a choice. The owned-card list
+// loads only when the fieldset has data-assignment-signed-in="1".
+(function () {
+    document.querySelectorAll("[data-assignment-child]").forEach(function (root) {
+        var form = root.closest("form");
+        var add = form ? form.querySelector('button[type="submit"]') : null;
+        var deferred = root.querySelector("[data-assignment-deferred]");
+        var select = root.querySelector("[data-assignment-unit]");
+        var status = root.querySelector("[data-assignment-list-status]");
+        function chosen() {
+            var mode = root.querySelector("[data-assignment-choice]:checked");
+            return mode ? mode.value : "";
+        }
+        if (form) {
+            form.shopandaFinishAssignmentAdd = function (status) {
+                if (status >= 200 && status < 300) {
+                    form.setAttribute("data-assignment-added", "1");
+                    if (add) { add.disabled = true; }
+                    if (form.querySelectorAll) {
+                        form.querySelectorAll("[data-assignment-deferred], [data-assignment-unit], [data-assignment-choice]").forEach(function (el) {
+                            el.disabled = true;
+                        });
+                    } else {
+                        if (deferred) { deferred.disabled = true; }
+                        if (select) { select.disabled = true; }
+                    }
+                    return;
+                }
+            };
+        }
+        function listClosed() {
+            return form && form.getAttribute("data-assignment-added") === "1";
+        }
+        function rootReady(node) {
+            var modeEl = node.querySelector("[data-assignment-choice]:checked");
+            var mode = modeEl ? modeEl.value : "";
+            var nodeSelect = node.querySelector("[data-assignment-unit]");
+            return mode === "defer" || (mode === "unit" && nodeSelect && nodeSelect.value);
+        }
+        function apply() {
+            if (listClosed()) {
+                if (add) { add.disabled = true; }
+                if (deferred) { deferred.disabled = true; }
+                if (select) { select.disabled = true; }
+                return;
+            }
+            var mode = chosen();
+            var unit = mode === "unit";
+            if (deferred) { deferred.disabled = mode !== "defer"; }
+            if (select) {
+                select.disabled = !unit;
+                select.required = unit;
+            }
+            if (add) {
+                var ready = mode === "defer" || (unit && select && select.value);
+                if (form && form.querySelectorAll) {
+                    ready = true;
+                    form.querySelectorAll("[data-assignment-child]").forEach(function (other) {
+                        if (!rootReady(other)) { ready = false; }
+                    });
+                }
+                var outOfStock = form && form.getAttribute("data-out-of-stock") === "1";
+                add.disabled = !ready || outOfStock;
+            }
+        }
+        root.addEventListener("change", apply);
+        if (select) { select.addEventListener("change", apply); }
+        if (root.getAttribute("data-assignment-signed-in") === "1" && select) {
+            var child = root.getAttribute("data-assignment-child");
+            var pagesLeft = 5;
+            function cappedNote() {
+                if (!status) { return; }
+                if (!select || select.options.length < 2) {
+                    status.textContent = "No owned cards are available. Choose Assign later, or ask staff to bind the ticket.";
+                    return;
+                }
+                status.textContent = "Showing the newest matches.";
+            }
+            function loadCards(before, beforeID) {
+                if (listClosed()) { return; }
+                if (pagesLeft <= 0) {
+                    cappedNote();
+                    return;
+                }
+                pagesLeft -= 1;
+                if (!before && !beforeID && status) {
+                    status.textContent = "Loading owned cards…";
+                }
+                var url = "/api/v1/account/assignment-parents?child_product_id=" + encodeURIComponent(child) + "&limit=20";
+                if (before && beforeID) {
+                    url += "&before=" + encodeURIComponent(before) + "&before_id=" + encodeURIComponent(beforeID);
+                }
+                fetch(url, {
+                    credentials: "same-origin",
+                    headers: { "Accept": "application/json" }
+                }).then(function (res) {
+                    if (!res.ok) { throw new Error("owned cards failed"); }
+                    return res.json();
+                }).then(function (body) {
+                    if (listClosed()) { return; }
+                    var parents = (body && body.parents) || [];
+                    parents.forEach(function (p) {
+                        if (!p || !p.unit_id) { return; }
+                        var opt = document.createElement("option");
+                        opt.value = p.unit_id;
+                        var label = p.name || "Card";
+                        if (p.order_id) { label += " · order " + p.order_id; }
+                        opt.textContent = label;
+                        select.appendChild(opt);
+                    });
+                    if (body && body.has_more && body.next_before && body.next_before_id) {
+                        if (pagesLeft <= 0) {
+                            cappedNote();
+                            return;
+                        }
+                        return loadCards(body.next_before, body.next_before_id);
+                    }
+                    if (!status) { return; }
+                    if (select.options.length < 2) {
+                        status.textContent = "No owned cards are available. Choose Assign later, or ask staff to bind the ticket.";
+                    } else {
+                        status.textContent = "";
+                    }
+                }).catch(function () {
+                    if (listClosed()) { return; }
+                    if (!status) { return; }
+                    if (select && select.options.length >= 2) {
+                        status.textContent = "The rest of the list could not be loaded.";
+                        return;
+                    }
+                    status.textContent = "Owned cards could not be loaded. Choose Assign later, or try again.";
+                });
+            }
+            loadCards("", "");
+        }
+        apply();
+    });
+})();

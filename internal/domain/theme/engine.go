@@ -14,8 +14,21 @@ import (
 type Option func(*loadOptions)
 
 type loadOptions struct {
-	slots    SlotSource
-	fragment FragmentFunc
+	slots     SlotSource
+	fragment  FragmentFunc
+	staticURL StaticURLFunc
+}
+
+// StaticURLFunc maps a theme static path ("js/x.js") to its public URL,
+// usually with a content version for cache busting.
+type StaticURLFunc func(rel string) string
+
+// WithStaticURL backs the static_url template function. Without it,
+// static_url returns the unversioned "/static/<rel>" path.
+func WithStaticURL(fn StaticURLFunc) Option {
+	return func(o *loadOptions) {
+		o.staticURL = fn
+	}
 }
 
 // WithSlotSource enables slot template markers backed by source.
@@ -49,6 +62,7 @@ func NewEngine(resolved ResolvedTemplates, meta Theme, opts ...Option) (*Engine,
 	for k, v := range fragmentFuncMap(cfg.fragment) {
 		funcMap[k] = v
 	}
+	funcMap["static_url"] = staticURLFunc(cfg.staticURL)
 	pages := make(map[string]*template.Template, len(resolved.PageFiles))
 	for name, pf := range resolved.PageFiles {
 		t, err := parsePageTemplate(layoutFile, resolved.PartialFiles, pf, resolved.Layout, funcMap)
@@ -164,4 +178,17 @@ func parsePartialTemplates(root *template.Template, partialFiles map[string]stri
 		}
 	}
 	return nil
+}
+
+// staticURLFunc returns the static_url template function: a theme-relative
+// static path in, a public URL out. Used for page scripts that live in
+// static/js instead of inline <script> blocks (PR-1334).
+func staticURLFunc(fn StaticURLFunc) func(rel string) string {
+	return func(rel string) string {
+		rel = strings.TrimPrefix(rel, "/")
+		if fn != nil {
+			return fn(rel)
+		}
+		return "/static/" + rel
+	}
 }
