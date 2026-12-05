@@ -123,8 +123,9 @@ PR-1929 came after PR-1921, PR-1925 and PR-1926 (same refund path).
 
 ## Outside the audit
 
-Media was out of scope for the December audit. PR-1960 fixes a storefront/admin break found while saving an image: the library URL was `/media/...` and the catch-all answered `page not found`.
+Media, CMS, themes, and most of the admin UI were out of scope for the December audit. PR-1960 fixes a storefront/admin break found while saving an image: the library URL was `/media/...` and the catch-all answered `page not found`. PR-1961 is a merchant request: the header lists the header menu, and the editor picks pages, categories, and custom links.
 
 | PR | Responsibility | Status |
 | --- | --- | --- |
 | [PR-1960](prs/PR-1960.md) | Serve public local uploads at the root-relative media URL; keep private keys on the signed route | done |
+| [PR-1961](prs/PR-1961.md) | Header menu picker; stop listing every category beside that menu | done |

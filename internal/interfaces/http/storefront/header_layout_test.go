@@ -142,9 +142,12 @@ func TestStorefrontHeader_SignedInCartDisclosure(t *testing.T) {
 		}
 	}
 	nav := disclosureChunk(t, body)
-	for _, needle := range []string{`id="site-category-nav-label"`, `Categories`, `href="/categories/clothing"`} {
-		if !strings.Contains(nav, needle) {
-			t.Fatalf("disclosure missing %q:\n%s", needle, nav)
+	if !strings.Contains(nav, `class="site-nav"`) {
+		t.Fatalf("disclosure missing primary nav:\n%s", nav)
+	}
+	for _, needle := range []string{`id="site-category-nav-label"`, `href="/categories/clothing"`} {
+		if strings.Contains(nav, needle) {
+			t.Fatalf("header lists every category beside the menu (%q):\n%s", needle, nav)
 		}
 	}
 	tag := miniCartTag(t, body)
@@ -183,8 +186,9 @@ func disclosureChunk(t *testing.T, body string) string {
 	return body[start : start+end]
 }
 
-// D13 (PR-1329): header bar with search and icon links, a category menu
-// disclosure, footer columns with a bottom bar, and a hidden skip link.
+// D13 (PR-1329): header bar with search and icon links, footer columns with a
+// bottom bar, and a hidden skip link. Category links are menu items. The
+// category-menu CSS stays for plugin markup in layout.category_nav.
 func TestStorefrontHeader_ChromeLayout(t *testing.T) {
 	body := renderThemeHome(t, loadDefaultTheme(t))
 	for _, needle := range []string{

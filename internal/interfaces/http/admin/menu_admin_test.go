@@ -13,6 +13,7 @@ import (
 	adminapp "github.com/akarso/shopanda/internal/application/admin"
 	"github.com/akarso/shopanda/internal/domain/cms"
 	"github.com/akarso/shopanda/internal/interfaces/http/admin"
+	"github.com/akarso/shopanda/internal/platform/id"
 	"github.com/akarso/shopanda/internal/platform/logger"
 )
 
@@ -97,6 +98,62 @@ func TestMenuAdminHandlerUpdate(t *testing.T) {
 	}
 	if saved == nil || len(saved.Items) != 1 || saved.Items[0].Label() != "Home" {
 		t.Fatalf("unexpected save: %+v", saved)
+	}
+}
+
+func TestMenuAdminHandlerUpdate_ReplacesClientTempIDs(t *testing.T) {
+	now := time.Now().UTC()
+	menu := cms.NewMenuFromDB("menu-header", "header", "Header", true, now, now)
+	const kept = "00000000-0000-4000-8000-000000000511"
+	var saved *cms.MenuWithItems
+
+	repo := &mockMenuRepo{
+		findByIDFn: func(_ context.Context, menuID string) (*cms.MenuWithItems, error) {
+			if menuID != menu.ID() {
+				return nil, nil
+			}
+			if saved != nil {
+				return saved, nil
+			}
+			return &cms.MenuWithItems{Menu: menu}, nil
+		},
+		saveFn: func(_ context.Context, data *cms.MenuWithItems) error {
+			saved = data
+			return nil
+		},
+	}
+	h := admin.NewMenuAdminHandler(repo, adminapp.NewAuditor(logger.New("error")))
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/v1/admin/menus/{id}", h.Update())
+
+	body := map[string]interface{}{
+		"title":     "Header",
+		"is_active": true,
+		"items": []map[string]interface{}{
+			{"id": "new-1", "label": "Shop", "link_type": "category", "link_target": "cat-1", "position": 0},
+			{"id": "new-2", "parent_id": "new-1", "label": "Audio", "link_type": "category", "link_target": "cat-2", "position": 1},
+			{"id": kept, "label": "Home", "link_type": "url", "link_target": "/", "position": 2},
+		},
+	}
+	raw, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/menus/"+menu.ID(), bytes.NewReader(raw))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if saved == nil || len(saved.Items) != 3 {
+		t.Fatalf("saved items = %d", len(saved.Items))
+	}
+	shop, audio, home := saved.Items[0], saved.Items[1], saved.Items[2]
+	if !id.IsValid(shop.ID()) || !id.IsValid(audio.ID()) {
+		t.Fatalf("placeholder ids were kept: %s %s", shop.ID(), audio.ID())
+	}
+	if audio.ParentID() != shop.ID() {
+		t.Fatalf("parent = %s, want %s", audio.ParentID(), shop.ID())
+	}
+	if home.ID() != kept {
+		t.Fatalf("existing id = %s", home.ID())
 	}
 }
 

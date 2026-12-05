@@ -3640,56 +3640,109 @@
         });
     }
 
-    function renderMenuItemTargetField(item, categories, pages) {
-        var linkType = item.link_type || "url";
-        if (linkType === "category") {
-            var categoryOptions = flattenCategoryOptions(categories, 0, []);
-            var categoryHtml = '<select name="link_target" class="menu-item-target">';
-            categoryHtml += '<option value="">Select category…</option>';
-            for (var i = 0; i < categoryOptions.length; i++) {
-                var option = categoryOptions[i] || {};
-                var selected = String(option.id || "") === String(item.link_target || "") ? " selected" : "";
-                categoryHtml += '<option value="' + esc(String(option.id || "")) + '"' + selected + '>' +
-                    esc(option.label || option.name || option.id || "") + '</option>';
-            }
-            categoryHtml += '</select>';
-            return categoryHtml;
+    function menuPageStorefrontHint(linkType, linkTarget, pages) {
+        if (linkType !== "page") {
+            return "";
         }
+        var page = null;
+        for (var i = 0; i < (pages || []).length; i++) {
+            if (String(pages[i].id || "") === String(linkTarget || "")) {
+                page = pages[i];
+                break;
+            }
+        }
+        if (!page) {
+            return '<p class="menu-item-warning" role="status">This page was not found, so it stays off the storefront.</p>';
+        }
+        if (!page.is_active) {
+            return '<p class="menu-item-warning" role="status">This page is inactive, so it stays off the storefront. <a href="/admin/content/pages/' +
+                encodeURIComponent(page.id || "") + '" data-link>Edit page</a></p>';
+        }
+        return "";
+    }
+
+    function menuItemKindLabel(linkType) {
         if (linkType === "page") {
-            var pageHtml = '<select name="link_target" class="menu-item-target">';
-            pageHtml += '<option value="">Select page…</option>';
-            for (var j = 0; j < pages.length; j++) {
-                var page = pages[j] || {};
-                var pageSelected = String(page.id || "") === String(item.link_target || "") ? " selected" : "";
-                pageHtml += '<option value="' + esc(String(page.id || "")) + '"' + pageSelected + '>' +
-                    esc(page.title || page.slug || page.id || "") + '</option>';
-            }
-            pageHtml += '</select>';
-            return pageHtml;
+            return "Page";
         }
-        return '<input name="link_target" class="menu-item-target" value="' + esc(item.link_target || "") + '" placeholder="https://…">';
+        if (linkType === "category") {
+            return "Category";
+        }
+        return "Custom link";
+    }
+
+    function renderMenuSourceList(kind, entries, emptyText) {
+        if (!entries || entries.length === 0) {
+            return '<p class="admin-form-hint">' + esc(emptyText) + '</p>';
+        }
+        var html = '<div class="menu-source-list">';
+        for (var i = 0; i < entries.length; i++) {
+            var entry = entries[i] || {};
+            var entryKind = entry.kind || kind;
+            html += '<label><input type="checkbox" data-add-kind="' + esc(entryKind) + '" data-add-id="' +
+                esc(String(entry.id || "")) + '" data-add-label="' + esc(entry.label || "") + '"> ' +
+                esc(entry.label || entry.id || "");
+            if (entry.inactive) {
+                html += ' <span class="menu-item-warning">Inactive</span>';
+            }
+            html += '</label>';
+            if (entry.dividerAfter) {
+                html += '<hr class="menu-source-divider">';
+            }
+        }
+        html += '</div><button type="button" class="menu-source-add" data-add-kind="' + esc(kind) + '">Add to menu</button>';
+        return html;
     }
 
     function renderMenuItemsEditor(items, categories, pages) {
         var sorted = sortMenuItems(items);
-        var html = '<table class="admin-table"><thead><tr>' +
-            '<th>Label</th><th>Link type</th><th>Target</th><th>Parent</th><th>Position</th><th>Active</th><th></th>' +
-            '</tr></thead><tbody id="menu-items-body">';
+        var categoryEntries = [{
+            id: "/categories",
+            label: "Categories",
+            kind: "url",
+            dividerAfter: true
+        }].concat(flattenCategoryOptions(categories, 0, []).map(function (option) {
+            return { id: option.id, label: option.label || option.name || option.id };
+        }));
+        var pageEntries = (pages || []).map(function (page) {
+            return { id: page.id, label: page.title || page.slug || page.id, inactive: !page.is_active };
+        });
+        var html = '<div class="menu-builder">' +
+            '<div class="menu-builder__sources">' +
+            '<details open><summary>Pages</summary>' +
+            renderMenuSourceList("page", pageEntries, "No pages yet.") +
+            '</details>' +
+            '<details open><summary>Categories</summary>' +
+            renderMenuSourceList("category", categoryEntries, "No categories yet.") +
+            '</details>' +
+            '<details open><summary>Custom link</summary>' +
+            '<label>URL<input name="custom-url" placeholder="https://… or /path"></label>' +
+            '<label>Link text<input name="custom-label"></label>' +
+            '<button type="button" id="add-custom-link">Add to menu</button>' +
+            '</details>' +
+            '</div>' +
+            '<div class="menu-builder__structure">' +
+            '<h3>Menu structure</h3>' +
+            '<p class="admin-form-hint">The storefront shows this list only. Add the pages and categories you want; it does not add every category beside the menu.</p>' +
+            '<p id="menu-add-status" role="status"></p>';
         if (sorted.length === 0) {
-            html += emptyStateCell(7, "No menu items yet.");
+            html += '<p>No menu items yet.</p>';
         } else {
+            html += '<ol class="menu-structure">';
             for (var i = 0; i < sorted.length; i++) {
                 var item = sorted[i];
-                html += '<tr class="menu-item-row" data-item-id="' + esc(item.id || "") + '">' +
-                    '<td><input name="label" value="' + esc(item.label || "") + '" required></td>' +
-                    '<td><select name="link_type" class="menu-item-link-type">' +
-                    '<option value="url"' + (item.link_type === "url" ? " selected" : "") + '>URL</option>' +
-                    '<option value="category"' + (item.link_type === "category" ? " selected" : "") + '>Category</option>' +
-                    '<option value="page"' + (item.link_type === "page" ? " selected" : "") + '>Page</option>' +
-                    '</select></td>' +
-                    '<td class="menu-item-target-cell">' + renderMenuItemTargetField(item, categories, pages) + '</td>' +
-                    '<td><select name="parent_id" class="menu-item-parent">' +
-                    '<option value="">(none)</option>';
+                var linkType = item.link_type || "url";
+                var pageHint = menuPageStorefrontHint(linkType, item.link_target, pages);
+                html += '<li class="menu-item-row" data-item-id="' + esc(item.id || "") + '" data-link-type="' + esc(linkType) + '">' +
+                    '<p class="menu-item-kind">' + esc(menuItemKindLabel(linkType)) + '</p>' +
+                    pageHint +
+                    '<label>Navigation label<input name="label" value="' + esc(item.label || "") + '" required></label>';
+                if (linkType === "url") {
+                    html += '<label>URL<input name="link_target" value="' + esc(item.link_target || "") + '" required></label>';
+                } else {
+                    html += '<input type="hidden" name="link_target" value="' + esc(item.link_target || "") + '">';
+                }
+                html += '<label>Parent<select name="parent_id"><option value="">Top level</option>';
                 for (var p = 0; p < sorted.length; p++) {
                     var parentCandidate = sorted[p];
                     if (String(parentCandidate.id || "") === String(item.id || "")) {
@@ -3699,15 +3752,15 @@
                     html += '<option value="' + esc(String(parentCandidate.id || "")) + '"' + parentSelected + '>' +
                         esc(parentCandidate.label || parentCandidate.id || "") + '</option>';
                 }
-                html += '</select></td>' +
-                    '<td><input name="position" type="number" min="0" step="1" value="' + esc(String(item.position || 0)) + '" style="width:4rem"></td>' +
-                    '<td><input type="checkbox" name="is_active"' + (item.is_active !== false ? " checked" : "") + '></td>' +
-                    '<td><button type="button" class="menu-item-remove-btn" aria-label="Remove menu item">Remove</button></td>' +
-                    '</tr>';
+                html += '</select></label>' +
+                    '<label>Order<input name="position" type="number" min="0" step="1" value="' + esc(String(item.position || 0)) + '"></label>' +
+                    '<label class="menu-item-active"><input type="checkbox" name="is_active"' + (item.is_active !== false ? " checked" : "") + '> Active</label>' +
+                    '<button type="button" class="menu-item-remove-btn" aria-label="Remove ' + esc(item.label || "menu item") + '">Remove</button>' +
+                    '</li>';
             }
+            html += '</ol>';
         }
-        html += '</tbody></table>' +
-            '<div style="margin-top:0.75rem"><button type="button" id="add-menu-item-btn">Add item</button></div>';
+        html += '</div></div>';
         return html;
     }
 
@@ -3721,7 +3774,7 @@
                 id: row.getAttribute("data-item-id") || "",
                 parent_id: row.querySelector('[name="parent_id"]').value || "",
                 label: row.querySelector('[name="label"]').value,
-                link_type: row.querySelector('[name="link_type"]').value || "url",
+                link_type: row.getAttribute("data-link-type") || "url",
                 link_target: row.querySelector('[name="link_target"]').value || "",
                 position: isNaN(positionValue) ? 0 : positionValue,
                 is_active: row.querySelector('[name="is_active"]').checked
@@ -3731,28 +3784,91 @@
     }
 
     function bindMenuItemsEditor(editorRoot, categories, pages, onItemsChange) {
-        function rerender(items) {
+        function rerender(items, statusText) {
             editorRoot.innerHTML = renderMenuItemsEditor(items, categories, pages);
             bindMenuItemsEditor(editorRoot, categories, pages, onItemsChange);
+            if (statusText) {
+                var status = editorRoot.querySelector("#menu-add-status");
+                if (status) {
+                    status.textContent = statusText;
+                }
+            }
             if (onItemsChange) {
                 onItemsChange(items);
             }
         }
 
-        var addBtn = editorRoot.querySelector("#add-menu-item-btn");
-        if (addBtn) {
-            addBtn.addEventListener("click", function () {
+        function appendPicked(panel) {
+            var items = readMenuItemsFromEditor(editorRoot);
+            var boxes = panel.querySelectorAll("input[data-add-kind]:checked");
+            var added = 0;
+            var skipped = [];
+            for (var i = 0; i < boxes.length; i++) {
+                var itemKind = boxes[i].getAttribute("data-add-kind") || "";
+                var target = boxes[i].getAttribute("data-add-id") || "";
+                var label = boxes[i].getAttribute("data-add-label") || "";
+                if (!itemKind || !target || !label) {
+                    continue;
+                }
+                var exists = items.some(function (item) {
+                    return item.link_type === itemKind && String(item.link_target || "") === String(target);
+                });
+                if (exists) {
+                    skipped.push(label);
+                    continue;
+                }
+                items.push({
+                    id: newMenuItemId(),
+                    parent_id: "",
+                    label: label,
+                    link_type: itemKind,
+                    link_target: target,
+                    position: items.length,
+                    is_active: true
+                });
+                added += 1;
+            }
+            var note = "";
+            if (skipped.length > 0) {
+                note = "Already in this menu: " + skipped.join(", ") + ".";
+            }
+            if (added === 0 && boxes.length === 0) {
+                note = "Select at least one.";
+            }
+            rerender(items, note);
+        }
+
+        editorRoot.querySelectorAll(".menu-source-add").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+                appendPicked(btn.closest("details") || editorRoot);
+            });
+        });
+
+        var customBtn = editorRoot.querySelector("#add-custom-link");
+        if (customBtn) {
+            customBtn.addEventListener("click", function () {
+                var urlInput = editorRoot.querySelector('[name="custom-url"]');
+                var labelInput = editorRoot.querySelector('[name="custom-label"]');
+                var url = urlInput ? urlInput.value.trim() : "";
+                var label = labelInput ? labelInput.value.trim() : "";
+                if (!url || !label) {
+                    var status = editorRoot.querySelector("#menu-add-status");
+                    if (status) {
+                        status.textContent = "Enter a URL and link text.";
+                    }
+                    return;
+                }
                 var items = readMenuItemsFromEditor(editorRoot);
                 items.push({
                     id: newMenuItemId(),
                     parent_id: "",
-                    label: "",
+                    label: label,
                     link_type: "url",
-                    link_target: "",
+                    link_target: url,
                     position: items.length,
                     is_active: true
                 });
-                rerender(items);
+                rerender(items, "");
             });
         }
 
@@ -3775,24 +3891,6 @@
             });
         });
 
-        editorRoot.querySelectorAll(".menu-item-link-type").forEach(function (select) {
-            select.addEventListener("change", function () {
-                var row = select.closest(".menu-item-row");
-                if (!row) {
-                    return;
-                }
-                var items = readMenuItemsFromEditor(editorRoot);
-                var rowID = row.getAttribute("data-item-id") || "";
-                for (var i = 0; i < items.length; i++) {
-                    if (String(items[i].id || "") === String(rowID)) {
-                        items[i].link_type = select.value || "url";
-                        items[i].link_target = "";
-                        break;
-                    }
-                }
-                rerender(items);
-            });
-        });
     }
 
     function renderNavigationGrid(container) {
