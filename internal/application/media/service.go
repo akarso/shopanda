@@ -18,12 +18,26 @@ import (
 	"github.com/akarso/shopanda/internal/platform/logger"
 )
 
-// AllowedMimeTypes lists the file types accepted for public product-image uploads.
+// AllowedMimeTypes lists the file types accepted for public media uploads.
+// image/x-icon is a favicon: it is stored as-is and not thumbnailed.
 var AllowedMimeTypes = map[string]bool{
-	"image/jpeg": true,
-	"image/png":  true,
-	"image/gif":  true,
-	"image/webp": true,
+	"image/jpeg":   true,
+	"image/png":    true,
+	"image/gif":    true,
+	"image/webp":   true,
+	"image/x-icon": true,
+}
+
+// thumbnailMime reports types the image processor can decode and re-encode.
+// ICO stays in AllowedMimeTypes so a favicon can be uploaded, but Resize
+// cannot write image/x-icon.
+func thumbnailMime(mime string) bool {
+	switch mime {
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
+		return true
+	default:
+		return false
+	}
 }
 
 // AllowedPrivateDownloadMimeTypes lists types accepted when UploadInput.PrivateDownload
@@ -235,10 +249,10 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (*UploadResult,
 		return nil, fmt.Errorf("media: save file: %w", err)
 	}
 
-	// Generate thumbnails when a processor is configured (images only —
-	// private downloads may be PDF/ZIP and must not go through Resize).
+	// Generate thumbnails when a processor is configured. Private PDF/ZIP and
+	// ICO favicons are stored as-is; the processor cannot re-encode them.
 	thumbPaths := make(map[string]string)
-	if s.processor != nil && len(s.presets) > 0 && AllowedMimeTypes[detected] {
+	if s.processor != nil && len(s.presets) > 0 && thumbnailMime(detected) {
 		webpConvert := s.webpEnabled && (detected == "image/jpeg" || detected == "image/png")
 		for _, preset := range s.presets {
 			thumbPath := dir + "/" + preset.Name + "/" + safeFilename

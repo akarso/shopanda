@@ -616,6 +616,7 @@ func TestMimeFromPath(t *testing.T) {
 		{"anim.gif", "image/gif"},
 		{"modern.webp", "image/webp"},
 		{"icon.svg", "image/svg+xml"},
+		{"favicon.ico", "image/x-icon"},
 		{"doc.pdf", "application/pdf"},
 		{"unknown.xyz", "application/octet-stream"},
 		{"noext", "application/octet-stream"},

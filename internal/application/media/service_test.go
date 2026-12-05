@@ -251,6 +251,36 @@ func TestUpload_PublicRejectsPDF(t *testing.T) {
 	}
 }
 
+// icoHeader is the ICONDIR magic http.DetectContentType maps to image/x-icon.
+var icoHeader = []byte{0x00, 0x00, 0x01, 0x00, 0x01, 0x00}
+
+func TestUpload_ICO(t *testing.T) {
+	storage := &mockStorage{name: "test"}
+	repo := &mockAssetRepo{}
+	bus := event.NewBus(mockLogger{})
+	svc := NewService(storage, repo, bus, mockLogger{})
+	svc.SetImageProcessor(&mockProcessor{}, []domainMedia.ThumbnailPreset{
+		{Name: "small", Width: 150, Height: 150, Fit: "cover"},
+	})
+
+	result, err := svc.Upload(context.Background(), UploadInput{
+		Filename: "favicon.ico",
+		File:     bytes.NewReader(icoHeader),
+	})
+	if err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+	if result.Asset.MimeType != "image/x-icon" {
+		t.Fatalf("MimeType = %q, want image/x-icon", result.Asset.MimeType)
+	}
+	if len(result.Thumbnails) != 0 {
+		t.Fatalf("Thumbnails = %v, want none for ico", result.Thumbnails)
+	}
+	if len(storage.saved) != 1 {
+		t.Fatalf("saved = %d, want 1 (no resize outputs)", len(storage.saved))
+	}
+}
+
 func TestUpload_UnsupportedMimeType(t *testing.T) {
 	storage := &mockStorage{name: "test"}
 	repo := &mockAssetRepo{}
