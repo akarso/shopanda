@@ -17,6 +17,7 @@
 | **B** | Admin | PR-1310–1319 | Vendored Pico + tokens, shell/nav, tables, forms, dashboard/feedback, a11y + dark mode |
 | **C** | Storefront default theme | PR-1320–1332 | Tokens + fonts, header/footer, home/PLP, PDP, cart/checkout, account, product details, listing ranges, redesign chrome/home/PDP, a11y/responsive |
 | **D** | Closeout | PR-1330 | After screenshots, theme token reference, product docs |
+| **E** | Theme extension seams | PR-1333–1336 | Partials and slots for PDP details, buy box, listing, home categories; page scripts in `static/js` |
 
 Recommended order: **A** first (PR-1302 adds the redesign pass and D10–D14). Then **B 1310** and **C 1320** in parallel. Page PRs in each track in numeric order, with PR-1327 and PR-1328 before the storefront a11y pass. A11y passes (1315, 1326) last per track. **D** last.
 
@@ -94,6 +95,17 @@ When Phase 16 ships:
 | PR | Title | Short description |
 | --- | --- | --- |
 | PR-1330 | Closeout | After screenshots vs PR-1300 baseline; token reference in THEME_SLOTS; MERCHANT/DEVELOPER/RUNBOOK notes. **Done.** |
+
+## Track E — Theme extension seams (PR-1333–1336)
+
+Make the default theme easier to extend: smaller partials a child theme can override alone, page scripts in `static/js`, and slots where plugins asked for them. No visual change.
+
+| PR | Title | Short description |
+| --- | --- | --- |
+| PR-1333 | PDP details partial | `_product_details.html` and the `pdp.details` slot. **Done.** |
+| PR-1334 | PDP buy box partials | `_product_offer.html`, `_product_buy_form.html`; assignment and review scripts move to `static/js`. |
+| PR-1335 | Listing partials | `_listing_toolbar.html`, `_pagination.html`, `_breadcrumbs.html`; `plp.filters` and `plp.results` slots; range filter script to `static/js`. |
+| PR-1336 | Home categories + override guide | `_home_categories.html` and the `home.categories` slot; “which file to override” table in THEME_SLOTS. |
 
 ## Out of scope (phase)
 

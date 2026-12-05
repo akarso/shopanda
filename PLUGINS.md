@@ -180,6 +180,7 @@ app.Slots("acme/badges").RegisterRenderer("pdp.info", slots.PlacementAppend, 100
 | `pdp.gallery` | PDP media area |
 | `pdp.info` | PDP product info column |
 | `pdp.actions` | PDP add-to-cart actions |
+| `pdp.details` | PDP details sections (description, specifications, reviews) |
 | `plp.toolbar` | Category / product list toolbar |
 | `cart.items` | Cart line items table |
 | `cart.summary` | Cart summary aside |

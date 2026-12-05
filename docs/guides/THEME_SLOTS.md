@@ -117,6 +117,7 @@ Test fixtures: `internal/domain/theme/testdata/child_partial_footer/` (child rep
 | --- | --- |
 | Tweak footer legal links | Child `_footer.html` only |
 | New PDP layout | Child `product.html` — **keep `pdp.*` anchors** |
+| PDP details as tabs or accordion | Child `_product_details.html` only — keep `pdp.details` and the section heading ids |
 | Full rebrand | Child theme with `parent: ../default`; override partials incrementally |
 | Unrelated greenfield theme | New theme directory; declare your own anchors and document them |
 
@@ -134,6 +135,7 @@ Default theme split:
 | `_header.html` | Brand bar, search, account/cart widgets | `layout.header` (container) |
 | `_nav.html` | Primary navigation. Category links are menu items. | `layout.nav`, `layout.category_nav` |
 | `_footer.html` | Site footer | `layout.footer` (container) |
+| `_product_details.html` | Product description, specifications, reviews | `pdp.details` (container) |
 
 `layout.html` includes partials with:
 
@@ -274,6 +276,7 @@ Canonical names live in `internal/application/slots/catalog.go` (`slots.Standard
 | `pdp.gallery` | PDP media | Badges on image |
 | `pdp.info` | PDP info column | Attributes, eco labels |
 | `pdp.actions` | PDP add-to-cart | Extra buttons, financing |
+| `pdp.details` | PDP details sections (`_product_details.html`) | Extra sections such as shipping and returns, size guide |
 | `plp.toolbar` | Category / PLP | Sort/filter plugins |
 | `cart.items` | Cart line table | Per-line upsells |
 | `cart.summary` | Cart aside | Shipping estimator |
