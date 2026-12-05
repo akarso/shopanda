@@ -55,8 +55,15 @@ func storefrontBuildSearchQuery(params storefrontListingParams, filterAttrs []ca
 		}
 		query.Filters[storefrontAttributeQueryPrefix+code] = value
 	}
+	if price := storefrontPriceFilter(params); len(price) > 0 {
+		query.Filters["price"] = price
+	}
+	if ranges := storefrontRangeFilters(params, filterAttrs, allowed); len(ranges) > 0 {
+		query.Filters["ranges"] = ranges
+	}
 	if len(filterAttrs) > 0 {
 		query.FacetAttributes = storefrontFacetAttributeCodes(filterAttrs)
+		query.RangeAttributes = storefrontNumberAttributeCodes(filterAttrs)
 	}
 	return query
 }
@@ -110,12 +117,16 @@ func parseStorefrontAttributeFilters(q map[string][]string) map[string]string {
 	return out
 }
 
-func storefrontAttributeFilterGroups(r *http.Request, params storefrontListingParams, facets map[string][]search.FacetValue, layeredNav []catalog.Attribute) []StorefrontFilterGroup {
+func storefrontAttributeFilterGroups(r *http.Request, params storefrontListingParams, facets map[string][]search.FacetValue, layeredNav []catalog.Attribute, spans map[string]search.AttributeRange) []StorefrontFilterGroup {
 	if len(layeredNav) == 0 {
 		return nil
 	}
 	groups := make([]StorefrontFilterGroup, 0, len(layeredNav))
 	for _, attr := range layeredNav {
+		if group, ok := storefrontNumberRangeGroup(r, params, attr, spans); ok {
+			groups = append(groups, group)
+			continue
+		}
 		values, ok := facets[attr.Code]
 		if search.ReservedFacetKey(attr.Code) || !ok || len(values) == 0 {
 			continue

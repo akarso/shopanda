@@ -18,6 +18,7 @@
 | PR-1325 | C | done | [Account area](PR-1325.md) |
 | PR-1326 | C | planned | [Storefront accessibility + responsive](PR-1326.md) |
 | PR-1327 | C | done | [Product details](PR-1327.md) |
+| PR-1328 | C | done | [Listing ranges](PR-1328.md) |
 | PR-1330 | D | planned | [Closeout](PR-1330.md) |
 
 Roadmap: [`../ROADMAP.md`](../ROADMAP.md)

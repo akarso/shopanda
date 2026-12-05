@@ -417,6 +417,19 @@ func buildSearchRequest(q search.SearchQuery) searchRequest {
 // always ANDed (defense in depth alongside index-time EffectiveAxis). Visibility
 // bools use MeiliVisibilityEqualsTrue so documents missing the new attrs fail
 // open until reindex (aligned with Postgres DEFAULT true).
+func filterBoundInt64(v interface{}) (int64, bool) {
+	switch n := v.(type) {
+	case int64:
+		return n, true
+	case int:
+		return int64(n), true
+	case float64:
+		return int64(n), true
+	default:
+		return 0, false
+	}
+}
+
 func buildFilterExpression(filters map[string]interface{}, requireActive bool) string {
 	var parts []string
 	if requireActive {
@@ -430,6 +443,21 @@ func buildFilterExpression(filters map[string]interface{}, requireActive bool) s
 			parts = append(parts, fmt.Sprintf("price >= %v", v))
 		case "price_max":
 			parts = append(parts, fmt.Sprintf("price <= %v", v))
+		case "price":
+			if priceMap, ok := v.(map[string]interface{}); ok {
+				if n, ok := filterBoundInt64(priceMap["gt"]); ok {
+					parts = append(parts, fmt.Sprintf("price > %d", n))
+				}
+				if n, ok := filterBoundInt64(priceMap["gte"]); ok {
+					parts = append(parts, fmt.Sprintf("price >= %d", n))
+				}
+				if n, ok := filterBoundInt64(priceMap["lt"]); ok {
+					parts = append(parts, fmt.Sprintf("price < %d", n))
+				}
+				if n, ok := filterBoundInt64(priceMap["lte"]); ok {
+					parts = append(parts, fmt.Sprintf("price <= %d", n))
+				}
+			}
 		case "in_stock":
 			parts = append(parts, fmt.Sprintf("in_stock = %v", v))
 		case search.FilterVisibleInSearch, search.FilterVisibleInCatalog, search.FilterPurchasable:

@@ -150,7 +150,7 @@ The media library shows a thumbnail, file name, file size, public URL, and delet
 
 For very large catalog migrations, CSV workflows remain available.
 
-**On the storefront:** with the **PostgreSQL** search engine (default), category pages and the product listing show clickable category facet chips when search returns facet counts. Shoppers can refine by category without leaving the catalog (PR-900). Attributes flagged for layered navigation show additional facet groups (e.g. color, size) via `?attr_<code>=<value>` on PostgreSQL and Meilisearch (PR-904, PR-906). The header search box shows product name suggestions while typing (PR-901). On `/search`, attributes flagged for advanced search appear as additional filter chips on both engines (PR-905). PostgreSQL picks up discovery-flag changes on the next request. **Meilisearch** syncs filterable fields when you change flags in admin (PR-907) or import attributes via CSV (PR-908); reindex products so facet counts reflect existing catalog data.
+**On the storefront:** with the **PostgreSQL** search engine (default), category pages and the product listing show clickable category facet chips when search returns facet counts. Shoppers can refine by category without leaving the catalog (PR-900). The first filter is a price range when the current result set has more than one price (`price_min` and `price_max` are the major-unit bounds). A number attribute flagged for layered navigation uses the same minimum and maximum control (`range_min_<code>` and `range_max_<code>`). Other flagged attributes show facet chips (e.g. color, size) via `?attr_<code>=<value>` on PostgreSQL and Meilisearch (PR-904, PR-906). The header search box shows product name suggestions while typing (PR-901). On `/search`, attributes flagged for advanced search appear as additional filter chips on both engines (PR-905). PostgreSQL picks up discovery-flag changes on the next request. **Meilisearch** syncs filterable fields when you change flags in admin (PR-907) or import attributes via CSV (PR-908); reindex products so facet counts reflect existing catalog data.
 
 ### Attribute discovery flags
 
@@ -159,7 +159,7 @@ On **Catalog → Attributes**, each attribute has optional flags under **Discove
 | Flag | Purpose |
 | --- | --- |
 | Use in advanced search | Include in storefront `/search` filters and `GET /api/v1/search` attribute params — PostgreSQL and Meilisearch (PR-905, PR-906); Meilisearch admin/CSV import changes sync filterable fields (PR-907, PR-908); reindex for existing product counts |
-| Use in layered navigation | Include as a PLP facet candidate — interactive chips on `/products`, `/search`, and category pages with PostgreSQL or Meilisearch search (PR-904, PR-906); Meilisearch admin/CSV import changes sync filterable fields (PR-907, PR-908); reindex for existing product counts |
+| Use in layered navigation | Include as a PLP facet candidate — chips for text and select attributes, a min/max range for number attributes, on `/products`, `/search`, and category pages. PostgreSQL computes the range. Meilisearch still lists exact values as chips (PR-904, PR-906); Meilisearch admin/CSV import changes sync filterable fields (PR-907, PR-908); reindex for existing product counts |
 | Use in promotion rules | Allow in promotion condition builders (future) |
 
 All flags default to off for existing attributes.
