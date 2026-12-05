@@ -9,6 +9,7 @@ import (
 
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/order"
+	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/domain/tax"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -20,6 +21,7 @@ type Service struct {
 	carts    cart.CartRepository
 	status   cart.CheckoutStatusWriter
 	workflow *Workflow
+	zones    shipping.ZoneRepository
 	log      logger.Logger
 }
 
@@ -49,6 +51,15 @@ func NewService(
 		workflow: workflow,
 		log:      log,
 	}
+}
+
+// WithShippingZones limits checkout to countries on active shipping zones.
+// A nil repository keeps the previous behavior: any 2-letter country code.
+func (s *Service) WithShippingZones(zones shipping.ZoneRepository) *Service {
+	if s != nil {
+		s.zones = zones
+	}
+	return s
 }
 
 // StartCheckout loads the cart, validates it, closes it (active →
@@ -120,6 +131,9 @@ func (s *Service) StartCheckout(ctx context.Context, cartID, customerID string, 
 	country, err := order.ValidateDestinationCountry(input.Address.Country)
 	if err != nil {
 		return nil, apperror.Validation("country must be a 2-letter ISO code")
+	}
+	if err := s.rejectOutsideSellTo(ctx, country); err != nil {
+		return nil, err
 	}
 	cctx.SetMeta("tax_country", country)
 	cctx.SetMeta("tax_mode", string(tax.ModeExclusive))
@@ -205,4 +219,20 @@ func (s *Service) reopenCartIfNoOrder(ctx context.Context, cctx *Context, c *car
 	s.log.Info("checkout.cart.reopened", map[string]interface{}{
 		"cart_id": c.ID,
 	})
+}
+
+// rejectOutsideSellTo refuses a destination that no active shipping zone lists.
+// With no zone repository the shop still accepts any ISO country.
+func (s *Service) rejectOutsideSellTo(ctx context.Context, country string) error {
+	if s == nil || s.zones == nil {
+		return nil
+	}
+	zones, err := s.zones.ListZones(ctx)
+	if err != nil {
+		return fmt.Errorf("checkout: list shipping zones: %w", err)
+	}
+	if shipping.SellsTo(zones, country) {
+		return nil
+	}
+	return apperror.Validation("this shop does not sell to that country")
 }

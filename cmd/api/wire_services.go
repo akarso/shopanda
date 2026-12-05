@@ -1012,7 +1012,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	// gives it back once (idempotent in the repository).
 	couponUseReleaser := checkoutApp.NewCouponUseReleaser(repos.couponRepo, log)
 	bus.OnAsync(order.EventOrderFailed, couponUseReleaser.HandleOrderFailed)
-	checkoutService := checkoutApp.NewService(repos.cartRepo, repos.cartRepo, checkoutWorkflow, log)
+	checkoutService := checkoutApp.NewService(repos.cartRepo, repos.cartRepo, checkoutWorkflow, log).
+		WithShippingZones(repos.zoneRepo)
 	checkoutHandler := storefront.NewCheckoutHandler(checkoutService, extensionApp.AsValueAPI(extensionValueService))
 
 	// JWT.

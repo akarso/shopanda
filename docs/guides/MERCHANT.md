@@ -362,7 +362,8 @@ Open **Operations → Inventory** at `/admin/operations/inventory` to view and a
 
 Open **Operations → Shipping** at `/admin/operations/shipping` to configure:
 
-- shipping zones and rates
+- countries you sell to, as shipping zones. Checkout and saved addresses list only the countries on active zones. A shop with no zones is given a default zone (Germany, France, Italy, the Netherlands, Spain, and the United States) until you edit it. Add Poland as `PL`
+- shipping rates on those zones
 - tax defaults
 - EU compliance toggles (Omnibus, WEEE, EPR, GPSR, OSS export helpers)
 

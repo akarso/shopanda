@@ -80,6 +80,7 @@ type StorefrontHandler struct {
 	consents             legal.ConsentRepository
 	security             *storefrontAccountSecurityVerifier
 	shipping             []shipping.Provider
+	shippingZones        shipping.ZoneRepository
 	payments             *payment.ProviderRegistry
 	stripePublishableKey string
 	publicBaseURL        string
@@ -664,6 +665,13 @@ func (h *StorefrontHandler) WithCheckout(shippingProviders []shipping.Provider, 
 	h.shipping = append([]shipping.Provider(nil), shippingProviders...)
 	h.payments = payments
 	h.checkout = checkout
+	return h
+}
+
+// WithShippingZones makes checkout and saved-address country lists follow
+// active shipping zones. A nil repository keeps the built-in country list.
+func (h *StorefrontHandler) WithShippingZones(zones shipping.ZoneRepository) *StorefrontHandler {
+	h.shippingZones = zones
 	return h
 }
 
