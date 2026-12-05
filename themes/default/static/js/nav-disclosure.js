@@ -7,7 +7,7 @@
         api.bind(document, window);
     }
 })(function () {
-    var utility = "details.account-widget[open], details.cart-widget__details[open]";
+    var utility = "details.account-widget[open], details.cart-widget__details[open], details.site-category-menu[open]";
 
     function refreshMiniCart(shell, win) {
         if (!shell) {
@@ -63,7 +63,8 @@
             if (!details || details.tagName !== "DETAILS" || !details.open) {
                 return;
             }
-            if (!details.classList.contains("account-widget") && !details.classList.contains("cart-widget__details")) {
+            if (!details.classList.contains("account-widget") && !details.classList.contains("cart-widget__details") &&
+                !details.classList.contains("site-category-menu")) {
                 return;
             }
             var open = doc.querySelectorAll(utility);
