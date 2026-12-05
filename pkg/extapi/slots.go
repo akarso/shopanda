@@ -32,6 +32,7 @@ const (
 	SlotLayoutFooter      SlotAnchor = "layout.footer"
 	SlotLayoutBodyEnd     SlotAnchor = "layout.body_end"
 	SlotHomeHero          SlotAnchor = "home.hero"
+	SlotHomeCategories    SlotAnchor = "home.categories"
 	SlotPDPGallery        SlotAnchor = "pdp.gallery"
 	SlotPDPInfo           SlotAnchor = "pdp.info"
 	SlotPDPActions        SlotAnchor = "pdp.actions"
@@ -57,6 +58,7 @@ var slotAnchorOrder = []SlotAnchor{
 	SlotLayoutFooter,
 	SlotLayoutBodyEnd,
 	SlotHomeHero,
+	SlotHomeCategories,
 	SlotPDPGallery,
 	SlotPDPInfo,
 	SlotPDPActions,

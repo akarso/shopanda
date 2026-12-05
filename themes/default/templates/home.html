@@ -18,24 +18,7 @@
 </section>
 {{/slot_container}}
 
-{{ if .Layout.Categories }}
-<section class="home-categories" aria-labelledby="home-categories-label">
-    <h2 id="home-categories-label">Categories</h2>
-    <ul>
-        {{ range .Layout.Categories }}
-        <li><a class="home-categories__tile" href="{{ .URL }}">{{ .Label }}</a>
-            {{ if .Children }}
-            <ul>
-                {{ range .Children }}
-                <li><a class="home-categories__tile" href="{{ .URL }}">{{ .Label }}</a></li>
-                {{ end }}
-            </ul>
-            {{ end }}
-        </li>
-        {{ end }}
-    </ul>
-</section>
-{{ end }}
+{{ template "_home_categories.html" . }}
 {{ end }}
 {{ end }}
 {{ template "layout.html" . }}

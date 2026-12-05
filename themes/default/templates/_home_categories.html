@@ -1,0 +1,23 @@
+{{/* Home page category tiles (PR-1336). Shown when the home page has no
+     content blocks and the store has categories. Keep the home.categories
+     slot and the home-categories-label id (the hero links to it). */}}
+{{ if .Layout.Categories }}
+{{slot_container "home.categories"}}
+<section class="home-categories" aria-labelledby="home-categories-label">
+    <h2 id="home-categories-label">Categories</h2>
+    <ul>
+        {{ range .Layout.Categories }}
+        <li><a class="home-categories__tile" href="{{ .URL }}">{{ .Label }}</a>
+            {{ if .Children }}
+            <ul>
+                {{ range .Children }}
+                <li><a class="home-categories__tile" href="{{ .URL }}">{{ .Label }}</a></li>
+                {{ end }}
+            </ul>
+            {{ end }}
+        </li>
+        {{ end }}
+    </ul>
+</section>
+{{/slot_container}}
+{{ end }}
