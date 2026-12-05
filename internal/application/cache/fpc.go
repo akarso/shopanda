@@ -58,12 +58,14 @@ var denyPrefixes = []string{
 // listingQueryKeys are the only query params that change listing HTML.
 // Tracking params (utm_*, fbclid, …) are dropped from the key.
 var listingQueryKeys = map[string]struct{}{
-	"q":        {},
-	"page":     {},
-	"per_page": {},
-	"sort":     {},
-	"view":     {},
-	"category": {},
+	"q":         {},
+	"page":      {},
+	"per_page":  {},
+	"sort":      {},
+	"view":      {},
+	"category":  {},
+	"price_min": {},
+	"price_max": {},
 }
 
 // Vary is the coarse cache dimension set. AuthState is guest vs

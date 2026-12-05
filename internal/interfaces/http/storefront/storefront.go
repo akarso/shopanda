@@ -269,9 +269,32 @@ type StorefrontFilterValue struct {
 	Selected bool
 }
 
+type StorefrontFilterField struct {
+	Name  string
+	Value string
+}
+
+// StorefrontFilterRange is a min/max control for price or a number attribute.
+type StorefrontFilterRange struct {
+	Action   string
+	MinName  string
+	MaxName  string
+	MinLabel string
+	MaxLabel string
+	BoundMin string
+	BoundMax string
+	ValueMin string
+	ValueMax string
+	Step     string
+	Active   bool
+	ClearURL string
+	Fields   []StorefrontFilterField
+}
+
 type StorefrontFilterGroup struct {
 	Name   string
 	Values []StorefrontFilterValue
+	Range  *StorefrontFilterRange
 }
 
 type StorefrontListingPageData struct {
@@ -308,6 +331,13 @@ type storefrontListingParams struct {
 	Query            string
 	CategoryID       string
 	AttributeFilters map[string]string
+	PriceMin         string
+	PriceMax         string
+	PriceMinSet      bool
+	PriceMinMinor    int64
+	PriceMaxSet      bool
+	PriceMaxMinor    int64
+	RangeFilters     map[string]storefrontRangeBound
 }
 
 var storefrontSortOptions = []struct {
@@ -1846,7 +1876,7 @@ func (h *StorefrontHandler) buildListingPageData(r *http.Request, layout Storefr
 		Products:      storefrontCards(ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta)),
 		Pagination:    storefrontPagination(r, params, result.Total),
 		SortOptions:   storefrontSortLinks(r, params),
-		Filters:       storefrontInteractiveFilters(r, params, result.Facets, allCategories, activeCategory, layeredNavAttrs, searchMode, advancedSearchAttrs),
+		Filters:       storefrontInteractiveFilters(r, params, result, allCategories, activeCategory, layeredNavAttrs, searchMode, advancedSearchAttrs, listingCurrency(r, ctx)),
 		Blocks:        ctx.Blocks,
 		Meta:          ctx.Meta,
 	}
@@ -1904,7 +1934,7 @@ func parseStorefrontListingParams(r *http.Request) (storefrontListingParams, err
 	if view != "list" {
 		view = "grid"
 	}
-	return storefrontListingParams{
+	params := storefrontListingParams{
 		Page:             page,
 		PerPage:          perPage,
 		Sort:             storefrontSortValue(strings.TrimSpace(q.Get("sort"))),
@@ -1912,7 +1942,27 @@ func parseStorefrontListingParams(r *http.Request) (storefrontListingParams, err
 		Query:            strings.TrimSpace(q.Get("q")),
 		CategoryID:       strings.TrimSpace(q.Get("category")),
 		AttributeFilters: parseStorefrontAttributeFilters(q),
-	}, nil
+		RangeFilters:     parseStorefrontRangeFilters(q),
+	}
+	applyStorefrontPriceParams(&params, q)
+	return params, nil
+}
+
+func applyStorefrontPriceParams(params *storefrontListingParams, q url.Values) {
+	if minor, raw, ok := parseStorefrontMajorUnits(q.Get("price_min")); ok {
+		params.PriceMin = raw
+		params.PriceMinSet = true
+		params.PriceMinMinor = minor
+	}
+	if minor, raw, ok := parseStorefrontMajorUnits(q.Get("price_max")); ok {
+		params.PriceMax = raw
+		params.PriceMaxSet = true
+		params.PriceMaxMinor = minor
+	}
+	if params.PriceMinSet && params.PriceMaxSet && params.PriceMinMinor > params.PriceMaxMinor {
+		params.PriceMin, params.PriceMax = params.PriceMax, params.PriceMin
+		params.PriceMinMinor, params.PriceMaxMinor = params.PriceMaxMinor, params.PriceMinMinor
+	}
 }
 
 func storefrontSearchSort(value string) string {
@@ -2079,14 +2129,27 @@ func storefrontSortLinks(r *http.Request, params storefrontListingParams) []Stor
 	return out
 }
 
-func storefrontInteractiveFilters(r *http.Request, params storefrontListingParams, facets map[string][]search.FacetValue, allCategories []catalog.Category, activeCategory *catalog.Category, layeredNavAttrs []catalog.Attribute, searchMode bool, advancedSearchAttrs []catalog.Attribute) []StorefrontFilterGroup {
+func listingCurrency(r *http.Request, ctx *composition.ListingContext) string {
+	if ctx != nil && ctx.Currency != "" {
+		return ctx.Currency
+	}
+	if s := store.FromContext(r.Context()); s != nil {
+		return s.Currency
+	}
+	return ""
+}
+
+func storefrontInteractiveFilters(r *http.Request, params storefrontListingParams, result search.SearchResult, allCategories []catalog.Category, activeCategory *catalog.Category, layeredNavAttrs []catalog.Attribute, searchMode bool, advancedSearchAttrs []catalog.Attribute, currency string) []StorefrontFilterGroup {
 	var groups []StorefrontFilterGroup
-	if categoryGroup := storefrontCategoryFilterGroup(r, params, facets, allCategories, activeCategory); categoryGroup != nil {
+	if priceGroup := storefrontPriceFilterGroup(r, params, result, currency); priceGroup != nil {
+		groups = append(groups, *priceGroup)
+	}
+	if categoryGroup := storefrontCategoryFilterGroup(r, params, result.Facets, allCategories, activeCategory); categoryGroup != nil {
 		groups = append(groups, *categoryGroup)
 	}
-	groups = append(groups, storefrontAttributeFilterGroups(r, params, facets, layeredNavAttrs)...)
+	groups = append(groups, storefrontAttributeFilterGroups(r, params, result.Facets, layeredNavAttrs, result.AttributeRanges)...)
 	if searchMode {
-		groups = append(groups, storefrontAdvancedSearchOnlyFilterGroups(r, params, facets, layeredNavAttrs, advancedSearchAttrs)...)
+		groups = append(groups, storefrontAdvancedSearchOnlyFilterGroups(r, params, result.Facets, layeredNavAttrs, advancedSearchAttrs, result.AttributeRanges)...)
 	}
 	if len(groups) == 0 {
 		return nil
@@ -2194,6 +2257,20 @@ func storefrontURL(r *http.Request, params storefrontListingParams, overrides ma
 			continue
 		}
 		q.Set(storefrontAttributeQueryPrefix+code, value)
+	}
+	if params.PriceMinSet && params.PriceMin != "" {
+		q.Set("price_min", params.PriceMin)
+	}
+	if params.PriceMaxSet && params.PriceMax != "" {
+		q.Set("price_max", params.PriceMax)
+	}
+	for code, bound := range params.RangeFilters {
+		if bound.Min != "" {
+			q.Set(storefrontRangeMinKey(code), bound.Min)
+		}
+		if bound.Max != "" {
+			q.Set(storefrontRangeMaxKey(code), bound.Max)
+		}
 	}
 	for key, value := range overrides {
 		if value == "" {

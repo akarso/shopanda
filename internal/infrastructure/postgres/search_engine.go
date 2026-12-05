@@ -209,56 +209,18 @@ func (e *SearchEngine) Search(ctx context.Context, query search.SearchQuery) (se
 	}
 
 	limit := query.EffectiveLimit()
-	args := []interface{}{}
-	argN := 0
-
+	compiled := compileProductFilter(query, false, "")
+	args := append([]interface{}{}, compiled.args...)
+	argN := len(args)
 	nextArg := func(v interface{}) string {
 		argN++
 		args = append(args, v)
 		return fmt.Sprintf("$%d", argN)
 	}
-
-	// Base WHERE clause: only active products with a search vector.
-	wheres := []string{"p.status = 'active'", "p.search_vector IS NOT NULL"}
-	joins := []string{}
-	hasText := strings.TrimSpace(query.Text) != ""
-
-	// Full-text filter.
-	var tsQueryRef string
-	if hasText {
-		textArg := nextArg(query.Text)
-		tsQueryRef = fmt.Sprintf("plainto_tsquery('english', %s)", textArg)
-		wheres = append(wheres, fmt.Sprintf("p.search_vector @@ %s", tsQueryRef))
-	}
-
-	appendSharedProductFilters(query.Filters, nextArg, &joins, &wheres)
-
-	// Price filter.
-	if priceFilter, ok := query.Filters["price"]; ok {
-		if priceMap, ok := priceFilter.(map[string]interface{}); ok {
-			priceConds := []string{}
-			if gt, ok := toInt64(priceMap["gt"]); ok {
-				priceConds = append(priceConds, fmt.Sprintf("pr.amount > %s", nextArg(gt)))
-			}
-			if gte, ok := toInt64(priceMap["gte"]); ok {
-				priceConds = append(priceConds, fmt.Sprintf("pr.amount >= %s", nextArg(gte)))
-			}
-			if lt, ok := toInt64(priceMap["lt"]); ok {
-				priceConds = append(priceConds, fmt.Sprintf("pr.amount < %s", nextArg(lt)))
-			}
-			if lte, ok := toInt64(priceMap["lte"]); ok {
-				priceConds = append(priceConds, fmt.Sprintf("pr.amount <= %s", nextArg(lte)))
-			}
-			if len(priceConds) > 0 {
-				joins = append(joins, "INNER JOIN variants v ON v.product_id = p.id")
-				joins = append(joins, "INNER JOIN prices pr ON pr.variant_id = v.id")
-				wheres = append(wheres, priceConds...)
-			}
-		}
-	}
-
-	whereClause := strings.Join(wheres, " AND ")
-	joinClause := strings.Join(joins, " ")
+	hasText := compiled.hasText
+	tsQueryRef := compiled.tsQueryRef
+	whereClause := compiled.whereClause
+	joinClause := compiled.joinClause
 
 	// ORDER BY — used in outer query over deduplicated rows.
 	orderBy := "sort_key DESC"
@@ -294,10 +256,14 @@ func (e *SearchEngine) Search(ctx context.Context, query search.SearchQuery) (se
 	}
 
 	if total == 0 {
-		return search.SearchResult{
+		result := search.SearchResult{
 			Products: []search.Product{},
 			Facets:   map[string][]search.FacetValue{},
-		}, nil
+		}
+		if err := e.fillRangeStats(ctx, query, &result); err != nil {
+			return search.SearchResult{}, err
+		}
+		return result, nil
 	}
 
 	// Main query: inner subquery deduplicates and projects sort key,
@@ -432,11 +398,15 @@ func (e *SearchEngine) Search(ctx context.Context, query search.SearchQuery) (se
 		facets[code] = values
 	}
 
-	return search.SearchResult{
+	result := search.SearchResult{
 		Products: products,
 		Total:    total,
 		Facets:   facets,
-	}, nil
+	}
+	if err := e.fillRangeStats(ctx, query, &result); err != nil {
+		return search.SearchResult{}, err
+	}
+	return result, nil
 }
 
 // categoryFacets computes category counts for the filtered product set.
