@@ -10,7 +10,7 @@ This phase fixes them. It does not add merchant features.
 
 ## Status
 
-**Active.** Track A (order close-out, PR-1900–1904), Track B (charged amount, PR-1909–1917) and Track C (payments and refunds, PR-1919–1929) are done. Tracks D (access control), E (background work) and F (stock, cart, plugins) are next.
+**Active.** Track A (order close-out, PR-1900–1904), Track B (charged amount, PR-1909–1917) and Track C (payments and refunds, PR-1919–1929) are done. Tracks D (access control), E (background work) and F (stock, cart, plugins) are next. PR-1960 (public local media URLs) is done and is not an audit finding.
 
 ## Relationship
 

@@ -120,3 +120,11 @@ PR-1929 came after PR-1921, PR-1925 and PR-1926 (same refund path).
 2. Track B, then Track C (returns and refunds need paid orders from PR-1902).
 3. Track D and Track E in parallel with B/C; PR-1932 and PR-1940 are small crash fixes and can go any time.
 4. Track F after D4.
+
+## Outside the audit
+
+Media was out of scope for the December audit. PR-1960 fixes a storefront/admin break found while saving an image: the library URL was `/media/...` and the catch-all answered `page not found`.
+
+| PR | Responsibility | Status |
+| --- | --- | --- |
+| [PR-1960](prs/PR-1960.md) | Serve public local uploads at the root-relative media URL; keep private keys on the signed route | done |

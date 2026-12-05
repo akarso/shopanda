@@ -125,7 +125,7 @@ C4Component
             Component(cronScheduler, "CronScheduler", "Go", "In-process cron scheduler: implements Scheduler port, fires registered tasks on schedule, enqueues jobs into Queue")
             Component(postgresSchedulerStore, "PostgresSchedulerStore", "Go, pgx", "Cross-process scheduler registrations + enable/disable overrides: implements scheduler.Store (consumed by CronScheduler) and scheduler.Catalog (consumed by ScheduleAdminHandler) over one table")
             Component(smtpMailer, "SMTPMailer", "Go, net/smtp", "Sends email via SMTP: implements Mailer port")
-            Component(localFSStorage, "LocalStorage", "Go, os", "Saves/deletes/reads files on local disk: Storage + SignedURLStorage (HMAC GET / ServeContent for grants) + ReadableStorage.Read(ctx) for invoice/Readable-only callers")
+            Component(localFSStorage, "LocalStorage", "Go, os", "Saves/deletes/reads files on local disk: Storage + SignedURLStorage (HMAC GET / ServeContent for grants) + public GET at a root-relative base_url for non-private keys + ReadableStorage.Read(ctx) for invoice/Readable-only callers")
             Component(pgCacheStore, "PostgresCacheStore", "Go, UNLOGGED table", "Key-value cache with TTL and tag invalidation (cache_tags): implements Cache port")
             Component(localCacheStore, "LocalCache Store[T]", "Go, generics", "Bounded, TTL+LRU, process-local (L1) cache sitting in front of Cache (L2); NOT a Cache implementation. Used by AdminRole's permission catalog (30s TTL) and StorefrontHandler's category tree (45s TTL). Evicted synchronously via direct domain events (e.g. catalog.EventCategoryUpdated) over the same-process EventBus — the TTL, not the broadcast, is the actual cross-replica staleness bound")
             Component(redisRateLimiter, "Redis Sliding-Window Limiter", "Go, Redis ZSET", "Opt-in HTTP rate-limit backend when rate_limit.driver=redis. Dedicated Redis client (200ms I/O, pool min(10*GOMAXPROCS, 64)). Shared window burst/rate seconds (µs scores) via Redis TIME + Lua. Rate-based circuit (20×100ms buckets). Fail-open by default. Not used for /readyz (in-process only).")
@@ -166,7 +166,7 @@ C4Component
             Component(coreGraphQL, "GraphQL API Core Plugin", "Go", "Read-only catalog API when plugins.graphql.enabled")
             Component(coreStripe, "Stripe Core Plugin", "Go", "Registers Stripe payment provider when payment.stripe.enabled")
             Component(coreS3Storage, "S3 Storage Core Plugin", "Go", "Registers S3 media storage when media.storage=s3")
-            Component(coreLocalStorage, "Local Storage Core Plugin", "Go", "Registers localfs SignedURLStorage when media.storage=local; HMAC GET route after BindMediaStorage")
+            Component(coreLocalStorage, "Local Storage Core Plugin", "Go", "Registers localfs SignedURLStorage when media.storage=local; HMAC GET and public non-private GET after BindMediaStorage")
         }
 
         Boundary(externalPlugins, "External Plugins (compile-time register)") {
