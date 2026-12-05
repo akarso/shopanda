@@ -1,0 +1,9 @@
+{{/* Product name, price, and stock (PR-1334). Omnibus, WEEE, and GPSR
+     notes stay in the "composition" layout block of product.html. */}}
+<h1>{{ .Product.Name }}</h1>
+{{ if or .PriceText .StockKnown }}
+<div class="product-detail-card__offer">
+    {{ if .PriceText }}<p class="product-detail-card__price">{{ .PriceText }}</p>{{ end }}
+    {{ if and .StockKnown .InStock }}<span class="product-card__badge product-card__badge--in">{{ .Availability }}</span>{{ else if .StockKnown }}<span class="product-card__badge product-card__badge--out">{{ .Availability }}</span>{{ end }}
+</div>
+{{ end }}

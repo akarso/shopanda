@@ -13,5 +13,9 @@ func Load(dir string, opts ...domtheme.Option) (*domtheme.Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("theme: load: %w", err)
 	}
-	return domtheme.NewEngine(resolved, meta, opts...)
+	roots := append([]string(nil), resolved.StaticRoots...)
+	staticURL := domtheme.WithStaticURL(func(rel string) string {
+		return themefs.StaticURL(roots, rel)
+	})
+	return domtheme.NewEngine(resolved, meta, append([]domtheme.Option{staticURL}, opts...)...)
 }
