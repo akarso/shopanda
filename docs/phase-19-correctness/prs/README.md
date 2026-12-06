@@ -33,5 +33,6 @@
 | [PR-1963](PR-1963.md) | done | Category image, cropped to the home tile |
 | [PR-1964](PR-1964.md) | done | Checkout countries follow active shipping zones |
 | [PR-1965](PR-1965.md) | done | Checkout draft kept in the browser tab |
+| [PR-1973](PR-1973.md) | done | Cart page is not cached by the browser |
 
 Tracks B–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts.
