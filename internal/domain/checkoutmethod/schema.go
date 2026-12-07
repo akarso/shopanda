@@ -3,6 +3,7 @@ package checkoutmethod
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"slices"
@@ -16,7 +17,7 @@ type FieldType string
 const (
 	FieldTypeString FieldType = "string"
 	FieldTypeText   FieldType = "text"
-	FieldTypeInt    FieldType = "int"
+	FieldTypeInt    FieldType = "int" // A non-negative whole number stored as int64.
 	FieldTypeMoney  FieldType = "money"
 	FieldTypeBool   FieldType = "bool"
 	FieldTypeSelect FieldType = "select"
@@ -115,7 +116,8 @@ func (s Schema) PublicFields(settings *Settings) map[string]any {
 // NormalizeFields validates submitted fields and returns canonical scalar values.
 func (s Schema) NormalizeFields(settings *Settings) (map[string]any, error) {
 	fields := make(map[string]any, len(settings.Fields))
-	for key, raw := range settings.Fields {
+	for _, key := range slices.Sorted(maps.Keys(settings.Fields)) {
+		raw := settings.Fields[key]
 		field, exists := s.Field(key)
 		if !exists || field.Secret || (settings.StoreID != "" && field.Scope != FieldScopeStore) {
 			return nil, fmt.Errorf("checkout method field %q is not writable at this scope", key)
@@ -176,8 +178,6 @@ func nonNegativeInteger(value any) (int64, bool) {
 		number = int64(v)
 	case uint64:
 		return boundedUnsigned(v)
-	case uintptr:
-		return boundedUnsigned(uint64(v))
 	case float32:
 		return wholeFloat(float64(v), 1<<24)
 	case float64:

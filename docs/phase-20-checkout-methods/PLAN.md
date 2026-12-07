@@ -102,7 +102,7 @@ func Resolve(schema Schema, global, store *Settings) Effective
 type Repository interface {
     List(ctx context.Context, kind Kind) ([]Settings, error) // all scopes, ordered code, store_id NULLS FIRST
     Get(ctx context.Context, kind Kind, code, storeID string) (*Settings, error) // (nil, nil) on miss
-    Upsert(ctx context.Context, s Settings) error // Normalize first; replaces the row
+    Upsert(ctx context.Context, s Settings) (int64, error) // Schema-validated replacement; returns new revision
     Delete(ctx context.Context, kind Kind, code, storeID string) error // missing = nil
 }
 ```
@@ -148,7 +148,7 @@ Run: `go test ./internal/domain/checkoutmethod/ -count=1 -race`
 
 **Interfaces:**
 - Consumes: `checkoutmethod.Settings`, `checkoutmethod.Repository`.
-- Produces: `func NewCheckoutMethodSettingsRepo(db *sql.DB, schemaFor func(checkoutmethod.Kind, string) checkoutmethod.Schema) (*CheckoutMethodSettingsRepo, error)`; compile-time `var _ checkoutmethod.Repository = (*CheckoutMethodSettingsRepo)(nil)`. Not wired into `cmd/api` yet (PR-2002/2003 wire it to the registered payment and shipping schemas; return an empty schema for unregistered methods).
+- Produces: a plain PostgreSQL `checkoutmethod.RawRepository` via `NewCheckoutMethodSettingsRepo(db)` and the domain `checkoutmethod.NewSchemaRepository(raw, schemaFor)` wrapper. PR-2002/2003 wire the wrapper to the registered payment and shipping schemas. Use an empty schema for unregistered methods.
 
 - [ ] **Step 1: Write failing tests** (pattern: `testDB(t)` + `ensureProductsTable(t, db)` from `product_repo_test.go`; cleanup `DELETE FROM checkout_method_settings`)
 - `TestCheckoutMethodSettingsRepo_NilDB` → error.
@@ -203,6 +203,8 @@ Branch `pr-20-2001-open-method-codes`. Depends on PR-2000 (`checkoutmethod.Valid
 ## PR-2002 — Explicit registration with schema (shipping + payment)
 
 Branch `pr-20-2002-method-registration`. Depends on PR-2000, PR-2001.
+
+Validate schemas at registration before accepting providers. Publish an immutable registry snapshot for concurrent requests, or synchronize registry reads and writes. The repository lookup and the schema data it returns must be safe to access concurrently.
 
 ### Shipping part
 
@@ -314,8 +316,8 @@ Branch `pr-20-2004-checkout-payment-methods`. Depends on PR-2003 (shares `Availa
 Branch `pr-20-2005-admin-methods-api`. Depends on PR-2002 (schemas); can land before PR-2003/2004.
 
 - Handler `internal/interfaces/http/admin/checkout_method_admin.go`:
-  - `GET /api/v1/admin/checkout-methods?kind=shipping|payment&store_id=` → `{"methods":[{code, kind, registered, title_default, schema:{fields:[…]}, global:{…}|null, store:{…}|null, effective:{…}, secrets:{key:{env_var, set:bool}}}]}`. Registered methods first (by effective sort order), then "not installed" rows. Serialize scope rows from the schema-filtering repository. Return the row revision for conditional edits.
-  - `PUT /api/v1/admin/checkout-methods/{kind}/{code}?store_id=` body `{"values":{"enabled":true,"title":"…","amount":700,…},"inherit":["title"]}`. Common keys map to columns; Validate custom values with `Schema.NormalizeFields` so PUT uses the same rules as storage and resolution. Secret key → 422. Field with scope `global` while `store_id` set → 422. `inherit` deletes the key at that scope. Global min/max → 422. Empty row after inherit → delete row. Require conditional mutations using the row revision (or an absent-row precondition on create). Add `UpsertIf` and `DeleteIf` and compare the revision in the same SQL statement as the mutation. Reject stale requests with 412, including after delete and recreate.
+  - `GET /api/v1/admin/checkout-methods?kind=shipping|payment&store_id=` → `{"methods":[{code, kind, registered, title_default, schema:{fields:[…]}, global:{…}|null, store:{…}|null, effective:{…}, secrets:{key:{env_var, set:bool}}}]}`. Registered methods first (by effective sort order), then "not installed" rows. Serialize scope rows from the domain schema repository. Application tests must wrap their raw storage fake with the same domain repository. Return the row revision for conditional edits.
+  - `PUT /api/v1/admin/checkout-methods/{kind}/{code}?store_id=` body `{"values":{"enabled":true,"title":"…","amount":700,…},"inherit":["title"]}`. Common keys map to columns; Validate custom values with `Schema.NormalizeFields` so PUT uses the same rules as storage and resolution. Secret key → 422. Field with scope `global` while `store_id` set → 422. `inherit` deletes the key at that scope. Global min/max → 422. Empty row after inherit → delete row. Full replacement drops fields no longer accepted by the current schema. Return the revision from the successful mutation. Require conditional mutations using the row revision (or an absent-row precondition on create). Add `UpsertIf` and `DeleteIf` and compare the revision in the same SQL statement as the mutation. Reject stale requests with 412, including after delete and recreate.
   - Unknown kind / unregistered code on PUT → 404.
 - Permissions: `shipping.read|write` for kind shipping, `settings.read|write` for payment (`internal/domain/rbac/permission.go`); route registration in `cmd/api/wire_routes.go` next to shipping zone admin.
 - Audit: `admin.Auditor` with `settings.change`, resource `checkout_method`, id `kind:code`, details `store_id` + changed keys (no values for secrets — there are none stored).

@@ -57,7 +57,7 @@ Today methods are fixed at boot by code and YAML. Flat rate is a hidden fallback
 - `FieldSpec`: `Key`, `Label`, `Description`, `Type` (`string` | `text` | `int` | `money` | `bool` | `select`), `Options` (for select), `Scope` (`global` | `store`), `Default`, `Secret bool` + `EnvVar string`.
   - A secret field is read-only status in admin ("set" / "missing", from the env var). Saving a value for it is refused.
 - `Effective` = schema defaults ← global row ← store row, per field. A pure function, unit-tested.
-- Enabled, title, sort order, and allowed countries inherit from global settings. Minimum and maximum order totals belong to a store only. Method fields declare their own scope. Custom fields use the schema’s scalar types, with money and integers represented as `int64`. A missing, null, or invalid stored value inherits the next lower valid value. Use `inherit` in admin to clear an override.
+- Enabled, title, sort order, and allowed countries inherit from global settings. Minimum and maximum order totals belong to a store only. Method fields declare their own scope. The `int` and `money` types both represent non-negative whole numbers. Custom fields use the schema’s scalar types, with money and integers represented as `int64`. A missing, null, or invalid stored value inherits the next lower valid value. Use `inherit` in admin to clear an override.
 
 ### Storage
 
@@ -85,7 +85,7 @@ CREATE TABLE checkout_method_settings (
 ALTER SEQUENCE checkout_method_settings_revision_seq OWNED BY checkout_method_settings.revision;
 ```
 
-Port `checkoutmethod.Repository` (`List(kind)`, `Get(kind, code, storeID)`, `Upsert`, `Delete`), Postgres adapter. The adapter uses the registered schema to reject invalid writes and filter custom fields on reads. A database sequence supplies a fresh revision on every insert or replacement, including a delete and recreate. No seed rows: no rows means schema defaults, which reproduce today's behavior.
+The domain `checkoutmethod.Repository` (`List`, `Get`, `Upsert`, `Delete`) wraps raw storage and uses registered schemas to reject invalid writes and filter custom fields on reads. PostgreSQL implements the raw storage port. Application code and its tests use the wrapper with their storage adapter. A database sequence supplies a fresh revision on every insert or replacement, including a delete and recreate. Upsert replaces the full row and returns its new revision. A read-modify-write drops previously stored values absent from the validated replacement, including fields rejected by a changed schema. Common-only saves with an empty schema clear all custom fields. Use the complete registered schema when editing installed methods. No seed rows: no rows means schema defaults, which reproduce today's behavior.
 
 ### Open method codes
 

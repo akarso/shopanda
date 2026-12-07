@@ -140,7 +140,7 @@ C4Component
             Component(themeEngine, "ThemeEngine", "Go, html/template", "Loads theme templates with layout support; renders pages via Render(name, data)")
             Component(themeCatalog, "ThemeCatalog", "Go", "PR-1220: scans themes_dir for theme.yaml; resolves store active code to path with theme_path fallback; activate reloads ThemeEngine")
             Component(taxDomain, "TaxDomain", "Go", "TaxClass, TaxRate, TaxMode, Calculate — country-based VAT rate lookup and tax amount computation")
-            Component(checkoutMethodDomain, "Checkout Method Settings", "Go", "Settings validation, schema, per-field resolver, and checkoutmethod.Repository port")
+            Component(checkoutMethodDomain, "Checkout Method Settings", "Go", "Settings validation, schema, per-field resolver, and schema-filtering repository over raw storage")
         }
 
         Boundary(platform, "Platform Layer (Cross-Cutting)") {
@@ -311,7 +311,7 @@ C4Component
     Rel(postgresJobQueue, postgres, "Job queue queries", "pgx")
     Rel(pgCacheStore, postgres, "Key-value cache and cache_tags queries", "pgx")
     Rel(pgConfigRepo, postgres, "Config key-value queries", "pgx")
-    Rel(checkoutMethodSettingsRepo, checkoutMethodDomain, "Implements checkoutmethod.Repository")
+    Rel(checkoutMethodSettingsRepo, checkoutMethodDomain, "Implements checkoutmethod.RawRepository")
     Rel(checkoutMethodSettingsRepo, postgres, "Reads and writes checkout_method_settings", "pgx")
     Rel(jobWorker, postgresJobQueue, "Polls and claims jobs")
     Rel(jobAdmin, postgresJobQueue, "List/Get/Retry/Cancel via jobs.Reader and jobs.Admin ports")

@@ -11,23 +11,18 @@ import (
 	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 )
 
-var _ checkoutmethod.Repository = (*CheckoutMethodSettingsRepo)(nil)
+var _ checkoutmethod.RawRepository = (*CheckoutMethodSettingsRepo)(nil)
 
 type CheckoutMethodSettingsRepo struct {
-	db        *sql.DB
-	schemaFor func(checkoutmethod.Kind, string) checkoutmethod.Schema
+	db *sql.DB
 }
 
-// NewCheckoutMethodSettingsRepo requires a schema lookup. Return an empty schema
-// for unregistered methods to allow common settings while suppressing all custom fields.
-func NewCheckoutMethodSettingsRepo(db *sql.DB, schemaFor func(checkoutmethod.Kind, string) checkoutmethod.Schema) (*CheckoutMethodSettingsRepo, error) {
+// NewCheckoutMethodSettingsRepo creates raw storage for the domain schema repository.
+func NewCheckoutMethodSettingsRepo(db *sql.DB) (*CheckoutMethodSettingsRepo, error) {
 	if db == nil {
 		return nil, errors.New("checkout method settings repository requires a database")
 	}
-	if schemaFor == nil {
-		return nil, errors.New("checkout method settings repository requires a schema lookup")
-	}
-	return &CheckoutMethodSettingsRepo{db: db, schemaFor: schemaFor}, nil
+	return &CheckoutMethodSettingsRepo{db: db}, nil
 }
 
 const checkoutMethodSettingsColumns = `kind, code, COALESCE(store_id, ''), enabled, title, sort_order,
@@ -35,10 +30,7 @@ const checkoutMethodSettingsColumns = `kind, code, COALESCE(store_id, ''), enabl
 
 const checkoutMethodSettingsKey = `kind = $1 AND code = $2 AND store_id IS NOT DISTINCT FROM NULLIF($3, '')`
 
-func (r *CheckoutMethodSettingsRepo) List(ctx context.Context, kind checkoutmethod.Kind) ([]checkoutmethod.Settings, error) {
-	if !kind.IsValid() {
-		return nil, fmt.Errorf("invalid checkout method kind %q", kind)
-	}
+func (r *CheckoutMethodSettingsRepo) ListRaw(ctx context.Context, kind checkoutmethod.Kind) ([]checkoutmethod.Settings, error) {
 	const query = `SELECT ` + checkoutMethodSettingsColumns + ` FROM checkout_method_settings AS settings
  WHERE kind = $1 ORDER BY code, settings.store_id NULLS FIRST`
 	rows, err := r.db.QueryContext(ctx, query, kind)
@@ -49,7 +41,7 @@ func (r *CheckoutMethodSettingsRepo) List(ctx context.Context, kind checkoutmeth
 
 	var result []checkoutmethod.Settings
 	for rows.Next() {
-		settings, err := r.scanCheckoutMethodSettings(rows)
+		settings, err := scanCheckoutMethodSettings(rows)
 		if err != nil {
 			return nil, fmt.Errorf("scan checkout method settings: %w", err)
 		}
@@ -61,12 +53,9 @@ func (r *CheckoutMethodSettingsRepo) List(ctx context.Context, kind checkoutmeth
 	return result, nil
 }
 
-func (r *CheckoutMethodSettingsRepo) Get(ctx context.Context, kind checkoutmethod.Kind, code, storeID string) (*checkoutmethod.Settings, error) {
-	if err := (&checkoutmethod.Settings{Kind: kind, Code: code}).Normalize(); err != nil {
-		return nil, err
-	}
+func (r *CheckoutMethodSettingsRepo) GetRaw(ctx context.Context, kind checkoutmethod.Kind, code, storeID string) (*checkoutmethod.Settings, error) {
 	const query = `SELECT ` + checkoutMethodSettingsColumns + ` FROM checkout_method_settings WHERE ` + checkoutMethodSettingsKey
-	settings, err := r.scanCheckoutMethodSettings(r.db.QueryRowContext(ctx, query, kind, code, storeID))
+	settings, err := scanCheckoutMethodSettings(r.db.QueryRowContext(ctx, query, kind, code, storeID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -76,21 +65,10 @@ func (r *CheckoutMethodSettingsRepo) Get(ctx context.Context, kind checkoutmetho
 	return &settings, nil
 }
 
-func (r *CheckoutMethodSettingsRepo) Upsert(ctx context.Context, settings checkoutmethod.Settings) error {
-	if err := settings.Normalize(); err != nil {
-		return err
-	}
-	fields, err := r.schemaFor(settings.Kind, settings.Code).NormalizeFields(&settings)
+func (r *CheckoutMethodSettingsRepo) UpsertRaw(ctx context.Context, settings checkoutmethod.Settings) (int64, error) {
+	encoded, err := json.Marshal(settings.Fields)
 	if err != nil {
-		return err
-	}
-	encoded, err := json.Marshal(fields)
-	if err != nil {
-		return fmt.Errorf("encode checkout method fields: %w", err)
-	}
-
-	if len(encoded) > 64*1024 {
-		return fmt.Errorf("checkout method fields exceed 64 KiB")
+		return 0, fmt.Errorf("encode checkout method fields: %w", err)
 	}
 
 	var countries []string
@@ -104,19 +82,17 @@ func (r *CheckoutMethodSettingsRepo) Upsert(ctx context.Context, settings checko
  enabled = EXCLUDED.enabled, title = EXCLUDED.title, sort_order = EXCLUDED.sort_order,
  allowed_countries = EXCLUDED.allowed_countries, min_order_total = EXCLUDED.min_order_total,
  max_order_total = EXCLUDED.max_order_total, fields = EXCLUDED.fields, updated_at = now(),
- revision = nextval('checkout_method_settings_revision_seq')`
-	_, err = r.db.ExecContext(ctx, query, settings.Kind, settings.Code, settings.StoreID, settings.Enabled,
-		settings.Title, settings.SortOrder, countries, settings.MinOrderTotal, settings.MaxOrderTotal, encoded)
+ revision = nextval('checkout_method_settings_revision_seq') RETURNING revision`
+	var revision int64
+	err = r.db.QueryRowContext(ctx, query, settings.Kind, settings.Code, settings.StoreID, settings.Enabled,
+		settings.Title, settings.SortOrder, countries, settings.MinOrderTotal, settings.MaxOrderTotal, encoded).Scan(&revision)
 	if err != nil {
-		return fmt.Errorf("upsert checkout method settings: %w", err)
+		return 0, fmt.Errorf("upsert checkout method settings: %w", err)
 	}
-	return nil
+	return revision, nil
 }
 
-func (r *CheckoutMethodSettingsRepo) Delete(ctx context.Context, kind checkoutmethod.Kind, code, storeID string) error {
-	if err := (&checkoutmethod.Settings{Kind: kind, Code: code}).Normalize(); err != nil {
-		return err
-	}
+func (r *CheckoutMethodSettingsRepo) DeleteRaw(ctx context.Context, kind checkoutmethod.Kind, code, storeID string) error {
 	const query = `DELETE FROM checkout_method_settings WHERE ` + checkoutMethodSettingsKey
 	if _, err := r.db.ExecContext(ctx, query, kind, code, storeID); err != nil {
 		return fmt.Errorf("delete checkout method settings: %w", err)
@@ -124,7 +100,7 @@ func (r *CheckoutMethodSettingsRepo) Delete(ctx context.Context, kind checkoutme
 	return nil
 }
 
-func (r *CheckoutMethodSettingsRepo) scanCheckoutMethodSettings(row interface{ Scan(...any) error }) (checkoutmethod.Settings, error) {
+func scanCheckoutMethodSettings(row interface{ Scan(...any) error }) (checkoutmethod.Settings, error) {
 	var settings checkoutmethod.Settings
 	var countries []string
 	var fields []byte
@@ -140,6 +116,5 @@ func (r *CheckoutMethodSettingsRepo) scanCheckoutMethodSettings(row interface{ S
 	if err := decoder.Decode(&settings.Fields); err != nil {
 		return checkoutmethod.Settings{}, fmt.Errorf("decode checkout method fields: %w", err)
 	}
-	settings.Fields = r.schemaFor(settings.Kind, settings.Code).PublicFields(&settings)
 	return settings, nil
 }

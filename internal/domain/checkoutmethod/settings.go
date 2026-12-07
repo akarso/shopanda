@@ -24,11 +24,8 @@ type Settings struct {
 }
 
 func (s *Settings) Normalize() error {
-	if !s.Kind.IsValid() {
-		return fmt.Errorf("invalid checkout method kind %q", s.Kind)
-	}
-	if !ValidCode(s.Code) {
-		return fmt.Errorf("invalid checkout method code %q", s.Code)
+	if err := validateKey(s.Kind, s.Code); err != nil {
+		return err
 	}
 	if s.StoreID == "" && (s.MinOrderTotal != nil || s.MaxOrderTotal != nil) {
 		return fmt.Errorf("order total limits require a store")
@@ -91,3 +88,13 @@ func validOrderLimits(minimum, maximum *int64) bool {
 }
 
 func validFieldKey(key string) bool { return ValidCode(key) && !reservedField(key) }
+
+func validateKey(kind Kind, code string) error {
+	if !kind.IsValid() {
+		return fmt.Errorf("invalid checkout method kind %q", kind)
+	}
+	if !ValidCode(code) {
+		return fmt.Errorf("invalid checkout method code %q", code)
+	}
+	return nil
+}

@@ -45,7 +45,7 @@ func TestSchemaValidate(t *testing.T) {
 func TestSchemaNormalizesNumericFields(t *testing.T) {
 	for _, fieldType := range []FieldType{FieldTypeInt, FieldTypeMoney} {
 		schema := Schema{Fields: []FieldSpec{{Key: "amount", Type: fieldType, Scope: FieldScopeStore, Default: int64(500)}}}
-		for _, value := range []any{int(700), int8(70), int16(700), int32(700), int64(700), uint(700), uint8(70), uint16(700), uint32(700), uint64(700), uintptr(700), float32(700), float64(700), json.Number("700.0"), json.Number("7e2")} {
+		for _, value := range []any{int(700), int8(70), int16(700), int32(700), int64(700), uint(700), uint8(70), uint16(700), uint32(700), uint64(700), float32(700), float64(700), json.Number("700.0"), json.Number("7e2")} {
 			want := int64(700)
 			switch value.(type) {
 			case int8, uint8:
@@ -71,7 +71,7 @@ func TestSchemaNormalizesNumericFields(t *testing.T) {
 				t.Errorf("%T(%v): got %v, want %d", tc.input, tc.input, got, tc.want)
 			}
 		}
-		for _, value := range []any{int32(-1), uint64(math.MaxInt64) + 1, float64(1<<53) + 2, 700.5,
+		for _, value := range []any{uintptr(700), int32(-1), uint64(math.MaxInt64) + 1, float64(1<<53) + 2, 700.5,
 			math.NaN(), math.Inf(1), json.Number("700.5"), json.Number("1e-3"), json.Number("1e99"),
 			json.Number("9223372036854775808"), json.Number("2/2"), "700"} {
 			settings := &Settings{Fields: map[string]any{"amount": value}}

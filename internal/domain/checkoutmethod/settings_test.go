@@ -62,5 +62,4 @@ func TestSettingsNormalize(t *testing.T) {
 	if err := settings.Normalize(); err != nil {
 		t.Fatalf("200-character title: %v", err)
 	}
-
 }
