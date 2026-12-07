@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/payment"
 )
 
@@ -27,7 +28,7 @@ func (p *Provider) Method() payment.PaymentMethod {
 
 // Initiate approves the payment immediately and returns a reference.
 // Returns an error only if py is nil.
-func (p *Provider) Initiate(_ context.Context, py *payment.Payment) (payment.ProviderResult, error) {
+func (p *Provider) Initiate(_ context.Context, py *payment.Payment, _ map[string]any) (payment.ProviderResult, error) {
 	if py == nil {
 		return payment.ProviderResult{}, fmt.Errorf("manualpay: payment must not be nil")
 	}
@@ -35,4 +36,9 @@ func (p *Provider) Initiate(_ context.Context, py *payment.Payment) (payment.Pro
 		ProviderRef: "manual:" + py.ID,
 		Success:     true,
 	}, nil
+}
+
+func Schema() checkoutmethod.Schema {
+	return checkoutmethod.Schema{DefaultTitle: "Manual payment", DefaultSortOrder: 10, DefaultEnabled: true,
+		Fields: []checkoutmethod.FieldSpec{{Key: "instructions", Label: "Instructions", Type: checkoutmethod.FieldTypeText, Scope: checkoutmethod.FieldScopeStore, Default: "Place the order. You will receive payment details from the shop."}}}
 }

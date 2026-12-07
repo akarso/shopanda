@@ -216,11 +216,16 @@ func resolveCache(app *plugin.App, conn *sql.DB, cfg *config.Config) (cache.Cach
 }
 
 func resolvePaymentRegistry(app *plugin.App) (*payment.ProviderRegistry, error) {
-	if reg := app.PaymentRegistry(); reg != nil && reg.Len() > 0 {
-		return reg, nil
+	if app.PaymentRegistry().Len() == 0 {
+		if err := app.RegisterPaymentMethod(manualpay.NewProvider(), manualpay.Schema()); err != nil {
+			return nil, err
+		}
 	}
-	reg := payment.NewProviderRegistry()
-	reg.Register(manualpay.NewProvider())
+	reg := app.PaymentRegistry()
+	if reg.DefaultMethod() == "" {
+		return nil, fmt.Errorf("checkout requires an enabled payment method")
+	}
+	reg.Freeze()
 	return reg, nil
 }
 
@@ -235,11 +240,17 @@ func resolveTaxCalculator(app *plugin.App, rates tax.RateRepository) (tax.Calcul
 }
 
 func resolveShippingRegistry(app *plugin.App) (*shipping.ProviderRegistry, error) {
-	if reg := app.ShippingRegistry(); reg != nil && reg.Len() > 0 {
-		return reg, nil
+	reg := app.ShippingRegistry()
+	if _, exists := reg.Get(shipping.MethodFlatRate); !exists {
+		if err := app.RegisterShippingMethod(flatrate.NewProvider(), flatrate.Schema(reg.Len() == 0)); err != nil {
+			return nil, err
+		}
+		reg = app.ShippingRegistry()
 	}
-	reg := shipping.NewProviderRegistry()
-	reg.Register(flatrate.NewAnyCurrencyProvider(500))
+	if reg.DefaultMethod() == "" {
+		return nil, fmt.Errorf("checkout requires an enabled shipping method")
+	}
+	reg.Freeze()
 	return reg, nil
 }
 

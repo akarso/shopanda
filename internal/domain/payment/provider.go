@@ -26,5 +26,5 @@ type Provider interface {
 	// Initiate starts a payment for the given payment record.
 	// Returns a non-nil error only for transport/system failures.
 	// Business-level declines are indicated by ProviderResult.Success == false.
-	Initiate(ctx context.Context, p *Payment) (ProviderResult, error)
+	Initiate(ctx context.Context, p *Payment, fields map[string]any) (ProviderResult, error)
 }

@@ -20,8 +20,10 @@ import (
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/payment"
+	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/theme"
 	"github.com/akarso/shopanda/internal/platform/apperror"
+	"github.com/akarso/shopanda/internal/platform/logger"
 )
 
 type StorefrontCheckoutProgressStep struct {
@@ -94,6 +96,7 @@ type StorefrontCheckoutPageData struct {
 	ErrorMessage         string
 	StripePending        bool
 	StripeMisconfigured  bool
+	StripeDisabled       bool
 	StripeClientSecret   string
 	StripePublishableKey string
 	StripeReturnURL      string
@@ -533,7 +536,7 @@ func (h *StorefrontHandler) serveCheckoutConfirmGet(w http.ResponseWriter, r *ht
 	h.attachCheckoutConfirmItems(r.Context(), page.Confirmation)
 	page.StripePending = flash.StripePending
 	if flash.StripePending {
-		if h.applyStripeConfirmFields(&page, flash.OrderID, flash.StripeClientSecret) {
+		if h.applyStripeConfirmFields(r.Context(), &page, flash.OrderID, flash.StripeClientSecret) {
 			// Remint so refresh can retry card entry; keep HMAC + Secure + fresh exp.
 			if err := h.setConfirmFlash(w, r, flash); err != nil {
 				h.log.Error("storefront.checkout.confirm_flash_remint_failed", err, map[string]interface{}{
@@ -675,7 +678,13 @@ func (h *StorefrontHandler) setConfirmViewOrderURLIfOwner(ctx context.Context, c
 }
 
 // applyStripeConfirmFields returns true when Stripe.js can be mounted.
-func (h *StorefrontHandler) applyStripeConfirmFields(page *StorefrontCheckoutPageData, orderID, clientSecret string) bool {
+func (h *StorefrontHandler) applyStripeConfirmFields(ctx context.Context, page *StorefrontCheckoutPageData, orderID, clientSecret string) bool {
+	if schema, registered := h.payments.Schema(payment.MethodStripe); registered && !schema.DefaultEnabled {
+		page.StripeDisabled = true
+		page.StripeMisconfigured = true
+		logger.WithContext(h.log, ctx).Warn("storefront.checkout.stripe_checkout_disabled", map[string]interface{}{"order_id": orderID})
+		return false
+	}
 	pk := strings.TrimSpace(h.stripePublishableKey)
 	secret := strings.TrimSpace(clientSecret)
 	base := strings.TrimSpace(h.publicBaseURL)
@@ -981,12 +990,15 @@ func (h *StorefrontHandler) cartRequiresPhysicalShipping(ctx context.Context, cu
 }
 
 func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Cart) ([]StorefrontCheckoutRate, error) {
-	if len(h.shipping) == 0 {
+	providers := h.shippingRegistry.EnabledProviders()
+	if len(providers) == 0 {
 		return nil, fmt.Errorf("no shipping providers configured")
 	}
-	rates := make([]StorefrontCheckoutRate, 0, len(h.shipping))
-	for _, provider := range h.shipping {
-		rate, err := provider.CalculateRate(r.Context(), currentCart.ID, currentCart.Currency, currentCart.TotalQuantity())
+	rates := make([]StorefrontCheckoutRate, 0, len(providers))
+	for _, provider := range providers {
+		req := shipping.QuoteRequest{CartID: currentCart.ID, Currency: currentCart.Currency, ItemCount: currentCart.TotalQuantity()}
+		req.Fields = h.shippingRegistry.DefaultFields(provider.Method())
+		rate, err := provider.CalculateRate(r.Context(), req)
 		if err != nil {
 			continue
 		}
@@ -1105,7 +1117,7 @@ func storefrontCheckoutPaymentMethods(registry *payment.ProviderRegistry) []Stor
 	if registry == nil || registry.Len() == 0 {
 		return []StorefrontCheckoutPayment{storefrontCheckoutPaymentView(nil)}
 	}
-	methods := registry.Methods()
+	methods := registry.EnabledMethods()
 	views := make([]StorefrontCheckoutPayment, 0, len(methods))
 	for i, method := range methods {
 		provider, ok := registry.Get(method)

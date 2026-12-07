@@ -76,6 +76,8 @@
             });
         })();
         </script>
+        {{ else if .StripeDisabled }}
+        <p class="muted-note">Card payment is currently unavailable. Contact the shop for help completing your order.</p>
         {{ else if .StripeMisconfigured }}
         <p class="muted-note">Card payment cannot be completed on this page right now. Your order is reserved — contact the shop or try again later.</p>
         {{ else if .StripePending }}

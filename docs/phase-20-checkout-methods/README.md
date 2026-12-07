@@ -9,4 +9,4 @@ Merchants manage payment and shipping methods in the admin, Magento-style: a lis
 
 ## Status
 
-**Active.** PR-2000 introduces method settings storage. PR-2001 opens shipping and payment method codes. PR-2002 adds explicit schema registration. Phase 19 (correctness) runs in parallel; this phase does not edit its docs.
+**Active.** PR-2000 introduces method settings storage. PR-2001 opens shipping and payment method codes. PR-2002 adds explicit schema registration. PR-2003 applies shipping settings at checkout. Phase 19 (correctness) runs in parallel; this phase does not edit its docs.

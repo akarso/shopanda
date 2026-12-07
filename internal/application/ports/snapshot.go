@@ -26,6 +26,7 @@ type ProviderDetail struct {
 	Key            string `json:"key,omitempty"`
 	Implementation string `json:"implementation"`
 	Source         string `json:"source"`
+	Enabled        bool   `json:"enabled"`
 }
 
 // ActivePort is the runtime view of a catalog entry.
@@ -132,6 +133,7 @@ func buildPaymentPort(port ActivePort, app *plugin.App) ActivePort {
 			Key:            string(payment.MethodManual),
 			Implementation: "manualpay.Provider",
 			Source:         "core",
+			Enabled:        true,
 		}}
 		return port
 	}
@@ -147,10 +149,12 @@ func buildPaymentPort(port ActivePort, app *plugin.App) ActivePort {
 		if source == "plugin" {
 			pluginRegistered = true
 		}
+		schema, _ := reg.Schema(method)
 		providers = append(providers, ProviderDetail{
 			Key:            string(method),
 			Implementation: typeName(p),
 			Source:         source,
+			Enabled:        schema.DefaultEnabled,
 		})
 	}
 	port.Providers = providers
@@ -173,6 +177,7 @@ func buildShippingPort(port ActivePort, app *plugin.App) ActivePort {
 			Key:            string(shipping.MethodFlatRate),
 			Implementation: "flatrate.Provider",
 			Source:         "core",
+			Enabled:        true,
 		}}
 		return port
 	}
@@ -184,10 +189,12 @@ func buildShippingPort(port ActivePort, app *plugin.App) ActivePort {
 		if source == "plugin" {
 			pluginRegistered = true
 		}
+		schema, _ := reg.Schema(p.Method())
 		providers = append(providers, ProviderDetail{
 			Key:            string(p.Method()),
 			Implementation: typeName(p),
 			Source:         source,
+			Enabled:        schema.DefaultEnabled,
 		})
 	}
 	port.Providers = providers

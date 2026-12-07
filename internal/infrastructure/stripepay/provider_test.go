@@ -80,7 +80,7 @@ func TestProvider_Initiate_Success(t *testing.T) {
 	}
 	py := testPayment(t)
 
-	result, err := p.Initiate(context.Background(), py)
+	result, err := p.Initiate(context.Background(), py, nil)
 	if err != nil {
 		t.Fatalf("Initiate: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestProvider_Initiate_APIError(t *testing.T) {
 	}
 	py := testPayment(t)
 
-	_, err = p.Initiate(context.Background(), py)
+	_, err = p.Initiate(context.Background(), py, nil)
 	if err == nil {
 		t.Fatal("expected error from API")
 	}
@@ -139,7 +139,7 @@ func TestProvider_Initiate_APIErrorNoMessage(t *testing.T) {
 	}
 	py := testPayment(t)
 
-	_, err = p.Initiate(context.Background(), py)
+	_, err = p.Initiate(context.Background(), py, nil)
 	if err == nil {
 		t.Fatal("expected error from API")
 	}
@@ -153,7 +153,7 @@ func TestProvider_Initiate_NilPayment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewProvider: %v", err)
 	}
-	_, err = p.Initiate(context.Background(), nil)
+	_, err = p.Initiate(context.Background(), nil, nil)
 	if err == nil {
 		t.Fatal("expected error for nil payment")
 	}
@@ -169,7 +169,7 @@ func TestProvider_Initiate_NetworkError(t *testing.T) {
 	}
 	py := testPayment(t)
 
-	_, err = p.Initiate(context.Background(), py)
+	_, err = p.Initiate(context.Background(), py, nil)
 	if err == nil {
 		t.Fatal("expected error for unreachable server")
 	}
@@ -188,7 +188,7 @@ func TestProvider_Initiate_InvalidJSON(t *testing.T) {
 	}
 	py := testPayment(t)
 
-	_, err = p.Initiate(context.Background(), py)
+	_, err = p.Initiate(context.Background(), py, nil)
 	if err == nil {
 		t.Fatal("expected error for invalid JSON")
 	}
@@ -217,7 +217,7 @@ func TestProvider_Initiate_MissingFields(t *testing.T) {
 		t.Fatalf("NewProvider: %v", err)
 	}
 
-	_, err = p.Initiate(context.Background(), testPayment(t))
+	_, err = p.Initiate(context.Background(), testPayment(t), nil)
 	if err == nil {
 		t.Fatal("expected error for missing client_secret")
 	}

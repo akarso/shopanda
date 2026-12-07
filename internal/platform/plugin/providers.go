@@ -8,6 +8,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/cache"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/customer"
 	"github.com/akarso/shopanda/internal/domain/inventory"
 	"github.com/akarso/shopanda/internal/domain/jobs"
@@ -142,14 +143,23 @@ func queueChainContains(outer, want jobs.Queue) bool {
 
 // RegisterPaymentProvider registers a payment provider for its Method().
 // Multiple providers may be registered when they use distinct methods.
+//
+// Deprecated: use RegisterPaymentMethod and return its error from Init.
 func (a *App) RegisterPaymentProvider(provider payment.Provider) {
 	if provider == nil {
 		panic("plugin: payment provider must not be nil")
 	}
+	if err := a.RegisterPaymentMethod(provider, checkoutmethod.Schema{DefaultTitle: string(provider.Method()), DefaultEnabled: true, DefaultSortOrder: 100}); err != nil {
+		panic(err)
+	}
+}
+
+// RegisterPaymentMethod registers a provider and its settings schema during plugin init.
+func (a *App) RegisterPaymentMethod(provider payment.Provider, schema checkoutmethod.Schema) error {
 	if a.paymentRegistry == nil {
 		a.paymentRegistry = payment.NewProviderRegistry()
 	}
-	a.paymentRegistry.Register(provider)
+	return a.paymentRegistry.Register(provider, schema)
 }
 
 // RegisterMediaStorage registers the active media storage backend implementation.
@@ -200,14 +210,23 @@ func (a *App) RegisterTaxCalculator(calculator tax.Calculator) {
 }
 
 // RegisterShippingRateProvider registers a shipping rate provider.
+//
+// Deprecated: use RegisterShippingMethod and return its error from Init.
 func (a *App) RegisterShippingRateProvider(provider shipping.Provider) {
 	if provider == nil {
 		panic("plugin: shipping rate provider must not be nil")
 	}
+	if err := a.RegisterShippingMethod(provider, checkoutmethod.Schema{DefaultTitle: string(provider.Method()), DefaultEnabled: true, DefaultSortOrder: 100}); err != nil {
+		panic(err)
+	}
+}
+
+// RegisterShippingMethod registers a provider and its settings schema during plugin init.
+func (a *App) RegisterShippingMethod(provider shipping.Provider, schema checkoutmethod.Schema) error {
 	if a.shippingRegistry == nil {
 		a.shippingRegistry = shipping.NewProviderRegistry()
 	}
-	a.shippingRegistry.Register(provider)
+	return a.shippingRegistry.Register(provider, schema)
 }
 
 // RegisterMailSender registers the active mail delivery implementation.

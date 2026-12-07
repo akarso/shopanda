@@ -12,15 +12,15 @@ import (
 
 // ShippingRatesHandler serves shipping rate quote endpoints.
 type ShippingRatesHandler struct {
-	providers []shipping.Provider
+	registry *shipping.ProviderRegistry
 }
 
-// NewShippingRatesHandler creates a ShippingRatesHandler with the given providers.
-func NewShippingRatesHandler(providers ...shipping.Provider) *ShippingRatesHandler {
-	if len(providers) == 0 {
-		panic("http: at least one shipping provider is required")
+// NewShippingRatesHandler resolves registered shipping methods for each request.
+func NewShippingRatesHandler(reg *shipping.ProviderRegistry) *ShippingRatesHandler {
+	if reg == nil {
+		panic("http: shipping provider registry is required")
 	}
-	return &ShippingRatesHandler{providers: providers}
+	return &ShippingRatesHandler{registry: reg}
 }
 
 type rateResponse struct {
@@ -57,9 +57,12 @@ func (h *ShippingRatesHandler) List() http.HandlerFunc {
 			return
 		}
 
-		rates := make([]rateResponse, 0, len(h.providers))
-		for _, p := range h.providers {
-			rate, err := p.CalculateRate(r.Context(), orderID, currency, itemCount)
+		providers := h.registry.EnabledProviders()
+		rates := make([]rateResponse, 0, len(providers))
+		for _, p := range providers {
+			req := shipping.QuoteRequest{CartID: orderID, Currency: currency, ItemCount: itemCount}
+			req.Fields = h.registry.DefaultFields(p.Method())
+			rate, err := p.CalculateRate(r.Context(), req)
 			if err != nil {
 				continue
 			}

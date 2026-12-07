@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
@@ -23,14 +24,20 @@ type mockShippingProvider struct {
 
 func (m *mockShippingProvider) Method() shipping.ShippingMethod { return m.method }
 
-func (m *mockShippingProvider) CalculateRate(_ context.Context, _ string, _ string, _ int) (shipping.ShippingRate, error) {
+func (m *mockShippingProvider) CalculateRate(_ context.Context, _ shipping.QuoteRequest) (shipping.ShippingRate, error) {
 	return m.rate, m.err
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────
 
 func shippingSetup(providers ...shipping.Provider) *http.ServeMux {
-	h := storefront.NewShippingRatesHandler(providers...)
+	registry := shipping.NewProviderRegistry()
+	for _, provider := range providers {
+		if err := registry.Register(provider, checkoutmethod.Schema{DefaultEnabled: true}); err != nil {
+			panic(err)
+		}
+	}
+	h := storefront.NewShippingRatesHandler(registry)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/shipping/rates", h.List())
 	return mux
@@ -195,11 +202,11 @@ func TestShippingRates_ProviderError_Skipped(t *testing.T) {
 	}
 }
 
-func TestShippingRates_PanicsWithNoProviders(t *testing.T) {
+func TestShippingRates_PanicsWithNilRegistry(t *testing.T) {
 	defer func() {
 		if r := recover(); r == nil {
 			t.Fatal("expected panic, got nil")
 		}
 	}()
-	storefront.NewShippingRatesHandler()
+	storefront.NewShippingRatesHandler(nil)
 }

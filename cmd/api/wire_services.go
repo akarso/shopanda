@@ -276,6 +276,15 @@ func purgeStorefrontTag(ctx context.Context, backend cache.Cache, obs *cacheApp.
 	return nil
 }
 
+func newProviderRefundHandler(payments payment.PaymentRepository, registry *payment.ProviderRegistry, bus *event.Bus) *admin.RefundHandler {
+	for _, method := range registry.Methods() {
+		if _, ok := registry.Refunder(method); ok {
+			return admin.NewRefundHandler(payments, registry.Refunder, bus)
+		}
+	}
+	return nil
+}
+
 func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos *serveRepos, metricsRecorder metrics.Recorder, initCtx context.Context) (rt *serveRuntime, err error) {
 	if metricsRecorder == nil {
 		metricsRecorder = metrics.Noop()
@@ -1213,19 +1222,25 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		stripeWebhook = shophttp.NewStripeWebhookHandler(repos.paymentRepo, bus, webhookSecret).
 			WithPaymentSettler(paymentSettler).
 			WithLatePayment(latePayment)
-		log.Info("payment.stripe.webhook_handler_enabled", nil)
+		_, canRefundStripe := payRegistry.Refunder(payment.MethodStripe)
+		log.Info("payment.stripe.webhook_handler_enabled", map[string]interface{}{
+			"reason":                     "signing_secret_configured",
+			"checkout_enabled":           cfg.Payment.Stripe.Enabled,
+			"refund_provider_registered": canRefundStripe,
+		})
+		if !canRefundStripe {
+			log.Warn("payment.stripe.webhook_refunds_unavailable", map[string]interface{}{"reason": "stripe_provider_not_registered"})
+		}
 	}
 
 	// Refund handler: only available when the payment provider supports refunds.
-	var refundHandler *admin.RefundHandler
-	var stripeRefunder payment.Refunder
-	if refunder, ok := payRegistry.Refunder(payment.MethodStripe); ok {
-		stripeRefunder = refunder
-		refundHandler = admin.NewRefundHandler(repos.paymentRepo, refunder, bus)
+	refundHandler := newProviderRefundHandler(repos.paymentRepo, payRegistry, bus)
+	if refundHandler != nil {
 		log.Info("payment.refund_handler_enabled", nil)
 	}
 
-	returnService := returnsApp.NewService(repos.returnRepo, repos.orderRepo, repos.stockRepo, repos.variantRepo, repos.paymentRepo, stripeRefunder, bus, log).
+	returnService := returnsApp.NewService(repos.returnRepo, repos.orderRepo, repos.stockRepo, repos.variantRepo, repos.paymentRepo, nil, bus, log).
+		WithRefunders(payRegistry.RefundCapability).
 		WithTxStarter(conn).
 		WithAssignmentFlow(assignmentFlow).
 		WithDownloadGrants(downloadGrantService).
@@ -1256,7 +1271,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	ossReportAdmin := admin.NewOssReportHandler(ossExporter)
 	paymentAdmin := admin.NewPaymentAdminHandler(repos.paymentRepo, sharedAuditor)
 
-	shippingRates := storefront.NewShippingRatesHandler(shippingReg.Providers()...)
+	shippingRates := storefront.NewShippingRatesHandler(shippingReg)
 	categoryHandler := storefront.NewCategoryHandler(repos.categoryRepo, repos.productRepo).
 		WithVisibilityFacts(visibilityFacts).
 		WithOffers(catalogOffers)

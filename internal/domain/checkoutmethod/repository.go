@@ -137,7 +137,7 @@ func (r *schemaRepository) schema(ctx context.Context, kind Kind, code string) (
 	key := methodKey{kind: kind, code: code}
 	entry, ok := r.schemas.Load(key)
 	if !ok {
-		schema := r.schemaFor(kind, code)
+		schema := r.schemaFor(kind, code).Clone()
 		// Empty schemas need no validation or cache entry. Unknown codes can be unbounded.
 		if len(schema.Fields) == 0 {
 			return schema, nil

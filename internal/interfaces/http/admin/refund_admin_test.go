@@ -33,7 +33,9 @@ func (m *mockRefunder) Refund(ctx context.Context, providerRef string, amount in
 
 func refundSetup(repo payment.PaymentRepository, refunder payment.Refunder) *http.ServeMux {
 	bus := event.NewBus(refundTestLogger())
-	h := admin.NewRefundHandler(repo, refunder, bus)
+	h := admin.NewRefundHandler(repo, func(method payment.PaymentMethod) (payment.Refunder, bool) {
+		return refunder, method == payment.MethodStripe
+	}, bus)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/admin/orders/{orderId}/refund", h.Refund())
 	return mux
@@ -255,5 +257,29 @@ func TestRefund_NotCompleted(t *testing.T) {
 
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
+	}
+}
+
+func TestRefund_UsesPluginPaymentRefunder(t *testing.T) {
+	py := seedCompletedPayment(t)
+	py.Method = "payu"
+	repo := &mockPaymentRepo{findByOrderFn: func(context.Context, string) (*payment.Payment, error) { return py, nil }}
+	stripe, payu := &mockRefunder{}, &mockRefunder{}
+	handler := admin.NewRefundHandler(repo, func(method payment.PaymentMethod) (payment.Refunder, bool) {
+		switch method {
+		case "payu":
+			return payu, true
+		case payment.MethodStripe:
+			return stripe, true
+		default:
+			return nil, false
+		}
+	}, event.NewBus(refundTestLogger()))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/orders/ord-1/refund", strings.NewReader(`{"amount":5000}`))
+	req.SetPathValue("orderId", "ord-1")
+	rec := httptest.NewRecorder()
+	handler.Refund().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || len(payu.refs) != 1 || len(stripe.refs) != 0 {
+		t.Fatalf("refund status=%d, PayU=%v, Stripe=%v; body=%s", rec.Code, payu.refs, stripe.refs, rec.Body.String())
 	}
 }
