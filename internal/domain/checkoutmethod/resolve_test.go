@@ -36,13 +36,14 @@ func TestResolve(t *testing.T) {
 	}{
 		{"schema defaults", nil, nil, defaults},
 		{"global overrides", &global, nil, globalEffective},
-		{"store title inherits other values", &global, &Settings{Title: ptr("Kurier")}, Effective{
+		{"store title inherits other values", &global, &Settings{StoreID: "pl", Title: ptr("Kurier")}, Effective{
 			Title: "Kurier", SortOrder: 20, AllowedCountries: []string{"PL"}, Fields: globalEffective.Fields,
 		}},
-		{"null and invalid values inherit", &global, &Settings{Fields: map[string]any{"amount": nil}}, globalEffective},
-		{"incorrect type inherits", &global, &Settings{Fields: map[string]any{"amount": "900"}}, globalEffective},
+		{"missing store id ignores store layer", &global, &Settings{Title: ptr("ignored"), Fields: map[string]any{"amount": int64(800)}, MaxOrderTotal: ptr(int64(200))}, globalEffective},
+		{"null and invalid values inherit", &global, &Settings{StoreID: "pl", Fields: map[string]any{"amount": nil}}, globalEffective},
+		{"incorrect type inherits", &global, &Settings{StoreID: "pl", Fields: map[string]any{"amount": "900"}}, globalEffective},
 		{"invalid store limits disable method", nil, &Settings{StoreID: "pl", MinOrderTotal: ptr(int64(300)), MaxOrderTotal: ptr(int64(200))}, Effective{
-			Title: "Flat Rate Shipping", SortOrder: 10, Fields: defaults.Fields,
+			InvalidOrderLimits: true, Title: "Flat Rate Shipping", SortOrder: 10, Fields: defaults.Fields,
 		}},
 		{"global limits never merge into store limits", &Settings{MinOrderTotal: ptr(int64(300))}, &Settings{StoreID: "pl", MaxOrderTotal: ptr(int64(200))}, Effective{
 			Enabled: true, Title: "Flat Rate Shipping", SortOrder: 10, MaxOrderTotal: ptr(int64(200)), Fields: defaults.Fields,

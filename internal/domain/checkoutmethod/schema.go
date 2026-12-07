@@ -3,8 +3,12 @@ package checkoutmethod
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"math/big"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 type FieldType string
@@ -95,17 +99,37 @@ func (s Schema) Field(key string) (FieldSpec, bool) {
 
 // PublicFields projects stored fields through the schema. Use it before exposing
 // a settings layer externally, including layers loaded from an untrusted import.
-func (s Schema) PublicFields(fields map[string]any, storeScoped bool) map[string]any {
+func (s Schema) PublicFields(settings *Settings) map[string]any {
 	public := make(map[string]any)
 	for _, field := range s.Fields {
-		if field.Secret || (storeScoped && field.Scope != FieldScopeStore) {
+		if field.Secret || (settings.StoreID != "" && field.Scope != FieldScopeStore) {
 			continue
 		}
-		if value, ok := field.normalizeValue(fields[field.Key]); ok {
+		if value, ok := field.normalizeValue(settings.Fields[field.Key]); ok {
 			public[field.Key] = value
 		}
 	}
 	return public
+}
+
+// NormalizeFields validates submitted fields and returns canonical scalar values.
+func (s Schema) NormalizeFields(settings *Settings) (map[string]any, error) {
+	fields := make(map[string]any, len(settings.Fields))
+	for key, raw := range settings.Fields {
+		field, exists := s.Field(key)
+		if !exists || field.Secret || (settings.StoreID != "" && field.Scope != FieldScopeStore) {
+			return nil, fmt.Errorf("checkout method field %q is not writable at this scope", key)
+		}
+		if raw == nil {
+			continue
+		}
+		value, ok := field.normalizeValue(raw)
+		if !ok {
+			return nil, fmt.Errorf("invalid value for checkout method field %q (%s)", key, field.Type)
+		}
+		fields[key] = value
+	}
+	return fields, nil
 }
 
 // normalizeValue returns canonical scalar values. Nil and invalid values do not override a lower layer.
@@ -113,7 +137,7 @@ func (f FieldSpec) normalizeValue(value any) (any, bool) {
 	switch f.Type {
 	case FieldTypeString, FieldTypeText:
 		text, ok := value.(string)
-		return text, ok
+		return text, ok && utf8.RuneCountInString(text) <= 2000
 	case FieldTypeBool:
 		flag, ok := value.(bool)
 		return flag, ok
@@ -121,23 +145,83 @@ func (f FieldSpec) normalizeValue(value any) (any, bool) {
 		option, ok := value.(string)
 		return option, ok && slices.Contains(f.Options, option)
 	case FieldTypeInt, FieldTypeMoney:
-		var number int64
-		switch v := value.(type) {
-		case int:
-			number = int64(v)
-		case int64:
-			number = v
-		case json.Number:
-			var err error
-			number, err = v.Int64()
-			if err != nil {
-				return nil, false
-			}
-		default:
-			return nil, false
-		}
-		return number, f.Type != FieldTypeMoney || number >= 0
+		number, ok := nonNegativeInteger(value)
+		return number, ok
 	default:
 		return nil, false
 	}
+}
+
+// nonNegativeInteger avoids rounding large JSON integers through float64.
+func nonNegativeInteger(value any) (int64, bool) {
+	var number int64
+	switch v := value.(type) {
+	case int:
+		number = int64(v)
+	case int8:
+		number = int64(v)
+	case int16:
+		number = int64(v)
+	case int32:
+		number = int64(v)
+	case int64:
+		number = v
+	case uint:
+		return boundedUnsigned(uint64(v))
+	case uint8:
+		number = int64(v)
+	case uint16:
+		number = int64(v)
+	case uint32:
+		number = int64(v)
+	case uint64:
+		return boundedUnsigned(v)
+	case uintptr:
+		return boundedUnsigned(uint64(v))
+	case float32:
+		return wholeFloat(float64(v), 1<<24)
+	case float64:
+		return wholeFloat(v, 1<<53)
+	case json.Number:
+		return exactJSONInteger(v)
+	default:
+		return 0, false
+	}
+	return number, number >= 0
+}
+
+func boundedUnsigned(number uint64) (int64, bool) {
+	if number > math.MaxInt64 {
+		return 0, false
+	}
+	return int64(number), true
+}
+
+func wholeFloat(number, maxExact float64) (int64, bool) {
+	if number >= 0 && number <= maxExact && number == math.Trunc(number) {
+		return int64(number), true
+	}
+	return 0, false
+}
+
+func exactJSONInteger(number json.Number) (int64, bool) {
+	raw := string(number)
+	// Bound the size of decimal/exponent input before allocating a rational.
+	if len(raw) == 0 || len(raw) > 128 || (raw[0] != '-' && (raw[0] < '0' || raw[0] > '9')) || !json.Valid([]byte(raw)) {
+		return 0, false
+	}
+	if exponent := strings.IndexAny(raw, "eE"); exponent >= 0 {
+		magnitude, err := strconv.Atoi(raw[exponent+1:])
+		if err != nil || magnitude < -128 || magnitude > 128 {
+			return 0, false
+		}
+	}
+	if integer, err := number.Int64(); err == nil {
+		return integer, integer >= 0
+	}
+	decimal, ok := new(big.Rat).SetString(raw)
+	if !ok || !decimal.IsInt() || !decimal.Num().IsInt64() || decimal.Sign() < 0 {
+		return 0, false
+	}
+	return decimal.Num().Int64(), true
 }

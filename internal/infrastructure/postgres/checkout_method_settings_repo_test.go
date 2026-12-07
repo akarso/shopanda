@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,12 +13,13 @@ import (
 	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/infrastructure/postgres"
 	"github.com/akarso/shopanda/internal/platform/migrate"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func checkoutSettingPtr[T any](value T) *T { return &value }
 
 func TestCheckoutMethodSettingsRepo_NilDB(t *testing.T) {
-	if _, err := postgres.NewCheckoutMethodSettingsRepo(nil); err == nil {
+	if _, err := postgres.NewCheckoutMethodSettingsRepo(nil, nil); err == nil {
 		t.Fatal("expected an error for nil DB")
 	}
 }
@@ -26,14 +29,25 @@ func TestCheckoutMethodSettingsRepo(t *testing.T) {
 	if _, err := migrate.Run(db, "../../../migrations"); err != nil {
 		t.Fatal(err)
 	}
-	repo, err := postgres.NewCheckoutMethodSettingsRepo(db)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx := context.Background()
 	kind := checkoutmethod.KindShipping
 	code := "phase20_checkout_test"
 	storeID := "phase20-checkout-test"
+	schema := checkoutmethod.Schema{Fields: []checkoutmethod.FieldSpec{
+		{Key: "amount", Type: checkoutmethod.FieldTypeMoney, Scope: checkoutmethod.FieldScopeStore, Default: int64(500)},
+		{Key: "note", Type: checkoutmethod.FieldTypeText, Scope: checkoutmethod.FieldScopeGlobal},
+		{Key: "secret_key", Type: checkoutmethod.FieldTypeString, Scope: checkoutmethod.FieldScopeGlobal, Secret: true, EnvVar: "SHIPPING_KEY"},
+	}}
+	repo, err := postgres.NewCheckoutMethodSettingsRepo(db, func(k checkoutmethod.Kind, c string) checkoutmethod.Schema {
+		if k == kind && c == code {
+			return schema
+		}
+		return checkoutmethod.Schema{}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	t.Cleanup(func() {
 		mustExec(t, db, "DELETE FROM checkout_method_settings WHERE kind = $1 AND code = $2", kind, code)
 		mustExec(t, db, "DELETE FROM stores WHERE id = $1", storeID)
@@ -58,49 +72,56 @@ func TestCheckoutMethodSettingsRepo(t *testing.T) {
 	global := checkoutmethod.Settings{
 		Kind: kind, Code: code, Enabled: checkoutSettingPtr(false), Title: checkoutSettingPtr("  Kurier "),
 		SortOrder: checkoutSettingPtr(0), AllowedCountries: checkoutSettingPtr([]string{" pl"}),
-
 		Fields: map[string]any{"amount": int64(9007199254740993), "note": "x"},
 	}
 	save(global)
 	got := get("")
-	if got == nil || got.UpdatedAt.IsZero() {
+	if got == nil || got.UpdatedAt.IsZero() || got.Revision <= 0 {
 		t.Fatalf("expected saved row with timestamp, got %+v", got)
 	}
 	want := global
 	want.Title = checkoutSettingPtr("Kurier")
 	want.AllowedCountries = checkoutSettingPtr([]string{"PL"})
-	want.Fields = map[string]any{"amount": json.Number("9007199254740993"), "note": "x"}
+	firstRevision := got.Revision
+	want.Revision = firstRevision
 	want.UpdatedAt = got.UpdatedAt
 	if !reflect.DeepEqual(*got, want) {
 		t.Fatalf("got %+v, want %+v", *got, want)
 	}
 
-	schema := checkoutmethod.Schema{Fields: []checkoutmethod.FieldSpec{
-		{Key: "amount", Type: checkoutmethod.FieldTypeMoney, Scope: checkoutmethod.FieldScopeStore, Default: int64(500)},
-	}}
 	if gotAmount := checkoutmethod.Resolve(schema, got, nil).Fields["amount"]; gotAmount != int64(9007199254740993) {
 		t.Fatalf("expected exact int64 money amount after PostgreSQL round trip, got %v (%T)", gotAmount, gotAmount)
 	}
-	if _, err := db.Exec("UPDATE checkout_method_settings SET min_order_total = 1 WHERE kind = $1 AND code = $2", kind, code); err == nil {
-		t.Fatal("expected PostgreSQL to reject a global order total limit")
+	assertCheckViolation := func(query string, args ...any) {
+		t.Helper()
+		_, err := db.Exec(query, args...)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+			t.Fatalf("expected PostgreSQL check violation, got %v", err)
+		}
 	}
+	assertCheckViolation("UPDATE checkout_method_settings SET min_order_total = 1 WHERE kind = $1 AND code = $2", kind, code)
 
-	// Simulate a SQL import bypassing the future admin write validation.
-	mustExec(t, db, "UPDATE checkout_method_settings SET fields = fields || $3::jsonb WHERE kind = $1 AND code = $2", kind, code, `{"secret_key":"imported","unknown_key":true}`)
-	schema.Fields = append(schema.Fields, checkoutmethod.FieldSpec{
-		Key: "secret_key", Type: checkoutmethod.FieldTypeString, Scope: checkoutmethod.FieldScopeGlobal, Secret: true, EnvVar: "SHIPPING_KEY",
-	})
+	// Simulate an import bypassing repository write validation.
+	mustExec(t, db, "UPDATE checkout_method_settings SET fields = fields || $3::jsonb WHERE kind = $1 AND code = $2", kind, code, `{"secret_key":"imported","unknown_key":true,"note":false}`)
+	publicFields := map[string]any{"amount": int64(9007199254740993)}
 	imported := get("")
-	if imported == nil {
-		t.Fatal("expected imported settings")
+	if imported == nil || !reflect.DeepEqual(imported.Fields, publicFields) {
+		t.Fatalf("Get exposed invalid or private imported settings: %+v", imported)
 	}
-	if public := schema.PublicFields(imported.Fields, false); !reflect.DeepEqual(public, map[string]any{"amount": int64(9007199254740993)}) {
-		t.Fatalf("unexpected public field projection: %v", public)
+	importedList, err := repo.List(ctx, kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range importedList {
+		if row.Code == code && !reflect.DeepEqual(row.Fields, publicFields) {
+			t.Fatalf("List exposed invalid or private imported settings: %+v", row)
+		}
 	}
 
 	save(checkoutmethod.Settings{Kind: kind, Code: code, Title: checkoutSettingPtr("Flat")})
 	got = get("")
-	if got == nil || got.Title == nil || *got.Title != "Flat" || got.Enabled != nil || got.SortOrder != nil ||
+	if got == nil || got.Revision <= firstRevision || got.Title == nil || *got.Title != "Flat" || got.Enabled != nil || got.SortOrder != nil ||
 		got.AllowedCountries != nil || got.MinOrderTotal != nil || got.MaxOrderTotal != nil || len(got.Fields) != 0 {
 		t.Fatalf("expected a replacement row, got %+v", got)
 	}
@@ -115,6 +136,12 @@ func TestCheckoutMethodSettingsRepo(t *testing.T) {
 		t.Fatalf("expected store order total limits, got %+v", got)
 	}
 
+	assertCheckViolation("UPDATE checkout_method_settings SET min_order_total = -1 WHERE store_id = $1", storeID)
+	assertCheckViolation("UPDATE checkout_method_settings SET min_order_total = 2000 WHERE store_id = $1", storeID)
+	if err := repo.Upsert(ctx, checkoutmethod.Settings{Kind: kind, Code: code, StoreID: storeID, Fields: map[string]any{"note": "global-only"}}); err == nil {
+		t.Fatal("expected write to reject the global-only field")
+	}
+
 	list, err := repo.List(ctx, kind)
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +149,9 @@ func TestCheckoutMethodSettingsRepo(t *testing.T) {
 	var scopes []string
 	for _, row := range list {
 		if row.Code == code {
+			if row.Revision <= firstRevision {
+				t.Fatalf("missing new revision: %+v", row)
+			}
 			scopes = append(scopes, row.StoreID)
 		}
 	}
@@ -141,6 +171,11 @@ func TestCheckoutMethodSettingsRepo(t *testing.T) {
 			t.Fatal("expected global row to be deleted")
 		}
 	}
+	save(global)
+	if recreated := get(""); recreated == nil || recreated.Revision <= got.Revision {
+		t.Fatalf("expected a fresh revision after delete and recreate, got %+v", recreated)
+	}
+
 }
 
 func TestCheckoutMethodSettingsRepo_RejectsInvalid(t *testing.T) {
@@ -150,7 +185,11 @@ func TestCheckoutMethodSettingsRepo_RejectsInvalid(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	repo, err := postgres.NewCheckoutMethodSettingsRepo(db)
+	schema := checkoutmethod.Schema{Fields: []checkoutmethod.FieldSpec{
+		{Key: "amount", Type: checkoutmethod.FieldTypeMoney, Scope: checkoutmethod.FieldScopeStore},
+		{Key: "secret_key", Type: checkoutmethod.FieldTypeString, Scope: checkoutmethod.FieldScopeGlobal, Secret: true, EnvVar: "TOKEN"},
+	}}
+	repo, err := postgres.NewCheckoutMethodSettingsRepo(db, func(checkoutmethod.Kind, string) checkoutmethod.Schema { return schema })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,9 +203,55 @@ func TestCheckoutMethodSettingsRepo_RejectsInvalid(t *testing.T) {
 	if err := repo.Delete(context.Background(), "other", "valid_code", ""); err == nil || !strings.Contains(err.Error(), "invalid checkout method kind") {
 		t.Fatalf("expected kind validation error on delete, got %v", err)
 	}
-	err = repo.Upsert(context.Background(), checkoutmethod.Settings{Kind: checkoutmethod.KindShipping, Code: "valid_code", Fields: map[string]any{"note": strings.Repeat("a", 64*1024)}})
-	if err == nil || !strings.Contains(err.Error(), "exceed 64 KiB") {
-		t.Fatalf("expected field size validation error, got %v", err)
+	for _, fields := range []map[string]any{
+		{"amount": "abc"}, {"amount": -1}, {"secret_key": "private"}, {"unknown_key": true},
+	} {
+		err := repo.Upsert(context.Background(), checkoutmethod.Settings{Kind: checkoutmethod.KindShipping, Code: "valid_code", Fields: fields})
+		if err == nil || !strings.Contains(err.Error(), "checkout method field") {
+			t.Fatalf("expected validation before SQL, got %v", err)
+		}
 	}
+}
 
+func TestCheckoutMethodSettingsRepo_FieldsSize(t *testing.T) {
+	db := testDB(t)
+	if _, err := migrate.Run(db, "../../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	const code = "phase20_size_test"
+	kind := checkoutmethod.KindShipping
+	ctx := context.Background()
+	schema := checkoutmethod.Schema{}
+	fields := make(map[string]any)
+	for i := range 33 {
+		key := fmt.Sprintf("field_%02d", i)
+		schema.Fields = append(schema.Fields, checkoutmethod.FieldSpec{Key: key, Type: checkoutmethod.FieldTypeText, Scope: checkoutmethod.FieldScopeGlobal})
+		fields[key] = ""
+	}
+	empty, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remaining := 64*1024 - len(empty)
+	for i := range 33 {
+		size := min(remaining, 2000)
+		fields[fmt.Sprintf("field_%02d", i)] = strings.Repeat("x", size)
+		remaining -= size
+	}
+	if remaining != 0 {
+		t.Fatal("test could not construct 64 KiB of valid fields")
+	}
+	repo, err := postgres.NewCheckoutMethodSettingsRepo(db, func(checkoutmethod.Kind, string) checkoutmethod.Schema { return schema })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mustExec(t, db, "DELETE FROM checkout_method_settings WHERE kind=$1 AND code=$2", kind, code) })
+	settings := checkoutmethod.Settings{Kind: kind, Code: code, Fields: fields}
+	if err := repo.Upsert(ctx, settings); err != nil {
+		t.Fatalf("exactly 64 KiB must be accepted: %v", err)
+	}
+	fields["field_32"] = fields["field_32"].(string) + "x"
+	if err := repo.Upsert(ctx, settings); err == nil || !strings.Contains(err.Error(), "exceed 64 KiB") {
+		t.Fatalf("expected size rejection at 64 KiB + 1 byte, got %v", err)
+	}
 }

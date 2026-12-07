@@ -14,18 +14,24 @@ import (
 var _ checkoutmethod.Repository = (*CheckoutMethodSettingsRepo)(nil)
 
 type CheckoutMethodSettingsRepo struct {
-	db *sql.DB
+	db        *sql.DB
+	schemaFor func(checkoutmethod.Kind, string) checkoutmethod.Schema
 }
 
-func NewCheckoutMethodSettingsRepo(db *sql.DB) (*CheckoutMethodSettingsRepo, error) {
+// NewCheckoutMethodSettingsRepo requires a schema lookup. Return an empty schema
+// for unregistered methods to allow common settings while suppressing all custom fields.
+func NewCheckoutMethodSettingsRepo(db *sql.DB, schemaFor func(checkoutmethod.Kind, string) checkoutmethod.Schema) (*CheckoutMethodSettingsRepo, error) {
 	if db == nil {
 		return nil, errors.New("checkout method settings repository requires a database")
 	}
-	return &CheckoutMethodSettingsRepo{db: db}, nil
+	if schemaFor == nil {
+		return nil, errors.New("checkout method settings repository requires a schema lookup")
+	}
+	return &CheckoutMethodSettingsRepo{db: db, schemaFor: schemaFor}, nil
 }
 
 const checkoutMethodSettingsColumns = `kind, code, COALESCE(store_id, ''), enabled, title, sort_order,
- allowed_countries, min_order_total, max_order_total, fields, updated_at`
+ allowed_countries, min_order_total, max_order_total, fields, updated_at, revision`
 
 const checkoutMethodSettingsKey = `kind = $1 AND code = $2 AND store_id IS NOT DISTINCT FROM NULLIF($3, '')`
 
@@ -43,7 +49,7 @@ func (r *CheckoutMethodSettingsRepo) List(ctx context.Context, kind checkoutmeth
 
 	var result []checkoutmethod.Settings
 	for rows.Next() {
-		settings, err := scanCheckoutMethodSettings(rows)
+		settings, err := r.scanCheckoutMethodSettings(rows)
 		if err != nil {
 			return nil, fmt.Errorf("scan checkout method settings: %w", err)
 		}
@@ -60,7 +66,7 @@ func (r *CheckoutMethodSettingsRepo) Get(ctx context.Context, kind checkoutmetho
 		return nil, err
 	}
 	const query = `SELECT ` + checkoutMethodSettingsColumns + ` FROM checkout_method_settings WHERE ` + checkoutMethodSettingsKey
-	settings, err := scanCheckoutMethodSettings(r.db.QueryRowContext(ctx, query, kind, code, storeID))
+	settings, err := r.scanCheckoutMethodSettings(r.db.QueryRowContext(ctx, query, kind, code, storeID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -74,9 +80,9 @@ func (r *CheckoutMethodSettingsRepo) Upsert(ctx context.Context, settings checko
 	if err := settings.Normalize(); err != nil {
 		return err
 	}
-	fields := settings.Fields
-	if fields == nil {
-		fields = map[string]any{}
+	fields, err := r.schemaFor(settings.Kind, settings.Code).NormalizeFields(&settings)
+	if err != nil {
+		return err
 	}
 	encoded, err := json.Marshal(fields)
 	if err != nil {
@@ -97,7 +103,8 @@ func (r *CheckoutMethodSettingsRepo) Upsert(ctx context.Context, settings checko
  ON CONFLICT (kind, code, store_id) DO UPDATE SET
  enabled = EXCLUDED.enabled, title = EXCLUDED.title, sort_order = EXCLUDED.sort_order,
  allowed_countries = EXCLUDED.allowed_countries, min_order_total = EXCLUDED.min_order_total,
- max_order_total = EXCLUDED.max_order_total, fields = EXCLUDED.fields, updated_at = now()`
+ max_order_total = EXCLUDED.max_order_total, fields = EXCLUDED.fields, updated_at = now(),
+ revision = nextval('checkout_method_settings_revision_seq')`
 	_, err = r.db.ExecContext(ctx, query, settings.Kind, settings.Code, settings.StoreID, settings.Enabled,
 		settings.Title, settings.SortOrder, countries, settings.MinOrderTotal, settings.MaxOrderTotal, encoded)
 	if err != nil {
@@ -117,12 +124,12 @@ func (r *CheckoutMethodSettingsRepo) Delete(ctx context.Context, kind checkoutme
 	return nil
 }
 
-func scanCheckoutMethodSettings(row interface{ Scan(...any) error }) (checkoutmethod.Settings, error) {
+func (r *CheckoutMethodSettingsRepo) scanCheckoutMethodSettings(row interface{ Scan(...any) error }) (checkoutmethod.Settings, error) {
 	var settings checkoutmethod.Settings
 	var countries []string
 	var fields []byte
 	if err := row.Scan(&settings.Kind, &settings.Code, &settings.StoreID, &settings.Enabled, &settings.Title,
-		&settings.SortOrder, pgTypeScanner(&countries), &settings.MinOrderTotal, &settings.MaxOrderTotal, &fields, &settings.UpdatedAt); err != nil {
+		&settings.SortOrder, pgTypeScanner(&countries), &settings.MinOrderTotal, &settings.MaxOrderTotal, &fields, &settings.UpdatedAt, &settings.Revision); err != nil {
 		return checkoutmethod.Settings{}, err
 	}
 	if countries != nil {
@@ -133,5 +140,6 @@ func scanCheckoutMethodSettings(row interface{ Scan(...any) error }) (checkoutme
 	if err := decoder.Decode(&settings.Fields); err != nil {
 		return checkoutmethod.Settings{}, fmt.Errorf("decode checkout method fields: %w", err)
 	}
+	settings.Fields = r.schemaFor(settings.Kind, settings.Code).PublicFields(&settings)
 	return settings, nil
 }

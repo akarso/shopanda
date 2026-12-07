@@ -6,13 +6,14 @@ import (
 )
 
 type Effective struct {
-	Enabled          bool
-	Title            string
-	SortOrder        int
-	AllowedCountries []string // Empty permits all sell-to countries.
-	MinOrderTotal    *int64
-	MaxOrderTotal    *int64
-	Fields           map[string]any // Registered non-secret fields only.
+	InvalidOrderLimits bool // A malformed store row disabled the method.
+	Enabled            bool
+	Title              string
+	SortOrder          int
+	AllowedCountries   []string // Empty permits all sell-to countries.
+	MinOrderTotal      *int64
+	MaxOrderTotal      *int64
+	Fields             map[string]any // Registered non-secret fields only.
 }
 
 // Resolve applies schema defaults, then global and store overrides per field.
@@ -23,14 +24,17 @@ func Resolve(schema Schema, global, store *Settings) Effective {
 		SortOrder: schema.DefaultSortOrder,
 		Fields:    make(map[string]any),
 	}
-	result.applyCommon(global)
-	result.applyCommon(store)
+	if global != nil && global.StoreID == "" {
+		result.applyCommon(global)
+	}
 	if store != nil && store.StoreID != "" {
+		result.applyCommon(store)
 		if validOrderLimits(store.MinOrderTotal, store.MaxOrderTotal) {
 			result.MinOrderTotal = cloneLimit(store.MinOrderTotal)
 			result.MaxOrderTotal = cloneLimit(store.MaxOrderTotal)
 		} else {
 			result.Enabled = false
+			result.InvalidOrderLimits = true
 		}
 	}
 	for _, field := range schema.Fields {
@@ -41,11 +45,11 @@ func Resolve(schema Schema, global, store *Settings) Effective {
 			result.Fields[field.Key] = value
 		}
 	}
-	if global != nil {
-		maps.Copy(result.Fields, schema.PublicFields(global.Fields, false))
+	if global != nil && global.StoreID == "" {
+		maps.Copy(result.Fields, schema.PublicFields(global))
 	}
-	if store != nil {
-		maps.Copy(result.Fields, schema.PublicFields(store.Fields, true))
+	if store != nil && store.StoreID != "" {
+		maps.Copy(result.Fields, schema.PublicFields(store))
 	}
 	return result
 }

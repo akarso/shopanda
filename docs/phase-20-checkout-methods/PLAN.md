@@ -148,7 +148,7 @@ Run: `go test ./internal/domain/checkoutmethod/ -count=1 -race`
 
 **Interfaces:**
 - Consumes: `checkoutmethod.Settings`, `checkoutmethod.Repository`.
-- Produces: `func NewCheckoutMethodSettingsRepo(db *sql.DB) (*CheckoutMethodSettingsRepo, error)`; compile-time `var _ checkoutmethod.Repository = (*CheckoutMethodSettingsRepo)(nil)`. Not wired into `cmd/api` yet (PR-2002/2003 wire it).
+- Produces: `func NewCheckoutMethodSettingsRepo(db *sql.DB, schemaFor func(checkoutmethod.Kind, string) checkoutmethod.Schema) (*CheckoutMethodSettingsRepo, error)`; compile-time `var _ checkoutmethod.Repository = (*CheckoutMethodSettingsRepo)(nil)`. Not wired into `cmd/api` yet (PR-2002/2003 wire it to the registered payment and shipping schemas; return an empty schema for unregistered methods).
 
 - [ ] **Step 1: Write failing tests** (pattern: `testDB(t)` + `ensureProductsTable(t, db)` from `product_repo_test.go`; cleanup `DELETE FROM checkout_method_settings`)
 - `TestCheckoutMethodSettingsRepo_NilDB` → error.
@@ -168,7 +168,7 @@ docker run -d --name shopanda-phase20-testpg -e POSTGRES_PASSWORD=test -e POSTGR
 SHOPANDA_TEST_DSN='postgres://postgres:test@127.0.0.1:55450/shopanda_test?sslmode=disable' go test ./internal/infrastructure/postgres/ -run CheckoutMethodSettings -count=1
 ```
 
-- [ ] **Step 3: Implement migration and repo.** Upsert = `INSERT … ON CONFLICT (kind, code, store_id) DO UPDATE SET …, updated_at = now()`; `store_id` `""` ↔ `NULL`; arrays via `pgTypeScanner`; `fields` via `encoding/json`.
+- [ ] **Step 3: Implement migration and repo.** Upsert = `INSERT … ON CONFLICT (kind, code, store_id) DO UPDATE SET …, updated_at = now(), revision = nextval(…)`; `store_id` `""` ↔ `NULL`; arrays via `pgTypeScanner`; `fields` via `encoding/json`.
 
 - [ ] **Step 4: Run, expect PASS** (same command) plus `go test ./internal/infrastructure/postgres/ -run 'Zone|Config' -count=1` to confirm migrations still apply.
 
@@ -274,7 +274,7 @@ func (a *Availability) Shipping(ctx context.Context, q Query) ([]ShippingOption,
 
 Filter rule (both kinds): registered ∧ `Effective.Enabled` ∧ country rule ∧ total rule; sort `SortOrder`, then code.
 - Country rule: `AllowedCountries` empty → any sell-to country (`shipping.SellsTo(zones, country)`); else country ∈ list. Skip when `q.Country == ""`.
-- Total rule: skip when `q.Total == nil` or currency differs; else `min ≤ total.Amount() ≤ max` (nil bound = open).
+- Total rule: defer when `q.Total == nil`; if a bound exists and the currency differs from the store currency, the method is unavailable. Otherwise require `min ≤ total.Amount() ≤ max` (nil bound = open). Keep the malformed-limit diagnostic when reporting unavailable methods.
 - Rows for unregistered codes are ignored. Repo errors → returned (checkout 500), not "no methods".
 
 **Callers:**
@@ -314,8 +314,8 @@ Branch `pr-20-2004-checkout-payment-methods`. Depends on PR-2003 (shares `Availa
 Branch `pr-20-2005-admin-methods-api`. Depends on PR-2002 (schemas); can land before PR-2003/2004.
 
 - Handler `internal/interfaces/http/admin/checkout_method_admin.go`:
-  - `GET /api/v1/admin/checkout-methods?kind=shipping|payment&store_id=` → `{"methods":[{code, kind, registered, title_default, schema:{fields:[…]}, global:{…}|null, store:{…}|null, effective:{…}, secrets:{key:{env_var, set:bool}}}]}`. Registered methods first (by effective sort order), then "not installed" rows. Project both scope rows with `Schema.PublicFields` and omit all custom values for unregistered methods. Return the row revision for conditional edits.
-  - `PUT /api/v1/admin/checkout-methods/{kind}/{code}?store_id=` body `{"values":{"enabled":true,"title":"…","amount":700,…},"inherit":["title"]}`. Common keys map to columns; others must be schema fields (type check: money/int integral ≥ 0, bool, select ∈ options, string/text ≤ 2000 chars). Secret key → 422. Field with scope `global` while `store_id` set → 422. `inherit` deletes the key at that scope. Global min/max → 422. Empty row after inherit → delete row. Require conditional mutations using the row revision (or an absent-row precondition on create). Compare and write/delete atomically, and reject stale requests with 412.
+  - `GET /api/v1/admin/checkout-methods?kind=shipping|payment&store_id=` → `{"methods":[{code, kind, registered, title_default, schema:{fields:[…]}, global:{…}|null, store:{…}|null, effective:{…}, secrets:{key:{env_var, set:bool}}}]}`. Registered methods first (by effective sort order), then "not installed" rows. Serialize scope rows from the schema-filtering repository. Return the row revision for conditional edits.
+  - `PUT /api/v1/admin/checkout-methods/{kind}/{code}?store_id=` body `{"values":{"enabled":true,"title":"…","amount":700,…},"inherit":["title"]}`. Common keys map to columns; Validate custom values with `Schema.NormalizeFields` so PUT uses the same rules as storage and resolution. Secret key → 422. Field with scope `global` while `store_id` set → 422. `inherit` deletes the key at that scope. Global min/max → 422. Empty row after inherit → delete row. Require conditional mutations using the row revision (or an absent-row precondition on create). Add `UpsertIf` and `DeleteIf` and compare the revision in the same SQL statement as the mutation. Reject stale requests with 412, including after delete and recreate.
   - Unknown kind / unregistered code on PUT → 404.
 - Permissions: `shipping.read|write` for kind shipping, `settings.read|write` for payment (`internal/domain/rbac/permission.go`); route registration in `cmd/api/wire_routes.go` next to shipping zone admin.
 - Audit: `admin.Auditor` with `settings.change`, resource `checkout_method`, id `kind:code`, details `store_id` + changed keys (no values for secrets — there are none stored).

@@ -20,6 +20,7 @@ type Settings struct {
 	MaxOrderTotal    *int64
 	Fields           map[string]any
 	UpdatedAt        time.Time
+	Revision         int64
 }
 
 func (s *Settings) Normalize() error {

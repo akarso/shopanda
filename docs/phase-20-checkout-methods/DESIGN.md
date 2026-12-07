@@ -62,6 +62,8 @@ Today methods are fixed at boot by code and YAML. Flat rate is a hidden fallback
 ### Storage
 
 ```sql
+CREATE SEQUENCE checkout_method_settings_revision_seq AS BIGINT;
+
 CREATE TABLE checkout_method_settings (
   kind              TEXT NOT NULL CHECK (kind IN ('shipping','payment')),
   code              TEXT NOT NULL CHECK (code ~ '^[a-z][a-z0-9_]{1,31}$'),
@@ -73,14 +75,17 @@ CREATE TABLE checkout_method_settings (
   min_order_total   BIGINT NULL,  -- minor units, store currency
   max_order_total   BIGINT NULL,
   fields            JSONB NOT NULL DEFAULT '{}',
+  revision          BIGINT NOT NULL DEFAULT nextval('checkout_method_settings_revision_seq'),
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (store_id IS NOT NULL OR (min_order_total IS NULL AND max_order_total IS NULL)),
   CHECK (min_order_total >= 0 AND max_order_total >= 0 AND min_order_total <= max_order_total),
   UNIQUE NULLS NOT DISTINCT (kind, code, store_id)
 );
+
+ALTER SEQUENCE checkout_method_settings_revision_seq OWNED BY checkout_method_settings.revision;
 ```
 
-Port `checkoutmethod.Repository` (`List(kind)`, `Get(kind, code, storeID)`, `Upsert`, `Delete`), Postgres adapter. No seed rows: no rows means schema defaults, which reproduce today's behavior.
+Port `checkoutmethod.Repository` (`List(kind)`, `Get(kind, code, storeID)`, `Upsert`, `Delete`), Postgres adapter. The adapter uses the registered schema to reject invalid writes and filter custom fields on reads. A database sequence supplies a fresh revision on every insert or replacement, including a delete and recreate. No seed rows: no rows means schema defaults, which reproduce today's behavior.
 
 ### Open method codes
 
@@ -151,7 +156,7 @@ Compare store limits against the items subtotal after discounts, before shipping
 
 ### Admin API
 
-- `GET /api/v1/admin/checkout-methods?kind=shipping|payment&store_id=` → per method: `code`, `registered`, `schema`, `global`, `store` (when a store is selected), `effective`, secret status. Project both scope rows through the registered schema before serialization. For unregistered methods, omit all custom field values. Secret status comes from the environment, and even rows inserted outside the admin API must be filtered.
+- `GET /api/v1/admin/checkout-methods?kind=shipping|payment&store_id=` → per method: `code`, `registered`, `schema`, `global`, `store` (when a store is selected), `effective`, secret status. The repository supplies schema-filtered scope rows. For unregistered methods it omits all custom field values. Secret status comes from the environment, and even rows inserted outside the admin API must be filtered.
 - `PUT /api/v1/admin/checkout-methods/{kind}/{code}?store_id=` with `{ "values": {...}, "inherit": ["title", …] }`. Validate against the schema and refuse secret, unknown, and out-of-scope fields, including global order limits. Require a revision precondition for mutations. Check it atomically at replace or delete time and reject stale edits. Audit through `admin.Auditor`.
 - Permissions (my call): shipping methods → `shipping.read` / `shipping.write`; payment methods → `settings.read` / `settings.write`. No new permission.
 - Rows for a code that is no longer registered are listed as "not installed" and ignored by checkout.

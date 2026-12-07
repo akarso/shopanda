@@ -58,4 +58,9 @@ func TestSettingsNormalize(t *testing.T) {
 	if settings.AllowedCountries == nil || *settings.AllowedCountries == nil || len(*settings.AllowedCountries) != 0 {
 		t.Fatal("lost explicit empty country list")
 	}
+	settings.Title = ptr(strings.Repeat("ą", 200))
+	if err := settings.Normalize(); err != nil {
+		t.Fatalf("200-character title: %v", err)
+	}
+
 }
