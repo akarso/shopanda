@@ -207,10 +207,17 @@ func TestShipping_UsesOneZoneReadPerRequest(t *testing.T) {
 
 func TestShipping_ReportsIgnoredGlobalMoneyOncePerRevision(t *testing.T) {
 	var logs bytes.Buffer
-	rows := []method.Settings{{Code: "flat_rate", Fields: map[string]any{"amount": int64(1500)}, Revision: 1}}
+	rows := []method.Settings{
+		{Code: "flat_rate", Fields: map[string]any{"amount": int64(1500)}, Revision: 1},
+		{Code: "flat_rate", StoreID: "pl", Fields: map[string]any{"amount": int64(1200)}},
+	}
 	availability := app.NewAvailability(registry(t), settingsRepo{rows: rows}, nil).WithLogger(logger.NewWithWriter(&logs, "warn"))
 	for _, revision := range []int64{1, 1, 2, 2} {
 		rows[0].Revision = revision
+		storeOptions, err := availability.Shipping(context.Background(), app.Query{StoreID: "pl", StoreCurrency: "PLN", Currency: "PLN"})
+		if err != nil || len(storeOptions) != 1 || storeOptions[0].Fields["amount"] != int64(1200) {
+			t.Fatalf("valid store amount did not win: %+v, %v", storeOptions, err)
+		}
 		options, err := availability.Shipping(context.Background(), app.Query{Currency: "PLN"})
 		if err != nil || len(options) != 1 || options[0].Fields["amount"] != int64(500) {
 			t.Fatalf("global amount applied: %+v, %v", options, err)

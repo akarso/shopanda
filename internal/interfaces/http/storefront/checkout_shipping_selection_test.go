@@ -2,6 +2,7 @@ package storefront_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -30,10 +31,11 @@ import (
 type liveCheckoutShippingSettings struct {
 	method.Repository
 	rows []method.Settings
+	err  error
 }
 
 func (s *liveCheckoutShippingSettings) ListForStore(context.Context, method.Kind, string) ([]method.Settings, error) {
-	return s.rows, nil
+	return s.rows, s.err
 }
 
 type checkoutVoucherTestStep struct{ amount int64 }
@@ -51,20 +53,38 @@ func (s *checkoutVoucherTestStep) Apply(_ context.Context, p *pricing.PricingCon
 	return nil
 }
 
+type checkoutConflictTestStep struct{ onConflict func() }
+
+func (checkoutConflictTestStep) Name() string { return "test_conflict" }
+func (s checkoutConflictTestStep) Execute(context.Context, *checkoutApp.Context) error {
+	s.onConflict()
+	return apperror.Conflict("checkout conflict")
+}
+
 func TestCheckoutConfirm_RefreshesShippingOptionsWhenSelectionBecomesInvalid(t *testing.T) {
 	for _, tc := range []struct {
-		name, message                string
-		voucher, disable, badPayment bool
-		conflict                     bool
+		name, message                                                              string
+		voucher, disable, badPayment                                               bool
+		conflict                                                                   bool
+		refreshFails, emptyMethod, noRates, deletedProduct, changeMethodOnConflict bool
 	}{
 		{name: "method disabled after selection", message: "The selected shipping method is unavailable.", disable: true},
 		{name: "voucher puts order below minimum", message: "Your order total is outside the limits for the selected shipping method.", voucher: true},
 		{name: "retry after checkout conflict keeps selected rate", message: "checkout conflict", conflict: true},
 		{name: "invalid payment keeps selected rate", message: "Select a valid payment method to continue.", badPayment: true},
+		{name: "failed refresh returns server error", message: "Sorry, something went wrong.", badPayment: true, refreshFails: true},
+		{name: "omitted method with two rates", message: "Select a shipping method to continue.", emptyMethod: true},
+		{name: "omitted method with zero rates", message: "No shipping method is available for this cart right now.", emptyMethod: true, noRates: true},
+		{name: "deleted product on shipping step", message: "A product in your cart is no longer available.", deletedProduct: true},
+		{name: "method lost after conflict preserves original message", message: "checkout conflict", conflict: true, changeMethodOnConflict: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := store.WithStore(context.Background(), &store.Store{ID: "de", Currency: "EUR"})
+			deleted := false
 			products := &mockStorefrontRepo{findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
+				if deleted {
+					return nil, nil
+				}
 				return &catalog.Product{ID: id, Name: "Widget", Slug: "widget"}, nil
 			}}
 			variants := &mockStorefrontVariantRepo{findByIDFn: func(_ context.Context, id string) (*catalog.Variant, error) {
@@ -85,8 +105,8 @@ func TestCheckoutConfirm_RefreshesShippingOptionsWhenSelectionBecomesInvalid(t *
 			if err := shippingReg.Register(backup, method.Schema{DefaultEnabled: true, DefaultTitle: "Parcel locker", DefaultSortOrder: 5}); err != nil {
 				t.Fatal(err)
 			}
-			enabled, min := true, int64(1000)
-			repo := &liveCheckoutShippingSettings{rows: []method.Settings{{Code: "flat_rate", StoreID: "de", Enabled: &enabled, MinOrderTotal: &min}}}
+			enabled, lockerEnabled, min := true, true, int64(1000)
+			repo := &liveCheckoutShippingSettings{rows: []method.Settings{{Code: "flat_rate", StoreID: "de", Enabled: &enabled, MinOrderTotal: &min}, {Code: "locker", Enabled: &lockerEnabled}}}
 			availability := checkoutMethodApp.NewAvailability(shippingReg, repo, nil)
 			voucher := &checkoutVoucherTestStep{}
 			recalc := checkoutApp.NewRecalculatePricingStep(pricing.NewPipeline(appPricing.NewBasePriceStepLegacy(prices), voucher, pricing.NewFinalizeStep()))
@@ -96,10 +116,15 @@ func TestCheckoutConfirm_RefreshesShippingOptionsWhenSelectionBecomesInvalid(t *
 				recalc, checkoutApp.NewQuoteShippingStep(availability),
 			}
 			if tc.conflict {
-				steps = append(steps, failingCheckoutStep{err: apperror.Conflict("checkout conflict")})
+				steps = append(steps, checkoutConflictTestStep{onConflict: func() {
+					if tc.changeMethodOnConflict {
+						enabled = false
+					}
+				}})
 			}
 			workflow := checkoutApp.NewWorkflow(steps, event.NewBus(log), log)
-			checkout := checkoutApp.NewService(carts, carts, workflow, log).WithShippingPricing(recalc, cartSvc.ResolvePricingTaxClasses)
+			taxLookup, _, _ := newKitCartService(products, variants, cartApp.EmptyBundleComponents())
+			checkout := checkoutApp.NewService(carts, carts, workflow, log).WithShippingPricing(recalc, taxLookup.ResolvePricingTaxClasses)
 			h := withCheckoutFlash(storefront.NewStorefrontHandler(createTestTheme(t), products, newStorefrontCategoryMock(),
 				composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), newStorefrontSearchMock()).
 				WithCart(variants, cartSvc).WithCheckout(availability, testPaymentRegistry(manualpay.NewProvider(), pendingStripeProviderStub{}), checkout))
@@ -146,8 +171,42 @@ func TestCheckoutConfirm_RefreshesShippingOptionsWhenSelectionBecomesInvalid(t *
 			if tc.badPayment {
 				form.Set("payment_method", "missing")
 			}
+			if tc.refreshFails {
+				repo.err = errors.New("private database error")
+			}
+			if tc.emptyMethod {
+				form.Del("shipping_method")
+			}
+			if tc.noRates {
+				enabled, lockerEnabled = false, false
+			}
+			if tc.deletedProduct {
+				deleted = true
+				shipping := post("/checkout/shipping")
+				body := shipping.Body.String()
+				if shipping.Code != http.StatusUnprocessableEntity || !strings.Contains(body, tc.message) || strings.Contains(body, "product for variant") {
+					t.Fatalf("deleted product returned an unsafe response: %d %s", shipping.Code, body)
+				}
+				return
+			}
 			confirm := post("/checkout/confirm")
 			body := confirm.Body.String()
+			if tc.refreshFails {
+				if confirm.Code != http.StatusInternalServerError || !strings.Contains(body, tc.message) || strings.Contains(body, "private database error") {
+					t.Fatalf("failed refresh returned unexpected response: %d %s", confirm.Code, body)
+				}
+				return
+			}
+			if tc.emptyMethod || tc.changeMethodOnConflict {
+				wantStatus := http.StatusUnprocessableEntity
+				if tc.changeMethodOnConflict {
+					wantStatus = http.StatusConflict
+				}
+				if confirm.Code != wantStatus || !strings.Contains(body, tc.message) || strings.Contains(body, "Parcel locker") == tc.noRates {
+					t.Fatalf("unexpected shipping selection response: %d %s", confirm.Code, body)
+				}
+				return
+			}
 			if tc.conflict || tc.badPayment {
 				wantStatus := http.StatusUnprocessableEntity
 				if tc.conflict {

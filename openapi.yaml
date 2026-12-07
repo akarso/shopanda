@@ -884,7 +884,10 @@ paths:
       operationId: startCheckout
       tags: [Checkout]
       summary: Run checkout workflow (cart to order)
-      description: Guest checkout is supported without authentication when the cart has no customer and contact_email is provided.
+      description: >
+        Guest checkout is supported without authentication when the cart has no customer and contact_email is provided.
+        If the selected shipping method is unavailable or the current subtotal falls outside its limits,
+        checkout returns a 422 validation error. Refresh rates and ask the shopper to choose a method again.
       security:
         - bearerAuth: []
         - {}

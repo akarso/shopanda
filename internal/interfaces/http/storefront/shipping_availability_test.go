@@ -1,12 +1,14 @@
 package storefront
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
+	"github.com/akarso/shopanda/internal/platform/logger"
 )
 
 type availabilitySettings struct {
@@ -117,5 +120,23 @@ func TestCheckoutShippingResumeFallsBackOnUnavailableMethods(t *testing.T) {
 	})
 	if resumed || rec.Body.Len() != 0 {
 		t.Fatalf("unavailable resume rendered a response: %v %s", resumed, rec.Body.String())
+	}
+}
+
+func TestShippingPreviewWithoutCheckoutWarnsOnce(t *testing.T) {
+	reg := shipping.NewProviderRegistry()
+	if err := reg.Register(flatrate.NewProvider(), flatrate.Schema(true)); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	h := NewStorefrontHandler(nil, nil, nil, nil, nil, nil).WithCheckout(app.NewAvailability(reg, nil, nil), nil, nil).WithLog(logger.NewWithWriter(&logs, "warn"))
+	req := httptest.NewRequest(http.MethodGet, "/checkout/shipping", nil)
+	for range 2 {
+		if _, err := h.checkoutRates(req, &cart.Cart{ID: "cart", Currency: "EUR"}, "DE", shared.MustNewMoney(1200, "EUR")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Count(logs.String(), "storefront.checkout.shipping_pricing_preview_unwired"); got != 1 {
+		t.Fatalf("got %d warnings: %s", got, logs.String())
 	}
 }

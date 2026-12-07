@@ -88,6 +88,9 @@ func (s *Service) PreviewShippingSubtotal(ctx context.Context, c *cart.Cart, cou
 	setPricingScope(ctx, preview, normalized)
 	if s.shippingTaxClasses != nil {
 		if err := s.shippingTaxClasses(ctx, c, preview.Meta); err != nil {
+			if apperror.Is(err, apperror.CodeNotFound) || apperror.Is(err, apperror.CodeValidation) {
+				return nil, apperror.Validation("A product in your cart is no longer available. Review your cart before checking out.")
+			}
 			return nil, err
 		}
 	}

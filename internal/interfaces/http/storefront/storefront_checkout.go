@@ -277,7 +277,11 @@ func (h *StorefrontHandler) CheckoutConfirm() http.HandlerFunc {
 					return
 				}
 				if len(rates) != 1 {
-					h.renderShippingChoices(w, page, rates, "Select a shipping method to continue.")
+					message := "Select a shipping method to continue."
+					if err != nil {
+						message = storefrontCheckoutErrorMessage(err)
+					}
+					h.renderShippingChoices(w, page, rates, message, http.StatusUnprocessableEntity)
 					return
 				}
 				shippingMethod = rates[0].Method
@@ -1005,7 +1009,15 @@ func (h *StorefrontHandler) renderConfirmPaymentError(w http.ResponseWriter, r *
 		}
 		selected := storefrontFindCheckoutRate(rates, shippingMethod)
 		if selected == nil {
-			h.renderShippingChoices(w, page, rates, "The selected shipping method is unavailable. Choose another method.")
+			message := storefrontCheckoutErrorMessage(checkoutErr)
+			detail := "The selected shipping method is unavailable. Choose another method."
+			if err != nil {
+				detail = storefrontCheckoutErrorMessage(err)
+			}
+			if message != detail {
+				message += " " + detail
+			}
+			h.renderShippingChoices(w, page, rates, message, storefrontCheckoutErrorStatus(checkoutErr))
 			return
 		}
 		page.Rates = rates
@@ -1024,10 +1036,10 @@ func (h *StorefrontHandler) renderShippingSelectionError(w http.ResponseWriter, 
 		h.renderCheckoutRatesError(w, r, page, err)
 		return
 	}
-	h.renderShippingChoices(w, page, rates, storefrontCheckoutErrorMessage(selectionErr))
+	h.renderShippingChoices(w, page, rates, storefrontCheckoutErrorMessage(selectionErr), http.StatusUnprocessableEntity)
 }
 
-func (h *StorefrontHandler) renderShippingChoices(w http.ResponseWriter, page StorefrontCheckoutPageData, rates []StorefrontCheckoutRate, message string) {
+func (h *StorefrontHandler) renderShippingChoices(w http.ResponseWriter, page StorefrontCheckoutPageData, rates []StorefrontCheckoutRate, message string, status int) {
 	page.Progress = storefrontCheckoutProgress("shipping", true)
 	page.Rates = rates
 	page.SelectedRate = nil
@@ -1035,11 +1047,11 @@ func (h *StorefrontHandler) renderShippingChoices(w http.ResponseWriter, page St
 	page.PrimaryAction = "/checkout/payment"
 	page.SecondaryURL = "/checkout/address"
 	page.SecondaryLabel = "Edit address"
-	h.renderPageStatus(w, "checkout_shipping", page, http.StatusUnprocessableEntity)
+	h.renderPageStatus(w, "checkout_shipping", page, status)
 }
 
 func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Cart, country string, subtotal shared.Money) ([]StorefrontCheckoutRate, error) {
-	const unavailable = "No shipping rates are available for this cart right now."
+	const unavailable = "No shipping method is available for this cart right now."
 	if h.shippingAvailability == nil {
 		return nil, apperror.Validation(unavailable)
 	}
@@ -1049,9 +1061,9 @@ func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Car
 		return nil, err
 	}
 	if preview == nil {
-		if h.checkout != nil {
+		h.shippingPreviewWarn.Do(func() {
 			logger.WithContext(h.log, ctx).Warn("storefront.checkout.shipping_pricing_preview_unwired", nil)
-		}
+		})
 		preview = &subtotal
 	}
 	query := checkoutmethod.QueryFromContext(ctx, country, currentCart.Currency, preview)

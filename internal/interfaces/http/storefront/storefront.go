@@ -81,6 +81,7 @@ type StorefrontHandler struct {
 	consents             legal.ConsentRepository
 	security             *storefrontAccountSecurityVerifier
 	shippingAvailability *checkoutmethod.Availability
+	shippingPreviewWarn  sync.Once
 	shippingZones        shipping.ZoneRepository
 	payments             *payment.ProviderRegistry
 	stripePublishableKey string
