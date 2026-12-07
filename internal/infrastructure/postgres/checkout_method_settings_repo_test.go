@@ -112,6 +112,8 @@ func TestCheckoutMethodSettingsRepo(t *testing.T) {
 		}
 	}
 	assertCheckViolation("UPDATE checkout_method_settings SET min_order_total = 1 WHERE kind = $1 AND code = $2", kind, code)
+	assertCheckViolation("UPDATE checkout_method_settings SET fields = 'null'::jsonb WHERE kind = $1 AND code = $2", kind, code)
+	assertCheckViolation("UPDATE checkout_method_settings SET fields = '[]'::jsonb WHERE kind = $1 AND code = $2", kind, code)
 
 	// Simulate an import bypassing repository write validation.
 	mustExec(t, db, "UPDATE checkout_method_settings SET fields = fields || $3::jsonb WHERE kind = $1 AND code = $2", kind, code, `{"secret_key":"imported","unknown_key":true,"note":false}`)

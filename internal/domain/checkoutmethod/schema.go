@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
 type FieldType string
@@ -120,14 +122,14 @@ func (s Schema) NormalizeFields(settings *Settings) (map[string]any, error) {
 		raw := settings.Fields[key]
 		field, exists := s.Field(key)
 		if !exists || field.Secret || (settings.StoreID != "" && field.Scope != FieldScopeStore) {
-			return nil, fmt.Errorf("checkout method field %q is not writable at this scope", key)
+			return nil, apperror.Validation(fmt.Sprintf("checkout method field %q is not writable at this scope", key))
 		}
 		if raw == nil {
 			continue
 		}
 		value, ok := field.normalizeValue(raw)
 		if !ok {
-			return nil, fmt.Errorf("invalid value for checkout method field %q (%s)", key, field.Type)
+			return nil, apperror.Validation(fmt.Sprintf("invalid value for checkout method field %q (%s)", key, field.Type))
 		}
 		fields[key] = value
 	}

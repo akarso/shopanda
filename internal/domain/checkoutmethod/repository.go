@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
+
+	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
 type Repository interface {
@@ -45,21 +48,23 @@ func NewSchemaRepository(raw RawRepository, schemaFor func(Kind, string) Schema)
 
 func (r *schemaRepository) List(ctx context.Context, kind Kind) ([]Settings, error) {
 	if !kind.IsValid() {
-		return nil, fmt.Errorf("invalid checkout method kind %q", kind)
+		return nil, apperror.Validation(fmt.Sprintf("invalid checkout method kind %q", kind))
 	}
 	rows, err := r.raw.ListRaw(ctx, kind)
 	if err != nil {
 		return nil, err
 	}
-	rows = slices.Clone(rows)
-	for i := range rows {
-		projected, err := r.project(rows[i])
-		if err != nil {
-			return nil, err
+	result := slices.Clone(rows)
+	schemas := make(map[string]Schema)
+	for i, row := range rows {
+		schema, ok := schemas[row.Code]
+		if !ok {
+			schema = r.readSchema(ctx, row.Kind, row.Code)
+			schemas[row.Code] = schema
 		}
-		rows[i] = projected
+		result[i] = projectSettings(row, schema)
 	}
-	return rows, nil
+	return result, nil
 }
 
 func (r *schemaRepository) Get(ctx context.Context, kind Kind, code, storeID string) (*Settings, error) {
@@ -70,10 +75,7 @@ func (r *schemaRepository) Get(ctx context.Context, kind Kind, code, storeID str
 	if err != nil || row == nil {
 		return nil, err
 	}
-	projected, err := r.project(*row)
-	if err != nil {
-		return nil, err
-	}
+	projected := projectSettings(*row, r.readSchema(ctx, row.Kind, row.Code))
 	return &projected, nil
 }
 
@@ -94,7 +96,7 @@ func (r *schemaRepository) Upsert(ctx context.Context, settings Settings) (int64
 		return 0, fmt.Errorf("encode checkout method fields: %w", err)
 	}
 	if len(encoded) > 64*1024 {
-		return 0, fmt.Errorf("checkout method fields exceed 64 KiB")
+		return 0, apperror.Validation("checkout method fields exceed 64 KiB")
 	}
 	return r.raw.UpsertRaw(ctx, settings)
 }
@@ -106,19 +108,32 @@ func (r *schemaRepository) Delete(ctx context.Context, kind Kind, code, storeID 
 	return r.raw.DeleteRaw(ctx, kind, code, storeID)
 }
 
-func (r *schemaRepository) project(settings Settings) (Settings, error) {
-	schema, err := r.schema(settings.Kind, settings.Code)
-	if err != nil {
-		return Settings{}, err
-	}
+func projectSettings(settings Settings, schema Schema) Settings {
 	settings.Fields = schema.PublicFields(&settings)
-	return settings, nil
+	settings.Enabled = cloneSetting(settings.Enabled)
+	settings.Title = cloneSetting(settings.Title)
+	settings.SortOrder = cloneSetting(settings.SortOrder)
+	settings.MinOrderTotal = cloneSetting(settings.MinOrderTotal)
+	settings.MaxOrderTotal = cloneSetting(settings.MaxOrderTotal)
+	if settings.AllowedCountries != nil {
+		countries := slices.Clone(*settings.AllowedCountries)
+		settings.AllowedCountries = &countries
+	}
+	return settings
+}
+
+func (r *schemaRepository) readSchema(ctx context.Context, kind Kind, code string) Schema {
+	schema, err := r.schema(kind, code)
+	if err != nil {
+		slog.WarnContext(ctx, "ignoring custom checkout method fields for invalid schema", "kind", kind, "code", code, "err", err)
+	}
+	return schema
 }
 
 func (r *schemaRepository) schema(kind Kind, code string) (Schema, error) {
 	schema := r.schemaFor(kind, code)
 	if err := schema.Validate(); err != nil {
-		return Schema{}, fmt.Errorf("invalid checkout method schema for %s/%s: %w", kind, code, err)
+		return Schema{}, apperror.Wrap(apperror.CodeInternal, "invalid checkout method schema", err)
 	}
 	return schema, nil
 }

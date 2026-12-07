@@ -133,7 +133,7 @@ type Repository interface {
 
 Run: `go test ./internal/domain/checkoutmethod/ -count=1`
 
-- [ ] **Step 3: Implement the files above** (stdlib only; country check = 2 ASCII letters after `strings.ToUpper(strings.TrimSpace(...))`, `UK`→`GB` like `shipping.ActiveCountryCodes`).
+- [ ] **Step 3: Implement the files above** (stdlib and the shared `apperror` types; country check = 2 ASCII letters after `strings.ToUpper(strings.TrimSpace(...))`, `UK`→`GB` like `shipping.ActiveCountryCodes`).
 
 - [ ] **Step 4: Run, expect PASS**
 

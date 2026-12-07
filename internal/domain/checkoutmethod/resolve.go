@@ -30,8 +30,8 @@ func Resolve(schema Schema, global, store *Settings) Effective {
 	if store != nil && store.StoreID != "" {
 		result.applyCommon(store)
 		if validOrderLimits(store.MinOrderTotal, store.MaxOrderTotal) {
-			result.MinOrderTotal = cloneLimit(store.MinOrderTotal)
-			result.MaxOrderTotal = cloneLimit(store.MaxOrderTotal)
+			result.MinOrderTotal = cloneSetting(store.MinOrderTotal)
+			result.MaxOrderTotal = cloneSetting(store.MaxOrderTotal)
 		} else {
 			result.Enabled = false
 			result.InvalidOrderLimits = true
@@ -72,10 +72,10 @@ func (e *Effective) applyCommon(layer *Settings) {
 	}
 }
 
-func cloneLimit(limit *int64) *int64 {
-	if limit == nil {
+func cloneSetting[T any](setting *T) *T {
+	if setting == nil {
 		return nil
 	}
-	value := *limit
+	value := *setting
 	return &value
 }

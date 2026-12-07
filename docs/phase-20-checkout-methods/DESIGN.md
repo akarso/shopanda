@@ -74,7 +74,7 @@ CREATE TABLE checkout_method_settings (
   allowed_countries TEXT[] NULL,  -- NULL inherit; '{}' = every sell-to country
   min_order_total   BIGINT NULL,  -- minor units, store currency
   max_order_total   BIGINT NULL,
-  fields            JSONB NOT NULL DEFAULT '{}',
+  fields            JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(fields) = 'object'),
   revision          BIGINT NOT NULL DEFAULT nextval('checkout_method_settings_revision_seq'),
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (store_id IS NOT NULL OR (min_order_total IS NULL AND max_order_total IS NULL)),
@@ -85,7 +85,7 @@ CREATE TABLE checkout_method_settings (
 ALTER SEQUENCE checkout_method_settings_revision_seq OWNED BY checkout_method_settings.revision;
 ```
 
-The domain `checkoutmethod.Repository` (`List`, `Get`, `Upsert`, `Delete`) wraps raw storage and uses registered schemas to reject invalid writes and filter custom fields on reads. PostgreSQL implements the raw storage port. Application code and its tests use the wrapper with their storage adapter. A database sequence supplies a fresh revision on every insert or replacement, including a delete and recreate. Upsert replaces the full row and returns its new revision. A read-modify-write drops previously stored values absent from the validated replacement, including fields rejected by a changed schema. Common-only saves with an empty schema clear all custom fields. Use the complete registered schema when editing installed methods. No seed rows: no rows means schema defaults, which reproduce today's behavior.
+The domain `checkoutmethod.Repository` (`List`, `Get`, `Upsert`, `Delete`) wraps raw storage and uses registered schemas to reject invalid writes and filter custom fields on reads. PostgreSQL implements the raw storage port. Application code and its tests use the wrapper with their storage adapter. Invalid settings produce validation errors. An invalid registered schema produces an internal error on write. Reads of that method keep its common fields, suppress its custom values, and log the schema error without interrupting reads of other methods. A database sequence supplies a fresh revision on every insert or replacement, including a delete and recreate. Upsert replaces the full row and returns its new revision. A read-modify-write drops previously stored values absent from the validated replacement, including fields rejected by a changed schema. Common-only saves with an empty schema clear all custom fields. Use the complete registered schema when editing installed methods. No seed rows: no rows means schema defaults, which reproduce today's behavior.
 
 ### Open method codes
 

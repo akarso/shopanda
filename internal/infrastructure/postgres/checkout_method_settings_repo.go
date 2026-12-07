@@ -66,7 +66,11 @@ func (r *CheckoutMethodSettingsRepo) GetRaw(ctx context.Context, kind checkoutme
 }
 
 func (r *CheckoutMethodSettingsRepo) UpsertRaw(ctx context.Context, settings checkoutmethod.Settings) (int64, error) {
-	encoded, err := json.Marshal(settings.Fields)
+	fields := settings.Fields
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	encoded, err := json.Marshal(fields)
 	if err != nil {
 		return 0, fmt.Errorf("encode checkout method fields: %w", err)
 	}

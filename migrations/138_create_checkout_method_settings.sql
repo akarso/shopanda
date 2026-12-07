@@ -10,7 +10,7 @@ CREATE TABLE checkout_method_settings (
   allowed_countries TEXT[] NULL,  -- NULL inherit; '{}' = every sell-to country
   min_order_total   BIGINT NULL,  -- minor units, store currency
   max_order_total   BIGINT NULL,
-  fields            JSONB NOT NULL DEFAULT '{}',
+  fields            JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(fields) = 'object'),
   revision          BIGINT NOT NULL DEFAULT nextval('checkout_method_settings_revision_seq'),
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (store_id IS NOT NULL OR (min_order_total IS NULL AND max_order_total IS NULL)),
