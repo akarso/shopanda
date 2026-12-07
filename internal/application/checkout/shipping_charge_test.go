@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/akarso/shopanda/internal/application/checkout"
+	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	appPricing "github.com/akarso/shopanda/internal/application/pricing"
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/pricing"
@@ -54,7 +55,7 @@ func newShippingChargeEnv(t *testing.T, shippingCost int64, classes map[string]s
 	}
 	env.steps = []checkout.Step{
 		checkout.NewRecalculatePricingStep(pipeline),
-		checkout.NewQuoteShippingStep(shipReg),
+		checkout.NewQuoteShippingStep(checkoutmethod.NewAvailability(shipReg, nil, nil)),
 		checkout.NewCreateOrderStep(env.orders, &mockVariantRepo037{variants: variantMap037(variantIDs...)}, env.credits, nil, idleProducts(), idleComponents(), idlePrices()),
 		checkout.NewSelectShippingStep(shipReg, env.shipments),
 		checkout.NewInitiatePaymentStep(paymentRegistryWith(&mockPaymentProvider047{

@@ -15,6 +15,7 @@ import (
 
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
+	checkoutMethodApp "github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/customer"
@@ -1087,5 +1088,5 @@ func freeShippingQuoteStep() *checkoutApp.QuoteShippingStep {
 	if err := reg.Register(flatrate.NewProvider(), schema); err != nil {
 		panic(err)
 	}
-	return checkoutApp.NewQuoteShippingStep(reg)
+	return checkoutApp.NewQuoteShippingStep(checkoutMethodApp.NewAvailability(reg, nil, nil))
 }

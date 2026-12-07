@@ -256,6 +256,7 @@ Branch `pr-20-2003-checkout-shipping-methods`. Depends on PR-2002.
 ```go
 type Query struct {
     StoreID  string       // store.FromContext(ctx); "" = global only
+    StoreCurrency string
     Country  string       // "" = no country filter
     Currency string
     Total    *shared.Money // nil = no min/max filter
@@ -267,18 +268,18 @@ type ShippingOption struct {
     Provider  shipping.Provider
     Fields    map[string]any
 }
-type Availability struct { /* shipping registry, payment registry, checkoutmethod.Repository, shipping.ZoneRepository */ }
-func NewAvailability(ship *shipping.ProviderRegistry, pay *payment.ProviderRegistry, repo checkoutmethod.Repository, zones shipping.ZoneRepository) *Availability
+type Availability struct { /* shipping registry, checkoutmethod.Repository, shipping zone lister */ }
+func NewAvailability(ship *shipping.ProviderRegistry, repo checkoutmethod.Repository, zones zoneLister) *Availability
 func (a *Availability) Shipping(ctx context.Context, q Query) ([]ShippingOption, error)
 ```
 
 Filter rule (both kinds): registered ∧ `Effective.Enabled` ∧ country rule ∧ total rule; sort `SortOrder`, then code.
-- Country rule: `AllowedCountries` empty → any sell-to country (`shipping.SellsTo(zones, country)`); else country ∈ list. Skip when `q.Country == ""`.
+- Country rule: the country must be in an active sell-to zone. A non-empty `AllowedCountries` adds a method-specific restriction. Skip when `q.Country == ""`.
 - Total rule: defer when `q.Total == nil`; if a bound exists and the currency differs from the store currency, the method is unavailable. Otherwise require `min ≤ total.Amount() ≤ max` (nil bound = open). Keep the malformed-limit diagnostic when reporting unavailable methods.
 - Rows for unregistered codes are ignored. Repo errors → returned (checkout 500), not "no methods".
 
 **Callers:**
-- `QuoteShippingStep` takes `*checkoutmethod.Availability` instead of the registry. Query: store from ctx, country = `cctx.Input.Address.Country` (normalized like `service.go:131`), total = pricing subtotal after discounts (`pctx` — builder names the exact field; document it). Requested code not in options → `apperror.Validation("selected shipping method is unavailable")`; empty code → first option; no options → `apperror.Validation("no shipping method is available for this address")`. `quote.Rate.Label` = option title.
+- `QuoteShippingStep` takes `*checkoutmethod.Availability` instead of the registry. Query: store from ctx, country = `cctx.Input.Address.Country` (normalized like `service.go:131`), total = pricing subtotal minus discounts (`pctx.Subtotal - pctx.DiscountsTotal`), floored at zero. Requested code not in options → `apperror.Validation("selected shipping method is unavailable")`; empty code → first option; no options → `apperror.Validation("no shipping method is available for this address")`. `quote.Rate.Label` = option title.
 - SSR `checkoutRates` (`storefront_checkout.go` ~983): build from `Availability.Shipping` with the draft address country and cart subtotal; label = title; keep "No shipping rates…" copy when empty. `StorefrontHandler.WithCheckout` takes the availability service instead of `[]shipping.Provider`.
 - `GET /api/v1/shipping/rates`: optional `country`; uses `Availability.Shipping` with `Total=nil`; `method` + `label` = code + title.
 - Wiring: `cmd/api/wire_services.go` builds `Availability` with the schema-filtered PostgreSQL checkout method settings repository and the zone repo. Use the frozen registry lookup and a contextual log callback. Keep country and subtotal in the availability query, and add provider-facing quote facts only with a shared source and a quote-parity test.
@@ -287,7 +288,7 @@ Filter rule (both kinds): registered ∧ `Effective.Enabled` ∧ country rule �
 - `TestShipping_NoRows_TodayDefaults` (only flat rate, 500).
 - `TestShipping_DisabledHidden`, `TestShipping_SortOrderThenCode`, `TestShipping_StoreOverrideTitleAndEnabled`.
 - `TestShipping_CountryAllowList` (PL allowed, DE refused), `TestShipping_EmptyAllowListMeansSellTo`.
-- `TestShipping_MinMaxTotal` (min 10000: total 9999 hidden, 10000 shown; max inclusive), `TestShipping_TotalOtherCurrencySkipsFilter`.
+- `TestShipping_MinMaxTotal` (min 10000: total 9999 hidden, 10000 shown; max inclusive), `TestShipping_StoreTotalLimits`.
 - `TestShipping_UnregisteredRowIgnored`.
 - Checkout: `TestQuoteShipping_DisabledMethod422`, `TestQuoteShipping_EmptyCodePicksFirstBySortOrder`, `TestQuoteShipping_FlatRateAmountFromStoreOverride` (store PLN 1500 → 15.00).
 - Storefront: `TestStorefrontCheckoutRates_UsesTitlesAndOrder`, `TestShippingRatesAPI_CountryFilter`.

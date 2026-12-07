@@ -23,6 +23,7 @@ import (
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	catalogapp "github.com/akarso/shopanda/internal/application/catalog"
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
+	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	cmsApp "github.com/akarso/shopanda/internal/application/cms"
 	"github.com/akarso/shopanda/internal/application/composition"
 	extensionApp "github.com/akarso/shopanda/internal/application/extension"
@@ -79,7 +80,7 @@ type StorefrontHandler struct {
 	addresses            customer.AddressRepository
 	consents             legal.ConsentRepository
 	security             *storefrontAccountSecurityVerifier
-	shippingRegistry     *shipping.ProviderRegistry
+	shippingAvailability *checkoutmethod.Availability
 	shippingZones        shipping.ZoneRepository
 	payments             *payment.ProviderRegistry
 	stripePublishableKey string
@@ -661,8 +662,8 @@ func (h *StorefrontHandler) WithLog(log logger.Logger) *StorefrontHandler {
 
 // WithCheckout enables storefront checkout rendering and order placement using
 // the provided shipping providers, payment registry, and checkout service.
-func (h *StorefrontHandler) WithCheckout(shippingRegistry *shipping.ProviderRegistry, payments *payment.ProviderRegistry, checkout *checkoutApp.Service) *StorefrontHandler {
-	h.shippingRegistry = shippingRegistry
+func (h *StorefrontHandler) WithCheckout(shippingAvailability *checkoutmethod.Availability, payments *payment.ProviderRegistry, checkout *checkoutApp.Service) *StorefrontHandler {
+	h.shippingAvailability = shippingAvailability
 	h.payments = payments
 	h.checkout = checkout
 	return h

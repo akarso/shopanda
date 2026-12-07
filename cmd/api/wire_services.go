@@ -24,6 +24,7 @@ import (
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	catalogApp "github.com/akarso/shopanda/internal/application/catalog"
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
+	checkoutMethodApp "github.com/akarso/shopanda/internal/application/checkoutmethod"
 	cmsApp "github.com/akarso/shopanda/internal/application/cms"
 	"github.com/akarso/shopanda/internal/application/composition"
 	downloadApp "github.com/akarso/shopanda/internal/application/download"
@@ -62,6 +63,7 @@ import (
 	domainadmin "github.com/akarso/shopanda/internal/domain/admin"
 	"github.com/akarso/shopanda/internal/domain/cache"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/customer"
 	domaindownload "github.com/akarso/shopanda/internal/domain/download"
 	"github.com/akarso/shopanda/internal/domain/invoice"
@@ -145,15 +147,15 @@ type serveRuntime struct {
 	downloadGrantService       *downloadApp.Service
 	voucherService             *voucherApp.Service
 
-	menuResolver    *cmsApp.MenuResolver
-	blockResolver   *cmsApp.BlockResolver
-	visibilityFacts catalog.VisibilityFactsSource
-	visibilityOpts  catalog.VisibilityOptions
-	shippingReg     *shipping.ProviderRegistry
-	payRegistry     *payment.ProviderRegistry
-	slotRegistry    *slotsApp.Registry
-	assetRegistry   *assetsApp.Registry
-	attributeStore  *adminApp.AttributeStore
+	menuResolver         *cmsApp.MenuResolver
+	blockResolver        *cmsApp.BlockResolver
+	visibilityFacts      catalog.VisibilityFactsSource
+	visibilityOpts       catalog.VisibilityOptions
+	shippingAvailability *checkoutMethodApp.Availability
+	payRegistry          *payment.ProviderRegistry
+	slotRegistry         *slotsApp.Registry
+	assetRegistry        *assetsApp.Registry
+	attributeStore       *adminApp.AttributeStore
 
 	log logger.Logger
 
@@ -662,6 +664,29 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, err
 	}
 
+	rawMethodSettings, err := postgres.NewCheckoutMethodSettingsRepo(conn)
+	if err != nil {
+		return nil, err
+	}
+	methodSettings, err := checkoutmethod.NewSchemaRepository(rawMethodSettings, func(kind checkoutmethod.Kind, code string) checkoutmethod.Schema {
+		switch kind {
+		case checkoutmethod.KindShipping:
+			schema, _ := shippingReg.Schema(shipping.ShippingMethod(code))
+			return schema
+		case checkoutmethod.KindPayment:
+			schema, _ := payRegistry.Schema(payment.PaymentMethod(code))
+			return schema
+		default:
+			return checkoutmethod.Schema{}
+		}
+	}, func(ctx context.Context, kind checkoutmethod.Kind, code string, err error) {
+		logger.WithContext(log, ctx).Warn("checkout_method.invalid_schema", map[string]interface{}{"kind": kind, "code": code, "error": err.Error()})
+	})
+	if err != nil {
+		return nil, err
+	}
+	shippingAvailability := checkoutMethodApp.NewAvailability(shippingReg, methodSettings, repos.zoneRepo).WithLogger(log)
+
 	// Dev-only: log password reset tokens when explicitly opted in.
 	// Requires SHOPANDA_DEV_MODE and SHOPANDA_DEV_LOG_RESET_TOKENS both truthy.
 	if config.ShouldLogPasswordResetTokens() {
@@ -957,7 +982,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithDownloadableFiles(repos.downloadableFileRepo)
 	recalculatePricingStep := checkoutApp.NewRecalculatePricingStep(pricingPipeline)
 	// PR-1913: price shipping + VAT before create_order so the order charges it.
-	quoteShippingStep := checkoutApp.NewQuoteShippingStep(shippingReg)
+	quoteShippingStep := checkoutApp.NewQuoteShippingStep(shippingAvailability)
 	reserveInventoryStep := checkoutApp.NewReserveInventoryStep(repos.reservationRepo, repos.productRepo, repos.variantRepo, repos.bundleComponentRepo,
 		checkoutApp.WithStockEventPublishing(bus), checkoutApp.WithLogger(log))
 	createOrderStep := checkoutApp.NewCreateOrderStep(repos.orderRepo, repos.variantRepo, storeCreditService, extensionValueService, repos.productRepo, repos.bundleComponentRepo, repos.priceRepo).
@@ -1271,7 +1296,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	ossReportAdmin := admin.NewOssReportHandler(ossExporter)
 	paymentAdmin := admin.NewPaymentAdminHandler(repos.paymentRepo, sharedAuditor)
 
-	shippingRates := storefront.NewShippingRatesHandler(shippingReg)
+	shippingRates := storefront.NewShippingRatesHandler(shippingAvailability)
 	categoryHandler := storefront.NewCategoryHandler(repos.categoryRepo, repos.productRepo).
 		WithVisibilityFacts(visibilityFacts).
 		WithOffers(catalogOffers)
@@ -1510,7 +1535,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		blockResolver:                  blockResolver,
 		visibilityFacts:                visibilityFacts,
 		visibilityOpts:                 visibilityOpts,
-		shippingReg:                    shippingReg,
+		shippingAvailability:           shippingAvailability,
 		payRegistry:                    payRegistry,
 		slotRegistry:                   slotRegistry,
 		assetRegistry:                  assetRegistry,

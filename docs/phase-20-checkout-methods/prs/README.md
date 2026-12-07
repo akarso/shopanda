@@ -5,7 +5,7 @@
 | [PR-2000](PR-2000.md) | done | Method settings storage |
 | [PR-2001](PR-2001.md) | done | Open shipping and payment method codes |
 | [PR-2002](PR-2002.md) | done | Methods register with a settings schema |
-| PR-2003 | planned | Checkout follows shipping method settings |
+| [PR-2003](PR-2003.md) | done | Checkout follows shipping method settings |
 | PR-2004 | planned | Checkout follows payment method settings |
 | PR-2005 | planned | Admin API for method settings |
 | PR-2006 | planned | Admin UI: shipping methods |

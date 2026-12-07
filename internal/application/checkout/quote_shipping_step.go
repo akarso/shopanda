@@ -3,7 +3,9 @@ package checkout
 import (
 	"context"
 	"fmt"
+	"slices"
 
+	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
@@ -33,15 +35,15 @@ type ShippingQuote struct {
 // (the main rate comes from the priced lines) and before reserve_inventory,
 // so an unavailable method fails before stock is held or an order exists.
 type QuoteShippingStep struct {
-	providers *shipping.ProviderRegistry
+	availability *checkoutmethod.Availability
 }
 
 // NewQuoteShippingStep creates a QuoteShippingStep.
-func NewQuoteShippingStep(providers *shipping.ProviderRegistry) *QuoteShippingStep {
-	if providers == nil || providers.Len() == 0 {
-		panic("checkout: shipping registry must not be empty")
+func NewQuoteShippingStep(availability *checkoutmethod.Availability) *QuoteShippingStep {
+	if availability == nil {
+		panic("checkout: shipping availability is required")
 	}
-	return &QuoteShippingStep{providers: providers}
+	return &QuoteShippingStep{availability: availability}
 }
 
 func (s *QuoteShippingStep) Name() string { return "quote_shipping" }
@@ -75,26 +77,37 @@ func (s *QuoteShippingStep) Execute(ctx context.Context, cctx *Context) error {
 		return fmt.Errorf("quote_shipping: %w", err)
 	}
 
-	provider, err := s.providers.Resolve(cctx.Input.ShippingMethod)
+	subtotal, err := pctx.Subtotal.Sub(pctx.DiscountsTotal)
 	if err != nil {
-		return apperror.Validation("selected shipping method is unavailable")
+		return fmt.Errorf("quote_shipping: subtotal after discounts: %w", err)
 	}
-	// The order does not exist yet: the cart id is the checkout reference,
-	// the same one the storefront shipping page quotes with.
-	rate, err := provider.CalculateRate(ctx, shipping.QuoteRequest{CartID: cctx.CartID, Currency: cctx.Currency, ItemCount: cctx.Cart.TotalQuantity(), Fields: s.providers.DefaultFields(provider.Method())})
+	if subtotal.IsNegative() {
+		subtotal = zero
+	}
+	options, err := s.availability.Shipping(ctx, checkoutmethod.QueryFromContext(ctx, cctx.Input.Address.Country, cctx.Currency, &subtotal))
+	if err != nil {
+		return err
+	}
+	if len(options) == 0 {
+		return apperror.Validation("no shipping method is available for this address")
+	}
+	option := options[0]
+	if code := cctx.Input.ShippingMethod; code != "" {
+		index := slices.IndexFunc(options, func(candidate checkoutmethod.ShippingOption) bool { return string(candidate.Code) == code })
+		if index < 0 {
+			return apperror.Validation("selected shipping method is unavailable")
+		}
+		option = options[index]
+	}
+	// Checkout quotes with the cart id because the order does not exist yet.
+	rate, err := option.Quote(ctx, shipping.QuoteRequest{CartID: cctx.CartID, Currency: cctx.Currency, ItemCount: cctx.Cart.TotalQuantity()})
 	if err != nil {
 		return fmt.Errorf("quote_shipping: calculate rate: %w", err)
-	}
-	if rate.Cost.Currency() != cctx.Currency {
-		return fmt.Errorf("quote_shipping: rate currency %q does not match checkout currency %q", rate.Cost.Currency(), cctx.Currency)
-	}
-	if rate.Cost.IsNegative() {
-		return fmt.Errorf("quote_shipping: rate cost must be non-negative")
 	}
 
 	quote := &ShippingQuote{
 		Required:  true,
-		Method:    provider.Method(),
+		Method:    option.Code,
 		Rate:      rate,
 		Amount:    rate.Cost,
 		TaxAmount: zero,

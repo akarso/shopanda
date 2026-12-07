@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	checkoutMethodApp "github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
@@ -37,7 +38,7 @@ func shippingSetup(providers ...shipping.Provider) *http.ServeMux {
 			panic(err)
 		}
 	}
-	h := storefront.NewShippingRatesHandler(registry)
+	h := storefront.NewShippingRatesHandler(checkoutMethodApp.NewAvailability(registry, nil, nil))
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/shipping/rates", h.List())
 	return mux

@@ -17,9 +17,11 @@ import (
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
+	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/payment"
+	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/theme"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -181,10 +183,9 @@ func (h *StorefrontHandler) CheckoutShipping() http.HandlerFunc {
 			h.renderPage(w, "checkout_payment", page)
 			return
 		}
-		rates, err := h.checkoutRates(r, currentCart)
+		rates, err := h.checkoutRates(r, currentCart, page.Address.Country, page.Summary.subtotal)
 		if err != nil {
-			page.ErrorMessage = "No shipping rates are available for this cart right now."
-			h.renderPageStatus(w, "checkout_address", page, http.StatusUnprocessableEntity)
+			h.renderCheckoutRatesError(w, r, page, err)
 			return
 		}
 		page.Progress = storefrontCheckoutProgress("shipping", true)
@@ -216,10 +217,9 @@ func (h *StorefrontHandler) CheckoutPayment() http.HandlerFunc {
 		var selected *StorefrontCheckoutRate
 		if needsShipping {
 			var err error
-			rates, err = h.checkoutRates(r, currentCart)
+			rates, err = h.checkoutRates(r, currentCart, page.Address.Country, page.Summary.subtotal)
 			if err != nil {
-				page.ErrorMessage = "No shipping rates are available for this cart right now."
-				h.renderPageStatus(w, "checkout_address", page, http.StatusUnprocessableEntity)
+				h.renderCheckoutRatesError(w, r, page, err)
 				return
 			}
 			selected = storefrontFindCheckoutRate(rates, strings.TrimSpace(r.FormValue("shipping_method")))
@@ -267,10 +267,9 @@ func (h *StorefrontHandler) CheckoutConfirm() http.HandlerFunc {
 		var selectedRate *StorefrontCheckoutRate
 		if needsShipping {
 			var err error
-			rates, err = h.checkoutRates(r, currentCart)
+			rates, err = h.checkoutRates(r, currentCart, page.Address.Country, page.Summary.subtotal)
 			if err != nil {
-				page.ErrorMessage = "No shipping rates are available for this cart right now."
-				h.renderPageStatus(w, "checkout_address", page, http.StatusUnprocessableEntity)
+				h.renderCheckoutRatesError(w, r, page, err)
 				return
 			}
 			selectedRate = storefrontFindCheckoutRate(rates, strings.TrimSpace(r.FormValue("shipping_method")))
@@ -883,8 +882,12 @@ func (h *StorefrontHandler) renderCheckoutResume(w http.ResponseWriter, r *http.
 	var rates []StorefrontCheckoutRate
 	if needsShipping {
 		var err error
-		rates, err = h.checkoutRates(r, currentCart)
+		rates, err = h.checkoutRates(r, currentCart, page.Address.Country, page.Summary.subtotal)
 		if err != nil {
+			if storefrontCheckoutErrorStatus(err) >= 500 {
+				h.renderCheckoutRatesError(w, r, page, err)
+				return true
+			}
 			return false
 		}
 	}
@@ -989,27 +992,39 @@ func (h *StorefrontHandler) cartRequiresPhysicalShipping(ctx context.Context, cu
 	return needs
 }
 
-func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Cart) ([]StorefrontCheckoutRate, error) {
-	providers := h.shippingRegistry.EnabledProviders()
-	if len(providers) == 0 {
-		return nil, fmt.Errorf("no shipping providers configured")
+func (h *StorefrontHandler) renderCheckoutRatesError(w http.ResponseWriter, r *http.Request, page StorefrontCheckoutPageData, err error) {
+	status := storefrontCheckoutErrorStatus(err)
+	if status >= 500 {
+		logger.WithContext(h.log, r.Context()).Error("storefront.checkout.shipping_rates_failed", err, nil)
 	}
-	rates := make([]StorefrontCheckoutRate, 0, len(providers))
-	for _, provider := range providers {
-		req := shipping.QuoteRequest{CartID: currentCart.ID, Currency: currentCart.Currency, ItemCount: currentCart.TotalQuantity()}
-		req.Fields = h.shippingRegistry.DefaultFields(provider.Method())
-		rate, err := provider.CalculateRate(r.Context(), req)
+	page.ErrorMessage = storefrontCheckoutErrorMessage(err)
+	h.renderPageStatus(w, "checkout_address", page, status)
+}
+
+func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Cart, country string, subtotal shared.Money) ([]StorefrontCheckoutRate, error) {
+	const unavailable = "No shipping rates are available for this cart right now."
+	if h.shippingAvailability == nil {
+		return nil, apperror.Validation(unavailable)
+	}
+	ctx := r.Context()
+	options, err := h.shippingAvailability.Shipping(ctx, checkoutmethod.QueryFromContext(ctx, country, currentCart.Currency, &subtotal))
+	if err != nil {
+		return nil, err
+	}
+	rates := make([]StorefrontCheckoutRate, 0, len(options))
+	for _, option := range options {
+		rate, err := option.Quote(ctx, shipping.QuoteRequest{CartID: currentCart.ID, Currency: currentCart.Currency, ItemCount: currentCart.TotalQuantity()})
 		if err != nil {
 			continue
 		}
 		rates = append(rates, StorefrontCheckoutRate{
-			Method:   string(provider.Method()),
+			Method:   string(option.Code),
 			Label:    rate.Label,
 			CostText: formatStorefrontMoney(rate.Cost.Amount(), rate.Cost.Currency()),
 		})
 	}
 	if len(rates) == 0 {
-		return nil, fmt.Errorf("no shipping rates available")
+		return nil, apperror.Validation(unavailable)
 	}
 	if len(rates) == 1 {
 		rates[0].Selected = true

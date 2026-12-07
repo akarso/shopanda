@@ -6,21 +6,22 @@ import (
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
+	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
 // ShippingRatesHandler serves shipping rate quote endpoints.
 type ShippingRatesHandler struct {
-	registry *shipping.ProviderRegistry
+	availability *checkoutmethod.Availability
 }
 
 // NewShippingRatesHandler resolves registered shipping methods for each request.
-func NewShippingRatesHandler(reg *shipping.ProviderRegistry) *ShippingRatesHandler {
-	if reg == nil {
-		panic("http: shipping provider registry is required")
+func NewShippingRatesHandler(availability *checkoutmethod.Availability) *ShippingRatesHandler {
+	if availability == nil {
+		panic("http: shipping availability is required")
 	}
-	return &ShippingRatesHandler{registry: reg}
+	return &ShippingRatesHandler{availability: availability}
 }
 
 type rateResponse struct {
@@ -57,17 +58,21 @@ func (h *ShippingRatesHandler) List() http.HandlerFunc {
 			return
 		}
 
-		providers := h.registry.EnabledProviders()
-		rates := make([]rateResponse, 0, len(providers))
-		for _, p := range providers {
-			req := shipping.QuoteRequest{CartID: orderID, Currency: currency, ItemCount: itemCount}
-			req.Fields = h.registry.DefaultFields(p.Method())
-			rate, err := p.CalculateRate(r.Context(), req)
+		ctx := r.Context()
+		q := checkoutmethod.QueryFromContext(ctx, r.URL.Query().Get("country"), currency, nil)
+		options, err := h.availability.Shipping(ctx, q)
+		if err != nil {
+			httpshared.JSONError(w, err)
+			return
+		}
+		rates := make([]rateResponse, 0, len(options))
+		for _, option := range options {
+			rate, err := option.Quote(ctx, shipping.QuoteRequest{CartID: orderID, Currency: currency, ItemCount: itemCount})
 			if err != nil {
 				continue
 			}
 			rates = append(rates, rateResponse{
-				Method:      string(p.Method()),
+				Method:      string(option.Code),
 				ProviderRef: rate.ProviderRef,
 				Cost:        rate.Cost.Amount(),
 				Currency:    rate.Cost.Currency(),
