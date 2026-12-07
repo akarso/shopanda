@@ -20,12 +20,13 @@ import (
 
 // Service orchestrates the checkout workflow.
 type Service struct {
-	carts           cart.CartRepository
-	status          cart.CheckoutStatusWriter
-	workflow        *Workflow
-	shippingPricing *RecalculatePricingStep
-	zones           shipping.ZoneRepository
-	log             logger.Logger
+	carts              cart.CartRepository
+	status             cart.CheckoutStatusWriter
+	workflow           *Workflow
+	shippingPricing    *RecalculatePricingStep
+	shippingTaxClasses func(context.Context, *cart.Cart, map[string]interface{}) error
+	zones              shipping.ZoneRepository
+	log                logger.Logger
 }
 
 // NewService creates a checkout application service. status closes the cart
@@ -66,8 +67,9 @@ func (s *Service) WithShippingZones(zones shipping.ZoneRepository) *Service {
 }
 
 // WithShippingPricing enables read-only quotes using the checkout pricing step.
-func (s *Service) WithShippingPricing(pricing *RecalculatePricingStep) *Service {
+func (s *Service) WithShippingPricing(pricing *RecalculatePricingStep, taxClasses func(context.Context, *cart.Cart, map[string]interface{}) error) *Service {
 	s.shippingPricing = pricing
+	s.shippingTaxClasses = taxClasses
 	return s
 }
 
@@ -84,6 +86,11 @@ func (s *Service) PreviewShippingSubtotal(ctx context.Context, c *cart.Cart, cou
 	preview := NewContext(c.ID, c.CustomerID, c.Currency)
 	preview.Cart = c
 	setPricingScope(ctx, preview, normalized)
+	if s.shippingTaxClasses != nil {
+		if err := s.shippingTaxClasses(ctx, c, preview.Meta); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.shippingPricing.Execute(ctx, preview); err != nil {
 		return nil, err
 	}

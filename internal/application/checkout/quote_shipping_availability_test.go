@@ -110,7 +110,12 @@ func TestSelectShipping_DefaultSkipsFailedQuote(t *testing.T) {
 	if output := logs.String(); !strings.Contains(output, "checkout_method.quote_failed") || !strings.Contains(output, "locker") || !strings.Contains(output, `"store_id":"pl"`) {
 		t.Fatalf("missing quote warning: %s", output)
 	}
-	if _, _, err := a.SelectShipping(ctx, q, "locker", req); err == nil {
-		t.Fatal("an explicit choice silently fell back")
+	_, _, err = a.SelectShipping(ctx, q, "locker", req)
+	if !app.IsShippingSelectionError(err) {
+		t.Fatalf("expected selection error, got %v", err)
+	}
+	var appErr *apperror.Error
+	if !errors.As(err, &appErr) || appErr.Code != apperror.CodeValidation || len(appErr.Details) != 0 {
+		t.Fatalf("expected public 422 without internal marker, got %+v", appErr)
 	}
 }

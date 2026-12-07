@@ -69,11 +69,11 @@ type zoneLister interface {
 }
 
 type Availability struct {
-	shipping      *shipping.ProviderRegistry
-	repository    method.Repository
-	zones         zoneLister
-	log           logger.Logger
-	invalidLimits sync.Map // scope and method pairs already reported
+	shipping         *shipping.ProviderRegistry
+	repository       method.Repository
+	zones            zoneLister
+	log              logger.Logger
+	reportedSettings sync.Map // warning and scope -> newest reported settings revision
 }
 
 // NewAvailability uses schema defaults when repository is nil. A nil zone
@@ -119,7 +119,7 @@ func (a *Availability) SelectShipping(ctx context.Context, q Query, requested st
 		}
 		quoteErr = err
 	}
-	if quoteErr != nil {
+	if quoteErr != nil && requested == "" {
 		return ShippingOption{}, shipping.ShippingRate{}, fmt.Errorf("quote_shipping: calculate rate: %w", quoteErr)
 	}
 	message := "No shipping method is available for this order."
@@ -129,13 +129,18 @@ func (a *Availability) SelectShipping(ctx context.Context, q Query, requested st
 	return ShippingOption{}, shipping.ShippingRate{}, selectionError(message)
 }
 
+type shippingSelectionError struct{ cause *apperror.Error }
+
+func (e *shippingSelectionError) Error() string { return e.cause.Error() }
+func (e *shippingSelectionError) Unwrap() error { return e.cause }
+
 func selectionError(message string) error {
-	return apperror.Validation(message).WithDetails(map[string]interface{}{"shipping_selection": true})
+	return &shippingSelectionError{cause: apperror.Validation(message)}
 }
 
 func IsShippingSelectionError(err error) bool {
-	var appErr *apperror.Error
-	return errors.As(err, &appErr) && appErr.Details["shipping_selection"] == true
+	var selection *shippingSelectionError
+	return errors.As(err, &selection)
 }
 
 // Quote logs quote errors consistently for checkout and both preview surfaces.
@@ -179,15 +184,16 @@ func (a *Availability) shippingOptions(ctx context.Context, q Query, requested s
 		schema, _ := a.shipping.Schema(code)
 		layers := rows[string(code)]
 		global := withoutMoneyOverrides(schema, layers.global)
+		if global != layers.global {
+			a.warnSettings(ctx, "checkout_method.global_money_ignored", layers.global)
+		}
 		stored := layers.store
 		if q.StoreCurrency == "" || q.Currency != q.StoreCurrency {
 			stored = withoutMoneyOverrides(schema, stored)
 		}
 		effective := method.Resolve(schema, global, stored)
-		if effective.InvalidOrderLimits && a.log != nil {
-			if _, reported := a.invalidLimits.LoadOrStore([2]string{q.StoreID, string(code)}, struct{}{}); !reported {
-				logger.WithContext(a.log, ctx).Warn("checkout_method.invalid_order_limits", map[string]interface{}{"kind": method.KindShipping, "code": code, "store_id": q.StoreID})
-			}
+		if effective.InvalidOrderLimits {
+			a.warnSettings(ctx, "checkout_method.invalid_order_limits", layers.store)
 		}
 		if !effective.Enabled || !allowsCountry(effective, country) {
 			continue
@@ -234,6 +240,25 @@ func (a *Availability) shippingSettings(ctx context.Context, storeID string) (ma
 		layersByCode[row.Code] = layers
 	}
 	return layersByCode, nil
+}
+
+func (a *Availability) warnSettings(ctx context.Context, event string, row *method.Settings) {
+	if a.log == nil || row == nil {
+		return
+	}
+	key := [3]string{event, row.StoreID, row.Code}
+	for {
+		current, loaded := a.reportedSettings.LoadOrStore(key, row.Revision)
+		if loaded && current.(int64) >= row.Revision {
+			return
+		}
+		if !loaded || a.reportedSettings.CompareAndSwap(key, current, row.Revision) {
+			break
+		}
+	}
+	logger.WithContext(a.log, ctx).Warn(event, map[string]interface{}{
+		"kind": method.KindShipping, "code": row.Code, "store_id": row.StoreID, "revision": row.Revision,
+	})
 }
 
 // A persisted monetary value has the currency of its store. Global money

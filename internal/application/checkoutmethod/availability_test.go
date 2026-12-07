@@ -1,9 +1,11 @@
 package checkoutmethod_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	app "github.com/akarso/shopanda/internal/application/checkoutmethod"
@@ -13,6 +15,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
 	"github.com/akarso/shopanda/internal/platform/apperror"
+	"github.com/akarso/shopanda/internal/platform/logger"
 )
 
 type settingsRepo struct {
@@ -199,5 +202,21 @@ func TestShipping_UsesOneZoneReadPerRequest(t *testing.T) {
 	}
 	if zones.calls != 1 {
 		t.Fatalf("zone reads=%d, want one", zones.calls)
+	}
+}
+
+func TestShipping_ReportsIgnoredGlobalMoneyOncePerRevision(t *testing.T) {
+	var logs bytes.Buffer
+	rows := []method.Settings{{Code: "flat_rate", Fields: map[string]any{"amount": int64(1500)}, Revision: 1}}
+	availability := app.NewAvailability(registry(t), settingsRepo{rows: rows}, nil).WithLogger(logger.NewWithWriter(&logs, "warn"))
+	for _, revision := range []int64{1, 1, 2, 2} {
+		rows[0].Revision = revision
+		options, err := availability.Shipping(context.Background(), app.Query{Currency: "PLN"})
+		if err != nil || len(options) != 1 || options[0].Fields["amount"] != int64(500) {
+			t.Fatalf("global amount applied: %+v, %v", options, err)
+		}
+	}
+	if got := strings.Count(logs.String(), "checkout_method.global_money_ignored"); got != 2 {
+		t.Fatalf("got %d warnings: %s", got, logs.String())
 	}
 }

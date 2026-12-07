@@ -1047,7 +1047,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	couponUseReleaser := checkoutApp.NewCouponUseReleaser(repos.couponRepo, log)
 	bus.OnAsync(order.EventOrderFailed, couponUseReleaser.HandleOrderFailed)
 	checkoutService := checkoutApp.NewService(repos.cartRepo, repos.cartRepo, checkoutWorkflow, log).
-		WithShippingPricing(recalculatePricingStep).
+		WithShippingPricing(recalculatePricingStep, cartService.ResolvePricingTaxClasses).
 		WithShippingZones(repos.zoneRepo)
 	checkoutHandler := storefront.NewCheckoutHandler(checkoutService, extensionApp.AsValueAPI(extensionValueService))
 

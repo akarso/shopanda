@@ -22,6 +22,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/infrastructure/manualpay"
 	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
+	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/logger"
 )
@@ -52,11 +53,14 @@ func (s *checkoutVoucherTestStep) Apply(_ context.Context, p *pricing.PricingCon
 
 func TestCheckoutConfirm_RefreshesShippingOptionsWhenSelectionBecomesInvalid(t *testing.T) {
 	for _, tc := range []struct {
-		name, message string
-		voucher       bool
+		name, message                string
+		voucher, disable, badPayment bool
+		conflict                     bool
 	}{
-		{"method disabled after selection", "The selected shipping method is unavailable.", false},
-		{"voucher puts order below minimum", "Your order total is outside the limits for the selected shipping method.", true},
+		{name: "method disabled after selection", message: "The selected shipping method is unavailable.", disable: true},
+		{name: "voucher puts order below minimum", message: "Your order total is outside the limits for the selected shipping method.", voucher: true},
+		{name: "retry after checkout conflict keeps selected rate", message: "checkout conflict", conflict: true},
+		{name: "invalid payment keeps selected rate", message: "Select a valid payment method to continue.", badPayment: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := store.WithStore(context.Background(), &store.Store{ID: "de", Currency: "EUR"})
@@ -78,7 +82,7 @@ func TestCheckoutConfirm_RefreshesShippingOptionsWhenSelectionBecomesInvalid(t *
 
 			shippingReg := testStorefrontShippingRegistry()
 			backup := checkoutBackupProvider{}
-			if err := shippingReg.Register(backup, method.Schema{DefaultEnabled: true, DefaultTitle: "Parcel locker", DefaultSortOrder: 30}); err != nil {
+			if err := shippingReg.Register(backup, method.Schema{DefaultEnabled: true, DefaultTitle: "Parcel locker", DefaultSortOrder: 5}); err != nil {
 				t.Fatal(err)
 			}
 			enabled, min := true, int64(1000)
@@ -87,14 +91,18 @@ func TestCheckoutConfirm_RefreshesShippingOptionsWhenSelectionBecomesInvalid(t *
 			voucher := &checkoutVoucherTestStep{}
 			recalc := checkoutApp.NewRecalculatePricingStep(pricing.NewPipeline(appPricing.NewBasePriceStepLegacy(prices), voucher, pricing.NewFinalizeStep()))
 			log := logger.NewWithWriter(io.Discard, "error")
-			workflow := checkoutApp.NewWorkflow([]checkoutApp.Step{
+			steps := []checkoutApp.Step{
 				checkoutApp.NewValidateCartStep(variants, products, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock()),
 				recalc, checkoutApp.NewQuoteShippingStep(availability),
-			}, event.NewBus(log), log)
-			checkout := checkoutApp.NewService(carts, carts, workflow, log).WithShippingPricing(recalc)
+			}
+			if tc.conflict {
+				steps = append(steps, failingCheckoutStep{err: apperror.Conflict("checkout conflict")})
+			}
+			workflow := checkoutApp.NewWorkflow(steps, event.NewBus(log), log)
+			checkout := checkoutApp.NewService(carts, carts, workflow, log).WithShippingPricing(recalc, cartSvc.ResolvePricingTaxClasses)
 			h := withCheckoutFlash(storefront.NewStorefrontHandler(createTestTheme(t), products, newStorefrontCategoryMock(),
 				composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), newStorefrontSearchMock()).
-				WithCart(variants, cartSvc).WithCheckout(availability, testPaymentRegistry(manualpay.NewProvider()), checkout))
+				WithCart(variants, cartSvc).WithCheckout(availability, testPaymentRegistry(manualpay.NewProvider(), pendingStripeProviderStub{}), checkout))
 			router := newStorefrontRouter(h)
 			cartCookie := &http.Cookie{Name: "shopanda_storefront_cart", Value: current.ID}
 			address := httptest.NewRequest(http.MethodGet, "/checkout/address", nil).WithContext(ctx)
@@ -131,11 +139,26 @@ func TestCheckoutConfirm_RefreshesShippingOptionsWhenSelectionBecomesInvalid(t *
 			}
 			if tc.voucher {
 				voucher.amount = 600
-			} else {
+			}
+			if tc.disable {
 				enabled = false
+			}
+			if tc.badPayment {
+				form.Set("payment_method", "missing")
 			}
 			confirm := post("/checkout/confirm")
 			body := confirm.Body.String()
+			if tc.conflict || tc.badPayment {
+				wantStatus := http.StatusUnprocessableEntity
+				if tc.conflict {
+					wantStatus = http.StatusConflict
+				}
+				if confirm.Code != wantStatus || !strings.Contains(body, tc.message) ||
+					!strings.Contains(body, `name="shipping_method" value="flat_rate"`) || !strings.Contains(body, "5.00") {
+					t.Fatalf("payment retry lost the selected rate: %d %s", confirm.Code, body)
+				}
+				return
+			}
 			if confirm.Code != http.StatusUnprocessableEntity || !strings.Contains(body, tc.message) ||
 				!strings.Contains(body, "Parcel locker") || strings.Contains(body, "Flat Rate Shipping") {
 				t.Fatalf("unexpected repriced shipping page: %d %s", confirm.Code, body)

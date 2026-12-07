@@ -15,7 +15,8 @@ type zoneSnapshot struct {
 	err   error
 }
 
-// WithZoneSnapshot shares one zone read across the checkout request.
+// WithZoneSnapshot shares one zone read (including failures) across the checkout request.
+// Keep the snapshot within the request; background work must load its own zones.
 func WithZoneSnapshot(ctx context.Context) context.Context {
 	if _, ok := ctx.Value(zoneCacheKey{}).(*zoneSnapshot); ok {
 		return ctx
