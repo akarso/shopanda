@@ -14,6 +14,8 @@ import (
 type Repository interface {
 	// List returns schema-filtered rows ordered by code, then store ID with global first.
 	List(ctx context.Context, kind Kind) ([]Settings, error)
+	// ListForStore reads the global scope and the specified store. An empty store ID reads globals only.
+	ListForStore(ctx context.Context, kind Kind, storeID string) ([]Settings, error)
 	// Get returns a schema-filtered row, or nil on a miss. An empty store ID selects the global row.
 	Get(ctx context.Context, kind Kind, code, storeID string) (*Settings, error)
 	// Upsert validates and replaces the full row, dropping previous values absent
@@ -27,6 +29,7 @@ type Repository interface {
 // RawRepository is the storage boundary. Application callers use Repository.
 type RawRepository interface {
 	ListRaw(ctx context.Context, kind Kind) ([]Settings, error)
+	ListForStoreRaw(ctx context.Context, kind Kind, storeID string) ([]Settings, error)
 	GetRaw(ctx context.Context, kind Kind, code, storeID string) (*Settings, error)
 	UpsertRaw(ctx context.Context, settings Settings) (revision int64, err error)
 	DeleteRaw(ctx context.Context, kind Kind, code, storeID string) error
@@ -66,6 +69,18 @@ func (r *schemaRepository) List(ctx context.Context, kind Kind) ([]Settings, err
 		return nil, apperror.Validation(fmt.Sprintf("invalid checkout method kind %q", kind))
 	}
 	rows, err := r.raw.ListRaw(ctx, kind)
+	return r.projectRows(ctx, rows, err)
+}
+
+func (r *schemaRepository) ListForStore(ctx context.Context, kind Kind, storeID string) ([]Settings, error) {
+	if !kind.IsValid() {
+		return nil, apperror.Validation(fmt.Sprintf("invalid checkout method kind %q", kind))
+	}
+	rows, err := r.raw.ListForStoreRaw(ctx, kind, storeID)
+	return r.projectRows(ctx, rows, err)
+}
+
+func (r *schemaRepository) projectRows(ctx context.Context, rows []Settings, err error) ([]Settings, error) {
 	if err != nil {
 		return nil, err
 	}

@@ -21,7 +21,7 @@ type settingsRepo struct {
 	err  error
 }
 
-func (r settingsRepo) List(context.Context, method.Kind) ([]method.Settings, error) {
+func (r settingsRepo) ListForStore(context.Context, method.Kind, string) ([]method.Settings, error) {
 	return r.rows, r.err
 }
 
@@ -153,5 +153,51 @@ func TestShipping_PropagatesSettingsAndZoneErrors(t *testing.T) {
 		if _, err := a.Shipping(context.Background(), app.Query{Country: "PL"}); !errors.Is(err, failure) {
 			t.Fatalf("expected repository failure, got %v", err)
 		}
+	}
+}
+
+func TestShipping_MoneyOverridesRequireStoreCurrency(t *testing.T) {
+	reg := registry(t)
+	global := method.Settings{Code: "flat_rate", Title: ptr("Courier"), Fields: map[string]any{"amount": int64(1800)}}
+	scoped := method.Settings{Code: "flat_rate", StoreID: "pl", Fields: map[string]any{"amount": int64(1500)}}
+	a := app.NewAvailability(reg, settingsRepo{rows: []method.Settings{global, scoped}}, nil)
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "pl", Currency: "PLN"})
+	for _, tc := range []struct {
+		ctx      context.Context
+		currency string
+		amount   int64
+	}{
+		{ctx, "PLN", 1500}, {ctx, "EUR", 500}, {context.Background(), "EUR", 500},
+	} {
+		q := app.QueryFromContext(tc.ctx, "PL", tc.currency, nil)
+		options, err := a.Shipping(tc.ctx, q)
+		if err != nil || len(options) != 1 || options[0].Fields["amount"] != tc.amount || options[0].Title != "Courier" {
+			t.Fatalf("%s: wrong options: %+v, %v", tc.currency, options, err)
+		}
+	}
+	if global.Fields["amount"] != int64(1800) || scoped.Fields["amount"] != int64(1500) {
+		t.Fatal("filter modified stored settings")
+	}
+}
+
+type countingZones struct{ calls int }
+
+func (r *countingZones) ListZones(context.Context) ([]shipping.Zone, error) {
+	r.calls++
+	return []shipping.Zone{{Active: true, Countries: []string{"PL"}}}, nil
+}
+
+func TestShipping_UsesOneZoneReadPerRequest(t *testing.T) {
+	zones := &countingZones{}
+	ctx := app.WithZoneSnapshot(context.Background())
+	if _, err := app.LoadZones(ctx, zones); err != nil {
+		t.Fatal(err)
+	}
+	a := app.NewAvailability(registry(t), nil, zones)
+	if _, err := a.Shipping(ctx, app.Query{Country: "PL"}); err != nil {
+		t.Fatal(err)
+	}
+	if zones.calls != 1 {
+		t.Fatalf("zone reads=%d, want one", zones.calls)
 	}
 }

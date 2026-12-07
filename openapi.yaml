@@ -902,6 +902,9 @@ paths:
                   type: string
                   format: email
                   description: Required for guest checkout when the caller is unauthenticated.
+                shipping_method:
+                  type: string
+                  description: Optional shipping method code. For physical orders, omitting it selects the first available method that can quote, ordered by configured sort order and then code. Specify the code to keep the selection stable when methods are reordered.
                 address:
                   type: object
                   required: [first_name, last_name, street, city, postcode, country]
@@ -1480,7 +1483,7 @@ paths:
       operationId: listShippingRates
       tags: [Shipping]
       summary: Get shipping rate quotes
-      description: Returns enabled shipping methods for the current store. The endpoint does not receive a subtotal, so quotes may include methods whose order limits are checked at checkout.
+      description: Returns enabled shipping methods for the current store. Without a country or subtotal, destination restrictions and order limits are checked when checkout has that information. A settings or zone lookup failure returns 500.
       security:
         - bearerAuth: []
       parameters:
@@ -1492,6 +1495,7 @@ paths:
         - name: currency
           in: query
           required: true
+          description: The quote currency. Must match the current store currency when a store is resolved.
           schema:
             type: string
         - name: item_count

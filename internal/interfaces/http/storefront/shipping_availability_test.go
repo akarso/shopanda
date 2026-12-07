@@ -6,7 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
+	"time"
 
 	app "github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/cart"
@@ -23,7 +25,7 @@ type availabilitySettings struct {
 	err  error
 }
 
-func (r availabilitySettings) List(context.Context, method.Kind) ([]method.Settings, error) {
+func (r availabilitySettings) ListForStore(context.Context, method.Kind, string) ([]method.Settings, error) {
 	return r.rows, r.err
 }
 
@@ -75,6 +77,17 @@ func TestShippingRatesStoreSettings(t *testing.T) {
 			}
 		}
 	})
+	t.Run("rates API rejects invalid country and mismatched currency", func(t *testing.T) {
+		for _, query := range []string{"currency=PLN&country=POL", "currency=EUR&country=PL"} {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/shipping/rates?order_id=cart&item_count=1&"+query, nil).WithContext(ctx)
+			rec := httptest.NewRecorder()
+			NewShippingRatesHandler(availability).List().ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
+			}
+		}
+	})
+
 	t.Run("rates API reports settings failure", func(t *testing.T) {
 		handler := NewShippingRatesHandler(app.NewAvailability(reg, availabilitySettings{err: errors.New("database unavailable")}, nil))
 		rec := httptest.NewRecorder()
@@ -83,4 +96,26 @@ func TestShippingRatesStoreSettings(t *testing.T) {
 			t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 		}
 	})
+}
+
+func TestCheckoutShippingResumeFallsBackOnUnavailableMethods(t *testing.T) {
+	reg := shipping.NewProviderRegistry()
+	if err := reg.Register(flatrate.NewProvider(), flatrate.Schema(false)); err != nil {
+		t.Fatal(err)
+	}
+	h := NewStorefrontHandler(nil, nil, nil, nil, nil, nil).WithCheckout(app.NewAvailability(reg, nil, nil), nil, nil).WithAccountSecurity("test-secret", time.Minute)
+	token, err := h.security.checkoutResumeToken("customer", storefrontCheckoutResumeState{
+		Step: "shipping", Address: StorefrontCheckoutAddress{FirstName: "Ada", LastName: "Lovelace", Street: "1 Logic Lane", City: "Berlin", Postcode: "10115", Country: "DE"},
+	}, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/checkout/address?"+url.Values{storefrontCheckoutResumeQueryParam: {token}}.Encode(), nil)
+	rec := httptest.NewRecorder()
+	resumed := h.renderCheckoutResume(rec, req, &cart.Cart{ID: "cart", Currency: "EUR"}, "customer", StorefrontCheckoutPageData{
+		NeedsShipping: true, Summary: StorefrontCartSummary{subtotal: shared.MustNewMoney(1200, "EUR")},
+	})
+	if resumed || rec.Body.Len() != 0 {
+		t.Fatalf("unavailable resume rendered a response: %v %s", resumed, rec.Body.String())
+	}
 }

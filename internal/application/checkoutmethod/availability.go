@@ -3,9 +3,12 @@ package checkoutmethod
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	method "github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/order"
@@ -20,7 +23,7 @@ import (
 type Query struct {
 	StoreID       string
 	StoreCurrency string
-	Country       string
+	Country       string // Empty is permitted for quote previews without a destination.
 	Currency      string
 	Total         *shared.Money
 }
@@ -66,10 +69,11 @@ type zoneLister interface {
 }
 
 type Availability struct {
-	shipping   *shipping.ProviderRegistry
-	repository method.Repository
-	zones      zoneLister
-	log        logger.Logger
+	shipping      *shipping.ProviderRegistry
+	repository    method.Repository
+	zones         zoneLister
+	log           logger.Logger
+	invalidLimits sync.Map // scope and method pairs already reported
 }
 
 // NewAvailability uses schema defaults when repository is nil. A nil zone
@@ -87,38 +91,111 @@ func (a *Availability) WithLogger(log logger.Logger) *Availability {
 }
 
 func (a *Availability) Shipping(ctx context.Context, q Query) ([]ShippingOption, error) {
+	options, _, err := a.shippingOptions(ctx, q, "")
+	return options, err
+}
+
+// SelectShipping quotes the requested option or the first option that can quote.
+func (a *Availability) SelectShipping(ctx context.Context, q Query, requested string, req shipping.QuoteRequest) (ShippingOption, shipping.ShippingRate, error) {
+	options, belowOrAboveLimit, err := a.shippingOptions(ctx, q, requested)
+	if err != nil {
+		return ShippingOption{}, shipping.ShippingRate{}, err
+	}
+	if belowOrAboveLimit {
+		message := "No shipping method is available for this order total. Review your cart or choose a different address."
+		if requested != "" {
+			message = "Your order total is outside the limits for the selected shipping method. Choose another method or review your cart."
+		}
+		return ShippingOption{}, shipping.ShippingRate{}, selectionError(message)
+	}
+	var quoteErr error
+	for _, option := range options {
+		if requested != "" && string(option.Code) != requested {
+			continue
+		}
+		rate, err := a.Quote(ctx, q, option, req)
+		if err == nil {
+			return option, rate, nil
+		}
+		quoteErr = err
+	}
+	if quoteErr != nil {
+		return ShippingOption{}, shipping.ShippingRate{}, fmt.Errorf("quote_shipping: calculate rate: %w", quoteErr)
+	}
+	message := "No shipping method is available for this order."
+	if requested != "" {
+		message = "The selected shipping method is unavailable. Choose another method."
+	}
+	return ShippingOption{}, shipping.ShippingRate{}, selectionError(message)
+}
+
+func selectionError(message string) error {
+	return apperror.Validation(message).WithDetails(map[string]interface{}{"shipping_selection": true})
+}
+
+func IsShippingSelectionError(err error) bool {
+	var appErr *apperror.Error
+	return errors.As(err, &appErr) && appErr.Details["shipping_selection"] == true
+}
+
+// Quote logs quote errors consistently for checkout and both preview surfaces.
+func (a *Availability) Quote(ctx context.Context, q Query, option ShippingOption, req shipping.QuoteRequest) (shipping.ShippingRate, error) {
+	rate, err := option.Quote(ctx, req)
+	if err != nil && a.log != nil {
+		logger.WithContext(a.log, ctx).Warn("checkout_method.quote_failed", map[string]interface{}{
+			"kind": method.KindShipping, "code": option.Code, "store_id": q.StoreID, "error": err.Error(),
+		})
+	}
+	return rate, err
+}
+
+func (a *Availability) shippingOptions(ctx context.Context, q Query, requested string) ([]ShippingOption, bool, error) {
 	country := strings.TrimSpace(q.Country)
 	if country != "" {
 		var err error
 		country, err = order.ValidateDestinationCountry(country)
 		if err != nil {
-			return nil, apperror.Validation("country must be a 2-letter ISO code")
+			return nil, false, apperror.Validation("country must be a 2-letter ISO code")
 		}
 		if a.zones != nil {
-			zones, err := a.zones.ListZones(ctx)
+			zones, err := LoadZones(ctx, a.zones)
 			if err != nil {
-				return nil, apperror.Wrap(apperror.CodeInternal, "could not load shipping zones", err)
+				return nil, false, apperror.Wrap(apperror.CodeInternal, "could not load shipping zones", err)
 			}
 			if !shipping.SellsTo(zones, country) {
-				return nil, nil
+				return nil, false, nil
 			}
 		}
 	}
 
 	rows, err := a.shippingSettings(ctx, q.StoreID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var options []ShippingOption
+	limitExcluded := false
 	for _, provider := range a.shipping.Providers() {
 		code := provider.Method()
 		schema, _ := a.shipping.Schema(code)
 		layers := rows[string(code)]
-		effective := method.Resolve(schema, layers.global, layers.store)
-		if effective.InvalidOrderLimits && a.log != nil {
-			logger.WithContext(a.log, ctx).Warn("checkout_method.invalid_order_limits", map[string]interface{}{"kind": method.KindShipping, "code": code, "store_id": q.StoreID})
+		global := withoutMoneyOverrides(schema, layers.global)
+		stored := layers.store
+		if q.StoreCurrency == "" || q.Currency != q.StoreCurrency {
+			stored = withoutMoneyOverrides(schema, stored)
 		}
-		if !effective.Enabled || !allowsCountry(effective, country) || !allowsTotal(effective, q) {
+		effective := method.Resolve(schema, global, stored)
+		if effective.InvalidOrderLimits && a.log != nil {
+			if _, reported := a.invalidLimits.LoadOrStore([2]string{q.StoreID, string(code)}, struct{}{}); !reported {
+				logger.WithContext(a.log, ctx).Warn("checkout_method.invalid_order_limits", map[string]interface{}{"kind": method.KindShipping, "code": code, "store_id": q.StoreID})
+			}
+		}
+		if !effective.Enabled || !allowsCountry(effective, country) {
+			continue
+		}
+		if !allowsTotal(effective, q) {
+			if requested == "" || requested == string(code) {
+				limitExcluded = true
+			}
 			continue
 		}
 		options = append(options, ShippingOption{Code: code, Title: effective.Title, SortOrder: effective.SortOrder, Provider: provider, Fields: effective.Fields})
@@ -129,7 +206,7 @@ func (a *Availability) Shipping(ctx context.Context, q Query) ([]ShippingOption,
 		}
 		return cmp.Compare(a.Code, b.Code)
 	})
-	return options, nil
+	return options, limitExcluded && (requested != "" || len(options) == 0), nil
 }
 
 type settingsLayers struct{ global, store *method.Settings }
@@ -138,7 +215,7 @@ func (a *Availability) shippingSettings(ctx context.Context, storeID string) (ma
 	if a.repository == nil {
 		return nil, nil
 	}
-	rows, err := a.repository.List(ctx, method.KindShipping)
+	rows, err := a.repository.ListForStore(ctx, method.KindShipping, storeID)
 	if err != nil {
 		return nil, apperror.Wrap(apperror.CodeInternal, "could not load shipping method settings", err)
 	}
@@ -157,6 +234,30 @@ func (a *Availability) shippingSettings(ctx context.Context, storeID string) (ma
 		layersByCode[row.Code] = layers
 	}
 	return layersByCode, nil
+}
+
+// A persisted monetary value has the currency of its store. Global money
+// overrides have no currency, so only non-money global fields may override defaults.
+func withoutMoneyOverrides(schema method.Schema, row *method.Settings) *method.Settings {
+	if row == nil {
+		return nil
+	}
+	var filtered *method.Settings
+	for _, field := range schema.Fields {
+		if _, exists := row.Fields[field.Key]; !exists || field.Type != method.FieldTypeMoney {
+			continue
+		}
+		if filtered == nil {
+			copy := *row
+			copy.Fields = maps.Clone(row.Fields)
+			filtered = &copy
+		}
+		delete(filtered.Fields, field.Key)
+	}
+	if filtered != nil {
+		return filtered
+	}
+	return row
 }
 
 func allowsCountry(effective method.Effective, country string) bool {

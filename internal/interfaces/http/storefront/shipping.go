@@ -60,6 +60,10 @@ func (h *ShippingRatesHandler) List() http.HandlerFunc {
 
 		ctx := r.Context()
 		q := checkoutmethod.QueryFromContext(ctx, r.URL.Query().Get("country"), currency, nil)
+		if q.StoreCurrency != "" && q.Currency != q.StoreCurrency {
+			httpshared.JSONError(w, apperror.Validation("currency must match the store currency"))
+			return
+		}
 		options, err := h.availability.Shipping(ctx, q)
 		if err != nil {
 			httpshared.JSONError(w, err)
@@ -67,7 +71,7 @@ func (h *ShippingRatesHandler) List() http.HandlerFunc {
 		}
 		rates := make([]rateResponse, 0, len(options))
 		for _, option := range options {
-			rate, err := option.Quote(ctx, shipping.QuoteRequest{CartID: orderID, Currency: currency, ItemCount: itemCount})
+			rate, err := h.availability.Quote(ctx, q, option, shipping.QuoteRequest{CartID: orderID, Currency: currency, ItemCount: itemCount})
 			if err != nil {
 				continue
 			}

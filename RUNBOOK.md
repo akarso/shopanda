@@ -663,7 +663,7 @@ The `sha-<commit>` tag is never overwritten: the Release workflow refuses to re-
 
 ## No shipping methods at checkout
 
-Check the delivery country against active shipping zones and any method-specific country restrictions. Check that the provider is registered and the effective global or store setting enables it. For store-specific order limits, compare the discounted item subtotal in the store currency against both bounds. The rates API defers the total check because it does not receive a subtotal. A settings or zone lookup failure returns a server error, and an invalid stored order limit is logged as `checkout_method.invalid_order_limits`.
+Check the delivery country against active shipping zones and any method-specific country restrictions. Check that the provider is registered and the effective global or store setting enables it. For store-specific order limits, compare the discounted item subtotal in the store currency against both bounds. The rates API defers the total check because it does not receive a subtotal. It rejects a currency different from the current store currency. Stored rate overrides apply only in their store currency. Inspect `checkout_method.quote_failed` for methods that could not quote. A settings or zone lookup failure returns a server error, and an invalid stored order limit is logged as `checkout_method.invalid_order_limits`.
 
 ## Checkout cancel and timeouts
 

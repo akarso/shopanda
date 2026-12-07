@@ -248,7 +248,7 @@ A declined card fails the order (stock, store credit and the coupon use are give
 
 Checkout displays enabled shipping methods for the current store and delivery country in their configured order. Store overrides can change the name or rate and can set minimum or maximum order subtotals in the store currency. Checkout checks the subtotal after discounts before reserving inventory. Existing orders keep their stored shipping charge.
 
-The shipping page estimates eligibility from the cart subtotal. A promotion can change the available methods at final confirmation. Shipping method settings will become editable in the admin in a later release.
+The shipping page uses checkout pricing, including discounts, to estimate eligibility. If pricing or a promotion changes before confirmation, checkout refreshes the available methods. Stored shipping rate overrides apply in the store currency. Shipping method settings will become editable in the admin in a later release.
 
 ### Update shipment / tracking
 

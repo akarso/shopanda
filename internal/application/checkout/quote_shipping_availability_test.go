@@ -1,7 +1,10 @@
 package checkout_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/akarso/shopanda/internal/application/checkout"
@@ -14,6 +17,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
 	"github.com/akarso/shopanda/internal/platform/apperror"
+	"github.com/akarso/shopanda/internal/platform/logger"
 )
 
 type quoteSettingsRepo struct {
@@ -21,7 +25,7 @@ type quoteSettingsRepo struct {
 	rows []method.Settings
 }
 
-func (r quoteSettingsRepo) List(context.Context, method.Kind) ([]method.Settings, error) {
+func (r quoteSettingsRepo) ListForStore(context.Context, method.Kind, string) ([]method.Settings, error) {
 	return r.rows, nil
 }
 
@@ -82,5 +86,31 @@ func TestQuoteShipping_UsesAvailableOptionsAndDiscountedTotal(t *testing.T) {
 				t.Fatalf("unexpected quote: %+v", quote)
 			}
 		})
+	}
+}
+
+func TestSelectShipping_DefaultSkipsFailedQuote(t *testing.T) {
+	reg := shipping.NewProviderRegistry()
+	failing := &mockShippingProvider047{method: "locker", err: errors.New("quote unavailable")}
+	if err := reg.Register(failing, method.Schema{DefaultEnabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Register(flatrate.NewProvider(), flatrate.Schema(true)); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	a := app.NewAvailability(reg, nil, nil).WithLogger(logger.NewWithWriter(&logs, "warn"))
+	ctx := context.Background()
+	q := app.Query{Country: "PL", Currency: "PLN", StoreID: "pl"}
+	req := shipping.QuoteRequest{CartID: "cart", Currency: "PLN", ItemCount: 1}
+	option, rate, err := a.SelectShipping(ctx, q, "", req)
+	if err != nil || option.Code != shipping.MethodFlatRate || rate.Cost.Amount() != 500 {
+		t.Fatalf("default quote: %+v, %+v, %v", option, rate, err)
+	}
+	if output := logs.String(); !strings.Contains(output, "checkout_method.quote_failed") || !strings.Contains(output, "locker") || !strings.Contains(output, `"store_id":"pl"`) {
+		t.Fatalf("missing quote warning: %s", output)
+	}
+	if _, _, err := a.SelectShipping(ctx, q, "locker", req); err == nil {
+		t.Fatal("an explicit choice silently fell back")
 	}
 }

@@ -38,6 +38,31 @@ func TestShippingAvailability_PostgresStoreOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	const otherStore = "phase20-shipping-other-store"
+	mustExec(t, db, "INSERT INTO stores (id, code, name, currency, country) VALUES ($1,$1,'Other store','EUR','DE')", otherStore)
+	t.Cleanup(func() { mustExec(t, db, "DELETE FROM stores WHERE id=$1", otherStore) })
+	if _, err := repo.Upsert(ctx, checkoutmethod.Settings{Kind: checkoutmethod.KindShipping, Code: "flat_rate", StoreID: otherStore, Fields: map[string]any{"amount": int64(900)}}); err != nil {
+		t.Fatal(err)
+	}
+	scopes, err := repo.ListForStore(ctx, checkoutmethod.KindShipping, storeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range scopes {
+		if row.StoreID != "" && row.StoreID != storeID {
+			t.Fatalf("unexpected store scope: %q", row.StoreID)
+		}
+	}
+	globals, err := repo.ListForStore(ctx, checkoutmethod.KindShipping, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range globals {
+		if row.StoreID != "" {
+			t.Fatalf("global query returned store %q", row.StoreID)
+		}
+	}
 	availability := app.NewAvailability(registry, repo, nil)
 	total := shared.MustNewMoney(10000, "PLN")
 	options, err := availability.Shipping(ctx, app.QueryFromContext(ctx, "PL", "PLN", &total))
