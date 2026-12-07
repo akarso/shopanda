@@ -66,3 +66,13 @@ func TestProviderRegistry_ResolveUnavailable(t *testing.T) {
 		t.Fatal("Resolve(stripe) expected error")
 	}
 }
+
+func TestProviderRegistry_RegistersPluginCode(t *testing.T) {
+	registry := payment.NewProviderRegistry()
+	provider := &stubPayProvider{method: "payu"}
+	registry.Register(provider)
+	got, err := registry.Resolve("payu")
+	if err != nil || got != provider {
+		t.Fatalf("Resolve(payu) = %v, %v", got, err)
+	}
+}

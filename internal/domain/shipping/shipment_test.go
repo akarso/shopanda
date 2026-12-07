@@ -44,7 +44,10 @@ func TestShippingMethod_IsValid(t *testing.T) {
 		want   bool
 	}{
 		{MethodFlatRate, true},
-		{"unknown", false},
+		{"inpost_locker", true},
+		{"dpd", true},
+		{"Flat", false},
+		{"a-b", false},
 		{"", false},
 	}
 	for _, tc := range cases {
@@ -110,7 +113,7 @@ func TestNewShipment_EmptyOrderID(t *testing.T) {
 }
 
 func TestNewShipment_InvalidMethod(t *testing.T) {
-	_, err := NewShipment("ship-1", "ord-1", "bogus", validCost())
+	_, err := NewShipment("ship-1", "ord-1", "Bad-Code", validCost())
 	if err == nil {
 		t.Fatal("expected error for invalid method")
 	}
@@ -231,7 +234,7 @@ func TestNewShipmentFromDB_OK(t *testing.T) {
 
 func TestNewShipmentFromDB_InvalidStatus(t *testing.T) {
 	now := time.Now().UTC()
-	_, err := NewShipmentFromDB("ship-1", "ord-1", MethodFlatRate, "bogus", validCost(), "", "", now, now)
+	_, err := NewShipmentFromDB("ship-1", "ord-1", MethodFlatRate, "Bad-Code", validCost(), "", "", now, now)
 	if err == nil {
 		t.Fatal("expected error for invalid status")
 	}
@@ -239,7 +242,7 @@ func TestNewShipmentFromDB_InvalidStatus(t *testing.T) {
 
 func TestNewShipmentFromDB_InvalidMethod(t *testing.T) {
 	now := time.Now().UTC()
-	_, err := NewShipmentFromDB("ship-1", "ord-1", "bogus", "pending", validCost(), "", "", now, now)
+	_, err := NewShipmentFromDB("ship-1", "ord-1", "Bad-Code", "pending", validCost(), "", "", now, now)
 	if err == nil {
 		t.Fatal("expected error for invalid method")
 	}

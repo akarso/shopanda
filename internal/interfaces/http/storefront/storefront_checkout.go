@@ -1156,11 +1156,13 @@ func storefrontCheckoutPaymentView(provider payment.Provider) StorefrontCheckout
 		view.Instructions = []string{
 			"Place the order, then enter your card on the next page.",
 		}
-	default:
+	case payment.MethodManual:
 		view.IsManual = true
 		view.Instructions = []string{
 			"Place the order. The confirmation page has the bank transfer details.",
 		}
+	default:
+		view.Label = view.Method
 	}
 	return view
 }
@@ -1169,7 +1171,10 @@ func storefrontCheckoutConfirmationNotice(method payment.PaymentMethod) string {
 	if method == payment.MethodStripe {
 		return "Your order is created and Stripe payment confirmation is still required."
 	}
-	return "Your order has been placed and manual payment instructions are ready."
+	if method == payment.MethodManual {
+		return "Your order has been placed and manual payment instructions are ready."
+	}
+	return "Your order has been placed."
 }
 
 // storefrontCheckoutDisplayTotal is the total shown where the shopper pays:

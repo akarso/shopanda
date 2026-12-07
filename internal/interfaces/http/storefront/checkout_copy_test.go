@@ -24,3 +24,17 @@ func (stripeCopyProvider) Method() payment.PaymentMethod { return payment.Method
 func (stripeCopyProvider) Initiate(context.Context, *payment.Payment) (payment.ProviderResult, error) {
 	return payment.ProviderResult{}, nil
 }
+
+func TestStorefrontCheckoutPaymentView_PluginProvider(t *testing.T) {
+	view := storefrontCheckoutPaymentView(pluginCopyProvider{})
+	if view.Method != "payu" || view.IsManual || view.IsStripe || len(view.Instructions) != 0 {
+		t.Fatalf("unexpected plugin payment view: %+v", view)
+	}
+	if got := storefrontCheckoutConfirmationNotice("payu"); got != "Your order has been placed." {
+		t.Fatalf("unexpected plugin confirmation: %q", got)
+	}
+}
+
+type pluginCopyProvider struct{ stripeCopyProvider }
+
+func (pluginCopyProvider) Method() payment.PaymentMethod { return "payu" }
