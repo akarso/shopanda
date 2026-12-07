@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/shared"
 )
 
@@ -34,14 +35,10 @@ const (
 	MethodStripe PaymentMethod = "stripe"
 )
 
-// IsValid returns true if m is a known payment method. Keep the database
-// CHECK payments_method_check (migration 135) in sync with this list.
+// IsValid reports whether m is a valid method code. Provider registration
+// determines availability. The payments_method_check constraint uses the same format.
 func (m PaymentMethod) IsValid() bool {
-	switch m {
-	case MethodManual, MethodStripe:
-		return true
-	}
-	return false
+	return checkoutmethod.ValidCode(string(m))
 }
 
 // Payment represents a payment attempt for an order.

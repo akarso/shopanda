@@ -824,10 +824,10 @@ func returnRefundCreditNote(ret *domainReturns.Return) string {
 }
 
 // sendsProviderRefund reports whether the refund goes through the payment
-// provider. Manual payments are settled offline; without a refunder (or a
-// provider reference) nothing can be sent.
+// provider. The currently injected refunder belongs to Stripe; other methods
+// are settled offline until the service supports per-method refunders.
 func (s *Service) sendsProviderRefund(p *payment.Payment) bool {
-	return s.refunder != nil && p.ProviderRef != "" && p.Method != payment.MethodManual
+	return s.refunder != nil && p.ProviderRef != "" && p.Method == payment.MethodStripe
 }
 
 // orderPaidSplit is how the order was paid (D10): grand total and the part

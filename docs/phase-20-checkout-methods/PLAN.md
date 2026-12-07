@@ -204,7 +204,7 @@ Branch `pr-20-2001-open-method-codes`. Depends on PR-2000 (`checkoutmethod.Valid
 
 Branch `pr-20-2002-method-registration`. Depends on PR-2000, PR-2001.
 
-Validate schemas at registration before accepting providers. Wire the domain repository against a concurrent-safe lookup of an immutable schema snapshot. If the registry is replaced, rebuild the repository with the new snapshot. Wire the optional invalid-schema callback through the configured project logger with `logger.WithContext(log, ctx)` so diagnostics follow the JSON format, log level, and request correlation. The repository calls it at most once per method kind and code.
+Validate schemas at registration before accepting providers. Freeze registration after plugin init and before building the repository or serving routes. Reject duplicates and late registrations. Use a concurrent-safe lookup over the frozen registry and copy schema fields and options before caching so mutable slices cannot alter a validated schema. Verify that repeated reads reuse the lookup for each method kind and code. Wire the optional invalid-schema callback through `logger.WithContext(log, ctx)` and limit it to one contextual log call with panic recovery at the wiring boundary. The repository reports at most once per method kind and code.
 
 ### Shipping part
 

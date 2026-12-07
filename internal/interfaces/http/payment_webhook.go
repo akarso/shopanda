@@ -77,15 +77,16 @@ func (h *PaymentWebhookHandler) Handle() http.HandlerFunc {
 		}
 
 		method := payment.PaymentMethod(provider)
-		if !method.IsValid() {
-			JSONError(w, apperror.Validation("unknown payment provider"))
-			return
-		}
 		// Stripe webhooks are handled only by the Stripe route, which checks
 		// Stripe-Signature. If that route is not mounted, Stripe must not fall
 		// through to this handler (PR-1924, F26).
 		if method == payment.MethodStripe {
 			JSONError(w, apperror.NotFound("not found"))
+			return
+		}
+		// Other method codes may exist independently of this route.
+		if method != payment.MethodManual {
+			JSONError(w, apperror.Validation("unknown payment provider"))
 			return
 		}
 

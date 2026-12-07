@@ -3,7 +3,7 @@
 | PR | Status | Summary |
 | --- | --- | --- |
 | [PR-2000](PR-2000.md) | done | Method settings storage |
-| PR-2001 | planned | Open shipping and payment method codes |
+| [PR-2001](PR-2001.md) | done | Open shipping and payment method codes |
 | PR-2002 | planned | Methods register with a settings schema |
 | PR-2003 | planned | Checkout follows shipping method settings |
 | PR-2004 | planned | Checkout follows payment method settings |
