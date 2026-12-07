@@ -18,7 +18,7 @@ func TestStripeWebhookSecret(t *testing.T) {
 	if got, err := stripeWebhookSecret(true, env("whsec_1")); err != nil || got != "whsec_1" {
 		t.Fatalf("enabled with secret = %q, %v; want whsec_1, nil", got, err)
 	}
-	if got, err := stripeWebhookSecret(false, env("whsec_1")); err != nil || got != "" {
-		t.Fatalf("disabled = %q, %v; want \"\", nil", got, err)
+	if got, err := stripeWebhookSecret(false, env("whsec_1")); err != nil || got != "whsec_1" {
+		t.Fatalf("disabled = %q, %v; want whsec_1, nil", got, err)
 	}
 }

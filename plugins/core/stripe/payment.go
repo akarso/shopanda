@@ -39,7 +39,9 @@ func (p *PaymentPlugin) Init(app *plugin.App) error {
 	if err != nil {
 		return fmt.Errorf("stripe provider: %w", err)
 	}
-	app.RegisterPaymentProvider(sp)
+	if err := app.RegisterPaymentMethod(sp, instripe.Schema(app.Config.Payment.Stripe.Enabled, app.Config.Payment.Stripe.PublishableKey)); err != nil {
+		return err
+	}
 	if app.Logger != nil {
 		app.Logger.Info("payment.provider.stripe", nil)
 	}

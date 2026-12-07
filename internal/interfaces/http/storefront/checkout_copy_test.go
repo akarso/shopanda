@@ -21,7 +21,7 @@ func TestStorefrontCheckoutPaymentView_ShopperCopy(t *testing.T) {
 type stripeCopyProvider struct{}
 
 func (stripeCopyProvider) Method() payment.PaymentMethod { return payment.MethodStripe }
-func (stripeCopyProvider) Initiate(context.Context, *payment.Payment) (payment.ProviderResult, error) {
+func (stripeCopyProvider) Initiate(context.Context, *payment.Payment, map[string]any) (payment.ProviderResult, error) {
 	return payment.ProviderResult{}, nil
 }
 

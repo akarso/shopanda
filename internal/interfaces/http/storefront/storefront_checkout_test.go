@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	appAuth "github.com/akarso/shopanda/internal/application/auth"
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
@@ -223,7 +224,9 @@ func storefrontLatestCheckoutEmailRedirect(t *testing.T, published []customer.Em
 func testPaymentRegistry(providers ...payment.Provider) *payment.ProviderRegistry {
 	reg := payment.NewProviderRegistry()
 	for _, p := range providers {
-		reg.Register(p)
+		if err := reg.Register(p, checkoutmethod.Schema{DefaultEnabled: true}); err != nil {
+			panic(err)
+		}
 	}
 	return reg
 }
@@ -279,7 +282,7 @@ type pendingStripeProviderStub struct{}
 
 func (pendingStripeProviderStub) Method() payment.PaymentMethod { return payment.MethodStripe }
 
-func (pendingStripeProviderStub) Initiate(_ context.Context, _ *payment.Payment) (payment.ProviderResult, error) {
+func (pendingStripeProviderStub) Initiate(_ context.Context, _ *payment.Payment, _ map[string]any) (payment.ProviderResult, error) {
 	return payment.ProviderResult{
 		ProviderRef:  "pi_test_ssr_abc",
 		Pending:      true,
@@ -298,9 +301,11 @@ func newStorefrontCheckoutServiceWithProviders(carts *storefrontCartRepoStub, pr
 	orders := &storefrontCheckoutOrderRepoStub{}
 	shipments := &storefrontCheckoutShipmentRepoStub{}
 	payments := &storefrontCheckoutPaymentRepoStub{}
-	shippingProvider := flatrate.NewProvider(shared.MustNewMoney(500, "EUR"))
+	shippingProvider := flatrate.NewProvider()
 	shippingReg := shipping.NewProviderRegistry()
-	shippingReg.Register(shippingProvider)
+	if err := shippingReg.Register(shippingProvider, checkoutmethod.Schema{DefaultEnabled: true}); err != nil {
+		panic(err)
+	}
 	payRegistry := testPaymentRegistry(providers...)
 	if products == nil {
 		products = &mockStorefrontRepo{}
@@ -956,7 +961,7 @@ func TestStorefrontHandler_CheckoutConfirm_UnavailableReturns503(t *testing.T) {
 	log := logger.NewWithWriter(io.Discard, "error")
 	workflow := checkoutApp.NewWorkflow([]checkoutApp.Step{failingCheckoutStep{err: apperror.Unavailable("cart port down")}}, event.NewBus(log), log)
 	checkoutSvc := checkoutApp.NewService(carts, carts, workflow, log)
-	shippingProvider := flatrate.NewProvider(shared.MustNewMoney(500, "EUR"))
+	shippingProvider := flatrate.NewProvider()
 	payRegistry := testPaymentRegistry(manualpay.NewProvider())
 	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
 		WithCart(variants, cartSvc).
@@ -1931,7 +1936,7 @@ func TestStorefrontHandler_CheckoutConfirm_SanitizesServerErrors(t *testing.T) {
 	log := logger.NewWithWriter(io.Discard, "error")
 	workflow := checkoutApp.NewWorkflow([]checkoutApp.Step{failingCheckoutStep{err: errors.New("db credentials leaked")}}, event.NewBus(log), log)
 	checkoutSvc := checkoutApp.NewService(carts, carts, workflow, log)
-	shippingProvider := flatrate.NewProvider(shared.MustNewMoney(500, "EUR"))
+	shippingProvider := flatrate.NewProvider()
 	payRegistry := testPaymentRegistry(manualpay.NewProvider())
 	authSvc, repo := newStorefrontAuthService(t)
 	out, err := authSvc.Register(context.Background(), appAuth.RegisterInput{Email: "ada@example.com", Password: "password123", FirstName: "Ada", LastName: "Lovelace"})

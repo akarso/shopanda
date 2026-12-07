@@ -264,7 +264,7 @@ func newService(t *testing.T, orders *memOrderRepo, returns *memReturnRepo, stoc
 }
 
 func TestService_RequestReturnAndWorkflow(t *testing.T) {
-	for _, method := range []payment.PaymentMethod{payment.MethodStripe, "payu"} {
+	for _, method := range []payment.PaymentMethod{payment.MethodStripe, "payu", "p24"} {
 		t.Run(string(method), func(t *testing.T) {
 			orders := &memOrderRepo{order: paidOrder(t)}
 			returns := newMemReturnRepo()
@@ -275,8 +275,17 @@ func TestService_RequestReturnAndWorkflow(t *testing.T) {
 			}
 			_ = pay.Complete("pi_123")
 			payments := &memPaymentRepo{payment: &pay}
-			refunder := &stubRefunder{}
-			svc := newService(t, orders, returns, stock, payments, refunder)
+			stripeRefunds, payuRefunds := &stubRefunder{}, &stubRefunder{}
+			svc := newService(t, orders, returns, stock, payments, nil).WithRefunders(func(method payment.PaymentMethod) (payment.Refunder, bool) {
+				switch method {
+				case payment.MethodStripe:
+					return stripeRefunds, true
+				case "payu":
+					return payuRefunds, true
+				default:
+					return nil, false
+				}
+			})
 
 			ret, err := svc.RequestReturn(context.Background(), "o1", "c1", "damaged", []returnsApp.RequestLine{
 				{VariantID: "v1", Quantity: 1},
@@ -306,8 +315,8 @@ func TestService_RequestReturnAndWorkflow(t *testing.T) {
 			if ret.Status() != domainReturns.StatusRefunded {
 				t.Fatalf("status = %q", ret.Status())
 			}
-			if refunder.called != (method == payment.MethodStripe) {
-				t.Fatalf("unexpected provider refund for %s: %v", method, refunder.called)
+			if stripeRefunds.called != (method == payment.MethodStripe) || payuRefunds.called != (method == "payu") {
+				t.Fatalf("wrong refund for %s: Stripe=%v, PayU=%v", method, stripeRefunds.called, payuRefunds.called)
 			}
 		})
 	}

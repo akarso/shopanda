@@ -93,6 +93,7 @@ import (
 	"github.com/akarso/shopanda/internal/seed"
 	"github.com/akarso/shopanda/pkg/pluginsdk"
 
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	shophttp "github.com/akarso/shopanda/internal/interfaces/http"
 )
 
@@ -150,6 +151,7 @@ type serveRuntime struct {
 	visibilityFacts catalog.VisibilityFactsSource
 	visibilityOpts  catalog.VisibilityOptions
 	shippingReg     *shipping.ProviderRegistry
+	methodSettings  checkoutmethod.Repository
 	payRegistry     *payment.ProviderRegistry
 	slotRegistry    *slotsApp.Registry
 	assetRegistry   *assetsApp.Registry
@@ -649,6 +651,25 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	}
 
 	payRegistry, err := resolvePaymentRegistry(pluginApp)
+	if err != nil {
+		return nil, err
+	}
+
+	rawMethodSettings, err := postgres.NewCheckoutMethodSettingsRepo(conn)
+	if err != nil {
+		return nil, err
+	}
+	methodSettings, err := checkoutmethod.NewSchemaRepository(rawMethodSettings, func(kind checkoutmethod.Kind, code string) checkoutmethod.Schema {
+		if kind == checkoutmethod.KindShipping {
+			schema, _ := shippingReg.Schema(shipping.ShippingMethod(code))
+			return schema
+		}
+		schema, _ := payRegistry.Schema(payment.PaymentMethod(code))
+		return schema
+	}, func(ctx context.Context, kind checkoutmethod.Kind, code string, err error) {
+		defer func() { _ = recover() }()
+		logger.WithContext(log, ctx).Warn("checkout_method.invalid_schema", map[string]interface{}{"kind": kind, "code": code, "error": err.Error()})
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -1218,14 +1239,16 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 
 	// Refund handler: only available when the payment provider supports refunds.
 	var refundHandler *admin.RefundHandler
-	var stripeRefunder payment.Refunder
-	if refunder, ok := payRegistry.Refunder(payment.MethodStripe); ok {
-		stripeRefunder = refunder
-		refundHandler = admin.NewRefundHandler(repos.paymentRepo, refunder, bus)
-		log.Info("payment.refund_handler_enabled", nil)
+	for _, method := range payRegistry.Methods() {
+		if _, ok := payRegistry.Refunder(method); ok {
+			refundHandler = admin.NewRefundHandler(repos.paymentRepo, payRegistry.Refunder, bus)
+			log.Info("payment.refund_handler_enabled", nil)
+			break
+		}
 	}
 
-	returnService := returnsApp.NewService(repos.returnRepo, repos.orderRepo, repos.stockRepo, repos.variantRepo, repos.paymentRepo, stripeRefunder, bus, log).
+	returnService := returnsApp.NewService(repos.returnRepo, repos.orderRepo, repos.stockRepo, repos.variantRepo, repos.paymentRepo, nil, bus, log).
+		WithRefunders(payRegistry.Refunder).
 		WithTxStarter(conn).
 		WithAssignmentFlow(assignmentFlow).
 		WithDownloadGrants(downloadGrantService).
@@ -1256,7 +1279,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	ossReportAdmin := admin.NewOssReportHandler(ossExporter)
 	paymentAdmin := admin.NewPaymentAdminHandler(repos.paymentRepo, sharedAuditor)
 
-	shippingRates := storefront.NewShippingRatesHandler(shippingReg.Providers()...)
+	shippingRates := storefront.NewShippingRatesHandler(shippingReg.Providers()...).WithShippingDefaults(shippingReg)
 	categoryHandler := storefront.NewCategoryHandler(repos.categoryRepo, repos.productRepo).
 		WithVisibilityFacts(visibilityFacts).
 		WithOffers(catalogOffers)
@@ -1496,6 +1519,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		visibilityFacts:                visibilityFacts,
 		visibilityOpts:                 visibilityOpts,
 		shippingReg:                    shippingReg,
+		methodSettings:                 methodSettings,
 		payRegistry:                    payRegistry,
 		slotRegistry:                   slotRegistry,
 		assetRegistry:                  assetRegistry,

@@ -146,7 +146,7 @@ func (s *InitiatePaymentStep) Execute(ctx context.Context, cctx *Context) error 
 
 	prevUpdatedAt := py.UpdatedAt
 
-	result, err := provider.Initiate(ctx, &py)
+	result, err := provider.Initiate(ctx, &py, s.providers.DefaultFields(provider.Method()))
 	if err != nil {
 		if revErr := s.revokeAssignments(ctx, cctx); revErr != nil {
 			return fmt.Errorf("initiate_payment: provider error: %w (revoke: %v)", err, revErr)

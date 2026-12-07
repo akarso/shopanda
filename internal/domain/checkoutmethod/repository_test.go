@@ -239,3 +239,39 @@ func requireAppError(t *testing.T, err error, code apperror.Code) {
 		t.Fatalf("expected %s error, got %v", code, err)
 	}
 }
+
+func TestSchemaRepositoryCachesIndependentSchemaPerMethod(t *testing.T) {
+	ctx := context.Background()
+	schema := Schema{Fields: []FieldSpec{{Key: "carrier", Type: FieldTypeSelect, Scope: FieldScopeStore, Options: []string{"dpd"}}}}
+	raw := &memoryRawSettings{rows: []Settings{
+		{Kind: KindShipping, Code: "shared_code", Fields: map[string]any{"carrier": "dpd"}},
+		{Kind: KindPayment, Code: "shared_code", Fields: map[string]any{"carrier": "dpd"}},
+	}}
+	lookups := map[methodKey]int{}
+	repo, err := NewSchemaRepository(raw, func(kind Kind, code string) Schema {
+		lookups[methodKey{kind, code}]++
+		return schema
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.List(ctx, KindShipping); err != nil {
+		t.Fatal(err)
+	}
+	schema.Fields[0].Options[0] = "changed"
+	schema.Fields[0].Key = "changed"
+	for range 3 {
+		for _, kind := range []Kind{KindShipping, KindPayment} {
+			row, err := repo.Get(ctx, kind, "shared_code", "")
+			if err != nil || row == nil || row.Fields["carrier"] != "dpd" {
+				t.Fatalf("%s Get: %+v, %v", kind, row, err)
+			}
+		}
+		if _, err := repo.List(ctx, KindShipping); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !reflect.DeepEqual(lookups, map[methodKey]int{{KindShipping, "shared_code"}: 1, {KindPayment, "shared_code"}: 1}) {
+		t.Fatalf("unexpected schema lookup counts: %v", lookups)
+	}
+}

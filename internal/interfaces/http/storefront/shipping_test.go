@@ -23,7 +23,7 @@ type mockShippingProvider struct {
 
 func (m *mockShippingProvider) Method() shipping.ShippingMethod { return m.method }
 
-func (m *mockShippingProvider) CalculateRate(_ context.Context, _ string, _ string, _ int) (shipping.ShippingRate, error) {
+func (m *mockShippingProvider) CalculateRate(_ context.Context, _ shipping.QuoteRequest) (shipping.ShippingRate, error) {
 	return m.rate, m.err
 }
 

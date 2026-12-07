@@ -33,6 +33,7 @@ import (
 	"github.com/akarso/shopanda/internal/platform/id"
 	"github.com/akarso/shopanda/internal/platform/logger"
 
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	appPricing "github.com/akarso/shopanda/internal/application/pricing"
 	storecreditApp "github.com/akarso/shopanda/internal/application/storecredit"
 )
@@ -414,7 +415,7 @@ type stubCheckoutPaymentProvider struct {
 
 func (p *stubCheckoutPaymentProvider) Method() payment.PaymentMethod { return p.method }
 
-func (p *stubCheckoutPaymentProvider) Initiate(_ context.Context, py *payment.Payment) (payment.ProviderResult, error) {
+func (p *stubCheckoutPaymentProvider) Initiate(_ context.Context, py *payment.Payment, _ map[string]any) (payment.ProviderResult, error) {
 	return payment.ProviderResult{
 		ProviderRef: "manual:" + py.ID,
 		Success:     true,
@@ -491,7 +492,9 @@ func checkoutBuildWithPricing(creditRepo *stubCheckoutStoreCreditRepo, withPayme
 	}
 	if withPayment {
 		reg := payment.NewProviderRegistry()
-		reg.Register(&stubCheckoutPaymentProvider{method: payment.MethodManual})
+		if err := reg.Register(&stubCheckoutPaymentProvider{method: payment.MethodManual}, checkoutmethod.Schema{DefaultEnabled: true}); err != nil {
+			panic(err)
+		}
 		steps = append(steps, checkoutApp.NewInitiatePaymentStep(reg, &stubCheckoutPaymentRepo{}))
 	}
 
@@ -1078,6 +1081,10 @@ func TestCheckoutHandler_StartCheckout_PluginUnavailable503(t *testing.T) {
 // checkout tests that do not care about shipping keep their totals.
 func freeShippingQuoteStep() *checkoutApp.QuoteShippingStep {
 	reg := shipping.NewProviderRegistry()
-	reg.Register(flatrate.NewProvider(shared.MustNewMoney(0, "EUR")))
+	schema := flatrate.Schema(true)
+	schema.Fields[0].Default = int64(0)
+	if err := reg.Register(flatrate.NewProvider(), schema); err != nil {
+		panic(err)
+	}
 	return checkoutApp.NewQuoteShippingStep(reg)
 }

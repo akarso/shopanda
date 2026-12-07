@@ -13,6 +13,7 @@ import (
 // ShippingRatesHandler serves shipping rate quote endpoints.
 type ShippingRatesHandler struct {
 	providers []shipping.Provider
+	defaults  func(shipping.ShippingMethod) map[string]any
 }
 
 // NewShippingRatesHandler creates a ShippingRatesHandler with the given providers.
@@ -21,6 +22,13 @@ func NewShippingRatesHandler(providers ...shipping.Provider) *ShippingRatesHandl
 		panic("http: at least one shipping provider is required")
 	}
 	return &ShippingRatesHandler{providers: providers}
+}
+
+// WithShippingDefaults supplies schema defaults until persisted settings are used.
+func (h *ShippingRatesHandler) WithShippingDefaults(reg *shipping.ProviderRegistry) *ShippingRatesHandler {
+	h.defaults = reg.DefaultFields
+	h.providers = reg.EnabledProviders()
+	return h
 }
 
 type rateResponse struct {
@@ -59,7 +67,11 @@ func (h *ShippingRatesHandler) List() http.HandlerFunc {
 
 		rates := make([]rateResponse, 0, len(h.providers))
 		for _, p := range h.providers {
-			rate, err := p.CalculateRate(r.Context(), orderID, currency, itemCount)
+			req := shipping.QuoteRequest{CartID: orderID, Currency: currency, ItemCount: itemCount}
+			if h.defaults != nil {
+				req.Fields = h.defaults(p.Method())
+			}
+			rate, err := p.CalculateRate(r.Context(), req)
 			if err != nil {
 				continue
 			}

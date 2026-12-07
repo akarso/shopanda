@@ -49,6 +49,15 @@ type Schema struct {
 	Fields           []FieldSpec
 }
 
+// Clone isolates the schema's mutable slices. Field defaults are scalar after validation.
+func (s Schema) Clone() Schema {
+	s.Fields = slices.Clone(s.Fields)
+	for i := range s.Fields {
+		s.Fields[i].Options = slices.Clone(s.Fields[i].Options)
+	}
+	return s
+}
+
 func (s Schema) Validate() error {
 	keys := make(map[string]struct{}, len(s.Fields))
 	for _, field := range s.Fields {

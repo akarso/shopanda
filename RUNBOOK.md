@@ -67,9 +67,9 @@ Compare against the blocked ranges in ["Outbound webhooks (SSRF)"](#outbound-web
 
 **Symptom:** `POST /api/v1/payments/webhook/<provider>` returns 401 `webhook not configured for provider`; `POST /api/v1/payments/webhook/stripe` returns 404; or the API exits at startup with `payment.stripe.enabled requires SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET`.
 
-**Cause (PR-1924):** the generic webhook route refuses a provider without `SHOPANDA_WEBHOOKS_SECRET_<PROVIDER>` (it used to skip verification, so anyone who knew a payment id could mark it paid). `manual` is accepted unsigned only with `SHOPANDA_WEBHOOKS_ALLOW_UNSIGNED_MANUAL=true` (local demos). The generic route never handles `stripe`; the Stripe route is mounted only when Stripe is enabled with its signing secret.
+**Cause (PR-1924):** the generic webhook route refuses a provider without `SHOPANDA_WEBHOOKS_SECRET_<PROVIDER>` (it used to skip verification, so anyone who knew a payment id could mark it paid). `manual` is accepted unsigned only with `SHOPANDA_WEBHOOKS_ALLOW_UNSIGNED_MANUAL=true` (local demos). The generic route never handles `stripe`; the Stripe route is mounted whenever its signing secret is set, even if Stripe is disabled for new checkouts.
 
-**Fix:** set the provider secret (and sign with `X-Webhook-Signature`); for Stripe set `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` (`whsec_…` from the Stripe dashboard endpoint) or disable Stripe. A 404 on `/webhook/stripe` means Stripe is disabled on this instance.
+**Fix:** set the provider secret (and sign with `X-Webhook-Signature`); for Stripe set `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` (`whsec_…` from the Stripe dashboard endpoint) or disable Stripe for new checkouts. Keep the signing secret configured while existing Stripe payments may still settle. A 404 on `/webhook/stripe` means the signing secret is absent on this instance.
 
 ### Rate-limit / login lockouts
 

@@ -67,7 +67,11 @@ func newDiscountEnv(t *testing.T, shippingCost int64, discounts cartDiscountStep
 		pricing.NewFinalizeStep(),
 	)
 	shipReg := shipping.NewProviderRegistry()
-	shipReg.Register(flatrate.NewProvider(shared.MustNewMoney(shippingCost, "EUR")))
+	schema := flatrate.Schema(true)
+	schema.Fields[0].Default = int64(shippingCost)
+	if err := shipReg.Register(flatrate.NewProvider(), schema); err != nil {
+		t.Fatal(err)
+	}
 
 	env := &shippingChargeEnv{
 		orders:    &mockOrderRepo{},

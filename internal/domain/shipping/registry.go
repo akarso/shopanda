@@ -1,37 +1,64 @@
 package shipping
 
-import "fmt"
+import (
+	"fmt"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
+)
 
 // ProviderRegistry holds registered shipping providers keyed by method.
 type ProviderRegistry struct {
 	providers map[ShippingMethod]Provider
 	order     []ShippingMethod
+	schemas   map[ShippingMethod]checkoutmethod.Schema
+	frozen    bool
 }
 
 // NewProviderRegistry creates an empty ProviderRegistry.
 func NewProviderRegistry() *ProviderRegistry {
 	return &ProviderRegistry{
 		providers: make(map[ShippingMethod]Provider),
+		schemas:   make(map[ShippingMethod]checkoutmethod.Schema),
 	}
 }
 
-// Register adds a shipping provider. Panics when provider is nil or method already registered.
-func (r *ProviderRegistry) Register(p Provider) {
-	if r == nil {
-		panic("shipping: registry must not be nil")
+// Register adds a provider and a validated schema during composition.
+func (r *ProviderRegistry) Register(p Provider, schema checkoutmethod.Schema) error {
+	if r == nil || p == nil {
+		return fmt.Errorf("shipping: registry and provider are required")
 	}
-	if p == nil {
-		panic("shipping: provider must not be nil")
+	if r.frozen {
+		return fmt.Errorf("shipping: provider registry is frozen")
 	}
 	method := p.Method()
-	if method == "" || !method.IsValid() {
-		panic(fmt.Sprintf("shipping: invalid provider method %q", method))
+	if !method.IsValid() {
+		return fmt.Errorf("shipping: invalid provider method %q", method)
 	}
 	if _, exists := r.providers[method]; exists {
-		panic(fmt.Sprintf("shipping: provider already registered for method %q", method))
+		return fmt.Errorf("shipping: provider already registered for method %q", method)
+	}
+	schema = schema.Clone()
+	if err := schema.Validate(); err != nil {
+		return fmt.Errorf("shipping: invalid schema for %q: %w", method, err)
 	}
 	r.providers[method] = p
+	r.schemas[method] = schema
 	r.order = append(r.order, method)
+	return nil
+}
+
+// Freeze closes registration before publishing the registry to concurrent readers.
+func (r *ProviderRegistry) Freeze() { r.frozen = true }
+
+func (r *ProviderRegistry) Schema(method ShippingMethod) (checkoutmethod.Schema, bool) {
+	if r == nil {
+		return checkoutmethod.Schema{}, false
+	}
+	schema, ok := r.schemas[method]
+	return schema.Clone(), ok
+}
+
+func (r *ProviderRegistry) DefaultFields(method ShippingMethod) map[string]any {
+	return checkoutmethod.Resolve(r.schemas[method], nil, nil).Fields
 }
 
 // Get returns the provider for method.
@@ -55,6 +82,20 @@ func (r *ProviderRegistry) Providers() []Provider {
 	return out
 }
 
+// EnabledProviders returns the providers available before checkout reads stored settings.
+func (r *ProviderRegistry) EnabledProviders() []Provider {
+	if r == nil {
+		return nil
+	}
+	var providers []Provider
+	for _, method := range r.order {
+		if r.schemas[method].DefaultEnabled {
+			providers = append(providers, r.providers[method])
+		}
+	}
+	return providers
+}
+
 // Len returns the number of registered providers.
 func (r *ProviderRegistry) Len() int {
 	if r == nil {
@@ -68,10 +109,15 @@ func (r *ProviderRegistry) DefaultMethod() ShippingMethod {
 	if r == nil || len(r.order) == 0 {
 		return ""
 	}
-	if _, ok := r.providers[MethodFlatRate]; ok {
+	if r.schemas[MethodFlatRate].DefaultEnabled {
 		return MethodFlatRate
 	}
-	return r.order[0]
+	for _, method := range r.order {
+		if r.schemas[method].DefaultEnabled {
+			return method
+		}
+	}
+	return ""
 }
 
 // Resolve selects a provider for the given method string.
@@ -85,7 +131,7 @@ func (r *ProviderRegistry) Resolve(method string) (Provider, error) {
 		m = r.DefaultMethod()
 	}
 	p, ok := r.Get(m)
-	if !ok {
+	if !ok || !r.schemas[m].DefaultEnabled {
 		return nil, fmt.Errorf("shipping: method %q is unavailable", method)
 	}
 	return p, nil

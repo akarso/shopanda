@@ -1,38 +1,65 @@
 package payment
 
-import "fmt"
+import (
+	"fmt"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
+)
 
 // ProviderRegistry holds registered payment providers keyed by method.
 // Multiple methods may be active at once (e.g. manual and stripe).
 type ProviderRegistry struct {
 	providers map[PaymentMethod]Provider
 	order     []PaymentMethod
+	schemas   map[PaymentMethod]checkoutmethod.Schema
+	frozen    bool
 }
 
 // NewProviderRegistry creates an empty ProviderRegistry.
 func NewProviderRegistry() *ProviderRegistry {
 	return &ProviderRegistry{
 		providers: make(map[PaymentMethod]Provider),
+		schemas:   make(map[PaymentMethod]checkoutmethod.Schema),
 	}
 }
 
-// Register adds a payment provider. Panics when provider is nil or method already registered.
-func (r *ProviderRegistry) Register(p Provider) {
-	if r == nil {
-		panic("payment: registry must not be nil")
+// Register adds a provider and a validated schema during composition.
+func (r *ProviderRegistry) Register(p Provider, schema checkoutmethod.Schema) error {
+	if r == nil || p == nil {
+		return fmt.Errorf("payment: registry and provider are required")
 	}
-	if p == nil {
-		panic("payment: provider must not be nil")
+	if r.frozen {
+		return fmt.Errorf("payment: provider registry is frozen")
 	}
 	method := p.Method()
-	if method == "" || !method.IsValid() {
-		panic(fmt.Sprintf("payment: invalid provider method %q", method))
+	if !method.IsValid() {
+		return fmt.Errorf("payment: invalid provider method %q", method)
 	}
 	if _, exists := r.providers[method]; exists {
-		panic(fmt.Sprintf("payment: provider already registered for method %q", method))
+		return fmt.Errorf("payment: provider already registered for method %q", method)
+	}
+	schema = schema.Clone()
+	if err := schema.Validate(); err != nil {
+		return fmt.Errorf("payment: invalid schema for %q: %w", method, err)
 	}
 	r.providers[method] = p
+	r.schemas[method] = schema
 	r.order = append(r.order, method)
+	return nil
+}
+
+// Freeze closes registration before publishing the registry to concurrent readers.
+func (r *ProviderRegistry) Freeze() { r.frozen = true }
+
+func (r *ProviderRegistry) Schema(method PaymentMethod) (checkoutmethod.Schema, bool) {
+	if r == nil {
+		return checkoutmethod.Schema{}, false
+	}
+	schema, ok := r.schemas[method]
+	return schema.Clone(), ok
+}
+
+func (r *ProviderRegistry) DefaultFields(method PaymentMethod) map[string]any {
+	return checkoutmethod.Resolve(r.schemas[method], nil, nil).Fields
 }
 
 // Get returns the provider for method.

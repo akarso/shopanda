@@ -81,7 +81,7 @@ func (s *QuoteShippingStep) Execute(ctx context.Context, cctx *Context) error {
 	}
 	// The order does not exist yet: the cart id is the checkout reference,
 	// the same one the storefront shipping page quotes with.
-	rate, err := provider.CalculateRate(ctx, cctx.CartID, cctx.Currency, cctx.Cart.TotalQuantity())
+	rate, err := provider.CalculateRate(ctx, shipping.QuoteRequest{CartID: cctx.CartID, Currency: cctx.Currency, ItemCount: cctx.Cart.TotalQuantity(), Country: cctx.Input.Address.Country, Subtotal: pctx.Subtotal, Fields: s.providers.DefaultFields(provider.Method())})
 	if err != nil {
 		return fmt.Errorf("quote_shipping: calculate rate: %w", err)
 	}

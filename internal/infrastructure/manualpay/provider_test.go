@@ -22,7 +22,7 @@ func TestProvider_Initiate_OK(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewPayment: %v", err)
 	}
-	result, err := prov.Initiate(context.Background(), &py)
+	result, err := prov.Initiate(context.Background(), &py, map[string]any{"instructions": "Do not change settlement."})
 	if err != nil {
 		t.Fatalf("Initiate: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestProvider_Initiate_OK(t *testing.T) {
 
 func TestProvider_Initiate_NilPayment(t *testing.T) {
 	prov := NewProvider()
-	_, err := prov.Initiate(context.Background(), nil)
+	_, err := prov.Initiate(context.Background(), nil, nil)
 	if err == nil {
 		t.Fatal("expected error for nil payment")
 	}

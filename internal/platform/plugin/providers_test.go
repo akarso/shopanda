@@ -354,7 +354,7 @@ type stubShipping struct{}
 func (stubShipping) Method() shipping.ShippingMethod {
 	return shipping.MethodFreeShipping
 }
-func (stubShipping) CalculateRate(context.Context, string, string, int) (shipping.ShippingRate, error) {
+func (stubShipping) CalculateRate(context.Context, shipping.QuoteRequest) (shipping.ShippingRate, error) {
 	return shipping.ShippingRate{Cost: shared.MustNewMoney(0, "USD")}, nil
 }
 

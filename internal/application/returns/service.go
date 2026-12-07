@@ -108,7 +108,7 @@ type Service struct {
 	stock          inventory.StockRepository
 	variants       catalog.VariantRepository
 	payments       payment.PaymentRepository
-	refunder       payment.Refunder
+	refunders       func(payment.PaymentMethod) (payment.Refunder, bool)
 	bus            *event.Bus
 	log            logger.Logger
 	txStarter      TxStarter
@@ -382,10 +382,18 @@ func NewService(
 		stock:    stock,
 		variants: variants,
 		payments: payments,
-		refunder: refunder,
+		refunders: func(method payment.PaymentMethod) (payment.Refunder, bool) {
+			return refunder, refunder != nil && method == payment.MethodStripe
+		},
 		bus:      bus,
 		log:      log,
 	}
+}
+
+// WithRefunders resolves a provider refund by the payment method.
+func (s *Service) WithRefunders(lookup func(payment.PaymentMethod) (payment.Refunder, bool)) *Service {
+	s.refunders = lookup
+	return s
 }
 
 // RequestLine identifies a quantity to return for an order variant.
@@ -773,11 +781,17 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 		return nil, fmt.Errorf("returns: refund split: %w", err)
 	}
 
-	sentToProvider := split.Card > 0 && p != nil && s.sendsProviderRefund(p)
+	var refunder payment.Refunder
+	if split.Card > 0 && p != nil && p.ProviderRef != "" && s.refunders != nil {
+		if provider, ok := s.refunders(p.Method); ok {
+			refunder = provider
+		}
+	}
+	sentToProvider := refunder != nil
 	if sentToProvider {
 		// The return id names the refund: a retry keeps the provider
 		// idempotency key, another return of the same value gets its own.
-		if _, err := s.refunder.Refund(ctx, p.ProviderRef, split.Card, total.Currency(), ret.ID); err != nil {
+		if _, err := refunder.Refund(ctx, p.ProviderRef, split.Card, total.Currency(), ret.ID); err != nil {
 			return nil, fmt.Errorf("returns: provider refund: %w", err)
 		}
 	}
@@ -821,13 +835,6 @@ func returnRefundCreditKey(returnID string) string {
 
 func returnRefundCreditNote(ret *domainReturns.Return) string {
 	return fmt.Sprintf("return refund %s (order %s)", ret.ID, ret.OrderID)
-}
-
-// sendsProviderRefund reports whether the refund goes through the payment
-// provider. The currently injected refunder belongs to Stripe; other methods
-// are settled offline until the service supports per-method refunders.
-func (s *Service) sendsProviderRefund(p *payment.Payment) bool {
-	return s.refunder != nil && p.ProviderRef != "" && p.Method == payment.MethodStripe
 }
 
 // orderPaidSplit is how the order was paid (D10): grand total and the part

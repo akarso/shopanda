@@ -121,7 +121,7 @@ C4Component
             Component(searchProductSource, "SearchProductSource", "Go, pgx", "Reads products for reindex (Type + visibility axes via VisibilityFactsAdminSource); CountAll, paginated ListAll (PR-1079)")
             Component(reindexJobFinder, "ReindexJobFinder", "Go, pgx", "Looks up the search.reindex job carrying a given run_id in its payload, for the reconciliation sweep")
             Component(manualPay, "ManualPayProvider", "Go", "Offline payment processing")
-            Component(flatRate, "FlatRateShipProvider", "Go", "Fixed-cost shipping calculation")
+            Component(flatRate, "FlatRateShipProvider", "Go", "Quotes the schema-defined flat amount in the checkout currency")
             Component(cronScheduler, "CronScheduler", "Go", "In-process cron scheduler: implements Scheduler port, fires registered tasks on schedule, enqueues jobs into Queue")
             Component(postgresSchedulerStore, "PostgresSchedulerStore", "Go, pgx", "Cross-process scheduler registrations + enable/disable overrides: implements scheduler.Store (consumed by CronScheduler) and scheduler.Catalog (consumed by ScheduleAdminHandler) over one table")
             Component(smtpMailer, "SMTPMailer", "Go, net/smtp", "Sends email via SMTP: implements Mailer port")
@@ -130,7 +130,7 @@ C4Component
             Component(localCacheStore, "LocalCache Store[T]", "Go, generics", "Bounded, TTL+LRU, process-local (L1) cache sitting in front of Cache (L2); NOT a Cache implementation. Used by AdminRole's permission catalog (30s TTL) and StorefrontHandler's category tree (45s TTL). Evicted synchronously via direct domain events (e.g. catalog.EventCategoryUpdated) over the same-process EventBus — the TTL, not the broadcast, is the actual cross-replica staleness bound")
             Component(redisRateLimiter, "Redis Sliding-Window Limiter", "Go, Redis ZSET", "Opt-in HTTP rate-limit backend when rate_limit.driver=redis. Dedicated Redis client (200ms I/O, pool min(10*GOMAXPROCS, 64)). Shared window burst/rate seconds (µs scores) via Redis TIME + Lua. Rate-based circuit (20×100ms buckets). Fail-open by default. Not used for /readyz (in-process only).")
             Component(pgConfigRepo, "PostgresConfigRepo", "Go, pgx", "DB-backed config storage: implements config.Repository port")
-            Component(checkoutMethodSettingsRepo, "CheckoutMethodSettingsRepo", "Go, pgx", "Stores global and per-store checkout method settings. Runtime wiring is pending.")
+            Component(checkoutMethodSettingsRepo, "CheckoutMethodSettingsRepo", "Go, pgx", "Stores global and per-store checkout method settings. The domain wrapper is wired at startup; checkout currently uses only schema defaults.")
         }
 
         Boundary(domain, "Domain Layer") {
@@ -140,6 +140,7 @@ C4Component
             Component(themeEngine, "ThemeEngine", "Go, html/template", "Loads theme templates with layout support; renders pages via Render(name, data)")
             Component(themeCatalog, "ThemeCatalog", "Go", "PR-1220: scans themes_dir for theme.yaml; resolves store active code to path with theme_path fallback; activate reloads ThemeEngine")
             Component(taxDomain, "TaxDomain", "Go", "TaxClass, TaxRate, TaxMode, Calculate — country-based VAT rate lookup and tax amount computation")
+            Component(checkoutMethodRegistries, "Checkout Method Registries", "Go", "Validate provider schemas during plugin init and freeze registration before serving requests")
             Component(checkoutMethodDomain, "Checkout Method Settings", "Go", "Settings validation, schema, per-field resolver, and schema-filtering repository over raw storage")
         }
 
@@ -311,6 +312,8 @@ C4Component
     Rel(postgresJobQueue, postgres, "Job queue queries", "pgx")
     Rel(pgCacheStore, postgres, "Key-value cache and cache_tags queries", "pgx")
     Rel(pgConfigRepo, postgres, "Config key-value queries", "pgx")
+    Rel(checkoutWorkflow, checkoutMethodRegistries, "Resolves providers and supplies non-secret schema defaults")
+    Rel(checkoutMethodDomain, checkoutMethodRegistries, "Looks up frozen payment and shipping schemas")
     Rel(checkoutMethodSettingsRepo, checkoutMethodDomain, "Implements checkoutmethod.RawRepository")
     Rel(checkoutMethodSettingsRepo, postgres, "Reads and writes checkout_method_settings", "pgx")
     Rel(jobWorker, postgresJobQueue, "Polls and claims jobs")

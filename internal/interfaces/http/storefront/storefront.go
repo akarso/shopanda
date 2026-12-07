@@ -80,6 +80,7 @@ type StorefrontHandler struct {
 	consents             legal.ConsentRepository
 	security             *storefrontAccountSecurityVerifier
 	shipping             []shipping.Provider
+	shippingDefaults     func(shipping.ShippingMethod) map[string]any
 	shippingZones        shipping.ZoneRepository
 	payments             *payment.ProviderRegistry
 	stripePublishableKey string
@@ -665,6 +666,12 @@ func (h *StorefrontHandler) WithCheckout(shippingProviders []shipping.Provider, 
 	h.shipping = append([]shipping.Provider(nil), shippingProviders...)
 	h.payments = payments
 	h.checkout = checkout
+	return h
+}
+
+// WithShippingDefaults supplies schema defaults to storefront quotes.
+func (h *StorefrontHandler) WithShippingDefaults(reg *shipping.ProviderRegistry) *StorefrontHandler {
+	h.shippingDefaults = reg.DefaultFields
 	return h
 }
 

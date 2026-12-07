@@ -14,7 +14,7 @@ type stubPaymentProvider struct {
 
 func (s *stubPaymentProvider) Method() payment.PaymentMethod { return s.method }
 
-func (s *stubPaymentProvider) Initiate(_ context.Context, _ *payment.Payment) (payment.ProviderResult, error) {
+func (s *stubPaymentProvider) Initiate(_ context.Context, _ *payment.Payment, _ map[string]any) (payment.ProviderResult, error) {
 	return payment.ProviderResult{}, nil
 }
 
