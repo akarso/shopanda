@@ -369,10 +369,13 @@ func TestApp_RegisterShippingRateProvider(t *testing.T) {
 	}
 }
 
-func TestApp_RegisterShippingRateProvider_RejectsNil(t *testing.T) {
-	if err := (&plugin.App{}).RegisterShippingRateProvider(nil); err == nil {
-		t.Fatal("nil shipping provider accepted")
-	}
+func TestApp_RegisterShippingRateProvider_NilPanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("nil shipping provider accepted")
+		}
+	}()
+	(&plugin.App{}).RegisterShippingRateProvider(nil)
 }
 
 func TestRegistry_StubCorePluginRegistersProvider(t *testing.T) {

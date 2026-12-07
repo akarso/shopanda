@@ -677,6 +677,10 @@ func (h *StorefrontHandler) setConfirmViewOrderURLIfOwner(ctx context.Context, c
 
 // applyStripeConfirmFields returns true when Stripe.js can be mounted.
 func (h *StorefrontHandler) applyStripeConfirmFields(page *StorefrontCheckoutPageData, orderID, clientSecret string) bool {
+	if schema, registered := h.payments.Schema(payment.MethodStripe); registered && !schema.DefaultEnabled {
+		page.StripeMisconfigured = true
+		return false
+	}
 	pk := strings.TrimSpace(h.stripePublishableKey)
 	secret := strings.TrimSpace(clientSecret)
 	base := strings.TrimSpace(h.publicBaseURL)
@@ -982,19 +986,14 @@ func (h *StorefrontHandler) cartRequiresPhysicalShipping(ctx context.Context, cu
 }
 
 func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Cart) ([]StorefrontCheckoutRate, error) {
-	providers := h.shipping
-	if h.shippingRegistry != nil {
-		providers = h.shippingRegistry.EnabledProviders()
-	}
+	providers := h.shippingRegistry.EnabledProviders()
 	if len(providers) == 0 {
 		return nil, fmt.Errorf("no shipping providers configured")
 	}
 	rates := make([]StorefrontCheckoutRate, 0, len(providers))
 	for _, provider := range providers {
 		req := shipping.QuoteRequest{CartID: currentCart.ID, Currency: currentCart.Currency, ItemCount: currentCart.TotalQuantity()}
-		if h.shippingRegistry != nil {
-			req.Fields = h.shippingRegistry.DefaultFields(provider.Method())
-		}
+		req.Fields = h.shippingRegistry.DefaultFields(provider.Method())
 		rate, err := provider.CalculateRate(r.Context(), req)
 		if err != nil {
 			continue

@@ -79,7 +79,6 @@ type StorefrontHandler struct {
 	addresses            customer.AddressRepository
 	consents             legal.ConsentRepository
 	security             *storefrontAccountSecurityVerifier
-	shipping             []shipping.Provider
 	shippingRegistry     *shipping.ProviderRegistry
 	shippingZones        shipping.ZoneRepository
 	payments             *payment.ProviderRegistry
@@ -662,16 +661,10 @@ func (h *StorefrontHandler) WithLog(log logger.Logger) *StorefrontHandler {
 
 // WithCheckout enables storefront checkout rendering and order placement using
 // the provided shipping providers, payment registry, and checkout service.
-func (h *StorefrontHandler) WithCheckout(shippingProviders []shipping.Provider, payments *payment.ProviderRegistry, checkout *checkoutApp.Service) *StorefrontHandler {
-	h.shipping = append([]shipping.Provider(nil), shippingProviders...)
+func (h *StorefrontHandler) WithCheckout(shippingRegistry *shipping.ProviderRegistry, payments *payment.ProviderRegistry, checkout *checkoutApp.Service) *StorefrontHandler {
+	h.shippingRegistry = shippingRegistry
 	h.payments = payments
 	h.checkout = checkout
-	return h
-}
-
-// WithShippingRegistry resolves shipping choices and defaults for storefront quotes.
-func (h *StorefrontHandler) WithShippingRegistry(reg *shipping.ProviderRegistry) *StorefrontHandler {
-	h.shippingRegistry = reg
 	return h
 }
 

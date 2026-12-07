@@ -217,3 +217,14 @@ func TestRefund_ManualPaymentMarkedRefundedWithoutProvider(t *testing.T) {
 		t.Fatalf("status = %s, provider calls = %d; want refunded, 0", ret.Status(), len(refunder.amounts))
 	}
 }
+
+func TestRefund_DefaultLookupRefusesStripeWithoutRefunder(t *testing.T) {
+	svc := newRetryService(t, newCopyingReturnRepo(), 1000, payment.MethodStripe, nil)
+	id := receivedReturn(t, svc, 1)
+	if _, err := svc.Refund(context.Background(), id); !apperror.Is(err, apperror.CodeUnavailable) {
+		t.Fatalf("expected unavailable Stripe refunder, got %v", err)
+	}
+	if got := storedStatus(t, svc, id); got != domainReturns.StatusReceived {
+		t.Fatalf("return status = %s, want received", got)
+	}
+}

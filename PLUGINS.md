@@ -153,7 +153,7 @@ Available today through `plugin.App`:
 
 Core plugins register these during init; `cmd/api` resolves them after `InitAll` (with core defaults when unset).
 
-Register payment and shipping methods during plugin initialization. Registration rejects duplicate method codes and invalid schemas. The serve composition root freezes both registries before handling requests. Legacy `RegisterPaymentProvider` and `RegisterShippingRateProvider` still register enabled methods with a title derived from their code, sort order 100, and no custom fields.
+Register payment and shipping methods during plugin initialization. Registration rejects duplicate method codes and invalid schemas. The serve composition root freezes both registries before handling requests. The deprecated `RegisterPaymentProvider` and `RegisterShippingRateProvider` wrappers keep their fail-fast panic behavior. They register enabled methods with a title derived from their code, sort order 100, and no custom fields. New extensions should return errors from the schema-aware registration calls.
 
 A shipping provider receives `shipping.QuoteRequest` with cart ID, currency, item count, and non-secret schema fields. Payment initiation receives the payment and its non-secret fields. For now checkout supplies schema defaults. A payment provider implementing `payment.Refunder` receives refunds for its own method. Secrets belong in environment variables rather than schema defaults.
 

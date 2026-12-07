@@ -30,21 +30,28 @@ func TestApp_RegisterPaymentProvider_MultipleMethods(t *testing.T) {
 	}
 }
 
-func TestApp_RegisterPaymentProvider_RejectsDuplicateAndLateMethods(t *testing.T) {
-	app := &plugin.App{}
-	manual := &stubPaymentProvider{method: payment.MethodManual}
-	if err := app.RegisterPaymentProvider(manual); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.RegisterPaymentProvider(manual); err == nil {
-		t.Fatal("duplicate payment method accepted")
-	}
-	app.PaymentRegistry().Freeze()
-	stripe := &stubPaymentProvider{method: payment.MethodStripe}
-	if err := app.RegisterPaymentMethod(stripe, checkoutmethod.Schema{}); err == nil {
-		t.Fatal("late explicit payment method accepted")
-	}
-	if err := app.RegisterPaymentProvider(stripe); err == nil {
-		t.Fatal("late legacy payment method accepted")
+func TestApp_RegisterPaymentProvider_FailsFast(t *testing.T) {
+	for _, freeze := range []bool{false, true} {
+		name := "duplicate"
+		if freeze {
+			name = "frozen"
+		}
+		t.Run(name, func(t *testing.T) {
+			app := &plugin.App{}
+			manual := &stubPaymentProvider{method: payment.MethodManual}
+			app.RegisterPaymentProvider(manual)
+			if freeze {
+				app.PaymentRegistry().Freeze()
+				if err := app.RegisterPaymentMethod(&stubPaymentProvider{method: payment.MethodStripe}, checkoutmethod.Schema{}); err == nil {
+					t.Fatal("late explicit payment method accepted")
+				}
+			}
+			defer func() {
+				if recover() == nil {
+					t.Fatal("legacy registration did not panic")
+				}
+			}()
+			app.RegisterPaymentProvider(manual)
+		})
 	}
 }

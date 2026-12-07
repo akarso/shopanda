@@ -3,7 +3,6 @@ package payment
 import (
 	"fmt"
 	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
-	"sync"
 )
 
 // ProviderRegistry holds registered payment providers keyed by method.
@@ -13,7 +12,6 @@ type ProviderRegistry struct {
 	order     []PaymentMethod
 	schemas   map[PaymentMethod]checkoutmethod.Schema
 	frozen    bool
-	mu        sync.Mutex
 }
 
 // NewProviderRegistry creates an empty ProviderRegistry.
@@ -29,8 +27,6 @@ func (r *ProviderRegistry) Register(p Provider, schema checkoutmethod.Schema) er
 	if r == nil || p == nil {
 		return fmt.Errorf("payment: registry and provider are required")
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.frozen {
 		return fmt.Errorf("payment: provider registry is frozen")
 	}
@@ -51,10 +47,9 @@ func (r *ProviderRegistry) Register(p Provider, schema checkoutmethod.Schema) er
 	return nil
 }
 
-// Freeze closes registration before publishing the registry to concurrent readers.
+// Freeze closes registration. Call Register and Freeze during single-threaded
+// initialization, before publishing the frozen registry to readers.
 func (r *ProviderRegistry) Freeze() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.frozen = true
 }
 

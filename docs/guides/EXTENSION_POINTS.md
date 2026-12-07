@@ -251,8 +251,8 @@ Every plugin-facing registry follows the same shape: a `Register*` method that r
 | Plugin config | `internal/platform/plugin/config.go` | admin-editable settings schema | `app.RegisterConfig(def)` |
 | RBAC permissions | `internal/domain/rbac/registry.go` | `rbac.Permission` + default roles | `app.RegisterPermission(perm, roles...)` |
 | CLI commands | `internal/platform/cli/registry.go` | `cli.Command` | `app.RegisterCommand(cmd)` |
-| Shipping providers | `internal/domain/shipping/registry.go` | `shipping.Provider` keyed by method | `app.RegisterShippingRateProvider(...)` |
-| Payment providers | `internal/domain/payment/registry.go` | `payment.Provider` keyed by method | `app.RegisterPaymentProvider(...)` |
+| Shipping providers | `internal/domain/shipping/registry.go` | `shipping.Provider` keyed by method | `return app.RegisterShippingMethod(provider, schema)` |
+| Payment providers | `internal/domain/payment/registry.go` | `payment.Provider` keyed by method | `return app.RegisterPaymentMethod(provider, schema)` |
 | Promotion evaluators | `internal/domain/promotion/evaluator_registry.go` | 4 evaluator func types (catalog/cart × condition/action). Stacking (PR-1914): a catalog action result is capped at the line value left after earlier promotions; a cart action gets the cart value left after line and earlier cart discounts and is capped at it; a cart condition gets the value after line discounts | `app.PromotionRules(name).RegisterCatalogCondition/Action/RegisterCartCondition/Action(...)` |
 | Public routes | `internal/platform/plugin/public_routes.go` | `http.Handler` per pattern; duplicate pattern panics at startup; optional `pluginsdk.NoCache()` / `plugin.WithNoCache()` merges the longest static path before `{` into the HTTP cache denylist (prefix match — siblings under that prefix also no-store). Registration errors when a `{` cut leaves an empty or single-segment prefix (`/{id}`, `/api/{v}/…`), or for known broad roots (`/api`) even without braces; static one-segment mounts (`GET /customizer`) are allowed | `h.RegisterPublicRoute(pattern, handler)` or `…, pluginsdk.NoCache()` |
 | Search provider | `internal/domain/search/search.go` (`SearchEngine`) | one implementation; second `Register*` panics | `app.RegisterSearchProvider(provider)` |
@@ -262,6 +262,9 @@ Every plugin-facing registry follows the same shape: a `Register*` method that r
 | Media storage provider | `internal/domain/media/storage.go` (`Storage`) | one implementation; second `Register*` panics | `app.RegisterMediaStorage(storage)` |
 | Tax calculator provider | `internal/domain/tax/calculator.go` (`Calculator`) | one implementation; second `Register*` panics | `app.RegisterTaxCalculator(calculator)` |
 | Mail sender provider | `internal/domain/mail/mail.go` (`Mailer`) | one implementation; second `Register*` panics | `app.RegisterMailSender(mailer)` |
+
+For payment or shipping, return registration errors from plugin initialization. The deprecated `RegisterPaymentProvider` and `RegisterShippingRateProvider` wrappers still panic on invalid registration so existing plugins fail fast.
+
 
 That's 19 rows as this table happens to break them down — shipping and payment providers (above) are multi-implementation-by-method rather than single-winner, so they're listed separately from the strictly-one-implementation ports here. The architecture audit's own "thirteen registries" figure isn't independently checkable from this repo (the audit document isn't in-tree) and may have grouped some of these differently than this table does — treat the row count here as "however many distinct `Register*` surfaces exist today," not a reconciliation against that number. Full API signatures and further detail live in [PLUGINS.md § Extension mechanisms](../../PLUGINS.md#extension-mechanisms) — this table exists to answer *"is there a registry for X"* at a glance; go there once you've found the right row.
 

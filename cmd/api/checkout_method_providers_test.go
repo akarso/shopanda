@@ -2,11 +2,20 @@ package main
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
+	"github.com/akarso/shopanda/internal/domain/payment"
+	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/infrastructure/manualpay"
+	"github.com/akarso/shopanda/internal/platform/event"
+	"github.com/akarso/shopanda/internal/platform/logger"
 	"github.com/akarso/shopanda/internal/platform/plugin"
 )
 
@@ -65,5 +74,68 @@ func TestResolveCheckoutRegistries_RequireEnabledMethods(t *testing.T) {
 	}
 	if _, err := resolvePaymentRegistry(app); err == nil {
 		t.Fatal("startup accepted no enabled payment methods")
+	}
+}
+
+type disabledStripeRefundTestProvider struct{ refunded bool }
+
+func (*disabledStripeRefundTestProvider) Method() payment.PaymentMethod { return payment.MethodStripe }
+func (*disabledStripeRefundTestProvider) Initiate(context.Context, *payment.Payment, map[string]any) (payment.ProviderResult, error) {
+	return payment.ProviderResult{}, nil
+}
+func (p *disabledStripeRefundTestProvider) Refund(context.Context, string, int64, string, string) (payment.RefundResult, error) {
+	p.refunded = true
+	return payment.RefundResult{ProviderRef: "re_test"}, nil
+}
+
+type refundTestPaymentRepo struct {
+	payment.PaymentRepository
+	row *payment.Payment
+}
+
+func (r refundTestPaymentRepo) FindByOrderID(context.Context, string) (*payment.Payment, error) {
+	return r.row, nil
+}
+func (r refundTestPaymentRepo) UpdateStatus(context.Context, *payment.Payment, time.Time) error {
+	return nil
+}
+
+func TestDisabledStripeKeepsAdminRefundHandler(t *testing.T) {
+	app := &plugin.App{}
+	if err := app.RegisterPaymentMethod(manualpay.NewProvider(), manualpay.Schema()); err != nil {
+		t.Fatal(err)
+	}
+	provider := &disabledStripeRefundTestProvider{}
+	if err := app.RegisterPaymentMethod(provider, checkoutmethod.Schema{DefaultEnabled: false}); err != nil {
+		t.Fatal(err)
+	}
+	registry, err := resolvePaymentRegistry(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.Resolve("stripe"); err == nil {
+		t.Fatal("disabled Stripe was offered to checkout")
+	}
+	selected, ok := registry.RefundCapability(payment.MethodStripe)
+	if !ok || selected != provider {
+		t.Fatal("returns cannot look up disabled Stripe")
+	}
+	py, err := payment.NewPayment("pay-test", "order-test", payment.MethodStripe, shared.MustNewMoney(500, "EUR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := py.Complete("pi_test"); err != nil {
+		t.Fatal(err)
+	}
+	handler := newProviderRefundHandler(refundTestPaymentRepo{row: &py}, registry, event.NewBus(logger.NewWithWriter(io.Discard, "error")))
+	if handler == nil {
+		t.Fatal("disabled Stripe refunder did not mount the refund handler")
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/orders/order-test/refund", strings.NewReader(`{"amount":500}`))
+	req.SetPathValue("orderId", "order-test")
+	rec := httptest.NewRecorder()
+	handler.Refund().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !provider.refunded || py.Status() != payment.StatusRefunded {
+		t.Fatalf("disabled Stripe refund failed: %d %s", rec.Code, rec.Body.String())
 	}
 }

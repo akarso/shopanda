@@ -150,11 +150,10 @@ type serveRuntime struct {
 	visibilityFacts catalog.VisibilityFactsSource
 	visibilityOpts  catalog.VisibilityOptions
 	shippingReg     *shipping.ProviderRegistry
-
-	payRegistry    *payment.ProviderRegistry
-	slotRegistry   *slotsApp.Registry
-	assetRegistry  *assetsApp.Registry
-	attributeStore *adminApp.AttributeStore
+	payRegistry     *payment.ProviderRegistry
+	slotRegistry    *slotsApp.Registry
+	assetRegistry   *assetsApp.Registry
+	attributeStore  *adminApp.AttributeStore
 
 	log logger.Logger
 
@@ -273,6 +272,15 @@ func purgeStorefrontTag(ctx context.Context, backend cache.Cache, obs *cacheApp.
 		}
 		fields["deleted"] = n
 		log.Info(event, fields)
+	}
+	return nil
+}
+
+func newProviderRefundHandler(payments payment.PaymentRepository, registry *payment.ProviderRegistry, bus *event.Bus) *admin.RefundHandler {
+	for _, method := range registry.Methods() {
+		if _, ok := registry.Refunder(method); ok {
+			return admin.NewRefundHandler(payments, registry.Refunder, bus)
+		}
 	}
 	return nil
 }
@@ -1226,13 +1234,9 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	}
 
 	// Refund handler: only available when the payment provider supports refunds.
-	var refundHandler *admin.RefundHandler
-	for _, method := range payRegistry.Methods() {
-		if _, ok := payRegistry.Refunder(method); ok {
-			refundHandler = admin.NewRefundHandler(repos.paymentRepo, payRegistry.Refunder, bus)
-			log.Info("payment.refund_handler_enabled", nil)
-			break
-		}
+	refundHandler := newProviderRefundHandler(repos.paymentRepo, payRegistry, bus)
+	if refundHandler != nil {
+		log.Info("payment.refund_handler_enabled", nil)
 	}
 
 	returnService := returnsApp.NewService(repos.returnRepo, repos.orderRepo, repos.stockRepo, repos.variantRepo, repos.paymentRepo, nil, bus, log).
@@ -1267,7 +1271,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	ossReportAdmin := admin.NewOssReportHandler(ossExporter)
 	paymentAdmin := admin.NewPaymentAdminHandler(repos.paymentRepo, sharedAuditor)
 
-	shippingRates := storefront.NewRegistryShippingRatesHandler(shippingReg)
+	shippingRates := storefront.NewShippingRatesHandler(shippingReg)
 	categoryHandler := storefront.NewCategoryHandler(repos.categoryRepo, repos.productRepo).
 		WithVisibilityFacts(visibilityFacts).
 		WithOffers(catalogOffers)
@@ -1469,45 +1473,44 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	docsHandler := shophttp.NewDocsHandler(specBytes)
 
 	return &serveRuntime{
-		repos:                      repos,
-		db:                         conn,
-		pluginApp:                  pluginApp,
-		bus:                        bus,
-		registry:                   registry,
-		jobWorker:                  jobWorker,
-		jobQueue:                   jobQueue,
-		appCache:                   appCache,
-		rateLimitFactory:           rateLimitFactory,
-		rateLimitClose:             rateLimitClose,
-		metricsRecorder:            metricsRecorder,
-		searchEngine:               searchEngine,
-		tokenParser:                tokenParser,
-		jwtIssuer:                  jwtIssuer,
-		jwtSecretStr:               jwtSecretStr,
-		pdp:                        pdp,
-		plp:                        plp,
-		cartService:                cartService,
-		checkoutService:            checkoutService,
-		authService:                authService,
-		accountService:             accountService,
-		returnService:              returnService,
-		hookRegistry:               hookRegistry,
-		extensionValueService:      extensionValueService,
-		setupService:               setupService,
-		bundleService:              bundleService,
-		groupedService:             groupedService,
-		configurableBindingService: configurableBindingService,
-		linkedEligibilityService:   linkedEligibilityService,
-		productAssignmentService:   productAssignmentService,
-		assignmentFlow:             assignmentFlow,
-		downloadGrantService:       downloadGrantService,
-		voucherService:             voucherService,
-		menuResolver:               menuResolver,
-		blockResolver:              blockResolver,
-		visibilityFacts:            visibilityFacts,
-		visibilityOpts:             visibilityOpts,
-		shippingReg:                shippingReg,
-
+		repos:                          repos,
+		db:                             conn,
+		pluginApp:                      pluginApp,
+		bus:                            bus,
+		registry:                       registry,
+		jobWorker:                      jobWorker,
+		jobQueue:                       jobQueue,
+		appCache:                       appCache,
+		rateLimitFactory:               rateLimitFactory,
+		rateLimitClose:                 rateLimitClose,
+		metricsRecorder:                metricsRecorder,
+		searchEngine:                   searchEngine,
+		tokenParser:                    tokenParser,
+		jwtIssuer:                      jwtIssuer,
+		jwtSecretStr:                   jwtSecretStr,
+		pdp:                            pdp,
+		plp:                            plp,
+		cartService:                    cartService,
+		checkoutService:                checkoutService,
+		authService:                    authService,
+		accountService:                 accountService,
+		returnService:                  returnService,
+		hookRegistry:                   hookRegistry,
+		extensionValueService:          extensionValueService,
+		setupService:                   setupService,
+		bundleService:                  bundleService,
+		groupedService:                 groupedService,
+		configurableBindingService:     configurableBindingService,
+		linkedEligibilityService:       linkedEligibilityService,
+		productAssignmentService:       productAssignmentService,
+		assignmentFlow:                 assignmentFlow,
+		downloadGrantService:           downloadGrantService,
+		voucherService:                 voucherService,
+		menuResolver:                   menuResolver,
+		blockResolver:                  blockResolver,
+		visibilityFacts:                visibilityFacts,
+		visibilityOpts:                 visibilityOpts,
+		shippingReg:                    shippingReg,
 		payRegistry:                    payRegistry,
 		slotRegistry:                   slotRegistry,
 		assetRegistry:                  assetRegistry,

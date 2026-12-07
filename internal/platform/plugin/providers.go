@@ -143,11 +143,14 @@ func queueChainContains(outer, want jobs.Queue) bool {
 
 // RegisterPaymentProvider registers a payment provider for its Method().
 // Multiple providers may be registered when they use distinct methods.
-func (a *App) RegisterPaymentProvider(provider payment.Provider) error {
+// Deprecated: use RegisterPaymentMethod and return its error from Init.
+func (a *App) RegisterPaymentProvider(provider payment.Provider) {
 	if provider == nil {
-		return fmt.Errorf("plugin: payment provider must not be nil")
+		panic("plugin: payment provider must not be nil")
 	}
-	return a.RegisterPaymentMethod(provider, checkoutmethod.Schema{DefaultTitle: string(provider.Method()), DefaultEnabled: true, DefaultSortOrder: 100})
+	if err := a.RegisterPaymentMethod(provider, checkoutmethod.Schema{DefaultTitle: string(provider.Method()), DefaultEnabled: true, DefaultSortOrder: 100}); err != nil {
+		panic(err)
+	}
 }
 
 // RegisterPaymentMethod registers a provider and its settings schema during plugin init.
@@ -206,11 +209,14 @@ func (a *App) RegisterTaxCalculator(calculator tax.Calculator) {
 }
 
 // RegisterShippingRateProvider registers a shipping rate provider.
-func (a *App) RegisterShippingRateProvider(provider shipping.Provider) error {
+// Deprecated: use RegisterShippingMethod and return its error from Init.
+func (a *App) RegisterShippingRateProvider(provider shipping.Provider) {
 	if provider == nil {
-		return fmt.Errorf("plugin: shipping rate provider must not be nil")
+		panic("plugin: shipping rate provider must not be nil")
 	}
-	return a.RegisterShippingMethod(provider, checkoutmethod.Schema{DefaultTitle: string(provider.Method()), DefaultEnabled: true, DefaultSortOrder: 100})
+	if err := a.RegisterShippingMethod(provider, checkoutmethod.Schema{DefaultTitle: string(provider.Method()), DefaultEnabled: true, DefaultSortOrder: 100}); err != nil {
+		panic(err)
+	}
 }
 
 // RegisterShippingMethod registers a provider and its settings schema during plugin init.

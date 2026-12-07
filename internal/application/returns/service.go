@@ -384,9 +384,9 @@ func NewService(
 		payments: payments,
 		refunders: func(method payment.PaymentMethod) (payment.Refunder, bool) {
 			if method == payment.MethodStripe {
-				return refunder, true
+				return refunder, refunder != nil
 			}
-			return nil, true
+			return nil, method == payment.MethodManual
 		},
 		bus: bus,
 		log: log,
@@ -396,7 +396,9 @@ func NewService(
 // WithRefunders resolves refund capability. The flag indicates registration,
 // and a registered method may return a nil refunder for offline settlement.
 func (s *Service) WithRefunders(lookup func(payment.PaymentMethod) (payment.Refunder, bool)) *Service {
-	s.refunders = lookup
+	if lookup != nil {
+		s.refunders = lookup
+	}
 	return s
 }
 
@@ -715,7 +717,7 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 	}
 
 	// Stage refund changes independently of the repository's returned record.
-	staged := *ret
+	staged := ret.Clone()
 	ret = &staged
 
 	ord, err := s.orders.FindByID(ctx, ret.OrderID)
