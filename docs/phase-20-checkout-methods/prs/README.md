@@ -1,0 +1,17 @@
+# Phase 20 — PR index
+
+| PR | Status | Summary |
+| --- | --- | --- |
+| [PR-2000](PR-2000.md) | done | Method settings storage |
+| PR-2001 | planned | Open shipping and payment method codes |
+| PR-2002 | planned | Methods register with a settings schema |
+| PR-2003 | planned | Checkout follows shipping method settings |
+| PR-2004 | planned | Checkout follows payment method settings |
+| PR-2005 | planned | Admin API for method settings |
+| PR-2006 | planned | Admin UI: shipping methods |
+| PR-2007 | planned | Admin UI: payment methods |
+| PR-2008 | planned | SDK: plugin shipping and payment methods |
+| PR-2009 | planned | SDK: payment settle port |
+| PR-2010 | needs approval | Core shipping methods: free shipping, flat rate per item |
+
+A PR spec (`PR-<id>.md`) is written when the PR is done (summary, what changed, validation commands run, artifact checklist).

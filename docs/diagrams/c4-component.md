@@ -130,6 +130,7 @@ C4Component
             Component(localCacheStore, "LocalCache Store[T]", "Go, generics", "Bounded, TTL+LRU, process-local (L1) cache sitting in front of Cache (L2); NOT a Cache implementation. Used by AdminRole's permission catalog (30s TTL) and StorefrontHandler's category tree (45s TTL). Evicted synchronously via direct domain events (e.g. catalog.EventCategoryUpdated) over the same-process EventBus — the TTL, not the broadcast, is the actual cross-replica staleness bound")
             Component(redisRateLimiter, "Redis Sliding-Window Limiter", "Go, Redis ZSET", "Opt-in HTTP rate-limit backend when rate_limit.driver=redis. Dedicated Redis client (200ms I/O, pool min(10*GOMAXPROCS, 64)). Shared window burst/rate seconds (µs scores) via Redis TIME + Lua. Rate-based circuit (20×100ms buckets). Fail-open by default. Not used for /readyz (in-process only).")
             Component(pgConfigRepo, "PostgresConfigRepo", "Go, pgx", "DB-backed config storage: implements config.Repository port")
+            Component(checkoutMethodSettingsRepo, "CheckoutMethodSettingsRepo", "Go, pgx", "Stores global and per-store checkout method settings. Runtime wiring is pending.")
         }
 
         Boundary(domain, "Domain Layer") {
@@ -139,6 +140,7 @@ C4Component
             Component(themeEngine, "ThemeEngine", "Go, html/template", "Loads theme templates with layout support; renders pages via Render(name, data)")
             Component(themeCatalog, "ThemeCatalog", "Go", "PR-1220: scans themes_dir for theme.yaml; resolves store active code to path with theme_path fallback; activate reloads ThemeEngine")
             Component(taxDomain, "TaxDomain", "Go", "TaxClass, TaxRate, TaxMode, Calculate — country-based VAT rate lookup and tax amount computation")
+            Component(checkoutMethodDomain, "Checkout Method Settings", "Go", "Settings validation, schema, per-field resolver, and checkoutmethod.Repository port")
         }
 
         Boundary(platform, "Platform Layer (Cross-Cutting)") {
@@ -309,6 +311,8 @@ C4Component
     Rel(postgresJobQueue, postgres, "Job queue queries", "pgx")
     Rel(pgCacheStore, postgres, "Key-value cache and cache_tags queries", "pgx")
     Rel(pgConfigRepo, postgres, "Config key-value queries", "pgx")
+    Rel(checkoutMethodSettingsRepo, checkoutMethodDomain, "Implements checkoutmethod.Repository")
+    Rel(checkoutMethodSettingsRepo, postgres, "Reads and writes checkout_method_settings", "pgx")
     Rel(jobWorker, postgresJobQueue, "Polls and claims jobs")
     Rel(jobAdmin, postgresJobQueue, "List/Get/Retry/Cancel via jobs.Reader and jobs.Admin ports")
     Rel(cacheAdmin, pgCacheStore, "Stats/Clear via cache.Cache (Stats, FlushAll, Delete, DeleteByPrefix, DeleteByTag)")
