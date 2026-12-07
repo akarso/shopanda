@@ -18,8 +18,6 @@ type QuoteRequest struct {
 	CartID    string
 	Currency  string
 	ItemCount int
-	Country   string
-	Subtotal  shared.Money
 	Fields    map[string]any
 }
 

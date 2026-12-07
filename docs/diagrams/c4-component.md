@@ -130,7 +130,7 @@ C4Component
             Component(localCacheStore, "LocalCache Store[T]", "Go, generics", "Bounded, TTL+LRU, process-local (L1) cache sitting in front of Cache (L2); NOT a Cache implementation. Used by AdminRole's permission catalog (30s TTL) and StorefrontHandler's category tree (45s TTL). Evicted synchronously via direct domain events (e.g. catalog.EventCategoryUpdated) over the same-process EventBus — the TTL, not the broadcast, is the actual cross-replica staleness bound")
             Component(redisRateLimiter, "Redis Sliding-Window Limiter", "Go, Redis ZSET", "Opt-in HTTP rate-limit backend when rate_limit.driver=redis. Dedicated Redis client (200ms I/O, pool min(10*GOMAXPROCS, 64)). Shared window burst/rate seconds (µs scores) via Redis TIME + Lua. Rate-based circuit (20×100ms buckets). Fail-open by default. Not used for /readyz (in-process only).")
             Component(pgConfigRepo, "PostgresConfigRepo", "Go, pgx", "DB-backed config storage: implements config.Repository port")
-            Component(checkoutMethodSettingsRepo, "CheckoutMethodSettingsRepo", "Go, pgx", "Stores global and per-store checkout method settings. The domain wrapper is wired at startup; checkout currently uses only schema defaults.")
+            Component(checkoutMethodSettingsRepo, "CheckoutMethodSettingsRepo", "Go, pgx", "Stores global and per-store checkout method settings. Checkout currently uses only schema defaults. Persisted settings are wired in the next shipping settings change.")
         }
 
         Boundary(domain, "Domain Layer") {

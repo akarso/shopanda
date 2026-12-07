@@ -2,6 +2,7 @@ package plugin_test
 
 import (
 	"context"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"testing"
 
 	"github.com/akarso/shopanda/internal/domain/payment"
@@ -29,14 +30,21 @@ func TestApp_RegisterPaymentProvider_MultipleMethods(t *testing.T) {
 	}
 }
 
-func TestApp_RegisterPaymentProvider_DuplicateMethodPanics(t *testing.T) {
+func TestApp_RegisterPaymentProvider_RejectsDuplicateAndLateMethods(t *testing.T) {
 	app := &plugin.App{}
-	app.RegisterPaymentProvider(&stubPaymentProvider{method: payment.MethodManual})
-
-	defer func() {
-		if r := recover(); r == nil {
-			t.Fatal("expected panic for duplicate payment method registration")
-		}
-	}()
-	app.RegisterPaymentProvider(&stubPaymentProvider{method: payment.MethodManual})
+	manual := &stubPaymentProvider{method: payment.MethodManual}
+	if err := app.RegisterPaymentProvider(manual); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.RegisterPaymentProvider(manual); err == nil {
+		t.Fatal("duplicate payment method accepted")
+	}
+	app.PaymentRegistry().Freeze()
+	stripe := &stubPaymentProvider{method: payment.MethodStripe}
+	if err := app.RegisterPaymentMethod(stripe, checkoutmethod.Schema{}); err == nil {
+		t.Fatal("late explicit payment method accepted")
+	}
+	if err := app.RegisterPaymentProvider(stripe); err == nil {
+		t.Fatal("late legacy payment method accepted")
+	}
 }

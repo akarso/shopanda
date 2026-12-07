@@ -222,6 +222,9 @@ func resolvePaymentRegistry(app *plugin.App) (*payment.ProviderRegistry, error) 
 		}
 	}
 	reg := app.PaymentRegistry()
+	if reg.DefaultMethod() == "" {
+		return nil, fmt.Errorf("checkout requires an enabled payment method")
+	}
 	reg.Freeze()
 	return reg, nil
 }
@@ -243,6 +246,9 @@ func resolveShippingRegistry(app *plugin.App) (*shipping.ProviderRegistry, error
 			return nil, err
 		}
 		reg = app.ShippingRegistry()
+	}
+	if reg.DefaultMethod() == "" {
+		return nil, fmt.Errorf("checkout requires an enabled shipping method")
 	}
 	reg.Freeze()
 	return reg, nil

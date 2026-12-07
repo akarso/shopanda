@@ -16,13 +16,13 @@ import (
 	domainAssignment "github.com/akarso/shopanda/internal/domain/assignment"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	domainDownload "github.com/akarso/shopanda/internal/domain/download"
-	domainVoucher "github.com/akarso/shopanda/internal/domain/voucher"
 	"github.com/akarso/shopanda/internal/domain/inventory"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	domainReturns "github.com/akarso/shopanda/internal/domain/returns"
 	"github.com/akarso/shopanda/internal/domain/shared"
+	domainVoucher "github.com/akarso/shopanda/internal/domain/voucher"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/id"
@@ -103,18 +103,18 @@ type voucherIssuer interface {
 
 // Service orchestrates the return (RMA) workflow.
 type Service struct {
-	returns        domainReturns.Repository
-	orders         order.OrderRepository
-	stock          inventory.StockRepository
-	variants       catalog.VariantRepository
-	payments       payment.PaymentRepository
+	returns         domainReturns.Repository
+	orders          order.OrderRepository
+	stock           inventory.StockRepository
+	variants        catalog.VariantRepository
+	payments        payment.PaymentRepository
 	refunders       func(payment.PaymentMethod) (payment.Refunder, bool)
-	bus            *event.Bus
-	log            logger.Logger
-	txStarter      TxStarter
-	assignments    assignmentHooks
-	grants         grantHooks
-	issuer         grantIssuer
+	bus             *event.Bus
+	log             logger.Logger
+	txStarter       TxStarter
+	assignments     assignmentHooks
+	grants          grantHooks
+	issuer          grantIssuer
 	vouchers        voucherHooks
 	voucherIssuer   voucherIssuer
 	voucherSettings voucherSettingsFinder
@@ -383,14 +383,18 @@ func NewService(
 		variants: variants,
 		payments: payments,
 		refunders: func(method payment.PaymentMethod) (payment.Refunder, bool) {
-			return refunder, refunder != nil && method == payment.MethodStripe
+			if method == payment.MethodStripe {
+				return refunder, true
+			}
+			return nil, true
 		},
-		bus:      bus,
-		log:      log,
+		bus: bus,
+		log: log,
 	}
 }
 
-// WithRefunders resolves a provider refund by the payment method.
+// WithRefunders resolves refund capability. The flag indicates registration,
+// and a registered method may return a nil refunder for offline settlement.
 func (s *Service) WithRefunders(lookup func(payment.PaymentMethod) (payment.Refunder, bool)) *Service {
 	s.refunders = lookup
 	return s
@@ -688,8 +692,8 @@ func (s *Service) Receive(ctx context.Context, returnID string) (*domainReturns.
 // fails, a retry calls the provider again with the same reference (the
 // provider replays the earlier refund) and then commits.
 //
-// Manual payments (and stores without a refunder) send nothing: the return
-// is marked refunded and the money is handled offline.
+// Registered methods without a refunder settle offline. A removed provider
+// leaves the return received so an operator can restore the provider and retry.
 //
 // PR-1929 (F38, D10): the refund is split like the payment. The card part
 // goes to the provider (skipped when zero); the store credit part is given
@@ -709,6 +713,10 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 	if ret.Status() == domainReturns.StatusRefunded {
 		return ret, nil
 	}
+
+	// Stage refund changes independently of the repository's returned record.
+	staged := *ret
+	ret = &staged
 
 	ord, err := s.orders.FindByID(ctx, ret.OrderID)
 	if err != nil {
@@ -782,8 +790,15 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 	}
 
 	var refunder payment.Refunder
-	if split.Card > 0 && p != nil && p.ProviderRef != "" && s.refunders != nil {
-		if provider, ok := s.refunders(p.Method); ok {
+	if split.Card > 0 && p != nil && s.refunders != nil {
+		provider, registered := s.refunders(p.Method)
+		if !registered {
+			return nil, apperror.Unavailable("payment provider is unavailable for this return")
+		}
+		if provider != nil {
+			if p.ProviderRef == "" {
+				return nil, apperror.Validation("payment has no provider reference")
+			}
 			refunder = provider
 		}
 	}

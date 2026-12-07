@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/cache"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/customer"
 	"github.com/akarso/shopanda/internal/domain/inventory"
 	"github.com/akarso/shopanda/internal/domain/jobs"
@@ -143,13 +143,11 @@ func queueChainContains(outer, want jobs.Queue) bool {
 
 // RegisterPaymentProvider registers a payment provider for its Method().
 // Multiple providers may be registered when they use distinct methods.
-func (a *App) RegisterPaymentProvider(provider payment.Provider) {
+func (a *App) RegisterPaymentProvider(provider payment.Provider) error {
 	if provider == nil {
-		panic("plugin: provider must not be nil")
+		return fmt.Errorf("plugin: payment provider must not be nil")
 	}
-	if err := a.RegisterPaymentMethod(provider, checkoutmethod.Schema{DefaultTitle: string(provider.Method()), DefaultEnabled: true}); err != nil {
-		panic(err)
-	}
+	return a.RegisterPaymentMethod(provider, checkoutmethod.Schema{DefaultTitle: string(provider.Method()), DefaultEnabled: true, DefaultSortOrder: 100})
 }
 
 // RegisterPaymentMethod registers a provider and its settings schema during plugin init.
@@ -208,13 +206,11 @@ func (a *App) RegisterTaxCalculator(calculator tax.Calculator) {
 }
 
 // RegisterShippingRateProvider registers a shipping rate provider.
-func (a *App) RegisterShippingRateProvider(provider shipping.Provider) {
+func (a *App) RegisterShippingRateProvider(provider shipping.Provider) error {
 	if provider == nil {
-		panic("plugin: provider must not be nil")
+		return fmt.Errorf("plugin: shipping rate provider must not be nil")
 	}
-	if err := a.RegisterShippingMethod(provider, checkoutmethod.Schema{DefaultTitle: string(provider.Method()), DefaultEnabled: true}); err != nil {
-		panic(err)
-	}
+	return a.RegisterShippingMethod(provider, checkoutmethod.Schema{DefaultTitle: string(provider.Method()), DefaultEnabled: true, DefaultSortOrder: 100})
 }
 
 // RegisterShippingMethod registers a provider and its settings schema during plugin init.

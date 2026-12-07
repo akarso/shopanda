@@ -196,10 +196,10 @@ func TestApp_RegisterCache_DoubleRegistrationPanics(t *testing.T) {
 
 type stubQueue struct{}
 
-func (stubQueue) Enqueue(context.Context, jobs.Job) error    { return nil }
-func (stubQueue) Dequeue(context.Context) (*jobs.Job, error) { return nil, nil }
-func (stubQueue) Complete(context.Context, string, int) error     { return nil }
-func (stubQueue) Fail(context.Context, string, int, error) error { return nil }
+func (stubQueue) Enqueue(context.Context, jobs.Job) error                           { return nil }
+func (stubQueue) Dequeue(context.Context) (*jobs.Job, error)                        { return nil, nil }
+func (stubQueue) Complete(context.Context, string, int) error                       { return nil }
+func (stubQueue) Fail(context.Context, string, int, error) error                    { return nil }
 func (stubQueue) Requeue(context.Context, string, int, ...jobs.RequeueOption) error { return nil }
 
 var _ jobs.Queue = stubQueue{}
@@ -369,13 +369,10 @@ func TestApp_RegisterShippingRateProvider(t *testing.T) {
 	}
 }
 
-func TestApp_RegisterShippingRateProvider_NilPanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic")
-		}
-	}()
-	(&plugin.App{}).RegisterShippingRateProvider(nil)
+func TestApp_RegisterShippingRateProvider_RejectsNil(t *testing.T) {
+	if err := (&plugin.App{}).RegisterShippingRateProvider(nil); err == nil {
+		t.Fatal("nil shipping provider accepted")
+	}
 }
 
 func TestRegistry_StubCorePluginRegistersProvider(t *testing.T) {

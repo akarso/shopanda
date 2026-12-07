@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/akarso/shopanda/internal/domain/shared"
 	"net/http"
 	"net/mail"
 	"net/url"
@@ -17,11 +16,11 @@ import (
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
-	"github.com/akarso/shopanda/internal/domain/shipping"
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/payment"
+	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/theme"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
@@ -180,7 +179,7 @@ func (h *StorefrontHandler) CheckoutShipping() http.HandlerFunc {
 			h.renderPage(w, "checkout_payment", page)
 			return
 		}
-		rates, err := h.checkoutRates(r, currentCart, page.Address.Country, page.Summary.subtotal)
+		rates, err := h.checkoutRates(r, currentCart)
 		if err != nil {
 			page.ErrorMessage = "No shipping rates are available for this cart right now."
 			h.renderPageStatus(w, "checkout_address", page, http.StatusUnprocessableEntity)
@@ -215,7 +214,7 @@ func (h *StorefrontHandler) CheckoutPayment() http.HandlerFunc {
 		var selected *StorefrontCheckoutRate
 		if needsShipping {
 			var err error
-			rates, err = h.checkoutRates(r, currentCart, page.Address.Country, page.Summary.subtotal)
+			rates, err = h.checkoutRates(r, currentCart)
 			if err != nil {
 				page.ErrorMessage = "No shipping rates are available for this cart right now."
 				h.renderPageStatus(w, "checkout_address", page, http.StatusUnprocessableEntity)
@@ -266,7 +265,7 @@ func (h *StorefrontHandler) CheckoutConfirm() http.HandlerFunc {
 		var selectedRate *StorefrontCheckoutRate
 		if needsShipping {
 			var err error
-			rates, err = h.checkoutRates(r, currentCart, page.Address.Country, page.Summary.subtotal)
+			rates, err = h.checkoutRates(r, currentCart)
 			if err != nil {
 				page.ErrorMessage = "No shipping rates are available for this cart right now."
 				h.renderPageStatus(w, "checkout_address", page, http.StatusUnprocessableEntity)
@@ -876,7 +875,7 @@ func (h *StorefrontHandler) renderCheckoutResume(w http.ResponseWriter, r *http.
 	var rates []StorefrontCheckoutRate
 	if needsShipping {
 		var err error
-		rates, err = h.checkoutRates(r, currentCart, page.Address.Country, page.Summary.subtotal)
+		rates, err = h.checkoutRates(r, currentCart)
 		if err != nil {
 			return false
 		}
@@ -982,15 +981,19 @@ func (h *StorefrontHandler) cartRequiresPhysicalShipping(ctx context.Context, cu
 	return needs
 }
 
-func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Cart, country string, subtotal shared.Money) ([]StorefrontCheckoutRate, error) {
-	if len(h.shipping) == 0 {
+func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Cart) ([]StorefrontCheckoutRate, error) {
+	providers := h.shipping
+	if h.shippingRegistry != nil {
+		providers = h.shippingRegistry.EnabledProviders()
+	}
+	if len(providers) == 0 {
 		return nil, fmt.Errorf("no shipping providers configured")
 	}
-	rates := make([]StorefrontCheckoutRate, 0, len(h.shipping))
-	for _, provider := range h.shipping {
-		req := shipping.QuoteRequest{CartID: currentCart.ID, Currency: currentCart.Currency, ItemCount: currentCart.TotalQuantity(), Country: country, Subtotal: subtotal}
-		if h.shippingDefaults != nil {
-			req.Fields = h.shippingDefaults(provider.Method())
+	rates := make([]StorefrontCheckoutRate, 0, len(providers))
+	for _, provider := range providers {
+		req := shipping.QuoteRequest{CartID: currentCart.ID, Currency: currentCart.Currency, ItemCount: currentCart.TotalQuantity()}
+		if h.shippingRegistry != nil {
+			req.Fields = h.shippingRegistry.DefaultFields(provider.Method())
 		}
 		rate, err := provider.CalculateRate(r.Context(), req)
 		if err != nil {
@@ -1111,7 +1114,7 @@ func storefrontCheckoutPaymentMethods(registry *payment.ProviderRegistry) []Stor
 	if registry == nil || registry.Len() == 0 {
 		return []StorefrontCheckoutPayment{storefrontCheckoutPaymentView(nil)}
 	}
-	methods := registry.Methods()
+	methods := registry.EnabledMethods()
 	views := make([]StorefrontCheckoutPayment, 0, len(methods))
 	for i, method := range methods {
 		provider, ok := registry.Get(method)

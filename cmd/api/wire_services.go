@@ -93,7 +93,6 @@ import (
 	"github.com/akarso/shopanda/internal/seed"
 	"github.com/akarso/shopanda/pkg/pluginsdk"
 
-	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	shophttp "github.com/akarso/shopanda/internal/interfaces/http"
 )
 
@@ -151,11 +150,11 @@ type serveRuntime struct {
 	visibilityFacts catalog.VisibilityFactsSource
 	visibilityOpts  catalog.VisibilityOptions
 	shippingReg     *shipping.ProviderRegistry
-	methodSettings  checkoutmethod.Repository
-	payRegistry     *payment.ProviderRegistry
-	slotRegistry    *slotsApp.Registry
-	assetRegistry   *assetsApp.Registry
-	attributeStore  *adminApp.AttributeStore
+
+	payRegistry    *payment.ProviderRegistry
+	slotRegistry   *slotsApp.Registry
+	assetRegistry  *assetsApp.Registry
+	attributeStore *adminApp.AttributeStore
 
 	log logger.Logger
 
@@ -651,25 +650,6 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	}
 
 	payRegistry, err := resolvePaymentRegistry(pluginApp)
-	if err != nil {
-		return nil, err
-	}
-
-	rawMethodSettings, err := postgres.NewCheckoutMethodSettingsRepo(conn)
-	if err != nil {
-		return nil, err
-	}
-	methodSettings, err := checkoutmethod.NewSchemaRepository(rawMethodSettings, func(kind checkoutmethod.Kind, code string) checkoutmethod.Schema {
-		if kind == checkoutmethod.KindShipping {
-			schema, _ := shippingReg.Schema(shipping.ShippingMethod(code))
-			return schema
-		}
-		schema, _ := payRegistry.Schema(payment.PaymentMethod(code))
-		return schema
-	}, func(ctx context.Context, kind checkoutmethod.Kind, code string, err error) {
-		defer func() { _ = recover() }()
-		logger.WithContext(log, ctx).Warn("checkout_method.invalid_schema", map[string]interface{}{"kind": kind, "code": code, "error": err.Error()})
-	})
 	if err != nil {
 		return nil, err
 	}
@@ -1234,7 +1214,15 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		stripeWebhook = shophttp.NewStripeWebhookHandler(repos.paymentRepo, bus, webhookSecret).
 			WithPaymentSettler(paymentSettler).
 			WithLatePayment(latePayment)
-		log.Info("payment.stripe.webhook_handler_enabled", nil)
+		_, canRefundStripe := payRegistry.Refunder(payment.MethodStripe)
+		log.Info("payment.stripe.webhook_handler_enabled", map[string]interface{}{
+			"reason":                     "signing_secret_configured",
+			"checkout_enabled":           cfg.Payment.Stripe.Enabled,
+			"refund_provider_registered": canRefundStripe,
+		})
+		if !canRefundStripe {
+			log.Warn("payment.stripe.webhook_refunds_unavailable", map[string]interface{}{"reason": "stripe_provider_not_registered"})
+		}
 	}
 
 	// Refund handler: only available when the payment provider supports refunds.
@@ -1248,7 +1236,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	}
 
 	returnService := returnsApp.NewService(repos.returnRepo, repos.orderRepo, repos.stockRepo, repos.variantRepo, repos.paymentRepo, nil, bus, log).
-		WithRefunders(payRegistry.Refunder).
+		WithRefunders(payRegistry.RefundCapability).
 		WithTxStarter(conn).
 		WithAssignmentFlow(assignmentFlow).
 		WithDownloadGrants(downloadGrantService).
@@ -1279,7 +1267,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	ossReportAdmin := admin.NewOssReportHandler(ossExporter)
 	paymentAdmin := admin.NewPaymentAdminHandler(repos.paymentRepo, sharedAuditor)
 
-	shippingRates := storefront.NewShippingRatesHandler(shippingReg.Providers()...).WithShippingDefaults(shippingReg)
+	shippingRates := storefront.NewRegistryShippingRatesHandler(shippingReg)
 	categoryHandler := storefront.NewCategoryHandler(repos.categoryRepo, repos.productRepo).
 		WithVisibilityFacts(visibilityFacts).
 		WithOffers(catalogOffers)
@@ -1481,45 +1469,45 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	docsHandler := shophttp.NewDocsHandler(specBytes)
 
 	return &serveRuntime{
-		repos:                          repos,
-		db:                             conn,
-		pluginApp:                      pluginApp,
-		bus:                            bus,
-		registry:                       registry,
-		jobWorker:                      jobWorker,
-		jobQueue:                       jobQueue,
-		appCache:                       appCache,
-		rateLimitFactory:               rateLimitFactory,
-		rateLimitClose:                 rateLimitClose,
-		metricsRecorder:                metricsRecorder,
-		searchEngine:                   searchEngine,
-		tokenParser:                    tokenParser,
-		jwtIssuer:                      jwtIssuer,
-		jwtSecretStr:                   jwtSecretStr,
-		pdp:                            pdp,
-		plp:                            plp,
-		cartService:                    cartService,
-		checkoutService:                checkoutService,
-		authService:                    authService,
-		accountService:                 accountService,
-		returnService:                  returnService,
-		hookRegistry:                   hookRegistry,
-		extensionValueService:          extensionValueService,
-		setupService:                   setupService,
-		bundleService:                  bundleService,
-		groupedService:                 groupedService,
-		configurableBindingService:     configurableBindingService,
-		linkedEligibilityService:       linkedEligibilityService,
-		productAssignmentService:       productAssignmentService,
-		assignmentFlow:                 assignmentFlow,
-		downloadGrantService:           downloadGrantService,
-		voucherService:                 voucherService,
-		menuResolver:                   menuResolver,
-		blockResolver:                  blockResolver,
-		visibilityFacts:                visibilityFacts,
-		visibilityOpts:                 visibilityOpts,
-		shippingReg:                    shippingReg,
-		methodSettings:                 methodSettings,
+		repos:                      repos,
+		db:                         conn,
+		pluginApp:                  pluginApp,
+		bus:                        bus,
+		registry:                   registry,
+		jobWorker:                  jobWorker,
+		jobQueue:                   jobQueue,
+		appCache:                   appCache,
+		rateLimitFactory:           rateLimitFactory,
+		rateLimitClose:             rateLimitClose,
+		metricsRecorder:            metricsRecorder,
+		searchEngine:               searchEngine,
+		tokenParser:                tokenParser,
+		jwtIssuer:                  jwtIssuer,
+		jwtSecretStr:               jwtSecretStr,
+		pdp:                        pdp,
+		plp:                        plp,
+		cartService:                cartService,
+		checkoutService:            checkoutService,
+		authService:                authService,
+		accountService:             accountService,
+		returnService:              returnService,
+		hookRegistry:               hookRegistry,
+		extensionValueService:      extensionValueService,
+		setupService:               setupService,
+		bundleService:              bundleService,
+		groupedService:             groupedService,
+		configurableBindingService: configurableBindingService,
+		linkedEligibilityService:   linkedEligibilityService,
+		productAssignmentService:   productAssignmentService,
+		assignmentFlow:             assignmentFlow,
+		downloadGrantService:       downloadGrantService,
+		voucherService:             voucherService,
+		menuResolver:               menuResolver,
+		blockResolver:              blockResolver,
+		visibilityFacts:            visibilityFacts,
+		visibilityOpts:             visibilityOpts,
+		shippingReg:                shippingReg,
+
 		payRegistry:                    payRegistry,
 		slotRegistry:                   slotRegistry,
 		assetRegistry:                  assetRegistry,

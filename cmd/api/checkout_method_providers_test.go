@@ -6,6 +6,7 @@ import (
 
 	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/shipping"
+	"github.com/akarso/shopanda/internal/infrastructure/manualpay"
 	"github.com/akarso/shopanda/internal/platform/plugin"
 )
 
@@ -48,5 +49,21 @@ func TestResolveShippingRegistry_FlatRateDefault(t *testing.T) {
 				t.Fatal("registration succeeded after freeze")
 			}
 		})
+	}
+}
+
+func TestResolveCheckoutRegistries_RequireEnabledMethods(t *testing.T) {
+	app := &plugin.App{}
+	if err := app.RegisterShippingMethod(testLockerProvider{}, checkoutmethod.Schema{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveShippingRegistry(app); err == nil {
+		t.Fatal("startup accepted no enabled shipping methods")
+	}
+	if err := app.RegisterPaymentMethod(manualpay.NewProvider(), checkoutmethod.Schema{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolvePaymentRegistry(app); err == nil {
+		t.Fatal("startup accepted no enabled payment methods")
 	}
 }

@@ -24,8 +24,8 @@ import (
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
-	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
 	credit "github.com/akarso/shopanda/internal/domain/storecredit"
+	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
 	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/auth/testhelper"
@@ -33,9 +33,9 @@ import (
 	"github.com/akarso/shopanda/internal/platform/id"
 	"github.com/akarso/shopanda/internal/platform/logger"
 
-	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	appPricing "github.com/akarso/shopanda/internal/application/pricing"
 	storecreditApp "github.com/akarso/shopanda/internal/application/storecredit"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 )
 
 // ── stubs (checkout-specific) ───────────────────────────────────────────
@@ -91,7 +91,9 @@ func (r *stubCheckoutCartRepo) FindRecoveryCandidates(_ context.Context, _ time.
 func (r *stubCheckoutCartRepo) MarkRecoveryEmailSent(_ context.Context, _ string, _ time.Time) (bool, error) {
 	return false, nil
 }
-func (r *stubCheckoutCartRepo) ClearRecoveryEmailSent(context.Context, string, time.Time) error { return nil }
+func (r *stubCheckoutCartRepo) ClearRecoveryEmailSent(context.Context, string, time.Time) error {
+	return nil
+}
 
 func (r *stubCheckoutCartRepo) CloseForCheckout(_ context.Context, cartID string, expectedVersion int) (int, error) {
 	stored, ok := r.carts[cartID]
@@ -257,7 +259,6 @@ func (r *stubCheckoutOrderRepo) ListPaidTaxSnapshots(context.Context, time.Time,
 func (r *stubCheckoutOrderRepo) ListCreatedSince(context.Context, time.Time, string, int) ([]order.Order, error) {
 	return nil, nil
 }
-
 
 // stubCheckoutPriceRepo ─────────────────────────────────────────────────
 

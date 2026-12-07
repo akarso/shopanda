@@ -92,7 +92,7 @@ func (s Schema) Validate() error {
 			return fmt.Errorf("secret field %q must be global and requires an environment variable with no default", field.Key)
 		}
 		if field.Default != nil {
-			if _, ok := field.normalizeValue(field.Default); !ok {
+			if _, ok := field.NormalizeValue(field.Default); !ok {
 				return fmt.Errorf("invalid default for checkout method field %q", field.Key)
 			}
 		}
@@ -117,7 +117,7 @@ func (s Schema) PublicFields(settings *Settings) map[string]any {
 		if field.Secret || (settings.StoreID != "" && field.Scope != FieldScopeStore) {
 			continue
 		}
-		if value, ok := field.normalizeValue(settings.Fields[field.Key]); ok {
+		if value, ok := field.NormalizeValue(settings.Fields[field.Key]); ok {
 			public[field.Key] = value
 		}
 	}
@@ -136,7 +136,7 @@ func (s Schema) NormalizeFields(settings *Settings) (map[string]any, error) {
 		if raw == nil {
 			continue
 		}
-		value, ok := field.normalizeValue(raw)
+		value, ok := field.NormalizeValue(raw)
 		if !ok {
 			return nil, apperror.Validation(fmt.Sprintf("invalid value for checkout method field %q (%s)", key, field.Type))
 		}
@@ -145,8 +145,8 @@ func (s Schema) NormalizeFields(settings *Settings) (map[string]any, error) {
 	return fields, nil
 }
 
-// normalizeValue returns canonical scalar values. Nil and invalid values do not override a lower layer.
-func (f FieldSpec) normalizeValue(value any) (any, bool) {
+// NormalizeValue returns canonical scalar values. Nil and invalid values do not override a lower layer.
+func (f FieldSpec) NormalizeValue(value any) (any, bool) {
 	switch f.Type {
 	case FieldTypeString, FieldTypeText:
 		text, ok := value.(string)

@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	appAuth "github.com/akarso/shopanda/internal/application/auth"
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
@@ -25,8 +24,8 @@ import (
 	extensionapp "github.com/akarso/shopanda/internal/application/extension"
 	"github.com/akarso/shopanda/internal/application/hooks"
 	appPricing "github.com/akarso/shopanda/internal/application/pricing"
-	"github.com/akarso/shopanda/pkg/extapi"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/customer"
 	domainext "github.com/akarso/shopanda/internal/domain/extension"
 	"github.com/akarso/shopanda/internal/domain/identity"
@@ -43,6 +42,7 @@ import (
 	platformAuth "github.com/akarso/shopanda/internal/platform/auth"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/logger"
+	"github.com/akarso/shopanda/pkg/extapi"
 )
 
 type failingCheckoutStep struct {
@@ -125,7 +125,6 @@ func (r *storefrontCheckoutOrderRepoStub) ListPaidTaxSnapshots(context.Context, 
 func (r *storefrontCheckoutOrderRepoStub) ListCreatedSince(context.Context, time.Time, string, int) ([]order.Order, error) {
 	return nil, nil
 }
-
 
 type storefrontCheckoutShipmentRepoStub struct {
 	created *shipping.Shipment

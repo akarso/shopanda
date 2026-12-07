@@ -18,10 +18,12 @@ type Provider struct{}
 
 func NewProvider() *Provider { return &Provider{} }
 
+var amountField = checkoutmethod.FieldSpec{Key: "amount", Label: "Amount", Type: checkoutmethod.FieldTypeMoney, Scope: checkoutmethod.FieldScopeStore, Default: defaultAmount}
+
 func Schema(enabled bool) checkoutmethod.Schema {
 	return checkoutmethod.Schema{
 		DefaultTitle: defaultTitle, DefaultSortOrder: 10, DefaultEnabled: enabled,
-		Fields: []checkoutmethod.FieldSpec{{Key: "amount", Label: "Amount", Type: checkoutmethod.FieldTypeMoney, Scope: checkoutmethod.FieldScopeStore, Default: defaultAmount}},
+		Fields: []checkoutmethod.FieldSpec{amountField},
 	}
 }
 
@@ -30,11 +32,11 @@ func (*Provider) Method() shipping.ShippingMethod { return shipping.MethodFlatRa
 func (*Provider) CalculateRate(_ context.Context, req shipping.QuoteRequest) (shipping.ShippingRate, error) {
 	amount := defaultAmount
 	if raw, exists := req.Fields["amount"]; exists {
-		var ok bool
-		amount, ok = raw.(int64)
-		if !ok || amount < 0 {
+		value, ok := amountField.NormalizeValue(raw)
+		if !ok {
 			return shipping.ShippingRate{}, fmt.Errorf("flatrate: amount must be non-negative minor units")
 		}
+		amount = value.(int64)
 	}
 	cost, err := shared.NewMoney(amount, req.Currency)
 	if err != nil {

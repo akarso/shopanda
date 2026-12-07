@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/payment"
 )
 
@@ -38,3 +39,20 @@ func TestStorefrontCheckoutPaymentView_PluginProvider(t *testing.T) {
 type pluginCopyProvider struct{ stripeCopyProvider }
 
 func (pluginCopyProvider) Method() payment.PaymentMethod { return "payu" }
+
+func TestStorefrontCheckoutPaymentMethods_ExcludesDisabledMethods(t *testing.T) {
+	reg := payment.NewProviderRegistry()
+	if err := reg.Register(stripeCopyProvider{}, checkoutmethod.Schema{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Register(pluginCopyProvider{}, checkoutmethod.Schema{DefaultEnabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	methods := storefrontCheckoutPaymentMethods(reg)
+	if len(methods) != 1 || methods[0].Method != "payu" || reg.DefaultMethod() != "payu" {
+		t.Fatalf("unexpected checkout payment options: %+v, default=%q", methods, reg.DefaultMethod())
+	}
+	if _, err := reg.Resolve("stripe"); err == nil {
+		t.Fatal("disabled Stripe is selectable")
+	}
+}

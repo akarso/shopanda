@@ -3,6 +3,7 @@ package shipping
 import (
 	"fmt"
 	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
+	"sync"
 )
 
 // ProviderRegistry holds registered shipping providers keyed by method.
@@ -11,6 +12,7 @@ type ProviderRegistry struct {
 	order     []ShippingMethod
 	schemas   map[ShippingMethod]checkoutmethod.Schema
 	frozen    bool
+	mu        sync.Mutex
 }
 
 // NewProviderRegistry creates an empty ProviderRegistry.
@@ -26,6 +28,8 @@ func (r *ProviderRegistry) Register(p Provider, schema checkoutmethod.Schema) er
 	if r == nil || p == nil {
 		return fmt.Errorf("shipping: registry and provider are required")
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.frozen {
 		return fmt.Errorf("shipping: provider registry is frozen")
 	}
@@ -47,7 +51,11 @@ func (r *ProviderRegistry) Register(p Provider, schema checkoutmethod.Schema) er
 }
 
 // Freeze closes registration before publishing the registry to concurrent readers.
-func (r *ProviderRegistry) Freeze() { r.frozen = true }
+func (r *ProviderRegistry) Freeze() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.frozen = true
+}
 
 func (r *ProviderRegistry) Schema(method ShippingMethod) (checkoutmethod.Schema, bool) {
 	if r == nil {
@@ -58,6 +66,9 @@ func (r *ProviderRegistry) Schema(method ShippingMethod) (checkoutmethod.Schema,
 }
 
 func (r *ProviderRegistry) DefaultFields(method ShippingMethod) map[string]any {
+	if r == nil {
+		return nil
+	}
 	return checkoutmethod.Resolve(r.schemas[method], nil, nil).Fields
 }
 

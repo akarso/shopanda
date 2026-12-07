@@ -249,7 +249,7 @@ Admin `PUT /api/v1/admin/themes/active` persists a store-scoped code. This proce
 | `SHOPANDA_PAYMENT_STRIPE_ENABLED` | No | `false` | Enable the Stripe core plugin |
 | `SHOPANDA_PAYMENT_STRIPE_SECRET_KEY` | When enabled | empty | Stripe secret key (`sk_…`) |
 | `SHOPANDA_PAYMENT_STRIPE_PUBLISHABLE_KEY` | For SSR card confirm | empty | Stripe publishable key (`pk_…`) for Stripe.js on `/checkout/confirm` |
-| `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` | When enabled | empty | Stripe webhook signing secret (`whsec_…`). The Stripe webhook route is mounted whenever the secret is configured, independently of checkout availability. Stripe enabled without it: the API refuses to start |
+| `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` | When enabled | empty | Stripe webhook signing secret (`whsec_…`). The Stripe webhook route is mounted whenever the secret is configured, independently of checkout availability. Retain the Stripe API secret for refunds while checkout is disabled. Stripe enabled without the signing secret: the API refuses to start |
 
 ### Webhooks
 

@@ -2,6 +2,7 @@ package flatrate_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/akarso/shopanda/internal/domain/shipping"
@@ -17,6 +18,7 @@ func TestFlatRate_Quote(t *testing.T) {
 		wantError      bool
 	}{
 		{name: "amount from fields", currency: "PLN", fields: map[string]any{"amount": int64(700)}, amount: 700},
+		{name: "JSON amount", currency: "PLN", fields: map[string]any{"amount": json.Number("700.0")}, amount: 700},
 		{name: "default amount", currency: "EUR", amount: 500},
 		{name: "zero amount", currency: "JPY", fields: map[string]any{"amount": int64(0)}},
 		{name: "negative", currency: "PLN", fields: map[string]any{"amount": int64(-1)}, wantError: true},

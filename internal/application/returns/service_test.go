@@ -20,6 +20,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/payment"
 	domainReturns "github.com/akarso/shopanda/internal/domain/returns"
 	"github.com/akarso/shopanda/internal/domain/shared"
+	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/logger"
 )
@@ -150,7 +151,6 @@ func (r *memOrderRepo) ListCreatedSince(context.Context, time.Time, string, int)
 	return nil, nil
 }
 
-
 type memStockRepo struct {
 	qty      map[string]int
 	setCalls int
@@ -264,7 +264,7 @@ func newService(t *testing.T, orders *memOrderRepo, returns *memReturnRepo, stoc
 }
 
 func TestService_RequestReturnAndWorkflow(t *testing.T) {
-	for _, method := range []payment.PaymentMethod{payment.MethodStripe, "payu", "p24"} {
+	for _, method := range []payment.PaymentMethod{payment.MethodStripe, "payu", "p24", "removed_provider"} {
 		t.Run(string(method), func(t *testing.T) {
 			orders := &memOrderRepo{order: paidOrder(t)}
 			returns := newMemReturnRepo()
@@ -282,6 +282,8 @@ func TestService_RequestReturnAndWorkflow(t *testing.T) {
 					return stripeRefunds, true
 				case "payu":
 					return payuRefunds, true
+				case "p24":
+					return nil, true
 				default:
 					return nil, false
 				}
@@ -308,7 +310,14 @@ func TestService_RequestReturnAndWorkflow(t *testing.T) {
 			if stock.qty["v1"] != 6 {
 				t.Fatalf("stock = %d, want 6", stock.qty["v1"])
 			}
+			returnID := ret.ID
 			ret, err = svc.Refund(context.Background(), ret.ID)
+			if method == "removed_provider" {
+				if !apperror.Is(err, apperror.CodeUnavailable) || returns.byID[returnID].Status() != domainReturns.StatusReceived || stripeRefunds.called || payuRefunds.called {
+					t.Fatalf("unregistered payment must fail closed: return=%+v, error=%v", ret, err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("Refund: %v", err)
 			}
