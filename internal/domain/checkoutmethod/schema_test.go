@@ -20,6 +20,12 @@ func TestSchemaValidate(t *testing.T) {
 		{"secret with no env var", []FieldSpec{{Key: "token", Type: FieldTypeString, Scope: FieldScopeGlobal, Secret: true}}},
 		{"secret with default", []FieldSpec{{Key: "token", Type: FieldTypeString, Scope: FieldScopeGlobal, Secret: true, EnvVar: "TOKEN", Default: "value"}}},
 		{"select with no options", []FieldSpec{{Key: "carrier", Type: FieldTypeSelect, Scope: FieldScopeStore}}},
+		{"wrong default type", []FieldSpec{{Key: "amount", Type: FieldTypeMoney, Scope: FieldScopeStore, Default: "500"}}},
+		{"invalid select default", []FieldSpec{{Key: "carrier", Type: FieldTypeSelect, Scope: FieldScopeStore, Options: []string{"dpd"}, Default: "other"}}},
+		{"duplicate options", []FieldSpec{{Key: "carrier", Type: FieldTypeSelect, Scope: FieldScopeStore, Options: []string{"dpd", "dpd"}}}},
+		{"blank option", []FieldSpec{{Key: "carrier", Type: FieldTypeSelect, Scope: FieldScopeStore, Options: []string{" "}}}},
+		{"invalid field key", []FieldSpec{{Key: "with space", Type: FieldTypeString, Scope: FieldScopeStore}}},
+		{"store secret", []FieldSpec{{Key: "token", Type: FieldTypeString, Scope: FieldScopeStore, Secret: true, EnvVar: "TOKEN"}}},
 		{"unknown type", []FieldSpec{{Key: "amount", Type: "decimal", Scope: FieldScopeStore}}},
 		{"unknown scope", []FieldSpec{{Key: "amount", Type: FieldTypeMoney, Scope: "zone"}}},
 	} {

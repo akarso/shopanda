@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Settings holds a single scope layer. Nil values and missing fields inherit.
@@ -28,18 +29,15 @@ func (s *Settings) Normalize() error {
 	if !ValidCode(s.Code) {
 		return fmt.Errorf("invalid checkout method code %q", s.Code)
 	}
-	if s.MinOrderTotal != nil && *s.MinOrderTotal < 0 {
-		return fmt.Errorf("minimum order total must be non-negative")
+	if s.StoreID == "" && (s.MinOrderTotal != nil || s.MaxOrderTotal != nil) {
+		return fmt.Errorf("order total limits require a store")
 	}
-	if s.MaxOrderTotal != nil && *s.MaxOrderTotal < 0 {
-		return fmt.Errorf("maximum order total must be non-negative")
-	}
-	if s.MinOrderTotal != nil && s.MaxOrderTotal != nil && *s.MinOrderTotal > *s.MaxOrderTotal {
-		return fmt.Errorf("minimum order total exceeds maximum")
+	if !validOrderLimits(s.MinOrderTotal, s.MaxOrderTotal) {
+		return fmt.Errorf("order total limits must be non-negative and the minimum cannot exceed the maximum")
 	}
 	for key := range s.Fields {
-		if reservedField(key) {
-			return fmt.Errorf("reserved checkout method field %q", key)
+		if !validFieldKey(key) {
+			return fmt.Errorf("invalid checkout method field key %q", key)
 		}
 	}
 	normalized := *s
@@ -48,11 +46,15 @@ func (s *Settings) Normalize() error {
 		if title == "" {
 			return fmt.Errorf("checkout method title cannot be blank")
 		}
+		if utf8.RuneCountInString(title) > 200 {
+			return fmt.Errorf("checkout method title exceeds 200 characters")
+		}
 		normalized.Title = &title
 	}
 	if s.AllowedCountries != nil {
-		countries := make([]string, len(*s.AllowedCountries))
-		for i, country := range *s.AllowedCountries {
+		countries := make([]string, 0, len(*s.AllowedCountries))
+		seen := make(map[string]struct{}, len(*s.AllowedCountries))
+		for _, country := range *s.AllowedCountries {
 			code := strings.ToUpper(strings.TrimSpace(country))
 			if len(code) != 2 || code[0] < 'A' || code[0] > 'Z' || code[1] < 'A' || code[1] > 'Z' {
 				return fmt.Errorf("invalid country code %q", country)
@@ -60,7 +62,10 @@ func (s *Settings) Normalize() error {
 			if code == "UK" {
 				code = "GB"
 			}
-			countries[i] = code
+			if _, exists := seen[code]; !exists {
+				seen[code] = struct{}{}
+				countries = append(countries, code)
+			}
 		}
 		normalized.AllowedCountries = &countries
 	}
@@ -76,3 +81,12 @@ func reservedField(key string) bool {
 		return false
 	}
 }
+
+// validOrderLimits also protects resolution of rows supplied outside the repository.
+func validOrderLimits(minimum, maximum *int64) bool {
+	return (minimum == nil || *minimum >= 0) &&
+		(maximum == nil || *maximum >= 0) &&
+		(minimum == nil || maximum == nil || *minimum <= *maximum)
+}
+
+func validFieldKey(key string) bool { return ValidCode(key) && !reservedField(key) }

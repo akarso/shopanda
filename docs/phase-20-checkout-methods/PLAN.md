@@ -15,7 +15,7 @@
 - PRs target `dev`; branch `pr-20-<num>-<slug>`; commit title `PR-NNNN: <sentence>.`; commit/push only when the user asks.
 - Method code: `^[a-z][a-z0-9_]{1,31}$`. Kind: `shipping` | `payment`.
 - Reserved common keys (not allowed as schema field keys): `enabled`, `title`, `sort_order`, `allowed_countries`, `min_order_total`, `max_order_total`.
-- Money amounts are minor units (`int64`) in the order currency.
+- Order limits are store-only, in minor units (`int64`) of the store currency. Availability only compares totals in that currency.
 - No rows → behavior identical to today.
 - Secrets are never stored or returned; secret fields carry `EnvVar` only.
 - Domain has no DB/HTTP imports (`AGENTS.md`).
@@ -158,7 +158,7 @@ Run: `go test ./internal/domain/checkoutmethod/ -count=1 -race`
 - `TestCheckoutMethodSettingsRepo_GetMiss` → `(nil, nil)`.
 - `TestCheckoutMethodSettingsRepo_Delete` (missing key → nil).
 - `TestCheckoutMethodSettingsRepo_StoreDeleteCascades` (Review Focus 5): insert store row into `stores`, upsert override, delete store → `Get` nil, global row still present.
-- `TestCheckoutMethodSettingsRepo_FieldsRoundTrip`: `Fields{"amount": int64(700), "note": "x"}` → JSON numbers come back as `float64`; document it and convert `money`/`int` in the resolver consumer (PR-2002), not here.
+- `TestCheckoutMethodSettingsRepo_FieldsRoundTrip`: `Fields{"amount": int64(700), "note": "x"}` → JSON numbers retain precision as `json.Number`; resolve `money` and `int` to `int64` and verify the actual database-to-resolver path.
 - `TestCheckoutMethodSettingsRepo_RejectsInvalid`: bad code → error before SQL.
 
 - [ ] **Step 2: Start a private test DB and run, expect FAIL**
@@ -223,7 +223,7 @@ Branch `pr-20-2002-method-registration`. Depends on PR-2000, PR-2001.
   ```
   Update every caller (quote step, SSR `checkoutRates`, `storefront/shipping.go`, tests, `ports/snapshot.go` if it calls it).
 - `shipping.ProviderRegistry` stores `Schema` per method: `Register(p Provider, schema checkoutmethod.Schema)` (validates schema), `Schema(method) (checkoutmethod.Schema, bool)`. `DefaultMethod` / `Resolve` stay for now (PR-2003 replaces their use in checkout).
-- `internal/infrastructure/flatrate/provider.go`: one constructor `NewProvider()`; amount from `req.Fields["amount"]` (accept `int64`, `int`, `float64` from JSON; integral and ≥ 0, else error); label stays "Flat Rate Shipping" as fallback (title comes from settings in PR-2003). Export `func Schema(soleMethod bool) checkoutmethod.Schema`: field `amount` (money, store scope, default `int64(500)`), `DefaultTitle "Flat Rate Shipping"`, `DefaultEnabled = soleMethod`, `DefaultSortOrder 10`.
+- `internal/infrastructure/flatrate/provider.go`: one constructor `NewProvider()`; amount from `req.Fields["amount"]` (resolved as `int64`; reject negative amounts); label stays "Flat Rate Shipping" as fallback (title comes from settings in PR-2003). Export `func Schema(soleMethod bool) checkoutmethod.Schema`: field `amount` (money, store scope, default `int64(500)`), `DefaultTitle "Flat Rate Shipping"`, `DefaultEnabled = soleMethod`, `DefaultSortOrder 10`.
 - `cmd/api/providers.go:resolveShippingRegistry`: always register flat rate; `soleMethod = (plugin registry empty)`. Order: plugin methods first, flat rate last (keeps today's default when a plugin is present).
 - Tests:
   - `TestFlatRate_AmountFromFields` (700 → 7.00 in `PLN`), `TestFlatRate_DefaultAmountWhenFieldMissing` (500), `TestFlatRate_RejectsNegativeOrFractional`.
@@ -314,12 +314,12 @@ Branch `pr-20-2004-checkout-payment-methods`. Depends on PR-2003 (shares `Availa
 Branch `pr-20-2005-admin-methods-api`. Depends on PR-2002 (schemas); can land before PR-2003/2004.
 
 - Handler `internal/interfaces/http/admin/checkout_method_admin.go`:
-  - `GET /api/v1/admin/checkout-methods?kind=shipping|payment&store_id=` → `{"methods":[{code, kind, registered, title_default, schema:{fields:[…]}, global:{…}|null, store:{…}|null, effective:{…}, secrets:{key:{env_var, set:bool}}}]}`. Registered methods first (by effective sort order), then "not installed" rows.
-  - `PUT /api/v1/admin/checkout-methods/{kind}/{code}?store_id=` body `{"values":{"enabled":true,"title":"…","amount":700,…},"inherit":["title"]}`. Common keys map to columns; others must be schema fields (type check: money/int integral ≥ 0, bool, select ∈ options, string/text ≤ 2000 chars). Secret key → 422. Field with scope `global` while `store_id` set → 422. `inherit` deletes the key at that scope. Empty row after inherit → delete row.
+  - `GET /api/v1/admin/checkout-methods?kind=shipping|payment&store_id=` → `{"methods":[{code, kind, registered, title_default, schema:{fields:[…]}, global:{…}|null, store:{…}|null, effective:{…}, secrets:{key:{env_var, set:bool}}}]}`. Registered methods first (by effective sort order), then "not installed" rows. Project both scope rows with `Schema.PublicFields` and omit all custom values for unregistered methods. Return the row revision for conditional edits.
+  - `PUT /api/v1/admin/checkout-methods/{kind}/{code}?store_id=` body `{"values":{"enabled":true,"title":"…","amount":700,…},"inherit":["title"]}`. Common keys map to columns; others must be schema fields (type check: money/int integral ≥ 0, bool, select ∈ options, string/text ≤ 2000 chars). Secret key → 422. Field with scope `global` while `store_id` set → 422. `inherit` deletes the key at that scope. Global min/max → 422. Empty row after inherit → delete row. Require conditional mutations using the row revision (or an absent-row precondition on create). Compare and write/delete atomically, and reject stale requests with 412.
   - Unknown kind / unregistered code on PUT → 404.
 - Permissions: `shipping.read|write` for kind shipping, `settings.read|write` for payment (`internal/domain/rbac/permission.go`); route registration in `cmd/api/wire_routes.go` next to shipping zone admin.
 - Audit: `admin.Auditor` with `settings.change`, resource `checkout_method`, id `kind:code`, details `store_id` + changed keys (no values for secrets — there are none stored).
-- Tests: list shape incl. secret status from a fake getenv; store override + inherit; secret refused; global field on store scope refused; permission 403 for each kind; audit entry written.
+- Tests: list shape incl. secret status from a fake getenv; raw DB rows with secret and unregistered values never expose them in any response scope; stale update/delete and concurrent create are rejected; store override + inherit; secret refused; global field on store scope refused; permission 403 for each kind; audit entry written.
 - Docs: PR spec; DEVELOPER.md admin API list (if such a list exists); C4.
 
 ## PR-2006 — Admin UI: shipping methods
@@ -327,7 +327,7 @@ Branch `pr-20-2005-admin-methods-api`. Depends on PR-2002 (schemas); can land be
 Branch `pr-20-2006-admin-shipping-methods-ui`. Depends on PR-2005.
 
 - New `internal/interfaces/http/admin/dist/checkout_methods_admin_ui.js` (shared by PR-2007; pure render/parse helpers exported for node tests, like `store_information_admin_ui.js`), loaded from `index.html`.
-- Operations → Shipping (`renderShippingSettingsPage`, `admin.js` ~9758): new first section "Shipping methods": table (switch, title, code, sort order, "not installed" badge, Edit). Switch saves immediately (`PUT` with `enabled`). Edit opens inline panel: common fields (title, sort order, allowed countries as ISO codes comma list validated against sell-to countries, min/max as money in store currency), then schema fields. With a store selected in the scope banner: "Use default" checkbox per store-scoped field (checked → `inherit`), global fields read-only with a note "Set in default scope".
+- Operations → Shipping (`renderShippingSettingsPage`, `admin.js` ~9758): new first section "Shipping methods": table (switch, title, code, sort order, "not installed" badge, Edit). Switch saves immediately (`PUT` with `enabled`). Edit opens inline panel: common fields (title, sort order, allowed countries as ISO codes comma list validated against sell-to countries, min/max shown only in a selected store and entered in that store currency), then schema fields. With a store selected in the scope banner: "Use default" checkbox per store-scoped field (checked → `inherit`), global fields read-only with a note "Set in default scope".
 - Copy (English, matches admin): "Shipping methods", "Use default", "Only these countries (empty = all countries you sell to)", "Minimum order total", "Maximum order total".
 - Tests: node UI test (`checkout_methods_admin_ui_node_test.go` + `.test.js`) for render (switch state, inherit checkbox, read-only global field) and payload build (inherit list, money parse "7,00" → 700); Go test that `index.html` loads the script.
 - Docs: PR spec; MERCHANT.md (how to switch/configure shipping methods; screenshot optional).

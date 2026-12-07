@@ -57,7 +57,7 @@ Today methods are fixed at boot by code and YAML. Flat rate is a hidden fallback
 - `FieldSpec`: `Key`, `Label`, `Description`, `Type` (`string` | `text` | `int` | `money` | `bool` | `select`), `Options` (for select), `Scope` (`global` | `store`), `Default`, `Secret bool` + `EnvVar string`.
   - A secret field is read-only status in admin ("set" / "missing", from the env var). Saving a value for it is refused.
 - `Effective` = schema defaults ← global row ← store row, per field. A pure function, unit-tested.
-- Common fields are store-scoped: enabled, title, sort order, allowed countries, min/max. Method fields declare their own scope.
+- Enabled, title, sort order, and allowed countries inherit from global settings. Minimum and maximum order totals belong to a store only. Method fields declare their own scope. Custom fields use the schema’s scalar types, with money and integers represented as `int64`. A missing, null, or invalid stored value inherits the next lower valid value. Use `inherit` in admin to clear an override.
 
 ### Storage
 
@@ -70,10 +70,12 @@ CREATE TABLE checkout_method_settings (
   title             TEXT NULL,
   sort_order        INT NULL,
   allowed_countries TEXT[] NULL,  -- NULL inherit; '{}' = every sell-to country
-  min_order_total   BIGINT NULL,  -- minor units, order currency
+  min_order_total   BIGINT NULL,  -- minor units, store currency
   max_order_total   BIGINT NULL,
   fields            JSONB NOT NULL DEFAULT '{}',
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (store_id IS NOT NULL OR (min_order_total IS NULL AND max_order_total IS NULL)),
+  CHECK (min_order_total >= 0 AND max_order_total >= 0 AND min_order_total <= max_order_total),
   UNIQUE NULLS NOT DISTINCT (kind, code, store_id)
 );
 ```
@@ -145,12 +147,12 @@ Users of the service:
 - `GET /api/v1/shipping/rates` (behind `requireAuth`): optional `country` query param; without it no country filter. Min/max is not applied there (the endpoint has no cart total); checkout enforces both.
 - New `GET /api/v1/checkout/payment-methods` (my call, PR-2004): headless clients get `code`, `title`, `instructions` for the current store, optional `country`. Today no endpoint lists payment methods.
 
-Order total for min/max (my call): items subtotal after discounts, before shipping and store credit, in order currency. If it is not available at the point of the check, the builder picks the closest existing value and documents it in the PR spec.
+Compare store limits against the items subtotal after discounts, before shipping and store credit, in the store currency. If a known quote or checkout total is in a different currency, methods with limits are unavailable until a subtotal in the store currency is available. When the total is unknown, the rates preview may defer this check to checkout.
 
 ### Admin API
 
-- `GET /api/v1/admin/checkout-methods?kind=shipping|payment&store_id=` → per method: `code`, `registered`, `schema`, `global`, `store` (when a store is selected), `effective`, secret status. Secrets are never returned.
-- `PUT /api/v1/admin/checkout-methods/{kind}/{code}?store_id=` with `{ "values": {...}, "inherit": ["title", …] }`. Validates against the schema, refuses secret fields, audits through `admin.Auditor`.
+- `GET /api/v1/admin/checkout-methods?kind=shipping|payment&store_id=` → per method: `code`, `registered`, `schema`, `global`, `store` (when a store is selected), `effective`, secret status. Project both scope rows through the registered schema before serialization. For unregistered methods, omit all custom field values. Secret status comes from the environment, and even rows inserted outside the admin API must be filtered.
+- `PUT /api/v1/admin/checkout-methods/{kind}/{code}?store_id=` with `{ "values": {...}, "inherit": ["title", …] }`. Validate against the schema and refuse secret, unknown, and out-of-scope fields, including global order limits. Require a revision precondition for mutations. Check it atomically at replace or delete time and reject stale edits. Audit through `admin.Auditor`.
 - Permissions (my call): shipping methods → `shipping.read` / `shipping.write`; payment methods → `settings.read` / `settings.write`. No new permission.
 - Rows for a code that is no longer registered are listed as "not installed" and ignored by checkout.
 

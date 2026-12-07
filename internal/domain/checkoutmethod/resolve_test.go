@@ -16,16 +16,18 @@ func TestResolve(t *testing.T) {
 	}
 	defaults := Effective{Enabled: true, Title: "Flat Rate Shipping", SortOrder: 10, Fields: map[string]any{"amount": int64(500)}}
 	global := Settings{
-		Enabled: ptr(false), Title: ptr("Flat"), SortOrder: ptr(20), AllowedCountries: ptr([]string{"PL"}), MinOrderTotal: ptr(int64(300)), MaxOrderTotal: ptr(int64(900)),
+		Enabled: ptr(false), Title: ptr("Flat"), SortOrder: ptr(20), AllowedCountries: ptr([]string{"PL"}),
 		Fields: map[string]any{"amount": int64(700), "publishable_key": "public", "secret_key": "private", "unregistered": true},
 	}
 	globalEffective := Effective{
-		Title: "Flat", SortOrder: 20, AllowedCountries: []string{"PL"}, MinOrderTotal: ptr(int64(300)), MaxOrderTotal: ptr(int64(900)),
+		Title: "Flat", SortOrder: 20, AllowedCountries: []string{"PL"},
 		Fields: map[string]any{"amount": int64(700), "publishable_key": "public"},
 	}
 	storeEffective := globalEffective
 	storeEffective.Title = "Kurier"
-	storeEffective.AllowedCountries = nil
+	storeEffective.AllowedCountries = []string{}
+	storeEffective.MinOrderTotal = ptr(int64(300))
+	storeEffective.MaxOrderTotal = ptr(int64(900))
 	storeEffective.Fields = map[string]any{"amount": int64(800), "publishable_key": "public"}
 	for _, tc := range []struct {
 		name          string
@@ -35,18 +37,23 @@ func TestResolve(t *testing.T) {
 		{"schema defaults", nil, nil, defaults},
 		{"global overrides", &global, nil, globalEffective},
 		{"store title inherits other values", &global, &Settings{Title: ptr("Kurier")}, Effective{
-			Title: "Kurier", SortOrder: 20, AllowedCountries: []string{"PL"}, MinOrderTotal: ptr(int64(300)), MaxOrderTotal: ptr(int64(900)), Fields: globalEffective.Fields,
+			Title: "Kurier", SortOrder: 20, AllowedCountries: []string{"PL"}, Fields: globalEffective.Fields,
+		}},
+		{"null and invalid values inherit", &global, &Settings{Fields: map[string]any{"amount": nil}}, globalEffective},
+		{"incorrect type inherits", &global, &Settings{Fields: map[string]any{"amount": "900"}}, globalEffective},
+		{"invalid store limits disable method", nil, &Settings{StoreID: "pl", MinOrderTotal: ptr(int64(300)), MaxOrderTotal: ptr(int64(200))}, Effective{
+			Title: "Flat Rate Shipping", SortOrder: 10, Fields: defaults.Fields,
+		}},
+		{"global limits never merge into store limits", &Settings{MinOrderTotal: ptr(int64(300))}, &Settings{StoreID: "pl", MaxOrderTotal: ptr(int64(200))}, Effective{
+			Enabled: true, Title: "Flat Rate Shipping", SortOrder: 10, MaxOrderTotal: ptr(int64(200)), Fields: defaults.Fields,
 		}},
 		{"store overrides scoped fields and clears country restriction", &global, &Settings{
-			Title: ptr("Kurier"), AllowedCountries: ptr([]string{}),
+			StoreID: "pl", Title: ptr("Kurier"), AllowedCountries: ptr([]string{}), MinOrderTotal: ptr(int64(300)), MaxOrderTotal: ptr(int64(900)),
 			Fields: map[string]any{"amount": int64(800), "publishable_key": "ignored", "secret_key": "ignored"},
 		}, storeEffective},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := Resolve(schema, tc.global, tc.store)
-			if len(got.AllowedCountries) == 0 {
-				got.AllowedCountries = nil
-			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("got %+v, want %+v", got, tc.want)
 			}

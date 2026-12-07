@@ -30,9 +30,12 @@ func TestSettingsNormalize(t *testing.T) {
 		{"invalid code", Settings{Kind: KindPayment, Code: "PayU"}},
 		{"invalid country", Settings{Kind: KindPayment, Code: "payu", AllowedCountries: ptr([]string{"POL"})}},
 		{"blank title", Settings{Kind: KindPayment, Code: "payu", Title: ptr("  ")}},
-		{"negative minimum", Settings{Kind: KindPayment, Code: "payu", MinOrderTotal: ptr(int64(-1))}},
-		{"negative maximum", Settings{Kind: KindPayment, Code: "payu", MaxOrderTotal: ptr(int64(-1))}},
-		{"inverted limits", Settings{Kind: KindPayment, Code: "payu", MinOrderTotal: ptr(int64(1000)), MaxOrderTotal: ptr(int64(500))}},
+		{"negative minimum", Settings{StoreID: "pl", Kind: KindPayment, Code: "payu", MinOrderTotal: ptr(int64(-1))}},
+		{"negative maximum", Settings{StoreID: "pl", Kind: KindPayment, Code: "payu", MaxOrderTotal: ptr(int64(-1))}},
+		{"inverted limits", Settings{StoreID: "pl", Kind: KindPayment, Code: "payu", MinOrderTotal: ptr(int64(1000)), MaxOrderTotal: ptr(int64(500))}},
+		{"global limit", Settings{Kind: KindPayment, Code: "payu", MinOrderTotal: ptr(int64(0))}},
+		{"long title", Settings{Kind: KindPayment, Code: "payu", Title: ptr(strings.Repeat("ą", 201))}},
+		{"empty field key", Settings{Kind: KindPayment, Code: "payu", Fields: map[string]any{"": true}}},
 		{"reserved field", Settings{Kind: KindPayment, Code: "payu", Fields: map[string]any{"title": "x"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -41,7 +44,7 @@ func TestSettingsNormalize(t *testing.T) {
 			}
 		})
 	}
-	settings := Settings{Kind: KindShipping, Code: "flat_rate", AllowedCountries: ptr([]string{" pl", "de", "uk"}), Title: ptr("  Kurier "), MinOrderTotal: ptr(int64(500))}
+	settings := Settings{Kind: KindShipping, Code: "flat_rate", StoreID: "pl", AllowedCountries: ptr([]string{" pl", "de", "uk", "PL", "gb"}), Title: ptr("  Kurier "), MinOrderTotal: ptr(int64(500))}
 	if err := settings.Normalize(); err != nil {
 		t.Fatal(err)
 	}

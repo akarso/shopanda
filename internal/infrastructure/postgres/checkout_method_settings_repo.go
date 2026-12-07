@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -29,6 +30,9 @@ const checkoutMethodSettingsColumns = `kind, code, COALESCE(store_id, ''), enabl
 const checkoutMethodSettingsKey = `kind = $1 AND code = $2 AND store_id IS NOT DISTINCT FROM NULLIF($3, '')`
 
 func (r *CheckoutMethodSettingsRepo) List(ctx context.Context, kind checkoutmethod.Kind) ([]checkoutmethod.Settings, error) {
+	if !kind.IsValid() {
+		return nil, fmt.Errorf("invalid checkout method kind %q", kind)
+	}
 	const query = `SELECT ` + checkoutMethodSettingsColumns + ` FROM checkout_method_settings AS settings
  WHERE kind = $1 ORDER BY code, settings.store_id NULLS FIRST`
 	rows, err := r.db.QueryContext(ctx, query, kind)
@@ -52,6 +56,9 @@ func (r *CheckoutMethodSettingsRepo) List(ctx context.Context, kind checkoutmeth
 }
 
 func (r *CheckoutMethodSettingsRepo) Get(ctx context.Context, kind checkoutmethod.Kind, code, storeID string) (*checkoutmethod.Settings, error) {
+	if err := (&checkoutmethod.Settings{Kind: kind, Code: code}).Normalize(); err != nil {
+		return nil, err
+	}
 	const query = `SELECT ` + checkoutMethodSettingsColumns + ` FROM checkout_method_settings WHERE ` + checkoutMethodSettingsKey
 	settings, err := scanCheckoutMethodSettings(r.db.QueryRowContext(ctx, query, kind, code, storeID))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -76,6 +83,10 @@ func (r *CheckoutMethodSettingsRepo) Upsert(ctx context.Context, settings checko
 		return fmt.Errorf("encode checkout method fields: %w", err)
 	}
 
+	if len(encoded) > 64*1024 {
+		return fmt.Errorf("checkout method fields exceed 64 KiB")
+	}
+
 	var countries []string
 	if settings.AllowedCountries != nil {
 		countries = *settings.AllowedCountries
@@ -96,6 +107,9 @@ func (r *CheckoutMethodSettingsRepo) Upsert(ctx context.Context, settings checko
 }
 
 func (r *CheckoutMethodSettingsRepo) Delete(ctx context.Context, kind checkoutmethod.Kind, code, storeID string) error {
+	if err := (&checkoutmethod.Settings{Kind: kind, Code: code}).Normalize(); err != nil {
+		return err
+	}
 	const query = `DELETE FROM checkout_method_settings WHERE ` + checkoutMethodSettingsKey
 	if _, err := r.db.ExecContext(ctx, query, kind, code, storeID); err != nil {
 		return fmt.Errorf("delete checkout method settings: %w", err)
@@ -114,8 +128,9 @@ func scanCheckoutMethodSettings(row interface{ Scan(...any) error }) (checkoutme
 	if countries != nil {
 		settings.AllowedCountries = &countries
 	}
-	// JSON field numbers decode as float64. Consumers interpret them using the method schema.
-	if err := json.Unmarshal(fields, &settings.Fields); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(fields))
+	decoder.UseNumber()
+	if err := decoder.Decode(&settings.Fields); err != nil {
 		return checkoutmethod.Settings{}, fmt.Errorf("decode checkout method fields: %w", err)
 	}
 	return settings, nil

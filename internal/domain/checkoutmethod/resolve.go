@@ -1,6 +1,9 @@
 package checkoutmethod
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 type Effective struct {
 	Enabled          bool
@@ -22,20 +25,27 @@ func Resolve(schema Schema, global, store *Settings) Effective {
 	}
 	result.applyCommon(global)
 	result.applyCommon(store)
+	if store != nil && store.StoreID != "" {
+		if validOrderLimits(store.MinOrderTotal, store.MaxOrderTotal) {
+			result.MinOrderTotal = cloneLimit(store.MinOrderTotal)
+			result.MaxOrderTotal = cloneLimit(store.MaxOrderTotal)
+		} else {
+			result.Enabled = false
+		}
+	}
 	for _, field := range schema.Fields {
 		if field.Secret {
 			continue
 		}
-		value := field.Default
-		if global != nil && global.Fields[field.Key] != nil {
-			value = global.Fields[field.Key]
-		}
-		if store != nil && field.Scope == FieldScopeStore && store.Fields[field.Key] != nil {
-			value = store.Fields[field.Key]
-		}
-		if value != nil {
+		if value, ok := field.normalizeValue(field.Default); ok {
 			result.Fields[field.Key] = value
 		}
+	}
+	if global != nil {
+		maps.Copy(result.Fields, schema.PublicFields(global.Fields, false))
+	}
+	if store != nil {
+		maps.Copy(result.Fields, schema.PublicFields(store.Fields, true))
 	}
 	return result
 }
@@ -56,12 +66,12 @@ func (e *Effective) applyCommon(layer *Settings) {
 	if layer.AllowedCountries != nil {
 		e.AllowedCountries = slices.Clone(*layer.AllowedCountries)
 	}
-	if layer.MinOrderTotal != nil {
-		amount := *layer.MinOrderTotal
-		e.MinOrderTotal = &amount
+}
+
+func cloneLimit(limit *int64) *int64 {
+	if limit == nil {
+		return nil
 	}
-	if layer.MaxOrderTotal != nil {
-		amount := *layer.MaxOrderTotal
-		e.MaxOrderTotal = &amount
-	}
+	value := *limit
+	return &value
 }
