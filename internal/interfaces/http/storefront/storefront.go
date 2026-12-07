@@ -81,6 +81,7 @@ type StorefrontHandler struct {
 	consents             legal.ConsentRepository
 	security             *storefrontAccountSecurityVerifier
 	shippingAvailability *checkoutmethod.Availability
+	paymentAvailability  *checkoutmethod.Availability
 	shippingPreviewWarn  sync.Once
 	shippingZones        shipping.ZoneRepository
 	payments             *payment.ProviderRegistry
@@ -674,6 +675,12 @@ func (h *StorefrontHandler) WithCheckout(shippingAvailability *checkoutmethod.Av
 // active shipping zones. A nil repository keeps the built-in country list.
 func (h *StorefrontHandler) WithShippingZones(zones shipping.ZoneRepository) *StorefrontHandler {
 	h.shippingZones = zones
+	return h
+}
+
+// WithPaymentAvailability resolves payment settings for each checkout request.
+func (h *StorefrontHandler) WithPaymentAvailability(availability *checkoutmethod.Availability) *StorefrontHandler {
+	h.paymentAvailability = availability
 	return h
 }
 

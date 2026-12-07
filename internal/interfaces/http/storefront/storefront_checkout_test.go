@@ -37,8 +37,10 @@ import (
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
+	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
 	"github.com/akarso/shopanda/internal/infrastructure/manualpay"
+	"github.com/akarso/shopanda/internal/infrastructure/stripepay"
 	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	platformAuth "github.com/akarso/shopanda/internal/platform/auth"
@@ -435,8 +437,18 @@ func TestStorefrontHandler_CheckoutFlow_Manual_GuestOK(t *testing.T) {
 	plp := composition.NewPipeline[composition.ListingContext]()
 	cartSvc, carts, prices := newStorefrontCartService()
 	prices.set("var-1", "EUR", 1500)
-	checkoutSvc, shippingProvider, payRegistry, orders, _ := newStorefrontCheckoutService(carts, prices, products, variants)
-	h := withCheckoutFlash(storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc))
+	checkoutSvc, shippingProvider, _, orders, _ := newStorefrontCheckoutService(carts, prices, products, variants)
+	title := "Bank transfer"
+	payRegistry := payment.NewProviderRegistry()
+	if err := payRegistry.Register(manualpay.NewProvider(), manualpay.Schema()); err != nil {
+		t.Fatal(err)
+	}
+	scope := store.WithStore(context.Background(), &store.Store{ID: "de", Currency: "EUR", Country: "DE"})
+	settings := &liveCheckoutShippingSettings{rows: []checkoutmethod.Settings{
+		{Code: "manual", StoreID: "de", Title: &title, Fields: map[string]any{"instructions": "Reference the <order> number.\n\nKeep the receipt."}},
+	}}
+	paymentAvailability := checkoutMethodApp.NewAvailability(testStorefrontShippingRegistry(), settings, nil).WithPayments(payRegistry)
+	h := withCheckoutFlash(storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc).WithPaymentAvailability(paymentAvailability))
 	router := newStorefrontRouter(h)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), "", "EUR")
@@ -507,11 +519,11 @@ func TestStorefrontHandler_CheckoutFlow_Manual_GuestOK(t *testing.T) {
 	paymentReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	paymentReq.AddCookie(csrfCookie)
 	paymentReq.AddCookie(&http.Cookie{Name: "shopanda_storefront_cart", Value: currentCart.ID})
-	router.ServeHTTP(paymentRec, paymentReq)
+	router.ServeHTTP(paymentRec, paymentReq.WithContext(scope))
 	if paymentRec.Code != http.StatusOK {
 		t.Fatalf("payment status = %d, want %d; body: %s", paymentRec.Code, http.StatusOK, paymentRec.Body.String())
 	}
-	if !strings.Contains(paymentRec.Body.String(), "Manual payment") {
+	if !strings.Contains(paymentRec.Body.String(), title) || !strings.Contains(paymentRec.Body.String(), "Keep the receipt.") {
 		t.Fatalf("payment page missing manual payment label: %s", paymentRec.Body.String())
 	}
 
@@ -532,7 +544,7 @@ func TestStorefrontHandler_CheckoutFlow_Manual_GuestOK(t *testing.T) {
 	confirmReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	confirmReq.AddCookie(csrfCookie)
 	confirmReq.AddCookie(&http.Cookie{Name: "shopanda_storefront_cart", Value: currentCart.ID})
-	router.ServeHTTP(confirmPost, confirmReq)
+	router.ServeHTTP(confirmPost, confirmReq.WithContext(scope))
 	confirmRec := followCheckoutConfirmPRG(t, router, confirmPost, currentCart.ID)
 	if confirmRec.Code != http.StatusOK {
 		t.Fatalf("confirm GET status = %d, want %d; body: %s", confirmRec.Code, http.StatusOK, confirmRec.Body.String())
@@ -547,6 +559,9 @@ func TestStorefrontHandler_CheckoutFlow_Manual_GuestOK(t *testing.T) {
 		t.Fatalf("saved guest contact email = %q, want %q", orders.saved.ContactEmail, "guest@example.com")
 	}
 	confirmBody := confirmRec.Body.String()
+	if !strings.Contains(confirmBody, "Reference the &lt;order&gt; number.") || !strings.Contains(confirmBody, "Keep the receipt.") {
+		t.Fatalf("confirmation missing escaped store instructions: %s", confirmBody)
+	}
 	if !strings.Contains(confirmBody, "guest-confirmation-email") || !strings.Contains(confirmBody, "guest@example.com") {
 		t.Fatalf("guest confirmation missing contact email notice: %s", confirmBody)
 	}
@@ -593,11 +608,20 @@ func TestStorefrontHandler_CheckoutConfirm_GuestStripeRendersStripeJS(t *testing
 	plp := composition.NewPipeline[composition.ListingContext]()
 	cartSvc, carts, prices := newStorefrontCartService()
 	prices.set("var-1", "EUR", 1500)
-	checkoutSvc, shippingProvider, payRegistry, orders, _ := newStorefrontCheckoutServiceWithProviders(carts, prices, products, variants, pendingStripeProviderStub{})
+	checkoutSvc, shippingProvider, _, orders, _ := newStorefrontCheckoutServiceWithProviders(carts, prices, products, variants, pendingStripeProviderStub{})
+	payRegistry := payment.NewProviderRegistry()
+	if err := payRegistry.Register(pendingStripeProviderStub{}, stripepay.Schema(false, "pk_default")); err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	settings := &liveCheckoutShippingSettings{rows: []checkoutmethod.Settings{
+		{Code: "stripe", Enabled: &enabled, Fields: map[string]any{"publishable_key": "pk_test_ssr_confirm"}},
+	}}
+	paymentAvailability := checkoutMethodApp.NewAvailability(testStorefrontShippingRegistry(), settings, nil).WithPayments(payRegistry)
 	h := withCheckoutFlash(storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
 		WithCart(variants, cartSvc).
 		WithCheckout(shippingProvider, payRegistry, checkoutSvc).
-		WithStripePublishableKey("pk_test_ssr_confirm").
+		WithPaymentAvailability(paymentAvailability).
 		WithCSPEnabled(true))
 	router := newStorefrontRouter(h)
 
@@ -695,12 +719,9 @@ func TestStorefrontHandler_CheckoutConfirm_GuestStripeRendersStripeJS(t *testing
 	if !strings.Contains(csp, "frame-src") {
 		t.Fatalf("CSP missing frame-src for Stripe Elements: %q", csp)
 	}
-	disabled := payment.NewProviderRegistry()
-	if err := disabled.Register(pendingStripeProviderStub{}, checkoutmethod.Schema{}); err != nil {
-		t.Fatal(err)
-	}
+	enabled = false
 	var logs bytes.Buffer
-	h.WithCheckout(shippingProvider, disabled, checkoutSvc).WithLog(logger.NewWithWriter(&logs, "warn"))
+	h.WithLog(logger.NewWithWriter(&logs, "warn"))
 	resumed := followCheckoutConfirmPRG(t, router, confirmPost, currentCart.ID)
 	if resumed.Code != http.StatusOK || strings.Contains(resumed.Body.String(), "js.stripe.com") || strings.Contains(resumed.Body.String(), "pi_test_ssr_abc_secret_xyz") {
 		t.Fatalf("disabled Stripe resumed Elements: %d %s", resumed.Code, resumed.Body.String())

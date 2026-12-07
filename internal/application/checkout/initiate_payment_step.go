@@ -6,6 +6,7 @@ import (
 	"time"
 
 	assignmentapp "github.com/akarso/shopanda/internal/application/assignment"
+	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	orderapp "github.com/akarso/shopanda/internal/application/order"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/payment"
@@ -130,9 +131,23 @@ func (s *InitiatePaymentStep) Execute(ctx context.Context, cctx *Context) error 
 		return s.publishOrderPaid(ctx, cctx)
 	}
 
-	provider, err := s.providers.Resolve(cctx.Input.PaymentMethod)
-	if err != nil {
-		return apperror.Validation("selected payment method is unavailable")
+	var provider payment.Provider
+	var fields map[string]any
+	if raw, exists := cctx.GetMeta(PaymentOptionMetaKey); exists {
+		option, ok := raw.(checkoutmethod.PaymentOption)
+		if !ok || option.Provider == nil {
+			return fmt.Errorf("initiate_payment: invalid payment option")
+		}
+		provider, fields = option.Provider, option.Fields
+	} else {
+		if s.log != nil {
+			logger.WithContext(s.log, ctx).Warn("checkout.payment_option_missing", map[string]interface{}{"order_id": cctx.Order.ID})
+		}
+		provider, err = s.providers.Resolve(cctx.Input.PaymentMethod)
+		if err != nil {
+			return apperror.Validation("selected payment method is unavailable")
+		}
+		fields = s.providers.DefaultFields(provider.Method())
 	}
 
 	py, err := payment.NewPayment(id.New(), cctx.Order.ID, provider.Method(), payable)
@@ -146,7 +161,7 @@ func (s *InitiatePaymentStep) Execute(ctx context.Context, cctx *Context) error 
 
 	prevUpdatedAt := py.UpdatedAt
 
-	result, err := provider.Initiate(ctx, &py, s.providers.DefaultFields(provider.Method()))
+	result, err := provider.Initiate(ctx, &py, fields)
 	if err != nil {
 		if revErr := s.revokeAssignments(ctx, cctx); revErr != nil {
 			return fmt.Errorf("initiate_payment: provider error: %w (revoke: %v)", err, revErr)

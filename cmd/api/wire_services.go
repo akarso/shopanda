@@ -147,15 +147,15 @@ type serveRuntime struct {
 	downloadGrantService       *downloadApp.Service
 	voucherService             *voucherApp.Service
 
-	menuResolver         *cmsApp.MenuResolver
-	blockResolver        *cmsApp.BlockResolver
-	visibilityFacts      catalog.VisibilityFactsSource
-	visibilityOpts       catalog.VisibilityOptions
-	shippingAvailability *checkoutMethodApp.Availability
-	payRegistry          *payment.ProviderRegistry
-	slotRegistry         *slotsApp.Registry
-	assetRegistry        *assetsApp.Registry
-	attributeStore       *adminApp.AttributeStore
+	menuResolver       *cmsApp.MenuResolver
+	blockResolver      *cmsApp.BlockResolver
+	visibilityFacts    catalog.VisibilityFactsSource
+	visibilityOpts     catalog.VisibilityOptions
+	methodAvailability *checkoutMethodApp.Availability
+	payRegistry        *payment.ProviderRegistry
+	slotRegistry       *slotsApp.Registry
+	assetRegistry      *assetsApp.Registry
+	attributeStore     *adminApp.AttributeStore
 
 	log logger.Logger
 
@@ -685,7 +685,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	if err != nil {
 		return nil, err
 	}
-	shippingAvailability := checkoutMethodApp.NewAvailability(shippingReg, methodSettings, repos.zoneRepo).WithLogger(log)
+	methodAvailability := checkoutMethodApp.NewAvailability(shippingReg, methodSettings, repos.zoneRepo).WithPayments(payRegistry).WithLogger(log)
 
 	// Dev-only: log password reset tokens when explicitly opted in.
 	// Requires SHOPANDA_DEV_MODE and SHOPANDA_DEV_LOG_RESET_TOKENS both truthy.
@@ -982,7 +982,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithDownloadableFiles(repos.downloadableFileRepo)
 	recalculatePricingStep := checkoutApp.NewRecalculatePricingStep(pricingPipeline)
 	// PR-1913: price shipping + VAT before create_order so the order charges it.
-	quoteShippingStep := checkoutApp.NewQuoteShippingStep(shippingAvailability)
+	quoteShippingStep := checkoutApp.NewQuoteShippingStep(methodAvailability)
 	reserveInventoryStep := checkoutApp.NewReserveInventoryStep(repos.reservationRepo, repos.productRepo, repos.variantRepo, repos.bundleComponentRepo,
 		checkoutApp.WithStockEventPublishing(bus), checkoutApp.WithLogger(log))
 	createOrderStep := checkoutApp.NewCreateOrderStep(repos.orderRepo, repos.variantRepo, storeCreditService, extensionValueService, repos.productRepo, repos.bundleComponentRepo, repos.priceRepo).
@@ -1004,6 +1004,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	checkoutSteps := []checkoutApp.Step{
 		validateCartStep,
 		recalculatePricingStep,
+		checkoutApp.NewCheckPaymentMethodStep(methodAvailability),
 		quoteShippingStep,
 		reserveInventoryStep,
 		createOrderStep,
@@ -1047,7 +1048,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	couponUseReleaser := checkoutApp.NewCouponUseReleaser(repos.couponRepo, log)
 	bus.OnAsync(order.EventOrderFailed, couponUseReleaser.HandleOrderFailed)
 	checkoutService := checkoutApp.NewService(repos.cartRepo, repos.cartRepo, checkoutWorkflow, log).
-		WithShippingPricing(recalculatePricingStep, cartService.ResolvePricingTaxClasses).
+		WithPricingPreview(recalculatePricingStep, cartService.ResolvePricingTaxClasses).
 		WithShippingZones(repos.zoneRepo)
 	checkoutHandler := storefront.NewCheckoutHandler(checkoutService, extensionApp.AsValueAPI(extensionValueService))
 
@@ -1297,7 +1298,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	ossReportAdmin := admin.NewOssReportHandler(ossExporter)
 	paymentAdmin := admin.NewPaymentAdminHandler(repos.paymentRepo, sharedAuditor)
 
-	shippingRates := storefront.NewShippingRatesHandler(shippingAvailability)
+	shippingRates := storefront.NewShippingRatesHandler(methodAvailability)
 	categoryHandler := storefront.NewCategoryHandler(repos.categoryRepo, repos.productRepo).
 		WithVisibilityFacts(visibilityFacts).
 		WithOffers(catalogOffers)
@@ -1536,7 +1537,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		blockResolver:                  blockResolver,
 		visibilityFacts:                visibilityFacts,
 		visibilityOpts:                 visibilityOpts,
-		shippingAvailability:           shippingAvailability,
+		methodAvailability:             methodAvailability,
 		payRegistry:                    payRegistry,
 		slotRegistry:                   slotRegistry,
 		assetRegistry:                  assetRegistry,

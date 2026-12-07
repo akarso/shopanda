@@ -1,0 +1,90 @@
+package checkoutmethod
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+
+	method "github.com/akarso/shopanda/internal/domain/checkoutmethod"
+	"github.com/akarso/shopanda/internal/domain/payment"
+)
+
+type PaymentOption struct {
+	Code      payment.PaymentMethod
+	Title     string
+	SortOrder int
+	Provider  payment.Provider
+	Fields    map[string]any
+}
+
+// Instructions returns shopper-facing paragraphs for manual payment only.
+func (p PaymentOption) Instructions() []string {
+	if p.Code != payment.MethodManual {
+		return nil
+	}
+	return ManualInstructions(p.Fields)
+}
+
+func ManualInstructions(fields map[string]any) []string {
+	text, _ := fields["instructions"].(string)
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	var paragraphs []string
+	var lines []string
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) == "" {
+			if len(lines) > 0 {
+				paragraphs = append(paragraphs, strings.Join(lines, "\n"))
+				lines = nil
+			}
+		} else {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+	}
+	if len(lines) > 0 {
+		paragraphs = append(paragraphs, strings.Join(lines, "\n"))
+	}
+	return paragraphs
+}
+
+func (a *Availability) Payment(ctx context.Context, q Query) ([]PaymentOption, error) {
+	country, allowed, err := a.destination(ctx, q.Country)
+	if err != nil || !allowed {
+		return nil, err
+	}
+	rows, err := a.settings(ctx, method.KindPayment, q.StoreID)
+	if err != nil {
+		return nil, err
+	}
+	var options []PaymentOption
+	for _, code := range a.payments.Methods() {
+		schema, _ := a.payments.Schema(code)
+		effective := a.resolve(ctx, method.KindPayment, schema, rows[string(code)], q)
+		if !effective.Enabled || !allowsCountry(effective, country) || !allowsTotal(effective, q) {
+			continue
+		}
+		provider, _ := a.payments.Get(code)
+		options = append(options, PaymentOption{Code: code, Title: effective.Title, SortOrder: effective.SortOrder, Provider: provider, Fields: effective.Fields})
+	}
+	slices.SortFunc(options, func(a, b PaymentOption) int {
+		if compared := cmp.Compare(a.SortOrder, b.SortOrder); compared != 0 {
+			return compared
+		}
+		return cmp.Compare(a.Code, b.Code)
+	})
+	return options, nil
+}
+
+// PaymentSettings returns settings for an existing order. Destination and
+// amount rules apply when selecting a new payment, not when reading its instructions.
+func (a *Availability) PaymentSettings(ctx context.Context, q Query, code payment.PaymentMethod) (method.Effective, bool, error) {
+	schema, registered := a.payments.Schema(code)
+	if !registered {
+		return method.Effective{}, false, nil
+	}
+	rows, err := a.settings(ctx, method.KindPayment, q.StoreID)
+	if err != nil {
+		return method.Effective{}, false, err
+	}
+	return a.resolve(ctx, method.KindPayment, schema, rows[string(code)], q), true, nil
+}

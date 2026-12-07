@@ -3103,3 +3103,7 @@ code {
     color: var(--text-muted);
     font-weight: 600;
 }
+
+.checkout-payment-instruction {
+    white-space: pre-line;
+}

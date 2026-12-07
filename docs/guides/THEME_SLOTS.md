@@ -319,6 +319,8 @@ Canonical names live in `internal/application/slots/catalog.go` (`slots.Standard
 | `cart.summary` | Cart aside | Shipping estimator |
 | `checkout.progress` | Checkout steps | Step indicators |
 | `checkout.panel` | Checkout form | Extra fields |
+
+The payment template receives eligible `.PaymentMethods` with their configured labels and instruction paragraphs. The confirmation template can render `.Confirmation.PaymentInstructions` as escaped text for manual payments.
 | `checkout.summary` | Checkout aside | Order summary widgets |
 | `account.nav` | Signed-in account | Section nav extras |
 

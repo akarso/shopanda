@@ -463,6 +463,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	// Shipping rates (behind RequireAuth — used during checkout).
 	router.Handle("GET /api/v1/store/identity", rt.storeIdentityHandler.Get())
 	router.Handle("GET /api/v1/shipping/rates", requireAuth(rt.shippingRates.List()))
+	router.Handle("GET /api/v1/checkout/payment-methods", requireAuth(storefront.PaymentMethods(rt.methodAvailability, rt.cartService, rt.checkoutService)))
 
 	// Payment webhook (public — called by external payment providers).
 	// Stripe-specific route first (exact match takes priority over {provider}).
@@ -511,7 +512,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithConfigurablePriceHistory(rt.repos.priceHistoryRepo).
 			WithExtensions(extensionApp.AsValueAPI(rt.extensionValueService)).
 			WithOrderLineHooks(rt.hookRegistry).
-			WithCheckout(rt.shippingAvailability, rt.payRegistry, rt.checkoutService).
+			WithCheckout(rt.methodAvailability, rt.payRegistry, rt.checkoutService).
+			WithPaymentAvailability(rt.methodAvailability).
 			WithShippingZones(rt.repos.zoneRepo).
 			WithPublicBaseURL(cfg.Server.PublicBaseURL).
 			WithCheckoutFlashSecret(rt.jwtSecretStr).
@@ -524,9 +526,6 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithAdvancedSearchAttributes(rt.attributeStore).
 			WithProductAttributes(rt.attributeStore).
 			WithCSPEnabled(cfg.Frontend.CSPEnabled)
-		if cfg.Payment.Stripe.Enabled {
-			sfHandler = sfHandler.WithStripePublishableKey(cfg.Payment.Stripe.PublishableKey)
-		}
 		sfHandler = attachStorefrontClaimAPI(sfHandler, rt, cfg)
 		if cfg.Cache.FullPage.Enabled && rt.appCache != nil {
 			ttl, err := time.ParseDuration(cfg.Cache.FullPage.TTL)

@@ -20,7 +20,7 @@ All PRs target `dev`. Branch `pr-20-<num>-<slug>`. Details per PR: [`PLAN.md`](P
 | [PR-2001](prs/PR-2001.md) | Open shipping and payment method codes (migration 139) | PR-2000 | done |
 | [PR-2002](prs/PR-2002.md) | Methods register with a settings schema; flat rate amount from settings; per-method refunds | PR-2001 | done |
 | [PR-2003](prs/PR-2003.md) | Checkout follows shipping method settings | PR-2002 | done |
-| PR-2004 | Checkout follows payment method settings | PR-2003 | planned |
+| [PR-2004](prs/PR-2004.md) | Checkout follows payment method settings | PR-2003 | in review |
 | PR-2005 | Admin API for method settings | PR-2002 | planned |
 | PR-2006 | Admin UI: shipping methods | PR-2005 | planned |
 | PR-2007 | Admin UI: payment methods | PR-2006 | planned |

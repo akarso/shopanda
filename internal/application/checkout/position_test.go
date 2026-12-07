@@ -20,6 +20,7 @@ func coreWorkflow() []checkoutapp.Step {
 	return []checkoutapp.Step{
 		stubStep{name: "validate_cart"},
 		stubStep{name: "recalculate_pricing"},
+		stubStep{name: "check_payment_method"},
 		stubStep{name: "quote_shipping"},
 		stubStep{name: "reserve_inventory"},
 		stubStep{name: "create_order"},
@@ -69,7 +70,7 @@ func TestMergePluginSteps_DefaultEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MergePluginSteps: %v", err)
 	}
-	want := []string{"validate_cart", "recalculate_pricing", "quote_shipping", "reserve_inventory", "create_order", "select_shipping", "initiate_payment", "plugin.audit"}
+	want := []string{"validate_cart", "recalculate_pricing", "check_payment_method", "quote_shipping", "reserve_inventory", "create_order", "select_shipping", "initiate_payment", "plugin.audit"}
 	if got := names(merged); len(got) != len(want) {
 		t.Fatalf("names = %v, want %v", got, want)
 	}
@@ -82,7 +83,7 @@ func TestMergePluginSteps_Start(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MergePluginSteps: %v", err)
 	}
-	want := []string{"plugin.preflight", "validate_cart", "recalculate_pricing", "quote_shipping", "reserve_inventory", "create_order", "select_shipping", "initiate_payment"}
+	want := []string{"plugin.preflight", "validate_cart", "recalculate_pricing", "check_payment_method", "quote_shipping", "reserve_inventory", "create_order", "select_shipping", "initiate_payment"}
 	if got := names(merged); len(got) != len(want) || got[0] != "plugin.preflight" {
 		t.Fatalf("names = %v, want %v", got, want)
 	}
@@ -95,7 +96,7 @@ func TestMergePluginSteps_BeforeCreateOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MergePluginSteps: %v", err)
 	}
-	want := []string{"validate_cart", "recalculate_pricing", "quote_shipping", "reserve_inventory", "plugin.fraud", "create_order", "select_shipping", "initiate_payment"}
+	want := []string{"validate_cart", "recalculate_pricing", "check_payment_method", "quote_shipping", "reserve_inventory", "plugin.fraud", "create_order", "select_shipping", "initiate_payment"}
 	if got := names(merged); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("names = %v, want %v", got, want)
 	}
@@ -105,7 +106,7 @@ func TestMergePluginSteps_BeforeCreateOrder(t *testing.T) {
 // Steps anchored on create_order keep their place; a plugin can anchor on
 // quote_shipping too.
 func TestMergePluginSteps_QuoteShippingAnchors(t *testing.T) {
-	if got := checkoutapp.CoreStepCatalog; strings.Join(got, ",") != "validate_cart,recalculate_pricing,quote_shipping,reserve_inventory,create_order,select_shipping,initiate_payment" {
+	if got := checkoutapp.CoreStepCatalog; strings.Join(got, ",") != "validate_cart,recalculate_pricing,check_payment_method,quote_shipping,reserve_inventory,create_order,select_shipping,initiate_payment" {
 		t.Fatalf("CoreStepCatalog = %v", got)
 	}
 	merged, err := checkoutapp.MergePluginSteps(coreWorkflow(), []checkoutapp.PluginStepRegistration{
@@ -119,7 +120,7 @@ func TestMergePluginSteps_QuoteShippingAnchors(t *testing.T) {
 	}
 	want := []string{
 		"validate_cart", "recalculate_pricing", "plugin.after_pricing",
-		"quote_shipping", "plugin.after_quote", "reserve_inventory",
+		"check_payment_method", "quote_shipping", "plugin.after_quote", "reserve_inventory",
 		"plugin.before_order", "create_order", "plugin.after_order",
 		"select_shipping", "initiate_payment",
 	}

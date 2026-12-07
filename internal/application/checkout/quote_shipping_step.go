@@ -75,7 +75,7 @@ func (s *QuoteShippingStep) Execute(ctx context.Context, cctx *Context) error {
 		return fmt.Errorf("quote_shipping: %w", err)
 	}
 
-	subtotal, err := discountedShippingSubtotal(pctx)
+	subtotal, err := discountedCartSubtotal(pctx)
 	if err != nil {
 		return fmt.Errorf("quote_shipping: subtotal after discounts: %w", err)
 	}
@@ -112,7 +112,7 @@ func (s *QuoteShippingStep) Execute(ctx context.Context, cctx *Context) error {
 	return nil
 }
 
-func discountedShippingSubtotal(pctx *pricing.PricingContext) (shared.Money, error) {
+func discountedCartSubtotal(pctx *pricing.PricingContext) (shared.Money, error) {
 	subtotal, err := pctx.Subtotal.Sub(pctx.DiscountsTotal)
 	if err != nil {
 		return shared.Money{}, err

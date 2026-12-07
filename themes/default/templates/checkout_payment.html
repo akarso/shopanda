@@ -34,14 +34,14 @@
                         {{ if .Instructions }}
                         <ul class="checkout-payment-card__notes">
                             {{ range .Instructions }}
-                            <li>{{ . }}</li>
+                            <li class="checkout-payment-instruction">{{ . }}</li>
                             {{ end }}
                         </ul>
                         {{ end }}
                     </label>
                     {{ end }}
                 </fieldset>
-                {{ else }}
+                {{ else if .Payment.Method }}
                 <input type="hidden" name="payment_method" value="{{ .Payment.Method }}">
                 <div class="checkout-payment-card">
                     <div>
@@ -49,14 +49,14 @@
                     </div>
                     <ul class="checkout-payment-card__notes">
                         {{ range .Payment.Instructions }}
-                        <li>{{ . }}</li>
+                        <li class="checkout-payment-instruction">{{ . }}</li>
                         {{ end }}
                     </ul>
                 </div>
                 {{ end }}
                 <div class="checkout-actions">
                     <a class="chip" href="/checkout/address">Start over</a>
-                    <button type="submit">Place Order</button>
+                    {{ if .PaymentMethods }}<button type="submit">Place Order</button>{{ end }}
                 </div>
             </form>
         </section>

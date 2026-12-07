@@ -18,6 +18,7 @@ const (
 var CoreStepCatalog = []string{
 	"validate_cart",
 	"recalculate_pricing",
+	"check_payment_method",
 	"quote_shipping",
 	"reserve_inventory",
 	"create_order",
@@ -27,12 +28,13 @@ var CoreStepCatalog = []string{
 
 // anchorAliases maps ergonomic anchor names to canonical core step names.
 var anchorAliases = map[string]string{
-	"validate":  "validate_cart",
-	"pricing":   "recalculate_pricing",
-	"inventory": "reserve_inventory",
-	"order":     "create_order",
-	"shipping":  "select_shipping",
-	"payment":   "initiate_payment",
+	"validate":       "validate_cart",
+	"pricing":        "recalculate_pricing",
+	"inventory":      "reserve_inventory",
+	"order":          "create_order",
+	"shipping":       "select_shipping",
+	"payment":        "initiate_payment",
+	"payment_method": "check_payment_method",
 }
 
 // PluginStepRegistration binds a plugin step to a workflow position.

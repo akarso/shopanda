@@ -1090,3 +1090,27 @@ func freeShippingQuoteStep() *checkoutApp.QuoteShippingStep {
 	}
 	return checkoutApp.NewQuoteShippingStep(checkoutMethodApp.NewAvailability(reg, nil, nil))
 }
+
+type captureCheckoutMethods struct {
+	input checkoutApp.Input
+}
+
+func (*captureCheckoutMethods) Name() string { return "capture_methods" }
+
+func (s *captureCheckoutMethods) Execute(_ context.Context, cctx *checkoutApp.Context) error {
+	s.input = cctx.Input
+	return apperror.Validation("stop before placing an order")
+}
+
+func TestCheckoutHandler_StartCheckout_PassesMethodSelections(t *testing.T) {
+	step := &captureCheckoutMethods{}
+	carts, variants, prices, mux := checkoutMuxWithLeadingStep(step)
+	cartID := seedCheckoutCart(carts, variants, prices)
+	body := `{"cart_id":"` + cartID + `","address":` + checkoutAddressJSON() + `,"payment_method":"manual","shipping_method":"flat_rate"}`
+	req := testhelper.CustomerRequest(httptest.NewRequest(http.MethodPost, "/api/v1/checkout", strings.NewReader(body)), "cust-1")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity || step.input.PaymentMethod != "manual" || step.input.ShippingMethod != "flat_rate" {
+		t.Fatalf("status=%d input=%+v body=%s", rec.Code, step.input, rec.Body.String())
+	}
+}
