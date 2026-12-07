@@ -1,6 +1,7 @@
 package storefront_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -696,10 +697,18 @@ func TestStorefrontHandler_CheckoutConfirm_GuestStripeRendersStripeJS(t *testing
 	if err := disabled.Register(pendingStripeProviderStub{}, checkoutmethod.Schema{}); err != nil {
 		t.Fatal(err)
 	}
-	h.WithCheckout(shippingProvider, disabled, checkoutSvc)
+	var logs bytes.Buffer
+	h.WithCheckout(shippingProvider, disabled, checkoutSvc).WithLog(logger.NewWithWriter(&logs, "warn"))
 	resumed := followCheckoutConfirmPRG(t, router, confirmPost, currentCart.ID)
 	if resumed.Code != http.StatusOK || strings.Contains(resumed.Body.String(), "js.stripe.com") || strings.Contains(resumed.Body.String(), "pi_test_ssr_abc_secret_xyz") {
 		t.Fatalf("disabled Stripe resumed Elements: %d %s", resumed.Code, resumed.Body.String())
+	}
+
+	if body := resumed.Body.String(); !strings.Contains(body, "Contact the shop for help completing your order.") || strings.Contains(body, "try again later") {
+		t.Fatalf("unexpected disabled Stripe copy: %s", body)
+	}
+	if report := logs.String(); !strings.Contains(report, "storefront.checkout.stripe_checkout_disabled") || !strings.Contains(report, orders.saved.ID) || strings.Contains(report, "pi_test_ssr_abc_secret_xyz") {
+		t.Fatalf("unexpected disabled Stripe diagnostic: %s", report)
 	}
 
 }

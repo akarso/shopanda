@@ -228,3 +228,13 @@ func TestRefund_DefaultLookupRefusesStripeWithoutRefunder(t *testing.T) {
 		t.Fatalf("return status = %s, want received", got)
 	}
 }
+
+func TestWithRefunders_RejectsNilLookup(t *testing.T) {
+	svc := newRetryService(t, newCopyingReturnRepo(), 1000, payment.MethodStripe, nil)
+	defer func() {
+		if recover() == nil {
+			t.Fatal("accepted a nil refund lookup")
+		}
+	}()
+	svc.WithRefunders(nil)
+}

@@ -23,6 +23,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/theme"
 	"github.com/akarso/shopanda/internal/platform/apperror"
+	"github.com/akarso/shopanda/internal/platform/logger"
 )
 
 type StorefrontCheckoutProgressStep struct {
@@ -95,6 +96,7 @@ type StorefrontCheckoutPageData struct {
 	ErrorMessage         string
 	StripePending        bool
 	StripeMisconfigured  bool
+	StripeDisabled       bool
 	StripeClientSecret   string
 	StripePublishableKey string
 	StripeReturnURL      string
@@ -534,7 +536,7 @@ func (h *StorefrontHandler) serveCheckoutConfirmGet(w http.ResponseWriter, r *ht
 	h.attachCheckoutConfirmItems(r.Context(), page.Confirmation)
 	page.StripePending = flash.StripePending
 	if flash.StripePending {
-		if h.applyStripeConfirmFields(&page, flash.OrderID, flash.StripeClientSecret) {
+		if h.applyStripeConfirmFields(r.Context(), &page, flash.OrderID, flash.StripeClientSecret) {
 			// Remint so refresh can retry card entry; keep HMAC + Secure + fresh exp.
 			if err := h.setConfirmFlash(w, r, flash); err != nil {
 				h.log.Error("storefront.checkout.confirm_flash_remint_failed", err, map[string]interface{}{
@@ -676,9 +678,11 @@ func (h *StorefrontHandler) setConfirmViewOrderURLIfOwner(ctx context.Context, c
 }
 
 // applyStripeConfirmFields returns true when Stripe.js can be mounted.
-func (h *StorefrontHandler) applyStripeConfirmFields(page *StorefrontCheckoutPageData, orderID, clientSecret string) bool {
+func (h *StorefrontHandler) applyStripeConfirmFields(ctx context.Context, page *StorefrontCheckoutPageData, orderID, clientSecret string) bool {
 	if schema, registered := h.payments.Schema(payment.MethodStripe); registered && !schema.DefaultEnabled {
+		page.StripeDisabled = true
 		page.StripeMisconfigured = true
+		logger.WithContext(h.log, ctx).Warn("storefront.checkout.stripe_checkout_disabled", map[string]interface{}{"order_id": orderID})
 		return false
 	}
 	pk := strings.TrimSpace(h.stripePublishableKey)

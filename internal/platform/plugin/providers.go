@@ -143,6 +143,7 @@ func queueChainContains(outer, want jobs.Queue) bool {
 
 // RegisterPaymentProvider registers a payment provider for its Method().
 // Multiple providers may be registered when they use distinct methods.
+//
 // Deprecated: use RegisterPaymentMethod and return its error from Init.
 func (a *App) RegisterPaymentProvider(provider payment.Provider) {
 	if provider == nil {
@@ -209,6 +210,7 @@ func (a *App) RegisterTaxCalculator(calculator tax.Calculator) {
 }
 
 // RegisterShippingRateProvider registers a shipping rate provider.
+//
 // Deprecated: use RegisterShippingMethod and return its error from Init.
 func (a *App) RegisterShippingRateProvider(provider shipping.Provider) {
 	if provider == nil {

@@ -396,9 +396,10 @@ func NewService(
 // WithRefunders resolves refund capability. The flag indicates registration,
 // and a registered method may return a nil refunder for offline settlement.
 func (s *Service) WithRefunders(lookup func(payment.PaymentMethod) (payment.Refunder, bool)) *Service {
-	if lookup != nil {
-		s.refunders = lookup
+	if lookup == nil {
+		panic("returns.WithRefunders: nil provider lookup")
 	}
+	s.refunders = lookup
 	return s
 }
 
