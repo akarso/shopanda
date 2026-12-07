@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -43,87 +45,164 @@ func (m *memoryRawSettings) DeleteRaw(context.Context, Kind, string, string) err
 
 func TestSchemaRepositoryEnforcesRulesWithRawStorage(t *testing.T) {
 	ctx := context.Background()
-	schema := Schema{Fields: []FieldSpec{
-		{Key: "amount", Type: FieldTypeMoney, Scope: FieldScopeStore},
-		{Key: "label", Type: FieldTypeString, Scope: FieldScopeGlobal},
-		{Key: "secret_key", Type: FieldTypeString, Scope: FieldScopeGlobal, Secret: true, EnvVar: "TEST_KEY"},
-	}}
-	raw := &memoryRawSettings{rows: []Settings{
-		{Kind: KindShipping, Code: "flat_rate", StoreID: "pl", AllowedCountries: ptr([]string{"PL"}), Fields: map[string]any{
-			"amount": float64(700), "label": "global-only", "secret_key": "imported", "unknown_key": true,
-		}},
-		{Kind: KindShipping, Code: "unregistered", Fields: map[string]any{"secret_key": "imported"}},
-		{Kind: KindShipping, Code: "other_method", Fields: map[string]any{"label": "Other"}},
-	}}
-	repo, err := NewSchemaRepository(raw, func(_ Kind, code string) Schema {
-		if code == "flat_rate" {
-			return schema
+	fixture := func(t *testing.T) (Repository, *memoryRawSettings) {
+		t.Helper()
+		schema := Schema{Fields: []FieldSpec{
+			{Key: "amount", Type: FieldTypeMoney, Scope: FieldScopeStore},
+			{Key: "label", Type: FieldTypeString, Scope: FieldScopeGlobal},
+			{Key: "secret_key", Type: FieldTypeString, Scope: FieldScopeGlobal, Secret: true, EnvVar: "TEST_KEY"},
+		}}
+		raw := &memoryRawSettings{rows: []Settings{
+			{Kind: KindShipping, Code: "flat_rate", StoreID: "pl", AllowedCountries: ptr([]string{"PL"}), Fields: map[string]any{
+				"amount": float64(700), "label": "global-only", "secret_key": "imported", "unknown_key": true,
+			}},
+			{Kind: KindShipping, Code: "unregistered", Fields: map[string]any{"secret_key": "imported"}},
+		}}
+		repo, err := NewSchemaRepository(raw, func(_ Kind, code string) Schema {
+			if code == "flat_rate" {
+				return schema
+			}
+			return Schema{}
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if code == "other_method" {
-			return Schema{Fields: []FieldSpec{schema.Fields[1]}}
-		}
-		return Schema{}
-	})
-	if err != nil {
-		t.Fatal(err)
+		return repo, raw
 	}
 	want := map[string]any{"amount": int64(700)}
-	row, err := repo.Get(ctx, KindShipping, "flat_rate", "pl")
-	if err != nil || row == nil || !reflect.DeepEqual(row.Fields, want) {
-		t.Fatalf("Get: got %+v, %v", row, err)
-	}
-	rows, err := repo.List(ctx, KindShipping)
-	if err != nil || len(rows) != 3 || !reflect.DeepEqual(rows[0].Fields, want) || len(rows[1].Fields) != 0 {
-		t.Fatalf("List: got %+v, %v", rows, err)
-	}
-	if len(raw.rows[0].Fields) != 4 {
-		t.Fatal("projecting rows changed the underlying storage")
-	}
 
-	(*row.AllowedCountries)[0] = "GB"
-	(*rows[0].AllowedCountries)[0] = "DE"
-	if got := (*raw.rows[0].AllowedCountries)[0]; got != "PL" {
-		t.Fatalf("country lists share storage: %s", got)
-	}
-	if missing, err := repo.Get(ctx, KindShipping, "missing", ""); err != nil || missing != nil {
-		t.Fatalf("Get miss: got %+v, %v", missing, err)
-	}
-	for _, key := range []struct {
-		kind Kind
-		code string
-	}{{"bad", "flat_rate"}, {KindShipping, "BAD"}} {
-		requireAppError(t, repo.Delete(ctx, key.kind, key.code, ""), apperror.CodeValidation)
-	}
-	if raw.deleteCalls != 0 {
-		t.Fatal("invalid delete reached raw storage")
-	}
-	_, err = repo.Upsert(ctx, Settings{Kind: KindShipping, Code: "flat_rate", MinOrderTotal: ptr(int64(100))})
-	requireAppError(t, err, apperror.CodeValidation)
-
-	for _, fields := range []map[string]any{
-		{"secret_key": "private"}, {"unknown_key": true}, {"label": "global only"}, {"amount": "700"},
-	} {
-		_, err := repo.Upsert(ctx, Settings{Kind: KindShipping, Code: "flat_rate", StoreID: "pl", Fields: fields})
+	t.Run("projection", func(t *testing.T) {
+		repo, _ := fixture(t)
+		row, err := repo.Get(ctx, KindShipping, "flat_rate", "pl")
+		if err != nil || row == nil || !reflect.DeepEqual(row.Fields, want) {
+			t.Fatalf("Get: got %+v, %v", row, err)
+		}
+		rows, err := repo.List(ctx, KindShipping)
+		if err != nil || len(rows) != 2 || !reflect.DeepEqual(rows[0].Fields, want) || len(rows[1].Fields) != 0 {
+			t.Fatalf("List: got %+v, %v", rows, err)
+		}
+	})
+	t.Run("copy independence", func(t *testing.T) {
+		repo, raw := fixture(t)
+		row, err := repo.Get(ctx, KindShipping, "flat_rate", "pl")
+		if err != nil || row == nil || row.AllowedCountries == nil {
+			t.Fatalf("Get: got %+v, %v", row, err)
+		}
+		rows, err := repo.List(ctx, KindShipping)
+		if err != nil || len(rows) == 0 || rows[0].AllowedCountries == nil {
+			t.Fatalf("List: got %+v, %v", rows, err)
+		}
+		(*row.AllowedCountries)[0] = "GB"
+		(*rows[0].AllowedCountries)[0] = "DE"
+		row.Fields["amount"] = int64(100)
+		if got := (*raw.rows[0].AllowedCountries)[0]; got != "PL" {
+			t.Fatalf("country lists share storage: %s", got)
+		}
+		if len(raw.rows[0].Fields) != 4 || raw.rows[0].Fields["amount"] != float64(700) {
+			t.Fatal("projecting rows changed the underlying storage")
+		}
+	})
+	t.Run("read miss", func(t *testing.T) {
+		repo, _ := fixture(t)
+		if row, err := repo.Get(ctx, KindShipping, "missing", ""); err != nil || row != nil {
+			t.Fatalf("Get miss: got %+v, %v", row, err)
+		}
+	})
+	t.Run("rejected deletes", func(t *testing.T) {
+		repo, raw := fixture(t)
+		for _, key := range []methodKey{{"bad", "flat_rate"}, {KindShipping, "BAD"}} {
+			requireAppError(t, repo.Delete(ctx, key.kind, key.code, ""), apperror.CodeValidation)
+		}
+		if raw.deleteCalls != 0 {
+			t.Fatal("invalid delete reached raw storage")
+		}
+	})
+	t.Run("rejected writes", func(t *testing.T) {
+		repo, raw := fixture(t)
+		_, err := repo.Upsert(ctx, Settings{Kind: KindShipping, Code: "flat_rate", MinOrderTotal: ptr(int64(100))})
 		requireAppError(t, err, apperror.CodeValidation)
+		for _, fields := range []map[string]any{
+			{"secret_key": "private"}, {"unknown_key": true}, {"label": "global only"}, {"amount": "700"},
+		} {
+			_, err := repo.Upsert(ctx, Settings{Kind: KindShipping, Code: "flat_rate", StoreID: "pl", Fields: fields})
+			requireAppError(t, err, apperror.CodeValidation)
+		}
 		if raw.saved != nil {
 			t.Fatal("a rejected write reached storage")
 		}
+	})
+	t.Run("replacement returns revision", func(t *testing.T) {
+		repo, raw := fixture(t)
+		row, err := repo.Get(ctx, KindShipping, "flat_rate", "pl")
+		if err != nil || row == nil {
+			t.Fatalf("Get: got %+v, %v", row, err)
+		}
+		revision, err := repo.Upsert(ctx, *row)
+		if err != nil || revision != 42 || raw.saved == nil || !reflect.DeepEqual(raw.saved.Fields, want) {
+			t.Fatalf("expected full replacement and returned revision, got %+v, %d, %v", raw.saved, revision, err)
+		}
+	})
+}
+
+func TestSchemaRepositoryInvalidSchema(t *testing.T) {
+	const code = "shared_code"
+	fixture := func(t *testing.T, report func(context.Context, Kind, string, error)) (Repository, *memoryRawSettings) {
+		t.Helper()
+		raw := &memoryRawSettings{rows: []Settings{
+			{Kind: KindShipping, Code: code, StoreID: "pl", Fields: map[string]any{"secret_key": "imported"}},
+			{Kind: KindPayment, Code: code, Fields: map[string]any{"label": "Payment"}},
+		}}
+		repo, err := NewSchemaRepository(raw, func(kind Kind, _ string) Schema {
+			if kind == KindShipping {
+				return Schema{Fields: []FieldSpec{{Key: "secret_key", Type: FieldTypeString, Scope: FieldScopeGlobal, Secret: true}}}
+			}
+			return Schema{Fields: []FieldSpec{{Key: "label", Type: FieldTypeString, Scope: FieldScopeGlobal}}}
+		}, report)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return repo, raw
 	}
-	revision, err := repo.Upsert(ctx, *row)
-	if err != nil || revision != 42 || raw.saved == nil || !reflect.DeepEqual(raw.saved.Fields, want) {
-		t.Fatalf("expected full replacement and returned revision, got %+v, %d, %v", raw.saved, revision, err)
-	}
-	schema.Fields[2].EnvVar = ""
-	row, err = repo.Get(ctx, KindShipping, "flat_rate", "pl")
-	if err != nil || row == nil || len(row.Fields) != 0 || row.StoreID != "pl" {
-		t.Fatalf("Get with invalid schema: %+v, %v", row, err)
-	}
-	rows, err = repo.List(ctx, KindShipping)
-	if err != nil || len(rows) != 3 || len(rows[0].Fields) != 0 || rows[2].Fields["label"] != "Other" {
-		t.Fatalf("List with one invalid schema: %+v, %v", rows, err)
-	}
-	_, err = repo.Upsert(ctx, *row)
-	requireAppError(t, err, apperror.CodeInternal)
+	t.Run("reads preserve common settings and report once", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var reports atomic.Int32
+		repo, _ := fixture(t, func(gotContext context.Context, kind Kind, gotCode string, err error) {
+			reports.Add(1)
+			if gotContext != ctx || kind != KindShipping || gotCode != code {
+				t.Errorf("wrong report context or method: %v, %s/%s", gotContext, kind, gotCode)
+			}
+			var appErr *apperror.Error
+			if !errors.As(err, &appErr) || appErr.Code != apperror.CodeInternal {
+				t.Errorf("unexpected report error: %v", err)
+			}
+		})
+		var reads sync.WaitGroup
+		for range 8 {
+			reads.Go(func() {
+				row, err := repo.Get(ctx, KindShipping, code, "pl")
+				if err != nil || row == nil || len(row.Fields) != 0 || row.StoreID != "pl" {
+					t.Errorf("Get with invalid schema: %+v, %v", row, err)
+				}
+				rows, err := repo.List(ctx, KindShipping)
+				if err != nil || len(rows) != 2 || len(rows[0].Fields) != 0 || rows[1].Fields["label"] != "Payment" {
+					t.Errorf("List with one invalid schema: %+v, %v", rows, err)
+				}
+			})
+		}
+		reads.Wait()
+		if got := reports.Load(); got != 1 {
+			t.Fatalf("expected one report across requests, got %d", got)
+		}
+	})
+	t.Run("writes fail before storage", func(t *testing.T) {
+		repo, raw := fixture(t, nil)
+		_, err := repo.Upsert(context.Background(), Settings{Kind: KindShipping, Code: code, StoreID: "pl"})
+		requireAppError(t, err, apperror.CodeInternal)
+		if raw.saved != nil {
+			t.Fatal("an invalid schema reached storage")
+		}
+	})
 }
 
 func TestNormalizeFieldsReportsFirstInvalidKeyInOrder(t *testing.T) {
@@ -142,7 +221,7 @@ func TestSchemaRepositoryRejectsOversizeFieldsBeforeStorage(t *testing.T) {
 		schema.Fields = append(schema.Fields, FieldSpec{Key: key, Type: FieldTypeText, Scope: FieldScopeGlobal})
 		settings.Fields[key] = strings.Repeat("x", 2000)
 	}
-	repo, err := NewSchemaRepository(raw, func(Kind, string) Schema { return schema })
+	repo, err := NewSchemaRepository(raw, func(Kind, string) Schema { return schema }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ func newSchemaCheckoutRepo(t *testing.T, db *sql.DB, lookup func(checkoutmethod.
 	if err != nil {
 		t.Fatal(err)
 	}
-	return checkoutmethod.NewSchemaRepository(raw, lookup)
+	return checkoutmethod.NewSchemaRepository(raw, lookup, nil)
 }
 
 func TestCheckoutMethodSettingsRepo_NilDB(t *testing.T) {

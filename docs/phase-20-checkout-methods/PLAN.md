@@ -148,7 +148,7 @@ Run: `go test ./internal/domain/checkoutmethod/ -count=1 -race`
 
 **Interfaces:**
 - Consumes: `checkoutmethod.Settings`, `checkoutmethod.Repository`.
-- Produces: a plain PostgreSQL `checkoutmethod.RawRepository` via `NewCheckoutMethodSettingsRepo(db)` and the domain `checkoutmethod.NewSchemaRepository(raw, schemaFor)` wrapper. PR-2002/2003 wire the wrapper to the registered payment and shipping schemas. Use an empty schema for unregistered methods.
+- Produces: a plain PostgreSQL `checkoutmethod.RawRepository` via `NewCheckoutMethodSettingsRepo(db)` and the domain `checkoutmethod.NewSchemaRepository(raw, schemaFor, onInvalidSchema)` wrapper. PR-2002/2003 wire the wrapper to the registered payment and shipping schemas. Use an empty schema for unregistered methods.
 
 - [ ] **Step 1: Write failing tests** (pattern: `testDB(t)` + `ensureProductsTable(t, db)` from `product_repo_test.go`; cleanup `DELETE FROM checkout_method_settings`)
 - `TestCheckoutMethodSettingsRepo_NilDB` → error.
@@ -204,7 +204,7 @@ Branch `pr-20-2001-open-method-codes`. Depends on PR-2000 (`checkoutmethod.Valid
 
 Branch `pr-20-2002-method-registration`. Depends on PR-2000, PR-2001.
 
-Validate schemas at registration before accepting providers. Publish an immutable registry snapshot for concurrent requests, or synchronize registry reads and writes. The repository lookup and the schema data it returns must be safe to access concurrently.
+Validate schemas at registration before accepting providers. Wire the domain repository against a concurrent-safe lookup of an immutable schema snapshot. If the registry is replaced, rebuild the repository with the new snapshot. Wire the optional invalid-schema callback through the configured project logger with `logger.WithContext(log, ctx)` so diagnostics follow the JSON format, log level, and request correlation. The repository calls it at most once per method kind and code.
 
 ### Shipping part
 

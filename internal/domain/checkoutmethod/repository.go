@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"slices"
+	"sync"
+	"sync/atomic"
 
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
@@ -32,18 +33,32 @@ type RawRepository interface {
 }
 
 type schemaRepository struct {
-	raw       RawRepository
-	schemaFor func(Kind, string) Schema
+	raw             RawRepository
+	schemaFor       func(Kind, string) Schema
+	onInvalidSchema func(context.Context, Kind, string, error)
+	schemas         sync.Map // methodKey -> *schemaValidation
+}
+
+type methodKey struct {
+	kind Kind
+	code string
+}
+
+type schemaValidation struct {
+	validate func() (Schema, error)
+	reported atomic.Bool
 }
 
 // NewSchemaRepository applies the same validation and projection to any storage
-// adapter. The lookup must support concurrent calls and return an empty schema
-// for an unregistered method.
-func NewSchemaRepository(raw RawRepository, schemaFor func(Kind, string) Schema) (Repository, error) {
+// adapter. The lookup must be concurrent-safe and return immutable schemas for
+// the lifetime of the repository. Return an empty schema for unregistered methods.
+// The optional callback may run concurrently for different methods. It reports an
+// invalid schema at most once per method for this repository.
+func NewSchemaRepository(raw RawRepository, schemaFor func(Kind, string) Schema, onInvalidSchema func(context.Context, Kind, string, error)) (Repository, error) {
 	if raw == nil || schemaFor == nil {
 		return nil, fmt.Errorf("checkout method repository requires storage and a schema lookup")
 	}
-	return &schemaRepository{raw: raw, schemaFor: schemaFor}, nil
+	return &schemaRepository{raw: raw, schemaFor: schemaFor, onInvalidSchema: onInvalidSchema}, nil
 }
 
 func (r *schemaRepository) List(ctx context.Context, kind Kind) ([]Settings, error) {
@@ -55,13 +70,8 @@ func (r *schemaRepository) List(ctx context.Context, kind Kind) ([]Settings, err
 		return nil, err
 	}
 	result := slices.Clone(rows)
-	schemas := make(map[string]Schema)
 	for i, row := range rows {
-		schema, ok := schemas[row.Code]
-		if !ok {
-			schema = r.readSchema(ctx, row.Kind, row.Code)
-			schemas[row.Code] = schema
-		}
+		schema, _ := r.schema(ctx, row.Kind, row.Code)
 		result[i] = projectSettings(row, schema)
 	}
 	return result, nil
@@ -75,7 +85,8 @@ func (r *schemaRepository) Get(ctx context.Context, kind Kind, code, storeID str
 	if err != nil || row == nil {
 		return nil, err
 	}
-	projected := projectSettings(*row, r.readSchema(ctx, row.Kind, row.Code))
+	schema, _ := r.schema(ctx, row.Kind, row.Code)
+	projected := projectSettings(*row, schema)
 	return &projected, nil
 }
 
@@ -83,7 +94,7 @@ func (r *schemaRepository) Upsert(ctx context.Context, settings Settings) (int64
 	if err := settings.Normalize(); err != nil {
 		return 0, err
 	}
-	schema, err := r.schema(settings.Kind, settings.Code)
+	schema, err := r.schema(ctx, settings.Kind, settings.Code)
 	if err != nil {
 		return 0, err
 	}
@@ -122,18 +133,27 @@ func projectSettings(settings Settings, schema Schema) Settings {
 	return settings
 }
 
-func (r *schemaRepository) readSchema(ctx context.Context, kind Kind, code string) Schema {
-	schema, err := r.schema(kind, code)
-	if err != nil {
-		slog.WarnContext(ctx, "ignoring custom checkout method fields for invalid schema", "kind", kind, "code", code, "err", err)
+func (r *schemaRepository) schema(ctx context.Context, kind Kind, code string) (Schema, error) {
+	key := methodKey{kind: kind, code: code}
+	entry, ok := r.schemas.Load(key)
+	if !ok {
+		schema := r.schemaFor(kind, code)
+		// Empty schemas need no validation or cache entry. Unknown codes can be unbounded.
+		if len(schema.Fields) == 0 {
+			return schema, nil
+		}
+		validation := &schemaValidation{validate: sync.OnceValues(func() (Schema, error) {
+			if err := schema.Validate(); err != nil {
+				return Schema{}, apperror.Wrap(apperror.CodeInternal, "invalid checkout method schema", err)
+			}
+			return schema, nil
+		})}
+		entry, _ = r.schemas.LoadOrStore(key, validation)
 	}
-	return schema
-}
-
-func (r *schemaRepository) schema(kind Kind, code string) (Schema, error) {
-	schema := r.schemaFor(kind, code)
-	if err := schema.Validate(); err != nil {
-		return Schema{}, apperror.Wrap(apperror.CodeInternal, "invalid checkout method schema", err)
+	validation := entry.(*schemaValidation)
+	schema, err := validation.validate()
+	if err != nil && r.onInvalidSchema != nil && validation.reported.CompareAndSwap(false, true) {
+		r.onInvalidSchema(ctx, kind, code, err)
 	}
-	return schema, nil
+	return schema, err
 }
