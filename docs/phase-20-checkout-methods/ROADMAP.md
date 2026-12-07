@@ -1,0 +1,47 @@
+# Phase 20 — Roadmap
+
+All PRs target `dev`. Branch `pr-20-<num>-<slug>`. Details per PR: [`PLAN.md`](PLAN.md).
+
+## Tracks
+
+| Track | PRs | Outcome |
+| --- | --- | --- |
+| A — Foundation | PR-2000, PR-2001, PR-2002 | Settings table and resolver; open method codes; methods register with a settings schema (shipping and payment) |
+| B — Checkout | PR-2003 (shipping), PR-2004 (payment) | Checkout shows only enabled, allowed methods in admin order with admin titles; refuses the rest |
+| C — Admin | PR-2005 (API), PR-2006 (shipping UI), PR-2007 (payment UI) | Merchant switches and configures methods per store |
+| D — Plugins | PR-2008, PR-2009 | Plugins add shipping and payment methods through `pkg/pluginsdk`, incl. async payments |
+| E — Core shipping methods (proposal) | PR-2010 | Free shipping method, flat rate per item — needs user approval |
+
+## Order and dependencies
+
+| PR | Title | Depends on | Status |
+| --- | --- | --- | --- |
+| [PR-2000](prs/PR-2000.md) | Method settings storage (domain, migration 138, Postgres repo) | — | done |
+| PR-2001 | Open shipping and payment method codes (migration 139) | PR-2000 | planned |
+| PR-2002 | Methods register with a settings schema; flat rate amount from settings; per-method refunds | PR-2001 | planned |
+| PR-2003 | Checkout follows shipping method settings | PR-2002 | planned |
+| PR-2004 | Checkout follows payment method settings | PR-2003 | planned |
+| PR-2005 | Admin API for method settings | PR-2002 | planned |
+| PR-2006 | Admin UI: shipping methods | PR-2005 | planned |
+| PR-2007 | Admin UI: payment methods | PR-2006 | planned |
+| PR-2008 | SDK: plugin shipping and payment methods | PR-2004 | planned |
+| PR-2009 | SDK: payment settle port for async plugin payments | PR-2008 | planned |
+| PR-2010 | Core shipping methods: free shipping, flat rate per item (proposal) | PR-2003 | needs approval |
+
+Parallel work: after PR-2002, Track B (PR-2003 → PR-2004) and Track C (PR-2005 → PR-2006 → PR-2007) can run side by side; they touch different files except `cmd/api/wire_*.go` (merge carefully).
+
+Merchant-visible milestone: PR-2003 + PR-2005 + PR-2006 = shipping methods fully manageable; PR-2004 + PR-2007 = payment methods.
+
+## Decisions (2026-12-05)
+
+- New table `checkout_method_settings`, per-field store inheritance.
+- Secrets stay in env vars; admin shows only "set / missing".
+- New phase 20 (phase 19 adds no merchant features).
+- Method codes open to plugins in this series, incl. async payments (PR-2009).
+- Manual payment instructions on the payment step and the order confirmation page; order email later.
+
+## Risks
+
+- Migration numbers 138/139: re-check `migrations/` on `dev` before each PR; phase 19 may add migrations.
+- `cmd/api/wire_services.go` / `wire_routes.go` are hot files across phases; rebase often.
+- Known failing test on `dev`: `internal/application/cart` `TestService_UpdateItemQuantity_DynamicBundleLeaf_StampedLine_EmptyRequest` (not ours).

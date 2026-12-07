@@ -828,7 +828,7 @@ Pair Nginx with Let's Encrypt or your normal certificate automation.
 
 Requirements:
 
-- PostgreSQL
+- PostgreSQL 15 or newer for migration 138 and later. Upgrade older database servers before running migrations. The deployment examples use PostgreSQL 17.
 - a dedicated application database
 - a dedicated application user
 - network access from the Shopanda processes to PostgreSQL
