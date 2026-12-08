@@ -6,7 +6,6 @@ import (
 	"time"
 
 	assignmentapp "github.com/akarso/shopanda/internal/application/assignment"
-	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	orderapp "github.com/akarso/shopanda/internal/application/order"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/payment"
@@ -26,7 +25,7 @@ type InitiatePaymentStep struct {
 	log         logger.Logger
 }
 
-// NewInitiatePaymentStep creates an InitiatePaymentStep.
+// NewInitiatePaymentStep supports standalone workflows without a method settings step.
 func NewInitiatePaymentStep(
 	providers *payment.ProviderRegistry,
 	payments payment.PaymentRepository,
@@ -38,6 +37,14 @@ func NewInitiatePaymentStep(
 		panic("checkout: payment repository must not be nil")
 	}
 	return &InitiatePaymentStep{providers: providers, payments: payments}
+}
+
+// NewCheckedInitiatePaymentStep requires the selection made by the core checkout workflow.
+func NewCheckedInitiatePaymentStep(payments payment.PaymentRepository) *InitiatePaymentStep {
+	if payments == nil {
+		panic("checkout: payment repository must not be nil")
+	}
+	return &InitiatePaymentStep{payments: payments}
 }
 
 // WithAssignmentFlow revokes current rows for this order when payment
@@ -133,15 +140,15 @@ func (s *InitiatePaymentStep) Execute(ctx context.Context, cctx *Context) error 
 
 	var provider payment.Provider
 	var fields map[string]any
-	if raw, exists := cctx.GetMeta(PaymentOptionMetaKey); exists {
-		option, ok := raw.(checkoutmethod.PaymentOption)
-		if !ok || option.Provider == nil {
-			return fmt.Errorf("initiate_payment: invalid payment option")
-		}
+	if option := cctx.paymentOption; option != nil {
 		provider, fields = option.Provider, option.Fields
 	} else {
-		if s.log != nil {
-			logger.WithContext(s.log, ctx).Warn("checkout.payment_option_missing", map[string]interface{}{"order_id": cctx.Order.ID})
+		if s.providers == nil {
+			err := fmt.Errorf("initiate_payment: checked payment method is missing")
+			if s.log != nil {
+				logger.WithContext(s.log, ctx).Error("checkout.payment_option_missing", err, map[string]interface{}{"order_id": cctx.Order.ID})
+			}
+			return err
 		}
 		provider, err = s.providers.Resolve(cctx.Input.PaymentMethod)
 		if err != nil {

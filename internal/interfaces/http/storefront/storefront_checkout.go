@@ -54,6 +54,7 @@ type StorefrontCheckoutRate struct {
 	Method   string
 	Label    string
 	CostText string
+	cost     shared.Money
 	Selected bool
 }
 
@@ -94,6 +95,7 @@ type StorefrontCheckoutPageData struct {
 	SelectedRate         *StorefrontCheckoutRate
 	Payment              StorefrontCheckoutPayment
 	PaymentMethods       []StorefrontCheckoutPayment
+	NoPaymentRequired    bool
 	Confirmation         *StorefrontCheckoutConfirmation
 	CSRFToken            string
 	ErrorMessage         string
@@ -121,7 +123,7 @@ const storefrontCheckoutResumeQueryParam = "checkout_resume"
 
 func (h *StorefrontHandler) CheckoutAddress() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r = r.WithContext(checkoutmethod.WithZoneSnapshot(r.Context()))
+		r = withCheckoutPreview(r)
 		if !h.hasTemplate("checkout_address") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
@@ -161,7 +163,7 @@ func (h *StorefrontHandler) CheckoutAddress() http.HandlerFunc {
 
 func (h *StorefrontHandler) CheckoutShipping() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r = r.WithContext(checkoutmethod.WithZoneSnapshot(r.Context()))
+		r = withCheckoutPreview(r)
 		if r.Method == http.MethodGet {
 			http.Redirect(w, r, "/checkout/address", http.StatusSeeOther)
 			return
@@ -205,7 +207,7 @@ func (h *StorefrontHandler) CheckoutShipping() http.HandlerFunc {
 
 func (h *StorefrontHandler) CheckoutPayment() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r = r.WithContext(checkoutmethod.WithZoneSnapshot(r.Context()))
+		r = withCheckoutPreview(r)
 		if r.Method == http.MethodGet {
 			http.Redirect(w, r, "/checkout/address", http.StatusSeeOther)
 			return
@@ -258,7 +260,7 @@ func (h *StorefrontHandler) CheckoutPayment() http.HandlerFunc {
 
 func (h *StorefrontHandler) CheckoutConfirm() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r = r.WithContext(checkoutmethod.WithZoneSnapshot(r.Context()))
+		r = withCheckoutPreview(r)
 		if r.Method == http.MethodGet {
 			h.serveCheckoutConfirmGet(w, r)
 			return
@@ -304,11 +306,13 @@ func (h *StorefrontHandler) CheckoutConfirm() http.HandlerFunc {
 				paymentMethod = selectedPayment.Method
 			}
 		}
-		if selectedPayment == nil {
+		if selectedPayment == nil && !page.NoPaymentRequired {
 			h.renderConfirmPaymentError(w, r, page, currentCart, shippingMethod, apperror.Validation("Select a valid payment method to continue."))
 			return
 		}
-		page.Payment = *selectedPayment
+		if selectedPayment != nil {
+			page.Payment = *selectedPayment
+		}
 		if h.checkout == nil {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
@@ -328,6 +332,7 @@ func (h *StorefrontHandler) CheckoutConfirm() http.HandlerFunc {
 			PaymentMethod:  paymentMethod,
 		})
 		if err != nil {
+			r = withCheckoutPreview(r)
 			if checkoutmethod.IsShippingSelectionError(err) {
 				if cctx != nil && cctx.Cart != nil {
 					currentCart = cctx.Cart
@@ -341,9 +346,7 @@ func (h *StorefrontHandler) CheckoutConfirm() http.HandlerFunc {
 			h.renderConfirmPaymentError(w, r, page, currentCart, shippingMethod, err)
 			return
 		}
-		if option, ok := cctx.Meta[checkoutApp.PaymentOptionMetaKey].(checkoutmethod.PaymentOption); ok {
-			paymentMethod = string(option.Code)
-		}
+		paymentMethod = cctx.Input.PaymentMethod
 		skipped, _ := cctx.Meta["payment_skipped"].(bool)
 		if skipped {
 			paymentMethod = ""
@@ -729,6 +732,13 @@ func (h *StorefrontHandler) applyStripeConfirmFields(ctx context.Context, page *
 		return false
 	}
 	pk = strings.TrimSpace(pk)
+	if provider, ok := h.payments.Get(payment.MethodStripe); ok && pk != "" {
+		if checker, ok := provider.(interface{ PublishableKeyMatchesMode(string) bool }); ok && !checker.PublishableKeyMatchesMode(pk) {
+			logger.WithContext(h.log, ctx).Warn("storefront.checkout.stripe_key_mode_mismatch", map[string]interface{}{"order_id": orderID})
+			page.StripeMisconfigured = true
+			return false
+		}
+	}
 	secret := strings.TrimSpace(flash.StripeClientSecret)
 	base := strings.TrimSpace(h.publicBaseURL)
 	if pk == "" || secret == "" || base == "" {
@@ -979,7 +989,7 @@ func (h *StorefrontHandler) renderCheckoutResume(w http.ResponseWriter, r *http.
 				selectedPayment = &page.PaymentMethods[0]
 			}
 		}
-		if selectedPayment == nil && len(page.PaymentMethods) != 0 {
+		if selectedPayment == nil && !page.NoPaymentRequired {
 			return false
 		}
 		if selectedPayment != nil {
@@ -1107,7 +1117,7 @@ func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Car
 		return nil, apperror.Validation(unavailable)
 	}
 	ctx := r.Context()
-	preview, err := h.checkout.PreviewCheckoutSubtotal(ctx, currentCart, country)
+	preview, err := h.previewCheckoutPricing(r, currentCart, country)
 	if err != nil {
 		return nil, err
 	}
@@ -1115,9 +1125,10 @@ func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Car
 		h.shippingPreviewWarn.Do(func() {
 			logger.WithContext(h.log, ctx).Warn("storefront.checkout.shipping_pricing_preview_unwired", nil)
 		})
-		preview = &subtotal
+	} else {
+		subtotal = preview.DiscountedSubtotal
 	}
-	query := checkoutmethod.QueryFromContext(ctx, country, currentCart.Currency, preview)
+	query := checkoutmethod.QueryFromContext(ctx, country, currentCart.Currency, &subtotal)
 	options, err := h.shippingAvailability.Shipping(ctx, query)
 	if err != nil {
 		return nil, err
@@ -1132,6 +1143,7 @@ func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Car
 			Method:   string(option.Code),
 			Label:    rate.Label,
 			CostText: formatStorefrontMoney(rate.Cost.Amount(), rate.Cost.Currency()),
+			cost:     rate.Cost,
 		})
 	}
 	if len(rates) == 0 {
@@ -1232,13 +1244,62 @@ func storefrontFindCheckoutRate(rates []StorefrontCheckoutRate, method string) *
 	return nil
 }
 
+type checkoutPreviewKey struct{}
+
+type checkoutPricingSnapshot struct {
+	cart    *cart.Cart
+	country string
+	pricing *checkoutApp.PricingPreview
+	err     error
+}
+
+func withCheckoutPreview(r *http.Request) *http.Request {
+	ctx := checkoutmethod.WithZoneSnapshot(r.Context())
+	return r.WithContext(context.WithValue(ctx, checkoutPreviewKey{}, &checkoutPricingSnapshot{}))
+}
+
+func (h *StorefrontHandler) previewCheckoutPricing(r *http.Request, currentCart *cart.Cart, country string) (*checkoutApp.PricingPreview, error) {
+	ctx := r.Context()
+	snapshot, ok := ctx.Value(checkoutPreviewKey{}).(*checkoutPricingSnapshot)
+	if !ok {
+		return h.checkout.PreviewCheckoutPricing(ctx, currentCart, country)
+	}
+	if snapshot.cart != currentCart || snapshot.country != country {
+		snapshot.cart, snapshot.country = currentCart, country
+		snapshot.pricing, snapshot.err = h.checkout.PreviewCheckoutPricing(ctx, currentCart, country)
+	}
+	return snapshot.pricing, snapshot.err
+}
+
 func (h *StorefrontHandler) loadCheckoutPaymentMethods(w http.ResponseWriter, r *http.Request, currentCart *cart.Cart, page *StorefrontCheckoutPageData) bool {
 	if h.paymentAvailability == nil {
 		page.PaymentMethods = storefrontCheckoutPaymentMethods(h.payments)
 		return true
 	}
 	ctx := r.Context()
-	total, err := h.checkout.PreviewCheckoutSubtotal(ctx, currentCart, page.Address.Country)
+	preview, err := h.previewCheckoutPricing(r, currentCart, page.Address.Country)
+	var total *shared.Money
+	if preview != nil {
+		if preview.GrandTotal.IsZero() {
+			if page.NeedsShipping && page.SelectedRate == nil {
+				rates, err := h.checkoutRates(r, currentCart, page.Address.Country, page.Summary.subtotal)
+				if err != nil {
+					h.renderCheckoutRatesError(w, r, *page, err)
+					return false
+				}
+				page.Rates = rates
+				page.SelectedRate = storefrontFindCheckoutRate(rates, strings.TrimSpace(r.FormValue("shipping_method")))
+				if page.SelectedRate == nil && len(rates) == 1 && strings.TrimSpace(r.FormValue("shipping_method")) == "" {
+					page.SelectedRate = &rates[0]
+				}
+			}
+			if !page.NeedsShipping || (page.SelectedRate != nil && page.SelectedRate.cost.IsZero()) {
+				page.NoPaymentRequired = true
+				return true
+			}
+		}
+		total = &preview.DiscountedSubtotal
+	}
 	var options []checkoutmethod.PaymentOption
 	if err == nil {
 		options, err = h.paymentAvailability.Payment(ctx, checkoutmethod.QueryFromContext(ctx, page.Address.Country, currentCart.Currency, total))
@@ -1262,8 +1323,15 @@ func (h *StorefrontHandler) loadCheckoutPaymentMethods(w http.ResponseWriter, r 
 		view.Selected = len(options) == 1
 		page.PaymentMethods = append(page.PaymentMethods, view)
 	}
+	if len(page.PaymentMethods) == 1 {
+		page.Payment = page.PaymentMethods[0]
+	}
 	if len(options) == 0 {
 		page.ErrorMessage = "No payment method is available for this cart right now."
+		if page.NeedsShipping && page.SelectedRate == nil {
+			h.renderConfirmPaymentError(w, r, *page, currentCart, strings.TrimSpace(r.FormValue("shipping_method")), apperror.Validation(page.ErrorMessage))
+			return false
+		}
 		h.renderPageStatus(w, "checkout_payment", *page, http.StatusUnprocessableEntity)
 		return false
 	}

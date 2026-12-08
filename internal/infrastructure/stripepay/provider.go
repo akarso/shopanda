@@ -57,6 +57,16 @@ func NewProvider(secretKey string, opts ...Option) (*Provider, error) {
 	return p, nil
 }
 
+// PublishableKeyMatchesMode compares the key modes without exposing the API key.
+func (p *Provider) PublishableKeyMatchesMode(key string) bool {
+	for _, mode := range []string{"test_", "live_"} {
+		if strings.HasPrefix(p.secretKey, "sk_"+mode) || strings.HasPrefix(p.secretKey, "rk_"+mode) {
+			return strings.HasPrefix(key, "pk_"+mode)
+		}
+	}
+	return false
+}
+
 // Method returns payment.MethodStripe.
 func (p *Provider) Method() payment.PaymentMethod {
 	return payment.MethodStripe

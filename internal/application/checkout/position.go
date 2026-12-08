@@ -107,6 +107,13 @@ func MergePluginSteps(core []Step, plugins []PluginStepRegistration) ([]Step, er
 		after  bool
 	}
 	batches := make(map[batchKey][]Step)
+	hasPaymentCheck := false
+	for _, step := range core {
+		if step.Name() == "check_payment_method" {
+			hasPaymentCheck = true
+			break
+		}
+	}
 
 	for _, reg := range plugins {
 		if reg.Step == nil {
@@ -115,6 +122,10 @@ func MergePluginSteps(core []Step, plugins []PluginStepRegistration) ([]Step, er
 		mode, anchor, err := ParseStepPosition(reg.Position)
 		if err != nil {
 			return nil, fmt.Errorf("checkout plugin step %q: %w", reg.Step.Name(), err)
+		}
+		// Preserve the pre-quote pricing seam used before the eligibility step existed.
+		if hasPaymentCheck && anchor == "quote_shipping" && mode == StepPositionBefore {
+			anchor = "check_payment_method"
 		}
 		k := batchKey{anchor: anchor, after: mode == StepPositionAfter}
 		batches[k] = append(batches[k], reg.Step)

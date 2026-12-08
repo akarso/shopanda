@@ -73,9 +73,22 @@ func (s *Service) WithPricingPreview(pricing *RecalculatePricingStep, taxClasses
 	return s
 }
 
-// PreviewCheckoutSubtotal uses checkout's pricing and metadata without running
-// stock, cart transition, or order steps.
+type PricingPreview struct {
+	DiscountedSubtotal shared.Money
+	GrandTotal         shared.Money
+}
+
 func (s *Service) PreviewCheckoutSubtotal(ctx context.Context, c *cart.Cart, country string) (*shared.Money, error) {
+	preview, err := s.PreviewCheckoutPricing(ctx, c, country)
+	if err != nil || preview == nil {
+		return nil, err
+	}
+	return &preview.DiscountedSubtotal, nil
+}
+
+// PreviewCheckoutPricing uses checkout's pricing and metadata without running
+// stock, cart transition, or order steps.
+func (s *Service) PreviewCheckoutPricing(ctx context.Context, c *cart.Cart, country string) (*PricingPreview, error) {
 	if s == nil || s.previewPricing == nil {
 		return nil, nil
 	}
@@ -109,7 +122,7 @@ func (s *Service) PreviewCheckoutSubtotal(ctx context.Context, c *cart.Cart, cou
 	if err != nil {
 		return nil, err
 	}
-	return &subtotal, nil
+	return &PricingPreview{DiscountedSubtotal: subtotal, GrandTotal: priced.GrandTotal}, nil
 }
 
 func setPricingScope(ctx context.Context, cctx *Context, country string) {

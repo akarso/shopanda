@@ -373,3 +373,24 @@ func TestProvider_Refund_PendingStatus(t *testing.T) {
 		t.Fatal("expected error for pending refund status")
 	}
 }
+
+func TestPublishableKeyMatchesMode(t *testing.T) {
+	for _, tc := range []struct {
+		apiKey, publishableKey string
+		want                   bool
+	}{
+		{"sk_test_example", "pk_test_example", true},
+		{"sk_live_example", "pk_test_example", false},
+		{"rk_live_example", "pk_live_example", true},
+		{"sk_test_example", "pk_live_example", false},
+		{"sk_test_example", "sk_test_example", false},
+	} {
+		p, err := stripepay.NewProvider(tc.apiKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.PublishableKeyMatchesMode(tc.publishableKey); got != tc.want {
+			t.Errorf("match = %t, want %t", got, tc.want)
+		}
+	}
+}

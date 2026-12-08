@@ -30,6 +30,16 @@ func (c paymentMethodCart) GetActiveCartByCustomer(_ context.Context, customerID
 	return c.cart, nil
 }
 
+func (c paymentMethodCart) GetCart(ctx context.Context, cartID, customerID string) (*cart.Cart, error) {
+	if c.cart == nil || c.cart.ID != cartID {
+		return nil, apperror.NotFound("cart not found")
+	}
+	if c.cart.CustomerID != customerID {
+		return nil, apperror.Forbidden("cannot access another customer's cart")
+	}
+	return c.cart, nil
+}
+
 type paymentMethodSubtotal struct{ minor int64 }
 
 func (p paymentMethodSubtotal) PreviewCheckoutSubtotal(_ context.Context, c *cart.Cart, _ string) (*shared.Money, error) {
@@ -53,7 +63,13 @@ func TestPaymentMethodsAPI(t *testing.T) {
 	availability := checkoutmethod.NewAvailability(shippingReg, rows, nil).WithPayments(paymentReg)
 	ctx := store.WithStore(context.Background(), &store.Store{ID: "pl", Currency: "PLN", Country: "PL"})
 	customerCtx := auth.WithIdentity(ctx, identity.Identity{UserID: "customer", Role: identity.RoleCustomer})
-	activeCart := &cart.Cart{ID: "cart", CustomerID: "customer", Currency: "PLN"}
+	activeCart, err := cart.NewCart("cart", "PLN")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := activeCart.SetCustomerID("customer"); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, country string
 		ctx           context.Context
@@ -61,8 +77,10 @@ func TestPaymentMethodsAPI(t *testing.T) {
 		amount        int64
 		status, count int
 	}{
-		{"authenticated cart", "pl", customerCtx, activeCart, 1000, 200, 1},
-		{"below minimum", "PL", customerCtx, activeCart, 999, 200, 0},
+		{"authenticated cart", "pl", customerCtx, &activeCart, 1000, 200, 1},
+		{"owned explicit cart", "PL&cart_id=cart", customerCtx, &activeCart, 1000, 200, 1},
+		{"unknown explicit cart", "PL&cart_id=missing", customerCtx, &activeCart, 1000, 404, 0},
+		{"below minimum", "PL", customerCtx, &activeCart, 999, 200, 0},
 		{"without cart", "", customerCtx, nil, 0, 200, 1},
 		{"different country", "DE", customerCtx, nil, 0, 200, 0},
 		{"invalid country", "POL", customerCtx, nil, 0, 422, 0},

@@ -7,7 +7,6 @@ import (
 
 	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/cart"
-	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/store"
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
@@ -16,6 +15,7 @@ import (
 
 type activeCheckoutCart interface {
 	GetActiveCartByCustomer(context.Context, string) (*cart.Cart, error)
+	GetCart(context.Context, string, string) (*cart.Cart, error)
 }
 
 type checkoutSubtotalPreview interface {
@@ -33,28 +33,33 @@ func PaymentMethods(availability *checkoutmethod.Availability, carts activeCheck
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		country := strings.TrimSpace(r.URL.Query().Get("country"))
-		if country != "" {
-			var err error
-			country, err = order.ValidateDestinationCountry(country)
-			if err != nil {
-				httpshared.JSONError(w, apperror.Validation("country must be a 2-letter ISO code"))
-				return
+		if st := store.FromContext(ctx); st != nil && country == "" {
+			country = st.Country
+		}
+		customerID := storefrontCustomerID(r)
+		cartID := strings.TrimSpace(r.URL.Query().Get("cart_id"))
+		var currentCart *cart.Cart
+		var err error
+		if cartID != "" {
+			currentCart, err = carts.GetCart(ctx, cartID, customerID)
+		} else {
+			currentCart, err = carts.GetActiveCartByCustomer(ctx, customerID)
+			if apperror.Is(err, apperror.CodeNotFound) {
+				err = nil
 			}
 		}
-
-		currentCart, err := carts.GetActiveCartByCustomer(ctx, storefrontCustomerID(r))
-		if err != nil && !apperror.Is(err, apperror.CodeNotFound) {
+		if err != nil {
 			httpshared.JSONError(w, err)
 			return
 		}
 		query := checkoutmethod.QueryFromContext(ctx, country, "", nil)
 		if currentCart != nil {
-			pricingCountry := country
-			if st := store.FromContext(ctx); st != nil && pricingCountry == "" {
-				pricingCountry = st.Country
+			if !currentCart.IsActive() {
+				httpshared.JSONError(w, apperror.Validation("cart is not active"))
+				return
 			}
 			query.Currency = currentCart.Currency
-			query.Total, err = pricing.PreviewCheckoutSubtotal(ctx, currentCart, pricingCountry)
+			query.Total, err = pricing.PreviewCheckoutSubtotal(ctx, currentCart, country)
 			if err != nil {
 				httpshared.JSONError(w, err)
 				return

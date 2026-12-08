@@ -24,7 +24,9 @@
                 {{ if .ErrorMessage }}
                 <p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>
                 {{ end }}
-                {{ if gt (len .PaymentMethods) 1 }}
+                {{ if .NoPaymentRequired }}
+                <p>No payment is required.</p>
+                {{ else if gt (len .PaymentMethods) 1 }}
                 <fieldset class="checkout-payment-options">
                     <legend>Payment method</legend>
                     {{ range .PaymentMethods }}
@@ -56,7 +58,7 @@
                 {{ end }}
                 <div class="checkout-actions">
                     <a class="chip" href="/checkout/address">Start over</a>
-                    {{ if .PaymentMethods }}<button type="submit">Place Order</button>{{ end }}
+                    {{ if or .NoPaymentRequired .Payment.Method (gt (len .PaymentMethods) 1) }}<button type="submit">Place Order</button>{{ end }}
                 </div>
             </form>
         </section>

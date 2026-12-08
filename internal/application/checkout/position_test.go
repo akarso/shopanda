@@ -111,6 +111,7 @@ func TestMergePluginSteps_QuoteShippingAnchors(t *testing.T) {
 	}
 	merged, err := checkoutapp.MergePluginSteps(coreWorkflow(), []checkoutapp.PluginStepRegistration{
 		{Step: stubStep{name: "plugin.after_pricing"}, Position: "after:recalculate_pricing"},
+		{Step: stubStep{name: "plugin.before_quote"}, Position: "before:quote_shipping"},
 		{Step: stubStep{name: "plugin.after_quote"}, Position: "after:quote_shipping"},
 		{Step: stubStep{name: "plugin.before_order"}, Position: "before:create_order"},
 		{Step: stubStep{name: "plugin.after_order"}, Position: "after:create_order"},
@@ -119,7 +120,7 @@ func TestMergePluginSteps_QuoteShippingAnchors(t *testing.T) {
 		t.Fatalf("MergePluginSteps: %v", err)
 	}
 	want := []string{
-		"validate_cart", "recalculate_pricing", "plugin.after_pricing",
+		"validate_cart", "recalculate_pricing", "plugin.after_pricing", "plugin.before_quote",
 		"check_payment_method", "quote_shipping", "plugin.after_quote", "reserve_inventory",
 		"plugin.before_order", "create_order", "plugin.after_order",
 		"select_shipping", "initiate_payment",

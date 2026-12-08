@@ -1488,13 +1488,18 @@ paths:
       operationId: listCheckoutPaymentMethods
       tags: [Checkout]
       summary: List available payment methods
-      description: Returns enabled methods for the current store in configured order. If a country is supplied, destination restrictions apply. If the shopper has an active cart, amount limits apply to its repriced goods subtotal after discounts. Refresh this list if checkout rejects the selected method.
+      description: Previews enabled methods for the current store in configured order. The preview uses the supplied destination country or the store country. If an owned cart is supplied or the shopper has an active cart, amount limits apply to its repriced goods subtotal after discounts. Guest checkout has no separate payment methods preview. Checkout revalidates the payment selection.
       security:
         - bearerAuth: []
       parameters:
         - in: query
           name: country
           description: ISO 3166-1 alpha-2 destination country.
+          schema:
+            type: string
+        - in: query
+          name: cart_id
+          description: ID of an active cart owned by the authenticated shopper. Defaults to their active cart.
           schema:
             type: string
       responses:
@@ -1523,6 +1528,10 @@ paths:
                           description: Optional manual payment instructions, split into paragraphs.
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Validation"
         "500":

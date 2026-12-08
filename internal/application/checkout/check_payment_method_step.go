@@ -8,13 +8,13 @@ import (
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
-const PaymentOptionMetaKey = "payment_option"
+const unavailablePayment = "selected payment method is unavailable"
 
 type CheckPaymentMethodStep struct{ availability *checkoutmethod.Availability }
 
 func NewCheckPaymentMethodStep(availability *checkoutmethod.Availability) *CheckPaymentMethodStep {
-	if availability == nil {
-		panic("checkout: payment availability is required")
+	if !availability.HasPayments() {
+		panic("checkout: registered payment availability is required")
 	}
 	return &CheckPaymentMethodStep{availability: availability}
 }
@@ -29,6 +29,8 @@ func (s *CheckPaymentMethodStep) Execute(ctx context.Context, cctx *Context) err
 	if err != nil {
 		return err
 	}
+	cctx.paymentOption = nil
+	cctx.requiresZeroPayable = false
 	total, err := discountedCartSubtotal(pctx)
 	if err != nil {
 		return err
@@ -39,9 +41,17 @@ func (s *CheckPaymentMethodStep) Execute(ctx context.Context, cctx *Context) err
 	}
 	for _, option := range options {
 		if cctx.Input.PaymentMethod == "" || cctx.Input.PaymentMethod == string(option.Code) {
-			cctx.SetMeta(PaymentOptionMetaKey, option)
+			cctx.paymentOption = &option
+			cctx.Input.PaymentMethod = string(option.Code)
+			cctx.SetMeta("checkout_payment_method", cctx.Input.PaymentMethod)
 			return nil
 		}
 	}
-	return apperror.Validation("selected payment method is unavailable")
+	// Shipping and the actual credit redemption are still pending. The order
+	// step verifies its exact payable amount before it saves anything.
+	if pctx.TaxTotal.IsZero() && (pctx.GrandTotal.IsZero() || (cctx.CustomerID != "" && cctx.Input.StoreCreditAmount > 0 && cctx.Input.StoreCreditAmount >= pctx.GrandTotal.Amount())) {
+		cctx.requiresZeroPayable = true
+		return nil
+	}
+	return apperror.Validation(unavailablePayment)
 }

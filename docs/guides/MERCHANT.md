@@ -246,7 +246,7 @@ A declined card fails the order (stock, store credit and the coupon use are give
 
 ### Payment methods at checkout
 
-Shoppers see enabled payment methods for their store, destination and goods subtotal after discounts. Manual payment instructions appear when shoppers choose the method and on the confirmation page. Turning off Stripe for checkout leaves refunds and webhook settlement available for existing payments.
+Shoppers see enabled payment methods for their store and destination. Payment minimums and maximums use the goods subtotal after discounts, before shipping, fees, tax, and store credit. Manual payment instructions appear when shoppers choose the method and on the confirmation page. Turning off Stripe for checkout leaves refunds and webhook settlement available for existing payments.
 
 ### Shipping methods at checkout
 

@@ -684,8 +684,8 @@ func (h *StorefrontHandler) WithPaymentAvailability(availability *checkoutmethod
 	return h
 }
 
-// WithStripePublishableKey sets the Stripe.js publishable key for SSR checkout
-// confirmation (payment.stripe.publishable_key / SHOPANDA_PAYMENT_STRIPE_PUBLISHABLE_KEY).
+// WithStripePublishableKey sets the fallback Stripe.js key for standalone SSR checkout
+// confirmation without a payment availability service.
 func (h *StorefrontHandler) WithStripePublishableKey(key string) *StorefrontHandler {
 	h.stripePublishableKey = strings.TrimSpace(key)
 	return h

@@ -996,7 +996,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	// Settled money marks the order paid (pending/confirmed → paid) and
 	// publishes order.paid; shared by checkout and payment webhooks.
 	paymentSettler := orderApp.NewPaymentSettler(repos.orderRepo, repos.orderRepo, bus, log)
-	initiatePaymentStep := checkoutApp.NewInitiatePaymentStep(payRegistry, repos.paymentRepo).
+	initiatePaymentStep := checkoutApp.NewCheckedInitiatePaymentStep(repos.paymentRepo).
 		WithAssignmentFlow(assignmentFlow).
 		WithEventBus(bus).
 		WithPaymentSettler(paymentSettler).

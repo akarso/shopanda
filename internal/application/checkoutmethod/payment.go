@@ -3,6 +3,7 @@ package checkoutmethod
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -47,7 +48,14 @@ func ManualInstructions(fields map[string]any) []string {
 	return paragraphs
 }
 
+func (a *Availability) HasPayments() bool {
+	return a != nil && a.payments.Len() > 0
+}
+
 func (a *Availability) Payment(ctx context.Context, q Query) ([]PaymentOption, error) {
+	if !a.HasPayments() {
+		return nil, fmt.Errorf("payment registry is not configured")
+	}
 	country, allowed, err := a.destination(ctx, q.Country)
 	if err != nil || !allowed {
 		return nil, err
@@ -78,6 +86,9 @@ func (a *Availability) Payment(ctx context.Context, q Query) ([]PaymentOption, e
 // PaymentSettings returns settings for an existing order. Destination and
 // amount rules apply when selecting a new payment, not when reading its instructions.
 func (a *Availability) PaymentSettings(ctx context.Context, q Query, code payment.PaymentMethod) (method.Effective, bool, error) {
+	if !a.HasPayments() {
+		return method.Effective{}, false, fmt.Errorf("payment registry is not configured")
+	}
 	schema, registered := a.payments.Schema(code)
 	if !registered {
 		return method.Effective{}, false, nil
@@ -86,5 +97,12 @@ func (a *Availability) PaymentSettings(ctx context.Context, q Query, code paymen
 	if err != nil {
 		return method.Effective{}, false, err
 	}
-	return a.resolve(ctx, method.KindPayment, schema, rows[string(code)], q), true, nil
+	layers := rows[string(code)]
+	if layers.store != nil {
+		settings := *layers.store
+		settings.MinOrderTotal = nil
+		settings.MaxOrderTotal = nil
+		layers.store = &settings
+	}
+	return a.resolve(ctx, method.KindPayment, schema, layers, q), true, nil
 }

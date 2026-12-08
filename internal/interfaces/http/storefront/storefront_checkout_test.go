@@ -2067,3 +2067,23 @@ func TestStorefrontHandler_CheckoutShipping_RejectsMissingCSRF(t *testing.T) {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusForbidden, rec.Body.String())
 	}
 }
+
+func TestStorefrontHandler_CheckoutConfirm_SkippedPaymentHidesInstructions(t *testing.T) {
+	reg := payment.NewProviderRegistry()
+	if err := reg.Register(manualpay.NewProvider(), manualpay.Schema()); err != nil {
+		t.Fatal(err)
+	}
+	availability := checkoutMethodApp.NewAvailability(testStorefrontShippingRegistry(), nil, nil).WithPayments(reg)
+	h := withCheckoutFlash(storefront.NewStorefrontHandler(createTestTheme(t), &mockStorefrontRepo{}, newStorefrontCategoryMock(),
+		composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), newStorefrontSearchMock()).
+		WithPaymentAvailability(availability))
+	req := httptest.NewRequest(http.MethodGet, "/checkout/confirm", nil)
+	req.AddCookie(&http.Cookie{Name: "shopanda_checkout_placed", Value: signCheckoutFlashCookie(t, map[string]interface{}{
+		"order_id": "free-order", "payment_method": "manual", "payment_skipped": true, "exp": time.Now().Add(time.Minute).Unix(),
+	})})
+	rec := httptest.NewRecorder()
+	newStorefrontRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "free-order") || strings.Contains(rec.Body.String(), "You will receive payment details") {
+		t.Fatalf("free order confirmation: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
