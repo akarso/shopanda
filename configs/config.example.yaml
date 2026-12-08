@@ -319,10 +319,10 @@ queue:
 #   graphql:
 #     enabled: false
 
-# --- Frontend (optional SSR storefront) ---------------------------------------
+# --- Frontend (SSR storefront) ------------------------------------------------
 frontend:
-  # Set to true to enable the built-in server-rendered storefront.
-  enabled: false
+  # The storefront is on unless this is false. mode headless also skips HTML.
+  enabled: true
   # ssr mounts HTML when enabled. headless skips HTML even if enabled is true.
   mode: "ssr"
   # Fallback theme when the default store has no activation.
