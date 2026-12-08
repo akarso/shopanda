@@ -33,6 +33,7 @@
 | [PR-1963](PR-1963.md) | done | Category image, cropped to the home tile |
 | [PR-1964](PR-1964.md) | done | Checkout countries follow active shipping zones |
 | [PR-1965](PR-1965.md) | done | Checkout draft kept in the browser tab |
+| [PR-1989](PR-1989.md) | done | Installer covers server questions; storefront defaults on |
 | [PR-1966](PR-1966.md) | planned | Homepage 404 does not say the storefront is off |
 | [PR-1967](PR-1967.md) | planned | One catalog file for category, product, price, stock, and the link |
 | [PR-1968](PR-1968.md) | planned | Show the typed password on password fields |

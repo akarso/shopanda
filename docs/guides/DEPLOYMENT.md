@@ -29,6 +29,8 @@ If you want an interactive setup flow that writes `.env` for you, run:
 ./install.sh
 ```
 
+The script asks whether this is a development machine or a server, and on a server whether shoppers arrive through a reverse proxy. It writes `sslmode=require` for a server and `sslmode=disable` for local development, turns the storefront on, and generates the media sign secret. It does not install PostgreSQL, build the binary, or start a service.
+
 If you prefer manual configuration, copy the example file instead:
 
 ```bash
@@ -226,7 +228,7 @@ Responses always include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DE
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `SHOPANDA_FRONTEND_ENABLED` | No | `false` | Enable the built-in SSR storefront |
+| `SHOPANDA_FRONTEND_ENABLED` | No | `true` | Built-in SSR storefront. Set `false` for a headless API |
 | `SHOPANDA_FRONTEND_MODE` | No | `ssr` | `ssr` mounts HTML when enabled; `headless` skips HTML even if enabled |
 | `SHOPANDA_FRONTEND_THEME_PATH` | No | `themes/default` | Fallback theme path when the default store has no activation |
 | `SHOPANDA_FRONTEND_THEMES_DIR` | No | `themes` | Catalog root scanned for `*/theme.yaml` (admin activate) |
