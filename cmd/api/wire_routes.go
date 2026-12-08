@@ -512,6 +512,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithExtensions(extensionApp.AsValueAPI(rt.extensionValueService)).
 			WithOrderLineHooks(rt.hookRegistry).
 			WithCheckout(rt.shippingReg.Providers(), rt.payRegistry, rt.checkoutService).
+			WithShippingZones(rt.repos.zoneRepo).
 			WithPublicBaseURL(cfg.Server.PublicBaseURL).
 			WithCheckoutFlashSecret(rt.jwtSecretStr).
 			WithAccount(rt.authService, rt.repos.orderRepo, rt.accountService).

@@ -145,7 +145,7 @@ Start from the smallest file. A child theme copies only what it changes; everyth
 | Change the add-to-cart form | `_product_buy_form.html` | `data-assignment-*`, `#product-cart-status`, the `pdp-assignment.js` tag |
 | Show product details as tabs | `_product_details.html` | `pdp.details`, section heading ids, the `pdp-reviews.js` tag |
 | Rebuild the whole product page | `product.html` | `pdp.gallery`, `pdp.info`, `pdp.actions`, `pdp.details`, `layout.yaml` block names |
-| Change cart, checkout, or account pages | The page template (`cart.html`, `checkout_*.html`, `account_*.html`) | Their slot containers and form field names |
+| Change cart, checkout, or account pages | The page template (`cart.html`, `checkout_*.html`, `account_*.html`) | Their slot containers, form field names, and the `checkout-draft.js` tag on checkout steps |
 | Ship your own page script | `static/js/<name>.js`, loaded with `static_url` | CSP nonce on the tag |
 
 Not covered by slots yet: content inside each product card (badges per card) needs a card-level context and is a later change.
@@ -390,7 +390,7 @@ The default theme’s colors, type, spacing, and radii are CSS custom properties
 
 ### Page scripts and `static_url`
 
-Page behavior ships as files under `static/js/` (for example `pdp-assignment.js`, `pdp-reviews.js`), not inline `<script>` blocks, so overriding a template does not copy or lose logic. Load them with the `static_url` template function, which returns a content-versioned URL and falls back to the parent theme’s file:
+Page behavior ships as files under `static/js/` (for example `pdp-assignment.js`, `pdp-reviews.js`, `checkout-draft.js`), not inline `<script>` blocks, so overriding a template does not copy or lose logic. Load them with the `static_url` template function, which returns a content-versioned URL and falls back to the parent theme’s file:
 
 ```html
 <script src="{{ static_url "js/pdp-reviews.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
