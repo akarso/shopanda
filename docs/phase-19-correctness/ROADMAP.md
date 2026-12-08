@@ -114,12 +114,42 @@ PR-1929 came after PR-1921, PR-1925 and PR-1926 (same refund path).
 | PR-1952 | F25 | Guest-cart merge respects ExclusiveString | planned |
 | PR-1953 | F32 | Discard only a cart Ensure created | planned |
 
+## Track G — Pain points
+
+Operator observations from running a shop. Record them here as they show up. Implement a row only after the list for that batch is gathered. These are not December audit findings, and they do not move Tracks D–F.
+
+| PR | Responsibility | Status |
+| --- | --- | --- |
+| [PR-1966](prs/PR-1966.md) | A homepage 404 does not say the storefront is switched off | planned |
+| [PR-1967](prs/PR-1967.md) | One catalog file for category, product, price, stock, and the category link | planned |
+| [PR-1968](prs/PR-1968.md) | Password fields have no control to show the typed password | planned |
+| [PR-1969](prs/PR-1969.md) | No CLI to create, disable, or change an admin account | planned |
+| [PR-1970](prs/PR-1970.md) | The Stores screen cannot add a store | planned |
+| [PR-1971](prs/PR-1971.md) | The Stores screen cannot edit a store | planned |
+| [PR-1972](prs/PR-1972.md) | Price rows in the wrong currency cannot be fixed from the admin | planned |
+| [PR-1974](prs/PR-1974.md) | Uploading a file is only on the Media screen | planned |
+| [PR-1975](prs/PR-1975.md) | First media upload is a 500 when the install directory is owned by root | planned |
+| [PR-1976](prs/PR-1976.md) | A category chosen beside layered filters opens the categories index | planned |
+| [PR-1977](prs/PR-1977.md) | Drag menu items and categories into a tree; a category item can show its tree | planned |
+| [PR-1978](prs/PR-1978.md) | Each filter click loads a new page and closes the filter panel | planned |
+| [PR-1979](prs/PR-1979.md) | Similar products on the product page, with an admin on/off switch | planned |
+| [PR-1980](prs/PR-1980.md) | Cross-sells and upsells, each with an admin on/off switch | planned |
+| [PR-1981](prs/PR-1981.md) | Promotion rules a merchant can edit without JSON | planned |
+| [PR-1982](prs/PR-1982.md) | Backorders, switchable for the shop and for a product | planned |
+| [PR-1983](prs/PR-1983.md) | How a zero-stock product is shown, shop default and product override | planned |
+| [PR-1984](prs/PR-1984.md) | Back-in-stock reminder, switchable for the shop and for a product | planned |
+| [PR-1985](prs/PR-1985.md) | Change one attribute on many products at once | planned |
+| [PR-1986](prs/PR-1986.md) | Create a store from scratch or by copying an existing one | planned |
+| [PR-1987](prs/PR-1987.md) | Install always leaves a default store | planned |
+| [PR-1988](prs/PR-1988.md) | Full product import: price in the store currency, blank store means the default | planned |
+
 ## Order
 
 1. Track A (PR-1901–1904), in parallel.
 2. Track B, then Track C (returns and refunds need paid orders from PR-1902).
 3. Track D and Track E in parallel with B/C; PR-1932 and PR-1940 are small crash fixes and can go any time.
 4. Track F after D4.
+5. Track G when a batch of pain points is ready to fix. Recording a row does not start the code.
 
 ## Outside the audit
 
