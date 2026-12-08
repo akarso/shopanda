@@ -1,8 +1,10 @@
 package checkoutmethod_test
 
 import (
+	"bytes"
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	app "github.com/akarso/shopanda/internal/application/checkoutmethod"
@@ -10,6 +12,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/infrastructure/stripepay"
+	"github.com/akarso/shopanda/internal/platform/logger"
 )
 
 type testPaymentProvider payment.PaymentMethod
@@ -95,5 +98,38 @@ func TestPaymentAvailabilityFiltersStripeWithMismatchedKey(t *testing.T) {
 		if err != nil || len(options) != tc.count {
 			t.Fatalf("key %q: options=%+v error=%v", tc.key, options, err)
 		}
+	}
+}
+
+type stripeSettingsLookup struct {
+	method.Repository
+	rows []method.Settings
+}
+
+func (r *stripeSettingsLookup) ListForStore(context.Context, method.Kind, string) ([]method.Settings, error) {
+	return r.rows, nil
+}
+
+func TestPaymentAvailabilityWarnsAgainAfterKeyRecovers(t *testing.T) {
+	reg := payment.NewProviderRegistry()
+	stripe, err := stripepay.NewProvider("sk_live_fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Register(stripe, stripepay.Schema(true, "pk_test_fixture")); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	repo := &stripeSettingsLookup{}
+	a := app.NewAvailability(registry(t), repo, nil).WithPayments(reg).WithLogger(logger.NewWithWriter(&logs, "warn"))
+	valid := []method.Settings{{Code: "stripe", Revision: 1, Fields: map[string]any{"publishable_key": "pk_live_fixture"}}}
+	for _, rows := range [][]method.Settings{nil, nil, valid, nil, nil} {
+		repo.rows = rows
+		if _, err := a.Payment(context.Background(), app.Query{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count := strings.Count(logs.String(), "checkout_method.publishable_key_unavailable"); count != 2 {
+		t.Fatalf("got %d warnings, want one per mismatch: %s", count, logs.String())
 	}
 }

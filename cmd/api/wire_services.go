@@ -1020,6 +1020,11 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 			})
 			continue
 		}
+		if mode, anchor, err := checkoutApp.ParseStepPosition(reg.Position); err == nil && mode == checkoutApp.StepPositionBefore && anchor == "quote_shipping" {
+			log.Info("plugin.checkout_step.position_remapped", map[string]interface{}{
+				"step": step.Name(), "original_position": reg.Position, "effective_position": "before:check_payment_method",
+			})
+		}
 		pluginCheckoutRegs = append(pluginCheckoutRegs, checkoutApp.PluginStepRegistration{
 			Step:     step,
 			Position: reg.Position,

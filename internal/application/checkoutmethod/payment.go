@@ -78,13 +78,21 @@ func (a *Availability) Payment(ctx context.Context, q Query) ([]PaymentOption, e
 			continue
 		}
 		provider, _ := a.payments.Get(code)
-		if key, _ := effective.Fields["publishable_key"].(string); !PublishableKeyMatchesMode(provider, key) {
+		if _, checksMode := provider.(payment.PublishableKeyModeChecker); checksMode {
+			const event = "checkout_method.publishable_key_unavailable"
 			row := rows[string(code)].global
 			if row == nil {
 				row = &method.Settings{Code: string(code)}
 			}
-			a.warnSettings(ctx, method.KindPayment, "checkout_method.publishable_key_unavailable", row)
-			continue
+			key, _ := effective.Fields["publishable_key"].(string)
+			if !PublishableKeyMatchesMode(provider, key) {
+				a.warnSettings(ctx, method.KindPayment, event, row)
+				continue
+			}
+			warning := [4]string{string(method.KindPayment), event, row.StoreID, row.Code}
+			if revision, reported := a.reportedSettings.Load(warning); reported && revision.(int64) <= row.Revision {
+				a.reportedSettings.CompareAndDelete(warning, revision)
+			}
 		}
 		options = append(options, PaymentOption{Code: code, Title: effective.Title, SortOrder: effective.SortOrder, Provider: provider, Fields: effective.Fields})
 	}
