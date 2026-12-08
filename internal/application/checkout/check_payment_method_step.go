@@ -47,7 +47,8 @@ func (s *CheckPaymentMethodStep) Execute(ctx context.Context, cctx *Context) err
 			return nil
 		}
 	}
-	// Shipping and the actual credit redemption are still pending. The order
+	// Store credit cannot cover VAT. Shipping and the actual credit redemption
+	// are still pending. The order
 	// step verifies its exact payable amount before it saves anything.
 	if pctx.TaxTotal.IsZero() && (pctx.GrandTotal.IsZero() || (cctx.CustomerID != "" && cctx.Input.StoreCreditAmount > 0 && cctx.Input.StoreCreditAmount >= pctx.GrandTotal.Amount())) {
 		cctx.requiresZeroPayable = true

@@ -311,7 +311,7 @@ Open **Customers → Customers** at `/admin/customers` to browse accounts and op
 
 On a customer detail page, use the **Store Credit** panel to view balance and issue credit in the selected currency (PR-611).
 
-Select a currency in the header switcher if the panel asks for one.
+Select a currency in the header switcher if the panel asks for one. Store credit covers goods, shipping, and fees. A checkout with VAT still needs a payment method for the tax.
 
 ### Customer groups (B2B)
 

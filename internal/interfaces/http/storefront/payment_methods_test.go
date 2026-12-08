@@ -109,3 +109,26 @@ func TestPaymentMethodsAPI(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckoutPaymentRequiredForShipping(t *testing.T) {
+	h := &StorefrontHandler{}
+	req := httptest.NewRequest(http.MethodPost, "/checkout/payment", nil)
+	for _, tc := range []struct {
+		name        string
+		ships       bool
+		cost        int64
+		wantPayment bool
+	}{
+		{"digital order", false, 0, false},
+		{"free shipping", true, 0, false},
+		{"paid shipping", true, 500, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page := StorefrontCheckoutPageData{NeedsShipping: tc.ships, SelectedRate: &StorefrontCheckoutRate{cost: shared.MustNewMoney(tc.cost, "PLN")}}
+			got, err := h.paymentRequiredForShipping(req, nil, &page)
+			if err != nil || got != tc.wantPayment {
+				t.Fatalf("payment required=%v, want %v, err=%v", got, tc.wantPayment, err)
+			}
+		})
+	}
+}

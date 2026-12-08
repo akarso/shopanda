@@ -48,6 +48,12 @@ func ManualInstructions(fields map[string]any) []string {
 	return paragraphs
 }
 
+// PublishableKeyMatchesMode validates the key for providers that check key mode.
+func PublishableKeyMatchesMode(provider payment.Provider, key string) bool {
+	checker, ok := provider.(payment.PublishableKeyModeChecker)
+	return !ok || checker.PublishableKeyMatchesMode(strings.TrimSpace(key))
+}
+
 func (a *Availability) HasPayments() bool {
 	return a != nil && a.payments.Len() > 0
 }
@@ -72,6 +78,14 @@ func (a *Availability) Payment(ctx context.Context, q Query) ([]PaymentOption, e
 			continue
 		}
 		provider, _ := a.payments.Get(code)
+		if key, _ := effective.Fields["publishable_key"].(string); !PublishableKeyMatchesMode(provider, key) {
+			row := rows[string(code)].global
+			if row == nil {
+				row = &method.Settings{Code: string(code)}
+			}
+			a.warnSettings(ctx, method.KindPayment, "checkout_method.publishable_key_unavailable", row)
+			continue
+		}
 		options = append(options, PaymentOption{Code: code, Title: effective.Title, SortOrder: effective.SortOrder, Provider: provider, Fields: effective.Fields})
 	}
 	slices.SortFunc(options, func(a, b PaymentOption) int {

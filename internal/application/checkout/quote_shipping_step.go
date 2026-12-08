@@ -9,6 +9,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/tax"
+	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
 // ShippingQuoteMetaKey holds the *ShippingQuote set by QuoteShippingStep.
@@ -106,6 +107,15 @@ func (s *QuoteShippingStep) Execute(ctx context.Context, cctx *Context) error {
 				return fmt.Errorf("quote_shipping: shipping tax: %w", err)
 			}
 			quote.TaxAmount = shippingTax
+		}
+	}
+	if cctx.requiresZeroPayable {
+		due, err := pctx.GrandTotal.AddChecked(quote.Amount)
+		if err != nil {
+			return err
+		}
+		if !quote.TaxAmount.IsZero() || due.Amount() > cctx.Input.StoreCreditAmount {
+			return apperror.Validation(unavailablePayment)
 		}
 	}
 	cctx.SetMeta(ShippingQuoteMetaKey, quote)

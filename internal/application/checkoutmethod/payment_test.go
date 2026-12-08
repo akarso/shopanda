@@ -9,6 +9,7 @@ import (
 	method "github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/shared"
+	"github.com/akarso/shopanda/internal/infrastructure/stripepay"
 )
 
 type testPaymentProvider payment.PaymentMethod
@@ -69,6 +70,30 @@ func TestManualInstructions(t *testing.T) {
 	} {
 		if got := app.ManualInstructions(map[string]any{"instructions": tc.input}); !slices.Equal(got, tc.want) {
 			t.Errorf("%q: got %q want %q", tc.input, got, tc.want)
+		}
+	}
+}
+
+func TestPaymentAvailabilityFiltersStripeWithMismatchedKey(t *testing.T) {
+	ctx := context.Background()
+	reg := payment.NewProviderRegistry()
+	stripe, err := stripepay.NewProvider("sk_live_fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Register(stripe, stripepay.Schema(true, "pk_live_fixture")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		key   string
+		count int
+	}{{"pk_test_fixture", 0}, {"", 0}, {"pk_live_fixture", 1}} {
+		a := app.NewAvailability(registry(t), settingsRepo{rows: []method.Settings{
+			{Code: "stripe", Fields: map[string]any{"publishable_key": tc.key}},
+		}}, nil).WithPayments(reg)
+		options, err := a.Payment(ctx, app.Query{})
+		if err != nil || len(options) != tc.count {
+			t.Fatalf("key %q: options=%+v error=%v", tc.key, options, err)
 		}
 	}
 }

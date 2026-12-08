@@ -23,6 +23,8 @@ const maxResponseSize = 1 << 20
 // Compile-time check that Provider implements payment.Provider.
 var _ payment.Provider = (*Provider)(nil)
 
+var _ payment.PublishableKeyModeChecker = (*Provider)(nil)
+
 // Provider implements payment.Provider using the Stripe PaymentIntents API.
 // It creates a PaymentIntent and returns a client secret for frontend
 // confirmation via Stripe.js.

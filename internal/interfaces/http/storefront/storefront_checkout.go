@@ -733,7 +733,7 @@ func (h *StorefrontHandler) applyStripeConfirmFields(ctx context.Context, page *
 	}
 	pk = strings.TrimSpace(pk)
 	if provider, ok := h.payments.Get(payment.MethodStripe); ok && pk != "" {
-		if checker, ok := provider.(interface{ PublishableKeyMatchesMode(string) bool }); ok && !checker.PublishableKeyMatchesMode(pk) {
+		if !checkoutmethod.PublishableKeyMatchesMode(provider, pk) {
 			logger.WithContext(h.log, ctx).Warn("storefront.checkout.stripe_key_mode_mismatch", map[string]interface{}{"order_id": orderID})
 			page.StripeMisconfigured = true
 			return false
@@ -1271,6 +1271,25 @@ func (h *StorefrontHandler) previewCheckoutPricing(r *http.Request, currentCart 
 	return snapshot.pricing, snapshot.err
 }
 
+func (h *StorefrontHandler) paymentRequiredForShipping(r *http.Request, currentCart *cart.Cart, page *StorefrontCheckoutPageData) (bool, error) {
+	if !page.NeedsShipping {
+		return false, nil
+	}
+	if page.SelectedRate == nil {
+		rates, err := h.checkoutRates(r, currentCart, page.Address.Country, page.Summary.subtotal)
+		if err != nil {
+			return false, err
+		}
+		page.Rates = rates
+		method := strings.TrimSpace(r.FormValue("shipping_method"))
+		page.SelectedRate = storefrontFindCheckoutRate(rates, method)
+		if page.SelectedRate == nil && len(rates) == 1 && method == "" {
+			page.SelectedRate = &rates[0]
+		}
+	}
+	return page.SelectedRate == nil || !page.SelectedRate.cost.IsZero(), nil
+}
+
 func (h *StorefrontHandler) loadCheckoutPaymentMethods(w http.ResponseWriter, r *http.Request, currentCart *cart.Cart, page *StorefrontCheckoutPageData) bool {
 	if h.paymentAvailability == nil {
 		page.PaymentMethods = storefrontCheckoutPaymentMethods(h.payments)
@@ -1281,19 +1300,12 @@ func (h *StorefrontHandler) loadCheckoutPaymentMethods(w http.ResponseWriter, r 
 	var total *shared.Money
 	if preview != nil {
 		if preview.GrandTotal.IsZero() {
-			if page.NeedsShipping && page.SelectedRate == nil {
-				rates, err := h.checkoutRates(r, currentCart, page.Address.Country, page.Summary.subtotal)
-				if err != nil {
-					h.renderCheckoutRatesError(w, r, *page, err)
-					return false
-				}
-				page.Rates = rates
-				page.SelectedRate = storefrontFindCheckoutRate(rates, strings.TrimSpace(r.FormValue("shipping_method")))
-				if page.SelectedRate == nil && len(rates) == 1 && strings.TrimSpace(r.FormValue("shipping_method")) == "" {
-					page.SelectedRate = &rates[0]
-				}
+			required, err := h.paymentRequiredForShipping(r, currentCart, page)
+			if err != nil {
+				h.renderCheckoutRatesError(w, r, *page, err)
+				return false
 			}
-			if !page.NeedsShipping || (page.SelectedRate != nil && page.SelectedRate.cost.IsZero()) {
+			if !required {
 				page.NoPaymentRequired = true
 				return true
 			}
