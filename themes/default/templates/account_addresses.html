@@ -72,6 +72,9 @@
                             <option value="{{ .Value }}" {{ if .Selected }}selected{{ end }}>{{ .Label }}</option>
                             {{ end }}
                         </select>
+                        {{ if not .Countries }}
+                        <span class="checkout-form__error" role="alert">This shop is not selling to any country yet.</span>
+                        {{ end }}
                     </label>
                     <label class="checkout-form__full account-check">
                         <input type="checkbox" name="is_default" value="1" {{ if .Form.IsDefault }}checked{{ end }}>

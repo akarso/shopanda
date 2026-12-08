@@ -1,6 +1,7 @@
 package storefront
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -90,7 +91,7 @@ func (h *StorefrontHandler) AccountAddresses() http.HandlerFunc {
 				http.NotFound(w, r)
 				return
 			}
-			h.applyAddressEditForm(&page, addr)
+			h.applyAddressEditForm(r.Context(), &page, addr)
 		}
 		switch r.URL.Query().Get("saved") {
 		case "1":
@@ -120,6 +121,10 @@ func (h *StorefrontHandler) AccountAddressCreate() http.HandlerFunc {
 			return
 		}
 		form := storefrontAccountAddressFormFromRequest(r)
+		if message := h.unsoldCountryMessage(r.Context(), form.Country); message != "" {
+			h.renderAddressFormError(w, r, customerID, form, false, apperror.Validation(message))
+			return
+		}
 		addr, err := customer.NewAddress(id.New(), customerID, form.Label, form.Recipient, form.Street, form.City, form.Postcode, form.Country)
 		if err != nil {
 			h.renderAddressFormError(w, r, customerID, form, false, apperror.Validation(err.Error()))
@@ -161,6 +166,10 @@ func (h *StorefrontHandler) AccountAddressUpdate() http.HandlerFunc {
 		}
 		form := storefrontAccountAddressFormFromRequest(r)
 		form.ID = addressID
+		if message := h.unsoldCountryMessage(r.Context(), form.Country); message != "" {
+			h.renderAddressFormError(w, r, customerID, form, true, apperror.Validation(message))
+			return
+		}
 		if err := existing.Apply(form.Label, form.Recipient, form.Street, form.City, form.Postcode, form.Country); err != nil {
 			h.renderAddressFormError(w, r, customerID, form, true, apperror.Validation(err.Error()))
 			return
@@ -304,7 +313,7 @@ func (h *StorefrontHandler) buildAddressesPage(w http.ResponseWriter, r *http.Re
 		AccountNav:   storefrontAccountNav("addresses"),
 		CSRFToken:    httpshared.CSRFToken(r),
 		Addresses:    rows,
-		Countries:    storefrontCheckoutCountryOptions(form.Country),
+		Countries:    h.checkoutCountryOptions(r.Context(), form.Country),
 		Form:         form,
 		FormAction:   "/account/addresses",
 		FormTitle:    "Add an address",
@@ -320,7 +329,7 @@ func (h *StorefrontHandler) buildAddressesPage(w http.ResponseWriter, r *http.Re
 	return page, nil
 }
 
-func (h *StorefrontHandler) applyAddressEditForm(page *StorefrontAccountAddressesPageData, addr *customer.Address) {
+func (h *StorefrontHandler) applyAddressEditForm(ctx context.Context, page *StorefrontAccountAddressesPageData, addr *customer.Address) {
 	form := StorefrontAccountAddressForm{
 		ID:        addr.ID,
 		Label:     addr.Label,
@@ -336,7 +345,7 @@ func (h *StorefrontHandler) applyAddressEditForm(page *StorefrontAccountAddresse
 	page.FormAction = "/account/addresses/" + addr.ID
 	page.FormTitle = "Edit address"
 	page.SubmitLabel = "Update address"
-	page.Countries = storefrontCheckoutCountryOptions(form.Country)
+	page.Countries = h.checkoutCountryOptions(ctx, form.Country)
 }
 
 func (h *StorefrontHandler) renderAddressFormError(w http.ResponseWriter, r *http.Request, customerID string, form StorefrontAccountAddressForm, editing bool, cause error) {
@@ -392,16 +401,6 @@ func storefrontAccountAddressFormFromRequest(r *http.Request) StorefrontAccountA
 		Country:   strings.TrimSpace(r.FormValue("country")),
 		IsDefault: storefrontFormChecked(r, "is_default"),
 	}
-}
-
-func storefrontCountryLabel(code string) string {
-	code = strings.TrimSpace(code)
-	for _, option := range storefrontCheckoutCountries {
-		if option.Value == code {
-			return option.Label
-		}
-	}
-	return code
 }
 
 func storefrontFormChecked(r *http.Request, field string) bool {

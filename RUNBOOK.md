@@ -247,6 +247,10 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 
 **Fix:** turn the flag off if the SKU should sell standalone. On the default theme, choose Assign later or an owned card before Add to cart. A custom theme posts `assignment_deferred` or `assignment_parent_unit_id` (and `assignment_parent_product_id` only when that client names a catalog parent). One required flagged bundle leaf uses that same choice on the default bundle page. Phase 12 PR-1096 is still open. When it lands, an exploded kit with two or more required flagged leaves asks for Assign later or one owned card on each ticket (`assignment_leaf_deferred_<product id>` or `assignment_leaf_unit_<product id>`). JSON `assignment_leaves` uses `defer` or a unit id. A kit that stays one order line stays Assign later only. One parent unit on the kit line is still refused when more than one ticket needs a card. An optional leaf does not ask for one. `import:bundle-components` attempts to purge that kit's full-page cache and product cache after the rows are written and exits non-zero if a kit page delete does not finish (Phase 12 PR-1097). `cache_status` is `purged`, `skipped`, `timed_out`, or `failed`. Search for that kit still waits for `search:reindex`. Complete eligibility rules and Assignments for card↔ticket ops. Specific RequiresLinkedParent case of ["Why can't I add this product to cart"](#why-cant-i-add-this-product-to-cart).
 
+## Changing a store currency with checkout method limits
+
+Checkout method order limits are stored in the store currency's minor units. Changing the store currency keeps the stored numbers and changes the currency they represent. Record the current shipping and payment limits before the currency change, then review and update them in the new currency before reopening checkout. A method with an order limit requires a subtotal in the store currency.
+
 ## Planning
 
 Product docs: [docs/README.md](docs/README.md). Phase roadmaps and PR specs stay on the `dev` branch under `docs/phase-*`.
@@ -757,6 +761,10 @@ Orders charge the selected shipping rate (before PR-1913 it was shown but not ch
 - `create_order: shipping not quoted` / `select_shipping: shipping not quoted` in logs means a custom wiring dropped the `quote_shipping` step: the core workflow always has it.
 - Orders placed before migration 130 have `shipping_amount = 0` (shipping was not charged).
 - Check an order: `SELECT total_amount, shipping_amount, shipping_tax_amount, tax_amount, store_credit_amount FROM orders WHERE id = '<order id>';`
+
+### Countries the shop sells to
+
+Checkout and saved addresses list countries from **active** shipping zones (**Operations → Shipping**). A country that is not on an active zone is refused at checkout (`this shop does not sell to that country`). Migration 137 inserts one zone, `Default`, with `DE`, `FR`, `IT`, `NL`, `ES`, and `US` only when `shipping_zones` is empty. Add `PL` on an active zone to offer Poland. With no active zone, the country menu is empty and checkout cannot continue.
 
 ### Discounts on the order, invoice and refunds (PR-1917)
 
