@@ -25,11 +25,11 @@ func TestCheckoutConfirmTemplate_RendersImageAndEscapesText(t *testing.T) {
 
 func TestAccountOrderDetailTemplate_RendersImageAndEscapesText(t *testing.T) {
 	assertThemeLineDisplayTemplate(t, "themes/default/templates/account_order_detail.html", map[string]interface{}{
-		"OrderID":   "ord-1",
-		"DateText":  "today",
-		"Status":    "paid",
-		"TotalText": "EUR 10.00",
-		"BackURL":   "/account/orders",
+		"OrderID":    "ord-1",
+		"DateText":   "today",
+		"Status":     "paid",
+		"TotalText":  "EUR 10.00",
+		"BackURL":    "/account/orders",
 		"ReturnsURL": "/account/orders/ord-1/returns",
 		"AccountNav": map[string]string{},
 		"Items":      sampleLineDisplayItems(),
@@ -58,9 +58,14 @@ func assertThemeLineDisplayTemplate(t *testing.T, rel string, data interface{}) 
 		t.Fatalf("read %s: %v", rel, err)
 	}
 	src := `{{ define "_account_nav.html" }}{{ end }}` + "\n" + string(body) + "\n{{ template \"content\" . }}\n"
-	tmpl, err := template.New(filepath.Base(rel)).Parse(src)
+	tmpl, err := template.New(filepath.Base(rel)).Funcs(template.FuncMap{"static_url": func(path string) string { return "/static/" + path }}).Parse(src)
 	if err != nil {
 		t.Fatalf("parse %s: %v", rel, err)
+	}
+	if filepath.Base(rel) == "checkout_confirm.html" {
+		if _, err := tmpl.ParseFiles(filepath.Join(root, "themes/default/templates/_checkout_draft.html")); err != nil {
+			t.Fatalf("parse checkout draft: %v", err)
+		}
 	}
 	var buf strings.Builder
 	if err := tmpl.ExecuteTemplate(&buf, "content", data); err != nil {
