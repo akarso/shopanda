@@ -12,6 +12,7 @@ import (
 
 	method "github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/order"
+	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/store"
@@ -70,6 +71,7 @@ type zoneLister interface {
 
 type Availability struct {
 	shipping         *shipping.ProviderRegistry
+	payments         *payment.ProviderRegistry
 	repository       method.Repository
 	zones            zoneLister
 	log              logger.Logger
@@ -83,6 +85,12 @@ func NewAvailability(registry *shipping.ProviderRegistry, repository method.Repo
 		panic("checkout: shipping registry must not be empty")
 	}
 	return &Availability{shipping: registry, repository: repository, zones: zones}
+}
+
+// WithPayments binds the frozen payment registry to the same settings service.
+func (a *Availability) WithPayments(registry *payment.ProviderRegistry) *Availability {
+	a.payments = registry
+	return a
 }
 
 func (a *Availability) WithLogger(log logger.Logger) *Availability {
@@ -155,25 +163,12 @@ func (a *Availability) Quote(ctx context.Context, q Query, option ShippingOption
 }
 
 func (a *Availability) shippingOptions(ctx context.Context, q Query, requested string) ([]ShippingOption, bool, error) {
-	country := strings.TrimSpace(q.Country)
-	if country != "" {
-		var err error
-		country, err = order.ValidateDestinationCountry(country)
-		if err != nil {
-			return nil, false, apperror.Validation("country must be a 2-letter ISO code")
-		}
-		if a.zones != nil {
-			zones, err := LoadZones(ctx, a.zones)
-			if err != nil {
-				return nil, false, apperror.Wrap(apperror.CodeInternal, "could not load shipping zones", err)
-			}
-			if !shipping.SellsTo(zones, country) {
-				return nil, false, nil
-			}
-		}
+	country, allowed, err := a.destination(ctx, q.Country)
+	if err != nil || !allowed {
+		return nil, false, err
 	}
 
-	rows, err := a.shippingSettings(ctx, q.StoreID)
+	rows, err := a.settings(ctx, method.KindShipping, q.StoreID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -183,18 +178,7 @@ func (a *Availability) shippingOptions(ctx context.Context, q Query, requested s
 		code := provider.Method()
 		schema, _ := a.shipping.Schema(code)
 		layers := rows[string(code)]
-		global := withoutMoneyOverrides(schema, layers.global)
-		if global != layers.global {
-			a.warnSettings(ctx, "checkout_method.global_money_ignored", layers.global)
-		}
-		stored := layers.store
-		if q.StoreCurrency == "" || q.Currency != q.StoreCurrency {
-			stored = withoutMoneyOverrides(schema, stored)
-		}
-		effective := method.Resolve(schema, global, stored)
-		if effective.InvalidOrderLimits {
-			a.warnSettings(ctx, "checkout_method.invalid_order_limits", layers.store)
-		}
+		effective := a.resolve(ctx, method.KindShipping, schema, layers, q)
 		if !effective.Enabled || !allowsCountry(effective, country) {
 			continue
 		}
@@ -215,15 +199,53 @@ func (a *Availability) shippingOptions(ctx context.Context, q Query, requested s
 	return options, limitExcluded && (requested != "" || len(options) == 0), nil
 }
 
+func (a *Availability) destination(ctx context.Context, raw string) (string, bool, error) {
+	country := strings.TrimSpace(raw)
+	if country != "" {
+		var err error
+		country, err = order.ValidateDestinationCountry(country)
+		if err != nil {
+			return "", false, apperror.Validation("country must be a 2-letter ISO code")
+		}
+		if a.zones != nil {
+			zones, err := LoadZones(ctx, a.zones)
+			if err != nil {
+				return "", false, apperror.Wrap(apperror.CodeInternal, "could not load shipping zones", err)
+			}
+			if !shipping.SellsTo(zones, country) {
+				return "", false, nil
+			}
+		}
+	}
+
+	return country, true, nil
+}
+
+func (a *Availability) resolve(ctx context.Context, kind method.Kind, schema method.Schema, layers settingsLayers, q Query) method.Effective {
+	global := withoutMoneyOverrides(schema, layers.global)
+	if global != layers.global {
+		a.warnSettings(ctx, kind, "checkout_method.global_money_ignored", layers.global)
+	}
+	stored := layers.store
+	if q.StoreCurrency == "" || q.Currency != q.StoreCurrency {
+		stored = withoutMoneyOverrides(schema, stored)
+	}
+	effective := method.Resolve(schema, global, stored)
+	if effective.InvalidOrderLimits {
+		a.warnSettings(ctx, kind, "checkout_method.invalid_order_limits", layers.store)
+	}
+	return effective
+}
+
 type settingsLayers struct{ global, store *method.Settings }
 
-func (a *Availability) shippingSettings(ctx context.Context, storeID string) (map[string]settingsLayers, error) {
+func (a *Availability) settings(ctx context.Context, kind method.Kind, storeID string) (map[string]settingsLayers, error) {
 	if a.repository == nil {
 		return nil, nil
 	}
-	rows, err := a.repository.ListForStore(ctx, method.KindShipping, storeID)
+	rows, err := a.repository.ListForStore(ctx, kind, storeID)
 	if err != nil {
-		return nil, apperror.Wrap(apperror.CodeInternal, "could not load shipping method settings", err)
+		return nil, apperror.Wrap(apperror.CodeInternal, fmt.Sprintf("could not load %s method settings", kind), err)
 	}
 	layersByCode := make(map[string]settingsLayers)
 	for i := range rows {
@@ -242,11 +264,11 @@ func (a *Availability) shippingSettings(ctx context.Context, storeID string) (ma
 	return layersByCode, nil
 }
 
-func (a *Availability) warnSettings(ctx context.Context, event string, row *method.Settings) {
+func (a *Availability) warnSettings(ctx context.Context, kind method.Kind, event string, row *method.Settings) {
 	if a.log == nil || row == nil {
 		return
 	}
-	key := [3]string{event, row.StoreID, row.Code}
+	key := [4]string{string(kind), event, row.StoreID, row.Code}
 	for {
 		current, loaded := a.reportedSettings.LoadOrStore(key, row.Revision)
 		if loaded && current.(int64) >= row.Revision {
@@ -257,7 +279,7 @@ func (a *Availability) warnSettings(ctx context.Context, event string, row *meth
 		}
 	}
 	logger.WithContext(a.log, ctx).Warn(event, map[string]interface{}{
-		"kind": method.KindShipping, "code": row.Code, "store_id": row.StoreID, "revision": row.Revision,
+		"kind": kind, "code": row.Code, "store_id": row.StoreID, "revision": row.Revision,
 	})
 }
 

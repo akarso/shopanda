@@ -124,7 +124,7 @@ func TestCheckoutConfirm_RefreshesShippingOptionsWhenSelectionBecomesInvalid(t *
 			}
 			workflow := checkoutApp.NewWorkflow(steps, event.NewBus(log), log)
 			taxLookup, _, _ := newKitCartService(products, variants, cartApp.EmptyBundleComponents())
-			checkout := checkoutApp.NewService(carts, carts, workflow, log).WithShippingPricing(recalc, taxLookup.ResolvePricingTaxClasses)
+			checkout := checkoutApp.NewService(carts, carts, workflow, log).WithPricingPreview(recalc, taxLookup.ResolvePricingTaxClasses)
 			h := withCheckoutFlash(storefront.NewStorefrontHandler(createTestTheme(t), products, newStorefrontCategoryMock(),
 				composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), newStorefrontSearchMock()).
 				WithCart(variants, cartSvc).WithCheckout(availability, testPaymentRegistry(manualpay.NewProvider(), pendingStripeProviderStub{}), checkout))

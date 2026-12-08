@@ -81,6 +81,7 @@ type StorefrontHandler struct {
 	consents             legal.ConsentRepository
 	security             *storefrontAccountSecurityVerifier
 	shippingAvailability *checkoutmethod.Availability
+	paymentAvailability  *checkoutmethod.Availability
 	shippingPreviewWarn  sync.Once
 	shippingZones        shipping.ZoneRepository
 	payments             *payment.ProviderRegistry
@@ -677,8 +678,14 @@ func (h *StorefrontHandler) WithShippingZones(zones shipping.ZoneRepository) *St
 	return h
 }
 
-// WithStripePublishableKey sets the Stripe.js publishable key for SSR checkout
-// confirmation (payment.stripe.publishable_key / SHOPANDA_PAYMENT_STRIPE_PUBLISHABLE_KEY).
+// WithPaymentAvailability resolves payment settings for each checkout request.
+func (h *StorefrontHandler) WithPaymentAvailability(availability *checkoutmethod.Availability) *StorefrontHandler {
+	h.paymentAvailability = availability
+	return h
+}
+
+// WithStripePublishableKey sets the fallback Stripe.js key for standalone SSR checkout
+// confirmation without a payment availability service.
 func (h *StorefrontHandler) WithStripePublishableKey(key string) *StorefrontHandler {
 	h.stripePublishableKey = strings.TrimSpace(key)
 	return h

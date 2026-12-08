@@ -9,6 +9,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/tax"
+	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
 // ShippingQuoteMetaKey holds the *ShippingQuote set by QuoteShippingStep.
@@ -75,7 +76,7 @@ func (s *QuoteShippingStep) Execute(ctx context.Context, cctx *Context) error {
 		return fmt.Errorf("quote_shipping: %w", err)
 	}
 
-	subtotal, err := discountedShippingSubtotal(pctx)
+	subtotal, err := discountedCartSubtotal(pctx)
 	if err != nil {
 		return fmt.Errorf("quote_shipping: subtotal after discounts: %w", err)
 	}
@@ -108,11 +109,20 @@ func (s *QuoteShippingStep) Execute(ctx context.Context, cctx *Context) error {
 			quote.TaxAmount = shippingTax
 		}
 	}
+	if cctx.requiresZeroPayable {
+		due, err := pctx.GrandTotal.AddChecked(quote.Amount)
+		if err != nil {
+			return err
+		}
+		if !quote.TaxAmount.IsZero() || due.Amount() > cctx.Input.StoreCreditAmount {
+			return apperror.Validation(unavailablePayment)
+		}
+	}
 	cctx.SetMeta(ShippingQuoteMetaKey, quote)
 	return nil
 }
 
-func discountedShippingSubtotal(pctx *pricing.PricingContext) (shared.Money, error) {
+func discountedCartSubtotal(pctx *pricing.PricingContext) (shared.Money, error) {
 	subtotal, err := pctx.Subtotal.Sub(pctx.DiscountsTotal)
 	if err != nil {
 		return shared.Money{}, err

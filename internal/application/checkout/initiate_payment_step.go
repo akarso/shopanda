@@ -25,7 +25,7 @@ type InitiatePaymentStep struct {
 	log         logger.Logger
 }
 
-// NewInitiatePaymentStep creates an InitiatePaymentStep.
+// NewInitiatePaymentStep supports standalone workflows without a method settings step.
 func NewInitiatePaymentStep(
 	providers *payment.ProviderRegistry,
 	payments payment.PaymentRepository,
@@ -37,6 +37,14 @@ func NewInitiatePaymentStep(
 		panic("checkout: payment repository must not be nil")
 	}
 	return &InitiatePaymentStep{providers: providers, payments: payments}
+}
+
+// NewCheckedInitiatePaymentStep requires the selection made by the core checkout workflow.
+func NewCheckedInitiatePaymentStep(payments payment.PaymentRepository) *InitiatePaymentStep {
+	if payments == nil {
+		panic("checkout: payment repository must not be nil")
+	}
+	return &InitiatePaymentStep{payments: payments}
 }
 
 // WithAssignmentFlow revokes current rows for this order when payment
@@ -130,9 +138,23 @@ func (s *InitiatePaymentStep) Execute(ctx context.Context, cctx *Context) error 
 		return s.publishOrderPaid(ctx, cctx)
 	}
 
-	provider, err := s.providers.Resolve(cctx.Input.PaymentMethod)
-	if err != nil {
-		return apperror.Validation("selected payment method is unavailable")
+	var provider payment.Provider
+	var fields map[string]any
+	if option := cctx.paymentOption; option != nil {
+		provider, fields = option.Provider, option.Fields
+	} else {
+		if s.providers == nil {
+			err := fmt.Errorf("initiate_payment: checked payment method is missing")
+			if s.log != nil {
+				logger.WithContext(s.log, ctx).Error("checkout.payment_option_missing", err, map[string]interface{}{"order_id": cctx.Order.ID})
+			}
+			return err
+		}
+		provider, err = s.providers.Resolve(cctx.Input.PaymentMethod)
+		if err != nil {
+			return apperror.Validation("selected payment method is unavailable")
+		}
+		fields = s.providers.DefaultFields(provider.Method())
 	}
 
 	py, err := payment.NewPayment(id.New(), cctx.Order.ID, provider.Method(), payable)
@@ -146,7 +168,7 @@ func (s *InitiatePaymentStep) Execute(ctx context.Context, cctx *Context) error 
 
 	prevUpdatedAt := py.UpdatedAt
 
-	result, err := provider.Initiate(ctx, &py, s.providers.DefaultFields(provider.Method()))
+	result, err := provider.Initiate(ctx, &py, fields)
 	if err != nil {
 		if revErr := s.revokeAssignments(ctx, cctx); revErr != nil {
 			return fmt.Errorf("initiate_payment: provider error: %w (revoke: %v)", err, revErr)

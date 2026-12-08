@@ -331,6 +331,16 @@ func (s *CreateOrderStep) Execute(ctx context.Context, cctx *Context) (err error
 		return err
 	}
 
+	if cctx.requiresZeroPayable {
+		payable, err := o.PayableAmount()
+		if err == nil && !payable.IsZero() {
+			err = apperror.Validation(unavailablePayment)
+		}
+		if err != nil {
+			return s.rollbackAppliedCredit(ctx, cctx, &o, appliedCredit, err)
+		}
+	}
+
 	if err := s.persistOrder(ctx, cctx, &o, appliedCredit); err != nil {
 		return err
 	}
@@ -1417,6 +1427,15 @@ func (s *CreateOrderStep) applyStoreCredit(ctx context.Context, cctx *Context, o
 	}
 	if limit.Amount() < applyAmount {
 		applyAmount = limit.Amount()
+	}
+	if cctx.requiresZeroPayable {
+		due, err := o.GrandTotal()
+		if err != nil {
+			return nil, err
+		}
+		if applyAmount < due.Amount() {
+			return nil, apperror.Validation(unavailablePayment)
+		}
 	}
 	if applyAmount <= 0 {
 		return nil, nil

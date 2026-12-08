@@ -905,6 +905,9 @@ paths:
                   type: string
                   format: email
                   description: Required for guest checkout when the caller is unauthenticated.
+                payment_method:
+                  type: string
+                  description: Optional payment method code. Omitting it selects the first eligible method by configured sort order and then code. An unavailable explicit code returns 422.
                 shipping_method:
                   type: string
                   description: Optional shipping method code. For physical orders, omitting it selects the first available method that can quote, ordered by configured sort order and then code. Specify the code to keep the selection stable when methods are reordered.
@@ -1479,6 +1482,60 @@ paths:
           description: OK
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /api/v1/checkout/payment-methods:
+    get:
+      operationId: listCheckoutPaymentMethods
+      tags: [Checkout]
+      summary: List available payment methods
+      description: Previews enabled methods for the current store in configured order. The preview uses the supplied destination country or the store country. If an owned cart is supplied or the shopper has an active cart, amount limits apply to its repriced goods subtotal after discounts. Guest checkout has no separate payment methods preview. Checkout revalidates the payment selection.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: country
+          description: ISO 3166-1 alpha-2 destination country.
+          schema:
+            type: string
+        - in: query
+          name: cart_id
+          description: ID of an active cart owned by the authenticated shopper. Defaults to their active cart.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Available methods
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [code, title]
+                      properties:
+                        code:
+                          type: string
+                        title:
+                          type: string
+                        instructions:
+                          type: array
+                          items:
+                            type: string
+                          description: Optional manual payment instructions, split into paragraphs.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Validation"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   # ── Shipping ───────────────────────────────────────────
   /api/v1/shipping/rates:

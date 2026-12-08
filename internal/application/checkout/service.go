@@ -20,13 +20,13 @@ import (
 
 // Service orchestrates the checkout workflow.
 type Service struct {
-	carts              cart.CartRepository
-	status             cart.CheckoutStatusWriter
-	workflow           *Workflow
-	shippingPricing    *RecalculatePricingStep
-	shippingTaxClasses func(context.Context, *cart.Cart, map[string]interface{}) error
-	zones              shipping.ZoneRepository
-	log                logger.Logger
+	carts             cart.CartRepository
+	status            cart.CheckoutStatusWriter
+	workflow          *Workflow
+	previewPricing    *RecalculatePricingStep
+	previewTaxClasses func(context.Context, *cart.Cart, map[string]interface{}) error
+	zones             shipping.ZoneRepository
+	log               logger.Logger
 }
 
 // NewService creates a checkout application service. status closes the cart
@@ -66,51 +66,70 @@ func (s *Service) WithShippingZones(zones shipping.ZoneRepository) *Service {
 	return s
 }
 
-// WithShippingPricing enables read-only quotes using the checkout pricing step.
-func (s *Service) WithShippingPricing(pricing *RecalculatePricingStep, taxClasses func(context.Context, *cart.Cart, map[string]interface{}) error) *Service {
-	s.shippingPricing = pricing
-	s.shippingTaxClasses = taxClasses
+// WithPricingPreview enables read-only subtotal previews using the checkout pricing step.
+func (s *Service) WithPricingPreview(pricing *RecalculatePricingStep, taxClasses func(context.Context, *cart.Cart, map[string]interface{}) error) *Service {
+	s.previewPricing = pricing
+	s.previewTaxClasses = taxClasses
 	return s
 }
 
-// PreviewShippingSubtotal uses checkout's pricing and metadata without running
+type PricingPreview struct {
+	DiscountedSubtotal shared.Money
+	GrandTotal         shared.Money
+}
+
+func (s *Service) PreviewCheckoutSubtotal(ctx context.Context, c *cart.Cart, country string) (*shared.Money, error) {
+	preview, err := s.PreviewCheckoutPricing(ctx, c, country)
+	if err != nil || preview == nil {
+		return nil, err
+	}
+	return &preview.DiscountedSubtotal, nil
+}
+
+// PreviewCheckoutPricing uses checkout's pricing and metadata without running
 // stock, cart transition, or order steps.
-func (s *Service) PreviewShippingSubtotal(ctx context.Context, c *cart.Cart, country string) (*shared.Money, error) {
-	if s == nil || s.shippingPricing == nil {
+func (s *Service) PreviewCheckoutPricing(ctx context.Context, c *cart.Cart, country string) (*PricingPreview, error) {
+	if s == nil || s.previewPricing == nil {
 		return nil, nil
 	}
-	normalized, err := order.ValidateDestinationCountry(country)
-	if err != nil {
-		return nil, apperror.Validation("country must be a 2-letter ISO code")
+	normalized := ""
+	if country != "" {
+		var err error
+		normalized, err = order.ValidateDestinationCountry(country)
+		if err != nil {
+			return nil, apperror.Validation("country must be a 2-letter ISO code")
+		}
 	}
 	preview := NewContext(c.ID, c.CustomerID, c.Currency)
 	preview.Cart = c
 	setPricingScope(ctx, preview, normalized)
-	if s.shippingTaxClasses != nil {
-		if err := s.shippingTaxClasses(ctx, c, preview.Meta); err != nil {
+	if s.previewTaxClasses != nil {
+		if err := s.previewTaxClasses(ctx, c, preview.Meta); err != nil {
 			if apperror.Is(err, apperror.CodeNotFound) || apperror.Is(err, apperror.CodeValidation) {
 				return nil, apperror.Validation("A product in your cart is no longer available. Review your cart before checking out.")
 			}
 			return nil, err
 		}
 	}
-	if err := s.shippingPricing.Execute(ctx, preview); err != nil {
+	if err := s.previewPricing.Execute(ctx, preview); err != nil {
 		return nil, err
 	}
 	priced, err := pricingFromMeta(preview)
 	if err != nil {
 		return nil, err
 	}
-	subtotal, err := discountedShippingSubtotal(priced)
+	subtotal, err := discountedCartSubtotal(priced)
 	if err != nil {
 		return nil, err
 	}
-	return &subtotal, nil
+	return &PricingPreview{DiscountedSubtotal: subtotal, GrandTotal: priced.GrandTotal}, nil
 }
 
 func setPricingScope(ctx context.Context, cctx *Context, country string) {
-	cctx.SetMeta("tax_country", country)
-	cctx.SetMeta("tax_mode", string(tax.ModeExclusive))
+	if country != "" {
+		cctx.SetMeta("tax_country", country)
+		cctx.SetMeta("tax_mode", string(tax.ModeExclusive))
+	}
 	if st := store.FromContext(ctx); st != nil {
 		cctx.SetMeta("store_id", st.ID)
 	}

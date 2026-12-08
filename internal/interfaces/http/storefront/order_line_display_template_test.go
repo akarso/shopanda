@@ -14,11 +14,12 @@ import (
 func TestCheckoutConfirmTemplate_RendersImageAndEscapesText(t *testing.T) {
 	assertThemeLineDisplayTemplate(t, "themes/default/templates/checkout_confirm.html", map[string]interface{}{
 		"Confirmation": map[string]interface{}{
-			"OrderID":     "ord-1",
-			"TotalText":   "EUR 10.00",
-			"Notice":      "Thanks",
-			"ContinueURL": "/products",
-			"Items":       sampleLineDisplayItems(),
+			"OrderID":             "ord-1",
+			"TotalText":           "EUR 10.00",
+			"Notice":              "Thanks",
+			"ContinueURL":         "/products",
+			"Items":               sampleLineDisplayItems(),
+			"PaymentInstructions": []string{"Use the <order> number."},
 		},
 	})
 }
@@ -72,6 +73,9 @@ func assertThemeLineDisplayTemplate(t *testing.T, rel string, data interface{}) 
 		t.Fatalf("execute %s: %v", rel, err)
 	}
 	out := buf.String()
+	if filepath.Base(rel) == "checkout_confirm.html" && !strings.Contains(out, "Use the &lt;order&gt; number.") {
+		t.Fatalf("%s missing escaped payment instructions: %s", rel, out)
+	}
 	if !strings.Contains(out, `src="https://cdn.example/t.png?a=1&amp;b=2"`) {
 		t.Fatalf("%s missing escaped https img: %s", rel, out)
 	}

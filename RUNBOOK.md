@@ -71,6 +71,8 @@ Compare against the blocked ranges in ["Outbound webhooks (SSRF)"](#outbound-web
 
 **Fix:** set the provider secret (and sign with `X-Webhook-Signature`); for Stripe set `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` (`whsec_…` from the Stripe dashboard endpoint) or disable Stripe for new checkouts. Keep the signing secret configured while existing Stripe payments may still settle. Keep the Stripe API secret configured for refunds, including automatic refunds of late payments. Startup logs whether the webhook route and Stripe refunder are available. Disabling Stripe checkout also prevents unfinished confirmation pages from loading Stripe Elements. Previously submitted payments can still settle through the signed webhook. A provider refund requires the original provider reference. If it is missing, investigate the payment record before retrying. A 404 on `/webhook/stripe` means the signing secret is absent on this instance.
 
+Check the effective Stripe publishable key after changing checkout settings. Use a `pk_test_` key with a test API key and a `pk_live_` key with a live API key. Both keys must belong to the same Stripe account. A missing or mismatched key hides Stripe from new checkouts and logs `checkout_method.publishable_key_unavailable`. If settings change after an order is placed, a mode mismatch on confirmation logs `storefront.checkout.stripe_key_mode_mismatch`. Disabling Stripe checkout prevents shoppers who have yet to submit card details from completing an existing Stripe payment. Coordinate a shutdown with shoppers who have open orders.
+
 ### Rate-limit / login lockouts
 
 **Symptom:** a specific user gets `429` / `too many login attempts, try again later` on login; or general API clients get `429` / `rate_limited`.

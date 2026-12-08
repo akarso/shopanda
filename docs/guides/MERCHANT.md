@@ -244,6 +244,10 @@ Online checkout payments (manual payment, Stripe, and free orders) move the orde
 
 A declined card fails the order (stock, store credit and the coupon use are given back). If the shopper then retries and the payment succeeds, the order comes back: it takes its stock and store credit again and becomes `paid` as usual. If the stock or the store credit is no longer there, the payment is refunded in full automatically and the order stays `failed`; the server logs `checkout.late_payment.refunded`. Orders with ticket/unit assignment lines are always refunded in this case. If the coupon has been used up meanwhile, the order is still revived at the price the shopper paid.
 
+### Payment methods at checkout
+
+Shoppers see enabled payment methods for their store and destination. Payment minimums and maximums use the goods subtotal after discounts, before shipping, fees, tax, and store credit. Manual payment instructions appear when shoppers choose the method and on the confirmation page. Turning off Stripe for checkout leaves refunds and webhook settlement available for existing payments.
+
 ### Shipping methods at checkout
 
 Checkout displays enabled shipping methods for the current store and delivery country in their configured order. Store overrides can change the name or rate and can set minimum or maximum order subtotals in the store currency. Checkout checks the subtotal after discounts before reserving inventory. Existing orders keep their stored shipping charge.
@@ -307,7 +311,7 @@ Open **Customers → Customers** at `/admin/customers` to browse accounts and op
 
 On a customer detail page, use the **Store Credit** panel to view balance and issue credit in the selected currency (PR-611).
 
-Select a currency in the header switcher if the panel asks for one.
+Select a currency in the header switcher if the panel asks for one. Store credit covers goods, shipping, and fees. A checkout with VAT still needs a payment method for the tax.
 
 ### Customer groups (B2B)
 
