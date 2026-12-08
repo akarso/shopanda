@@ -661,6 +661,10 @@ The `sha-<commit>` tag is never overwritten: the Release workflow refuses to re-
 - Admin media uploads (`POST /api/v1/admin/media`, `.../upload`) use **10 MiB** by default (`http.media_max_body_bytes`). The media cap is independent of the JSON default (raising `max_body_bytes` does not raise media).
 - Every response sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`. HSTS is added only on TLS or trusted-proxy HTTPS.
 
+## No shipping methods at checkout
+
+Check the delivery country against active shipping zones and any method-specific country restrictions. Check that the provider is registered and the effective global or store setting enables it. For store-specific order limits, compare the discounted item subtotal in the store currency against both bounds. The rates API defers the total check because it does not receive a subtotal. It rejects a currency different from the current store currency. Stored rate overrides apply only in their store currency. Inspect `checkout_method.quote_failed` for methods that could not quote. `checkout_method.global_money_ignored` identifies global shipping settings with amounts that need a store-specific override. A settings or zone lookup failure returns a server error, and an invalid stored order limit is logged as `checkout_method.invalid_order_limits`.
+
 ## Checkout cancel and timeouts
 
 Checkout uses the HTTP request context. Client disconnects and the server **WriteTimeout** (30s, not configurable — see [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md#http-boundary)) cancel in-flight catalog, pricing, reserve, and PSP **initiate** calls. Logs: `checkout.step.failed` with a context cancel/deadline error.

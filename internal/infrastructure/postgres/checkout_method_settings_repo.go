@@ -33,7 +33,17 @@ const checkoutMethodSettingsKey = `kind = $1 AND code = $2 AND store_id IS NOT D
 func (r *CheckoutMethodSettingsRepo) ListRaw(ctx context.Context, kind checkoutmethod.Kind) ([]checkoutmethod.Settings, error) {
 	const query = `SELECT ` + checkoutMethodSettingsColumns + ` FROM checkout_method_settings AS settings
  WHERE kind = $1 ORDER BY code, settings.store_id NULLS FIRST`
-	rows, err := r.db.QueryContext(ctx, query, kind)
+	return r.listSettings(ctx, query, kind)
+}
+
+func (r *CheckoutMethodSettingsRepo) ListForStoreRaw(ctx context.Context, kind checkoutmethod.Kind, storeID string) ([]checkoutmethod.Settings, error) {
+	const query = `SELECT ` + checkoutMethodSettingsColumns + ` FROM checkout_method_settings AS settings
+ WHERE kind=$1 AND (store_id IS NULL OR store_id=NULLIF($2,'')) ORDER BY code, settings.store_id NULLS FIRST`
+	return r.listSettings(ctx, query, kind, storeID)
+}
+
+func (r *CheckoutMethodSettingsRepo) listSettings(ctx context.Context, query string, args ...any) ([]checkoutmethod.Settings, error) {
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list checkout method settings: %w", err)
 	}

@@ -7,8 +7,10 @@ import (
 	"net/mail"
 	"strings"
 
+	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/order"
+	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/domain/tax"
@@ -18,11 +20,13 @@ import (
 
 // Service orchestrates the checkout workflow.
 type Service struct {
-	carts    cart.CartRepository
-	status   cart.CheckoutStatusWriter
-	workflow *Workflow
-	zones    shipping.ZoneRepository
-	log      logger.Logger
+	carts              cart.CartRepository
+	status             cart.CheckoutStatusWriter
+	workflow           *Workflow
+	shippingPricing    *RecalculatePricingStep
+	shippingTaxClasses func(context.Context, *cart.Cart, map[string]interface{}) error
+	zones              shipping.ZoneRepository
+	log                logger.Logger
 }
 
 // NewService creates a checkout application service. status closes the cart
@@ -62,12 +66,63 @@ func (s *Service) WithShippingZones(zones shipping.ZoneRepository) *Service {
 	return s
 }
 
+// WithShippingPricing enables read-only quotes using the checkout pricing step.
+func (s *Service) WithShippingPricing(pricing *RecalculatePricingStep, taxClasses func(context.Context, *cart.Cart, map[string]interface{}) error) *Service {
+	s.shippingPricing = pricing
+	s.shippingTaxClasses = taxClasses
+	return s
+}
+
+// PreviewShippingSubtotal uses checkout's pricing and metadata without running
+// stock, cart transition, or order steps.
+func (s *Service) PreviewShippingSubtotal(ctx context.Context, c *cart.Cart, country string) (*shared.Money, error) {
+	if s == nil || s.shippingPricing == nil {
+		return nil, nil
+	}
+	normalized, err := order.ValidateDestinationCountry(country)
+	if err != nil {
+		return nil, apperror.Validation("country must be a 2-letter ISO code")
+	}
+	preview := NewContext(c.ID, c.CustomerID, c.Currency)
+	preview.Cart = c
+	setPricingScope(ctx, preview, normalized)
+	if s.shippingTaxClasses != nil {
+		if err := s.shippingTaxClasses(ctx, c, preview.Meta); err != nil {
+			if apperror.Is(err, apperror.CodeNotFound) || apperror.Is(err, apperror.CodeValidation) {
+				return nil, apperror.Validation("A product in your cart is no longer available. Review your cart before checking out.")
+			}
+			return nil, err
+		}
+	}
+	if err := s.shippingPricing.Execute(ctx, preview); err != nil {
+		return nil, err
+	}
+	priced, err := pricingFromMeta(preview)
+	if err != nil {
+		return nil, err
+	}
+	subtotal, err := discountedShippingSubtotal(priced)
+	if err != nil {
+		return nil, err
+	}
+	return &subtotal, nil
+}
+
+func setPricingScope(ctx context.Context, cctx *Context, country string) {
+	cctx.SetMeta("tax_country", country)
+	cctx.SetMeta("tax_mode", string(tax.ModeExclusive))
+	if st := store.FromContext(ctx); st != nil {
+		cctx.SetMeta("store_id", st.ID)
+	}
+}
+
 // StartCheckout loads the cart, validates it, closes it (active →
 // checked_out) and runs the checkout workflow. A parallel checkout of the
 // same cart loses the close and gets a conflict; a later one sees a
 // non-active cart. When the workflow fails before an order is persisted the
 // cart is reopened; once an order exists it stays closed.
 func (s *Service) StartCheckout(ctx context.Context, cartID, customerID string, input Input) (*Context, error) {
+	ctx = checkoutmethod.WithZoneSnapshot(ctx)
 	if cartID == "" {
 		return nil, apperror.Validation("cart id must not be empty")
 	}
@@ -135,11 +190,7 @@ func (s *Service) StartCheckout(ctx context.Context, cartID, customerID string, 
 	if err := s.rejectOutsideSellTo(ctx, country); err != nil {
 		return nil, err
 	}
-	cctx.SetMeta("tax_country", country)
-	cctx.SetMeta("tax_mode", string(tax.ModeExclusive))
-	if st := store.FromContext(ctx); st != nil {
-		cctx.SetMeta("store_id", st.ID)
-	}
+	setPricingScope(ctx, cctx, country)
 
 	s.log.Info("checkout.started", map[string]interface{}{
 		"cart_id":           cartID,
@@ -227,7 +278,7 @@ func (s *Service) rejectOutsideSellTo(ctx context.Context, country string) error
 	if s == nil || s.zones == nil {
 		return nil
 	}
-	zones, err := s.zones.ListZones(ctx)
+	zones, err := checkoutmethod.LoadZones(ctx, s.zones)
 	if err != nil {
 		return fmt.Errorf("checkout: list shipping zones: %w", err)
 	}

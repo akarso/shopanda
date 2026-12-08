@@ -23,6 +23,16 @@ func (m *memoryRawSettings) ListRaw(context.Context, Kind) ([]Settings, error) {
 	return m.rows, nil
 }
 
+func (m *memoryRawSettings) ListForStoreRaw(_ context.Context, kind Kind, storeID string) ([]Settings, error) {
+	var result []Settings
+	for _, row := range m.rows {
+		if row.Kind == kind && (row.StoreID == "" || row.StoreID == storeID) {
+			result = append(result, row)
+		}
+	}
+	return result, nil
+}
+
 func (m *memoryRawSettings) GetRaw(_ context.Context, kind Kind, code, storeID string) (*Settings, error) {
 	for i := range m.rows {
 		row := &m.rows[i]
