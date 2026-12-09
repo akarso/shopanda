@@ -56,5 +56,7 @@
 | [PR-1986](PR-1986.md) | planned | Create a store, or copy an existing store |
 | [PR-1987](PR-1987.md) | planned | A default store exists after install |
 | [PR-1988](PR-1988.md) | planned | Product import price follows the store; blank store is the default |
+| [PR-1990](PR-1990.md) | planned | Product gallery with a zoom overlay |
+| [PR-1991](PR-1991.md) | planned | Resized images, srcset, and an admin size choice |
 
 Tracks D–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts. Track G specs are written when the observation is recorded.
