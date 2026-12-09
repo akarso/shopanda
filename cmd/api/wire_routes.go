@@ -410,6 +410,12 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 		}
 	}
 
+	// Checkout method settings: shipping.* for shipping, settings.* for payment.
+	methodKindRead := admin.RequireKindPermission(checkoutMethodKindFromQuery, rbac.ShippingRead, rbac.SettingsRead)
+	methodKindWrite := admin.RequireKindPermission(checkoutMethodKindFromPath, rbac.ShippingWrite, rbac.SettingsWrite)
+	router.Handle("GET /api/v1/admin/checkout-methods", methodKindRead(rt.checkoutMethodAdmin.List()))
+	router.Handle("PUT /api/v1/admin/checkout-methods/{kind}/{code}", methodKindWrite(rt.checkoutMethodAdmin.Update()))
+
 	// Shipping zone admin routes.
 	router.Handle("GET /api/v1/admin/shipping/zones", requireShippingRead(rt.shippingZoneAdmin.ListZones()))
 	router.Handle("POST /api/v1/admin/shipping/zones", requireShippingWrite(rt.shippingZoneAdmin.CreateZone()))
@@ -844,3 +850,6 @@ func newStorefrontOrderClaimEmailer(sf *storefront.StorefrontHandler, rt *serveR
 		tokenTTL:  tokenTTL,
 	}
 }
+
+func checkoutMethodKindFromQuery(r *http.Request) string { return r.URL.Query().Get("kind") }
+func checkoutMethodKindFromPath(r *http.Request) string  { return r.PathValue("kind") }

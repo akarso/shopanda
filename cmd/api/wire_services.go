@@ -235,6 +235,7 @@ type serveRuntime struct {
 	webhookEndpointAdmin           *admin.WebhookEndpointAdminHandler
 	integrationIdempotencyAdmin    *admin.IntegrationIdempotencyAdminHandler
 	shippingZoneAdmin              *admin.ShippingZoneAdminHandler
+	checkoutMethodAdmin            *admin.CheckoutMethodAdminHandler
 	customerAdmin                  *admin.CustomerAdminHandler
 	adminUserHandler               *admin.AdminUserHandler
 	setupHandler                   *shophttp.SetupHandler
@@ -668,7 +669,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	if err != nil {
 		return nil, err
 	}
-	methodSettings, err := checkoutmethod.NewSchemaRepository(rawMethodSettings, func(kind checkoutmethod.Kind, code string) checkoutmethod.Schema {
+	methodSettings, err := checkoutmethod.NewConditionalSchemaRepository(rawMethodSettings, func(kind checkoutmethod.Kind, code string) checkoutmethod.Schema {
 		switch kind {
 		case checkoutmethod.KindShipping:
 			schema, _ := shippingReg.Schema(shipping.ShippingMethod(code))
@@ -1450,6 +1451,9 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	integrationIdempotencyAdmin := admin.NewIntegrationIdempotencyAdminHandler(repos.integrationIdempotencyRepo)
 	webhookApp.NewDispatcher(repos.webhookEndpointRepo, jobQueue, log).Register(bus)
 	shippingZoneAdmin := admin.NewShippingZoneAdminHandler(repos.zoneRepo)
+	checkoutMethodAdmin := admin.NewCheckoutMethodAdminHandler(
+		checkoutMethodApp.NewAdmin(methodSettings, checkoutMethodApp.RegistryCatalog{Shipping: shippingReg, Payments: payRegistry}, repos.storeRepo, os.Getenv),
+		sharedAuditor)
 	accountService := accountApp.NewService(repos.customerRepo, repos.consentRepo, bus, log, conn)
 	customerAdmin := admin.NewCustomerAdminHandlerWithAuditorAndDeleter(repos.customerRepo, accountService, sharedAuditor)
 	adminUserService := adminuserApp.NewService(repos.customerRepo)
@@ -1624,6 +1628,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		webhookEndpointAdmin:           webhookEndpointAdmin,
 		integrationIdempotencyAdmin:    integrationIdempotencyAdmin,
 		shippingZoneAdmin:              shippingZoneAdmin,
+		checkoutMethodAdmin:            checkoutMethodAdmin,
 		customerAdmin:                  customerAdmin,
 		adminUserHandler:               adminUserHandler,
 		setupHandler:                   setupHandler,

@@ -7,7 +7,7 @@
 | [PR-2002](PR-2002.md) | done | Methods register with a settings schema |
 | [PR-2003](PR-2003.md) | done | Checkout follows shipping method settings |
 | [PR-2004](PR-2004.md) | done | Checkout follows payment method settings |
-| PR-2005 | planned | Admin API for method settings |
+| [PR-2005](PR-2005.md) | done | Admin API for method settings |
 | PR-2006 | planned | Admin UI: shipping methods |
 | PR-2007 | planned | Admin UI: payment methods |
 | PR-2008 | planned | SDK: plugin shipping and payment methods |

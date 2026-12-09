@@ -12,6 +12,7 @@ import (
 
 	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/infrastructure/postgres"
+	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/migrate"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -266,4 +267,54 @@ func TestCheckoutMethodSettingsRepo_FieldsSize(t *testing.T) {
 	if _, err := repo.Upsert(ctx, settings); err == nil || !strings.Contains(err.Error(), "exceed 64 KiB") {
 		t.Fatalf("expected size rejection at 64 KiB + 1 byte, got %v", err)
 	}
+}
+
+func TestCheckoutMethodSettingsRepo_ConditionalWrites(t *testing.T) {
+	db := testDB(t)
+	if _, err := migrate.Run(db, "../../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	kind, code := checkoutmethod.KindShipping, "phase20_conditional"
+	raw, err := postgres.NewCheckoutMethodSettingsRepo(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := checkoutmethod.NewConditionalSchemaRepository(raw, func(checkoutmethod.Kind, string) checkoutmethod.Schema {
+		return checkoutmethod.Schema{}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		mustExec(t, db, "DELETE FROM checkout_method_settings WHERE kind = $1 AND code = $2", kind, code)
+	})
+	row := checkoutmethod.Settings{Kind: kind, Code: code, Enabled: checkoutSettingPtr(true)}
+	stale := func(err error) {
+		t.Helper()
+		if !apperror.Is(err, apperror.CodePreconditionFailed) {
+			t.Fatalf("want precondition_failed, got %v", err)
+		}
+	}
+
+	rev1, err := repo.UpsertIf(ctx, row, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = repo.UpsertIf(ctx, row, 0)
+	stale(err)
+	rev2, err := repo.UpsertIf(ctx, row, rev1)
+	if err != nil || rev2 <= rev1 {
+		t.Fatalf("update: rev=%d err=%v", rev2, err)
+	}
+	_, err = repo.UpsertIf(ctx, row, rev1)
+	stale(err)
+	stale(repo.DeleteIf(ctx, kind, code, "", rev1))
+	if err := repo.DeleteIf(ctx, kind, code, "", rev2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.UpsertIf(ctx, row, 0); err != nil {
+		t.Fatal(err)
+	}
+	stale(repo.DeleteIf(ctx, kind, code, "", rev2))
 }
