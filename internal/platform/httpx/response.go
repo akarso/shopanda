@@ -96,6 +96,8 @@ func StatusFromCode(code apperror.Code) int {
 		return http.StatusNotFound
 	case apperror.CodeConflict:
 		return http.StatusConflict
+	case apperror.CodePreconditionFailed:
+		return http.StatusPreconditionFailed
 	case apperror.CodeValidation:
 		return http.StatusUnprocessableEntity
 	case apperror.CodeUnauthorized:

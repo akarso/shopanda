@@ -26,6 +26,43 @@ type Repository interface {
 	Delete(ctx context.Context, kind Kind, code, storeID string) error
 }
 
+// ConditionalRepository writes only when the stored row still has the revision
+// the caller read. Expected revision 0 means the row must be absent. Stale
+// writes return apperror.CodePreconditionFailed, including after delete and recreate.
+type ConditionalRepository interface {
+	UpsertIf(ctx context.Context, settings Settings, expectedRevision int64) (revision int64, err error)
+	DeleteIf(ctx context.Context, kind Kind, code, storeID string, expectedRevision int64) error
+}
+
+// ConditionalRawRepository is the storage side of ConditionalRepository. The
+// revision comparison must be atomic with the mutation. ok is false on a stale revision.
+type ConditionalRawRepository interface {
+	UpsertIfRaw(ctx context.Context, settings Settings, expectedRevision int64) (revision int64, ok bool, err error)
+	DeleteIfRaw(ctx context.Context, kind Kind, code, storeID string, expectedRevision int64) (ok bool, err error)
+}
+
+// NewConditionalSchemaRepository returns the schema repository with conditional
+// writes. The raw storage must implement ConditionalRawRepository.
+func NewConditionalSchemaRepository(raw RawRepository, schemaFor func(Kind, string) Schema, onInvalidSchema func(context.Context, Kind, string, error)) (interface {
+	Repository
+	ConditionalRepository
+}, error) {
+	conditional, ok := raw.(ConditionalRawRepository)
+	if !ok {
+		return nil, fmt.Errorf("checkout method storage does not support conditional writes")
+	}
+	repo, err := newSchemaRepository(raw, schemaFor, onInvalidSchema)
+	if err != nil {
+		return nil, err
+	}
+	return &conditionalSchemaRepository{schemaRepository: repo, conditional: conditional}, nil
+}
+
+type conditionalSchemaRepository struct {
+	*schemaRepository
+	conditional ConditionalRawRepository
+}
+
 // RawRepository is the storage boundary. Application callers use Repository.
 type RawRepository interface {
 	ListRaw(ctx context.Context, kind Kind) ([]Settings, error)
@@ -58,6 +95,10 @@ type schemaValidation struct {
 // The optional callback may run concurrently for different methods. It reports an
 // invalid schema at most once per method for this repository.
 func NewSchemaRepository(raw RawRepository, schemaFor func(Kind, string) Schema, onInvalidSchema func(context.Context, Kind, string, error)) (Repository, error) {
+	return newSchemaRepository(raw, schemaFor, onInvalidSchema)
+}
+
+func newSchemaRepository(raw RawRepository, schemaFor func(Kind, string) Schema, onInvalidSchema func(context.Context, Kind, string, error)) (*schemaRepository, error) {
 	if raw == nil || schemaFor == nil {
 		return nil, fmt.Errorf("checkout method repository requires storage and a schema lookup")
 	}
@@ -106,25 +147,69 @@ func (r *schemaRepository) Get(ctx context.Context, kind Kind, code, storeID str
 }
 
 func (r *schemaRepository) Upsert(ctx context.Context, settings Settings) (int64, error) {
-	if err := settings.Normalize(); err != nil {
+	settings, err := r.prepare(ctx, settings)
+	if err != nil {
 		return 0, err
+	}
+	return r.raw.UpsertRaw(ctx, settings)
+}
+
+func (r *conditionalSchemaRepository) UpsertIf(ctx context.Context, settings Settings, expectedRevision int64) (int64, error) {
+	if expectedRevision < 0 {
+		return 0, apperror.Validation("expected revision cannot be negative")
+	}
+	settings, err := r.prepare(ctx, settings)
+	if err != nil {
+		return 0, err
+	}
+	revision, ok, err := r.conditional.UpsertIfRaw(ctx, settings, expectedRevision)
+	if err != nil {
+		return 0, err
+	}
+	if !ok {
+		return 0, apperror.PreconditionFailed("checkout method settings changed; reload and retry")
+	}
+	return revision, nil
+}
+
+func (r *conditionalSchemaRepository) DeleteIf(ctx context.Context, kind Kind, code, storeID string, expectedRevision int64) error {
+	if err := validateKey(kind, code); err != nil {
+		return err
+	}
+	if expectedRevision <= 0 {
+		return apperror.Validation("expected revision must be positive")
+	}
+	ok, err := r.conditional.DeleteIfRaw(ctx, kind, code, storeID, expectedRevision)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return apperror.PreconditionFailed("checkout method settings changed; reload and retry")
+	}
+	return nil
+}
+
+// prepare validates and canonicalizes settings for storage.
+func (r *schemaRepository) prepare(ctx context.Context, settings Settings) (Settings, error) {
+	if err := settings.Normalize(); err != nil {
+		return Settings{}, err
 	}
 	schema, err := r.schema(ctx, settings.Kind, settings.Code)
 	if err != nil {
-		return 0, err
+		return Settings{}, err
 	}
 	settings.Fields, err = schema.NormalizeFields(&settings)
 	if err != nil {
-		return 0, err
+		return Settings{}, err
 	}
 	encoded, err := json.Marshal(settings.Fields)
 	if err != nil {
-		return 0, fmt.Errorf("encode checkout method fields: %w", err)
+		return Settings{}, fmt.Errorf("encode checkout method fields: %w", err)
 	}
 	if len(encoded) > 64*1024 {
-		return 0, apperror.Validation("checkout method fields exceed 64 KiB")
+		return Settings{}, apperror.Validation("checkout method fields exceed 64 KiB")
 	}
-	return r.raw.UpsertRaw(ctx, settings)
+	return settings, nil
 }
 
 func (r *schemaRepository) Delete(ctx context.Context, kind Kind, code, storeID string) error {
