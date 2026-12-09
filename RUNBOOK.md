@@ -67,9 +67,11 @@ Compare against the blocked ranges in ["Outbound webhooks (SSRF)"](#outbound-web
 
 **Symptom:** `POST /api/v1/payments/webhook/<provider>` returns 401 `webhook not configured for provider`; `POST /api/v1/payments/webhook/stripe` returns 404; or the API exits at startup with `payment.stripe.enabled requires SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET`.
 
-**Cause (PR-1924):** the generic webhook route refuses a provider without `SHOPANDA_WEBHOOKS_SECRET_<PROVIDER>` (it used to skip verification, so anyone who knew a payment id could mark it paid). `manual` is accepted unsigned only with `SHOPANDA_WEBHOOKS_ALLOW_UNSIGNED_MANUAL=true` (local demos). The generic route never handles `stripe`; the Stripe route is mounted only when Stripe is enabled with its signing secret.
+**Cause (PR-1924):** the generic webhook route refuses a provider without `SHOPANDA_WEBHOOKS_SECRET_<PROVIDER>` (it used to skip verification, so anyone who knew a payment id could mark it paid). `manual` is accepted unsigned only with `SHOPANDA_WEBHOOKS_ALLOW_UNSIGNED_MANUAL=true` (local demos). The generic route never handles `stripe`; the Stripe route is mounted whenever its signing secret is set, even if Stripe is disabled for new checkouts.
 
-**Fix:** set the provider secret (and sign with `X-Webhook-Signature`); for Stripe set `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` (`whsec_…` from the Stripe dashboard endpoint) or disable Stripe. A 404 on `/webhook/stripe` means Stripe is disabled on this instance.
+**Fix:** set the provider secret (and sign with `X-Webhook-Signature`); for Stripe set `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` (`whsec_…` from the Stripe dashboard endpoint) or disable Stripe for new checkouts. Keep the signing secret configured while existing Stripe payments may still settle. Keep the Stripe API secret configured for refunds, including automatic refunds of late payments. Startup logs whether the webhook route and Stripe refunder are available. Disabling Stripe checkout also prevents unfinished confirmation pages from loading Stripe Elements. Previously submitted payments can still settle through the signed webhook. A provider refund requires the original provider reference. If it is missing, investigate the payment record before retrying. A 404 on `/webhook/stripe` means the signing secret is absent on this instance.
+
+Check the effective Stripe publishable key after changing checkout settings. Use a `pk_test_` key with a test API key and a `pk_live_` key with a live API key. Both keys must belong to the same Stripe account. A missing or mismatched key hides Stripe from new checkouts and logs `checkout_method.publishable_key_unavailable`. If settings change after an order is placed, a mode mismatch on confirmation logs `storefront.checkout.stripe_key_mode_mismatch`. Disabling Stripe checkout prevents shoppers who have yet to submit card details from completing an existing Stripe payment. Coordinate a shutdown with shoppers who have open orders.
 
 ### Rate-limit / login lockouts
 
@@ -660,6 +662,10 @@ The `sha-<commit>` tag is never overwritten: the Release workflow refuses to re-
 - Default request body cap is **1 MiB** (`http.max_body_bytes` / `SHOPANDA_HTTP_MAX_BODY_BYTES`). Oversized JSON/API bodies return **413** with `error.code=payload_too_large`.
 - Admin media uploads (`POST /api/v1/admin/media`, `.../upload`) use **10 MiB** by default (`http.media_max_body_bytes`). The media cap is independent of the JSON default (raising `max_body_bytes` does not raise media).
 - Every response sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`. HSTS is added only on TLS or trusted-proxy HTTPS.
+
+## No shipping methods at checkout
+
+Check the delivery country against active shipping zones and any method-specific country restrictions. Check that the provider is registered and the effective global or store setting enables it. For store-specific order limits, compare the discounted item subtotal in the store currency against both bounds. The rates API defers the total check because it does not receive a subtotal. It rejects a currency different from the current store currency. Stored rate overrides apply only in their store currency. Inspect `checkout_method.quote_failed` for methods that could not quote. `checkout_method.global_money_ignored` identifies global shipping settings with amounts that need a store-specific override. A settings or zone lookup failure returns a server error, and an invalid stored order limit is logged as `checkout_method.invalid_order_limits`.
 
 ## Checkout cancel and timeouts
 

@@ -143,15 +143,22 @@ Available today through `plugin.App`:
 | Search | `RegisterSearchProvider(search.SearchEngine)` | `internal/domain/search` — `SuggestQuery.Filters` (PR-1079) uses the same well-known keys as `SearchQuery`; engines apply only caller-supplied filters (no baked-in storefront visibility on Suggest) |
 | Cache | `RegisterCache(cache.Cache)` | `internal/domain/cache` |
 | Queue | `RegisterQueue(jobs.Queue)` | `internal/domain/jobs` |
-| Payment | `RegisterPaymentProvider(payment.Provider)` | `internal/domain/payment` (multi by method) |
+| Payment | `RegisterPaymentMethod(payment.Provider, checkoutmethod.Schema)` | `internal/domain/payment` (multi by method) |
 | Media | `RegisterMediaStorage(media.Storage)` | `internal/domain/media` |
 | Tax | `RegisterTaxCalculator(tax.Calculator)` | `internal/domain/tax` — tax each line's net amount (`PricingItem.NetTotal()` / `extapi.PricingLine.NetTotal()`: after line discounts and the line's cart discount share, PR-1910) |
 | Tax identifier types | `RegisterTaxIdentifierType` (`plugin.App` / `pluginsdk.Host` + `extapi.TaxIdentifierType`) | In-process catalog for store tax IDs (PR-1201); core seeds NIP/VAT/EIN/…; duplicate codes fail closed; registry freezes after `InitAll`. For every-EU coverage pass `Countries: extapi.EUMemberCountries()` (`Region` is UI grouping only) |
-| Shipping rates | `RegisterShippingRateProvider(shipping.Provider)` | `internal/domain/shipping` (multi by method) |
+| Shipping rates | `RegisterShippingMethod(shipping.Provider, checkoutmethod.Schema)` | `internal/domain/shipping` (multi by method) |
 | Shipment status (inbound) | `app.IntegrationShipmentStatusUpdater()` | `extapi.IntegrationShipmentStatusUpdater` — ship/deliver/cancel by order id (PR-1400); wired in serve |
 | Mail | `RegisterMailSender(mail.Mailer)` | `internal/domain/mail` |
 
 Core plugins register these during init; `cmd/api` resolves them after `InitAll` (with core defaults when unset).
+
+Register payment and shipping methods during plugin initialization. Registration rejects duplicate method codes and invalid schemas. The serve composition root freezes both registries before handling requests. The deprecated `RegisterPaymentProvider` and `RegisterShippingRateProvider` wrappers keep their fail-fast panic behavior. They register enabled methods with a title derived from their code, sort order 100, and no custom fields. New extensions should return errors from the schema-aware registration calls.
+
+A shipping provider receives `shipping.QuoteRequest` with cart ID, currency, item count, and non-secret schema fields. Payment initiation receives the payment and its non-secret fields. For now checkout supplies schema defaults. A payment provider implementing `payment.Refunder` receives refunds for its own method. Secrets belong in environment variables rather than schema defaults. Declare prices and other currency-dependent quantities as `money`, even when the value is stored as integer minor units. Only money fields receive the store-currency guard.
+
+Pricing steps also run during read-only shipping previews. Return repeatable adjustments and keep writes, coupon consumption, and reservations outside the pricing pipeline. Pricing steps may be called without earlier checkout workflow steps. See [Extension points](docs/guides/EXTENSION_POINTS.md).
+
 
 **Permission lifecycle (PR-1016):** composition root creates an empty `rbac.Registry` and calls `SetPermissionRegistry` **before** `InitAll` → plugins call `RegisterPermission` only during `Init` → after `InitAll`, freeze the registry. Serve also `BindRuntime` so package-level `HasPermission` / catalog helpers use that same frozen instance. CLI/worker/import/export freeze without binding (avoids multi-App collisions in one process). Duplicate permission codes fail plugin init. There is no package-level mutable plugin permission map.
 

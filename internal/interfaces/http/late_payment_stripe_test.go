@@ -12,6 +12,7 @@ import (
 
 	"github.com/akarso/shopanda/internal/application/checkout"
 	orderapp "github.com/akarso/shopanda/internal/application/order"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/shared"
@@ -85,6 +86,12 @@ type stripeLateRefunder struct {
 	amounts []int64
 }
 
+func (*stripeLateRefunder) Method() payment.PaymentMethod { return payment.MethodStripe }
+
+func (*stripeLateRefunder) Initiate(context.Context, *payment.Payment, map[string]any) (payment.ProviderResult, error) {
+	return payment.ProviderResult{}, nil
+}
+
 func (r *stripeLateRefunder) Refund(_ context.Context, ref string, amount int64, _ string, _ string) (payment.RefundResult, error) {
 	r.refs = append(r.refs, ref)
 	r.amounts = append(r.amounts, amount)
@@ -128,7 +135,15 @@ func newStripeLateSetup(t *testing.T, payStatus payment.PaymentStatus, orderStat
 	settler := orderapp.NewPaymentSettler(s.orders, s.orders, bus, webhookTestLogger())
 	var refunders checkout.RefunderLookup
 	if withRefunder {
-		refunders = func(payment.PaymentMethod) (payment.Refunder, bool) { return s.refunder, true }
+		registry := payment.NewProviderRegistry()
+		if err := registry.Register(s.refunder, checkoutmethod.Schema{DefaultEnabled: false}); err != nil {
+			t.Fatal(err)
+		}
+		registry.Freeze()
+		if _, err := registry.Resolve("stripe"); err == nil {
+			t.Fatal("disabled Stripe was offered to checkout")
+		}
+		refunders = registry.Refunder
 	}
 	late := checkout.NewLatePayment(s.payments, s.orders, s.reviver, settler, refunders, bus, s.log)
 	h := shophttp.NewStripeWebhookHandler(s.payments, bus, testStripeWebhookSecret).

@@ -6,21 +6,22 @@ import (
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
+	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
 // ShippingRatesHandler serves shipping rate quote endpoints.
 type ShippingRatesHandler struct {
-	providers []shipping.Provider
+	availability *checkoutmethod.Availability
 }
 
-// NewShippingRatesHandler creates a ShippingRatesHandler with the given providers.
-func NewShippingRatesHandler(providers ...shipping.Provider) *ShippingRatesHandler {
-	if len(providers) == 0 {
-		panic("http: at least one shipping provider is required")
+// NewShippingRatesHandler resolves registered shipping methods for each request.
+func NewShippingRatesHandler(availability *checkoutmethod.Availability) *ShippingRatesHandler {
+	if availability == nil {
+		panic("http: shipping availability is required")
 	}
-	return &ShippingRatesHandler{providers: providers}
+	return &ShippingRatesHandler{availability: availability}
 }
 
 type rateResponse struct {
@@ -57,14 +58,25 @@ func (h *ShippingRatesHandler) List() http.HandlerFunc {
 			return
 		}
 
-		rates := make([]rateResponse, 0, len(h.providers))
-		for _, p := range h.providers {
-			rate, err := p.CalculateRate(r.Context(), orderID, currency, itemCount)
+		ctx := r.Context()
+		q := checkoutmethod.QueryFromContext(ctx, r.URL.Query().Get("country"), currency, nil)
+		if q.StoreCurrency != "" && q.Currency != q.StoreCurrency {
+			httpshared.JSONError(w, apperror.Validation("currency must match the store currency"))
+			return
+		}
+		options, err := h.availability.Shipping(ctx, q)
+		if err != nil {
+			httpshared.JSONError(w, err)
+			return
+		}
+		rates := make([]rateResponse, 0, len(options))
+		for _, option := range options {
+			rate, err := h.availability.Quote(ctx, q, option, shipping.QuoteRequest{CartID: orderID, Currency: currency, ItemCount: itemCount})
 			if err != nil {
 				continue
 			}
 			rates = append(rates, rateResponse{
-				Method:      string(p.Method()),
+				Method:      string(option.Code),
 				ProviderRef: rate.ProviderRef,
 				Cost:        rate.Cost.Amount(),
 				Currency:    rate.Cost.Currency(),

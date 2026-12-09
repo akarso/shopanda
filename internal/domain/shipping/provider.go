@@ -13,6 +13,14 @@ type ShippingRate struct {
 	Label       string // human-readable label (e.g. "Standard Shipping")
 }
 
+// QuoteRequest carries the cart facts available when quoting shipping.
+type QuoteRequest struct {
+	CartID    string
+	Currency  string
+	ItemCount int
+	Fields    map[string]any
+}
+
 // Provider defines the interface for shipping rate calculation.
 type Provider interface {
 	// Method returns the shipping method this provider handles.
@@ -23,5 +31,5 @@ type Provider interface {
 	// the rate is quoted before the order exists (quote_shipping, PR-1913), so
 	// orderID is the cart id there. Cost is the net charge; checkout adds VAT
 	// at the order's main rate.
-	CalculateRate(ctx context.Context, orderID string, currency string, itemCount int) (ShippingRate, error)
+	CalculateRate(ctx context.Context, req QuoteRequest) (ShippingRate, error)
 }

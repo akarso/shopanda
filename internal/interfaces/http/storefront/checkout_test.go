@@ -15,6 +15,7 @@ import (
 
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
+	checkoutMethodApp "github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/customer"
@@ -24,8 +25,8 @@ import (
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
-	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
 	credit "github.com/akarso/shopanda/internal/domain/storecredit"
+	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
 	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/auth/testhelper"
@@ -35,6 +36,7 @@ import (
 
 	appPricing "github.com/akarso/shopanda/internal/application/pricing"
 	storecreditApp "github.com/akarso/shopanda/internal/application/storecredit"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 )
 
 // ── stubs (checkout-specific) ───────────────────────────────────────────
@@ -90,7 +92,9 @@ func (r *stubCheckoutCartRepo) FindRecoveryCandidates(_ context.Context, _ time.
 func (r *stubCheckoutCartRepo) MarkRecoveryEmailSent(_ context.Context, _ string, _ time.Time) (bool, error) {
 	return false, nil
 }
-func (r *stubCheckoutCartRepo) ClearRecoveryEmailSent(context.Context, string, time.Time) error { return nil }
+func (r *stubCheckoutCartRepo) ClearRecoveryEmailSent(context.Context, string, time.Time) error {
+	return nil
+}
 
 func (r *stubCheckoutCartRepo) CloseForCheckout(_ context.Context, cartID string, expectedVersion int) (int, error) {
 	stored, ok := r.carts[cartID]
@@ -257,7 +261,6 @@ func (r *stubCheckoutOrderRepo) ListCreatedSince(context.Context, time.Time, str
 	return nil, nil
 }
 
-
 // stubCheckoutPriceRepo ─────────────────────────────────────────────────
 
 type stubCheckoutPriceRepo struct {
@@ -414,7 +417,7 @@ type stubCheckoutPaymentProvider struct {
 
 func (p *stubCheckoutPaymentProvider) Method() payment.PaymentMethod { return p.method }
 
-func (p *stubCheckoutPaymentProvider) Initiate(_ context.Context, py *payment.Payment) (payment.ProviderResult, error) {
+func (p *stubCheckoutPaymentProvider) Initiate(_ context.Context, py *payment.Payment, _ map[string]any) (payment.ProviderResult, error) {
 	return payment.ProviderResult{
 		ProviderRef: "manual:" + py.ID,
 		Success:     true,
@@ -491,7 +494,9 @@ func checkoutBuildWithPricing(creditRepo *stubCheckoutStoreCreditRepo, withPayme
 	}
 	if withPayment {
 		reg := payment.NewProviderRegistry()
-		reg.Register(&stubCheckoutPaymentProvider{method: payment.MethodManual})
+		if err := reg.Register(&stubCheckoutPaymentProvider{method: payment.MethodManual}, checkoutmethod.Schema{DefaultEnabled: true}); err != nil {
+			panic(err)
+		}
 		steps = append(steps, checkoutApp.NewInitiatePaymentStep(reg, &stubCheckoutPaymentRepo{}))
 	}
 
@@ -1078,6 +1083,34 @@ func TestCheckoutHandler_StartCheckout_PluginUnavailable503(t *testing.T) {
 // checkout tests that do not care about shipping keep their totals.
 func freeShippingQuoteStep() *checkoutApp.QuoteShippingStep {
 	reg := shipping.NewProviderRegistry()
-	reg.Register(flatrate.NewProvider(shared.MustNewMoney(0, "EUR")))
-	return checkoutApp.NewQuoteShippingStep(reg)
+	schema := flatrate.Schema(true)
+	schema.Fields[0].Default = int64(0)
+	if err := reg.Register(flatrate.NewProvider(), schema); err != nil {
+		panic(err)
+	}
+	return checkoutApp.NewQuoteShippingStep(checkoutMethodApp.NewAvailability(reg, nil, nil))
+}
+
+type captureCheckoutMethods struct {
+	input checkoutApp.Input
+}
+
+func (*captureCheckoutMethods) Name() string { return "capture_methods" }
+
+func (s *captureCheckoutMethods) Execute(_ context.Context, cctx *checkoutApp.Context) error {
+	s.input = cctx.Input
+	return apperror.Validation("stop before placing an order")
+}
+
+func TestCheckoutHandler_StartCheckout_PassesMethodSelections(t *testing.T) {
+	step := &captureCheckoutMethods{}
+	carts, variants, prices, mux := checkoutMuxWithLeadingStep(step)
+	cartID := seedCheckoutCart(carts, variants, prices)
+	body := `{"cart_id":"` + cartID + `","address":` + checkoutAddressJSON() + `,"payment_method":"manual","shipping_method":"flat_rate"}`
+	req := testhelper.CustomerRequest(httptest.NewRequest(http.MethodPost, "/api/v1/checkout", strings.NewReader(body)), "cust-1")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity || step.input.PaymentMethod != "manual" || step.input.ShippingMethod != "flat_rate" {
+		t.Fatalf("status=%d input=%+v body=%s", rec.Code, step.input, rec.Body.String())
+	}
 }

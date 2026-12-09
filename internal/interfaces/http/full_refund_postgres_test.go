@@ -254,7 +254,9 @@ func newRefundFixture(t *testing.T, digital bool) *refundFixture {
 		return nil
 	})
 
-	refundH := admin.NewRefundHandler(f.payments, &lateRefunder{}, f.bus)
+	refundH := admin.NewRefundHandler(f.payments, func(method payment.PaymentMethod) (payment.Refunder, bool) {
+		return &lateRefunder{}, method == payment.MethodStripe
+	}, f.bus)
 	stripeH := shophttp.NewStripeWebhookHandler(f.payments, f.bus, testStripeWebhookSecret)
 	f.mux = http.NewServeMux()
 	f.mux.HandleFunc("POST /api/v1/admin/orders/{orderId}/refund", refundH.Refund())

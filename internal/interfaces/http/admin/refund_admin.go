@@ -14,12 +14,12 @@ import (
 // RefundHandler handles POST /api/v1/admin/orders/{orderId}/refund.
 type RefundHandler struct {
 	payments payment.PaymentRepository
-	refunder payment.Refunder
+	refunder func(payment.PaymentMethod) (payment.Refunder, bool)
 	bus      *event.Bus
 }
 
 // NewRefundHandler creates a RefundHandler.
-func NewRefundHandler(payments payment.PaymentRepository, refunder payment.Refunder, bus *event.Bus) *RefundHandler {
+func NewRefundHandler(payments payment.PaymentRepository, refunder func(payment.PaymentMethod) (payment.Refunder, bool), bus *event.Bus) *RefundHandler {
 	if payments == nil {
 		panic("http: payment repository must not be nil")
 	}
@@ -81,14 +81,15 @@ func (h *RefundHandler) Refund() http.HandlerFunc {
 			return
 		}
 
-		if p.Method != payment.MethodStripe {
-			httpshared.JSONError(w, apperror.Validation("provider mismatch"))
+		refunder, ok := h.refunder(p.Method)
+		if !ok || refunder == nil {
+			httpshared.JSONError(w, apperror.Validation("payment method does not support provider refunds"))
 			return
 		}
 
 		// Call the provider to create the refund. The reference full:<payment
 		// id> names the full refund of this payment, so a retry keeps the key.
-		result, err := h.refunder.Refund(r.Context(), p.ProviderRef, req.Amount, p.Currency(), "full:"+p.ID)
+		result, err := refunder.Refund(r.Context(), p.ProviderRef, req.Amount, p.Currency(), "full:"+p.ID)
 		if err != nil {
 			httpshared.JSONError(w, apperror.Internal("refund failed: "+err.Error()))
 			return

@@ -1446,7 +1446,7 @@ func (s *Service) recalculate(ctx context.Context, c *domainCart.Cart) error {
 	// leaf check cannot reuse a sibling line's parent.
 	priceCtx := catalog.WithIncludeNonActiveProducts(ctx)
 	priceCtx = catalog.WithPurchaseAssignments(priceCtx, purchaseAssignments(ctx, c))
-	if err := s.ensureTaxClasses(priceCtx, c, pctx.Meta); err != nil {
+	if err := s.ResolvePricingTaxClasses(priceCtx, c, pctx.Meta); err != nil {
 		return err
 	}
 	if err := s.pipeline.Execute(priceCtx, &pctx); err != nil {
@@ -1469,7 +1469,7 @@ func (s *Service) recalculate(ctx context.Context, c *domainCart.Cart) error {
 	return nil
 }
 
-// ensureTaxClasses fills Meta["tax_classes"] (variantID → class) from product
+// ResolvePricingTaxClasses fills Meta["tax_classes"] (variantID → class) from product
 // type via shared appPricing.EnsureTaxClasses. A bundle, including one that
 // order creation will split, uses the types of its required components.
 // Existing keys (hooks / explicit overrides) are left untouched;
@@ -1479,7 +1479,7 @@ func (s *Service) recalculate(ctx context.Context, c *domainCart.Cart) error {
 // catalog.LookupVariants / LookupProducts (FindByIDs / ListByIDs when the
 // repository implements them). BasePriceStep still resolves unit prices
 // through its own catalog reads.
-func (s *Service) ensureTaxClasses(ctx context.Context, c *domainCart.Cart, meta map[string]interface{}) error {
+func (s *Service) ResolvePricingTaxClasses(ctx context.Context, c *domainCart.Cart, meta map[string]interface{}) error {
 	overrides := appPricing.TaxClassesFromMeta(meta)
 	needVariant := make([]string, 0, len(c.Items))
 	seenVariant := make(map[string]struct{}, len(c.Items))

@@ -8,6 +8,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/search"
 	"github.com/akarso/shopanda/internal/infrastructure/manualpay"
+	"github.com/akarso/shopanda/internal/infrastructure/stripepay"
 	"github.com/akarso/shopanda/internal/platform/config"
 	"github.com/akarso/shopanda/internal/platform/plugin"
 )
@@ -161,15 +162,19 @@ func TestBuildSnapshot_PluginSearchProvider(t *testing.T) {
 
 func TestBuildSnapshot_PaymentRegistry(t *testing.T) {
 	app := &plugin.App{}
-	app.RegisterPaymentProvider(manualpay.NewProvider())
-
-	snap := ports.BuildSnapshot(app, testConfig())
-	paymentPort := indexPorts(snap.Ports)["payment"]
-	if len(paymentPort.Providers) != 1 {
-		t.Fatalf("providers = %+v", paymentPort.Providers)
+	if err := app.RegisterPaymentMethod(manualpay.NewProvider(), manualpay.Schema()); err != nil {
+		t.Fatal(err)
 	}
-	if paymentPort.Providers[0].Source != "core" {
-		t.Fatalf("provider source = %q", paymentPort.Providers[0].Source)
+	stripe, err := stripepay.NewProvider("sk_test_example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.RegisterPaymentMethod(stripe, stripepay.Schema(false, "")); err != nil {
+		t.Fatal(err)
+	}
+	providers := indexPorts(ports.BuildSnapshot(app, testConfig()).Ports)["payment"].Providers
+	if len(providers) != 2 || providers[0].Source != "core" || !providers[0].Enabled || providers[1].Key != "stripe" || providers[1].Enabled {
+		t.Fatalf("unexpected checkout capabilities: %+v", providers)
 	}
 }
 

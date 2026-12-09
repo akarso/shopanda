@@ -69,7 +69,8 @@ C4Component
             Component(storeIdentityService, "StoreIdentityService", "Go", "PR-1202: identity/address/tax CRUD, address placeholders, invoice→general and returns→origin→general read fallbacks, public view (+ optional Site Identity branding)")
             Component(siteIdentityService, "SiteIdentityService", "Go", "PR-1222/1223: store branding CRUD, media URL resolve, store.logo backfill; SSR layout ResolvePublic")
             Component(cartService, "CartService", "Go", "Cart management with pricing integration")
-            Component(checkoutWorkflow, "CheckoutWorkflow", "Go", "7-step ordered flow: validate → price → quote shipping → reserve → order → ship → pay. PR-1913: quote_shipping prices the rate and its VAT at the order main rate before create_order; the order stores shipping_amount + shipping_tax_amount and the charge, invoice and totals include them. PR-1912: create_order counts one coupon use (CouponUsageRepository.ConsumeUse) in the order-save transaction and stores orders.coupon_code; CouponUseReleaser gives the use back once on order.failed")
+            Component(checkoutMethodAvailability, "Checkout Method Availability", "Go", "Combines registered shipping and payment providers and scoped settings; filters by destination and order subtotal")
+            Component(checkoutWorkflow, "CheckoutWorkflow", "Go", "8-step ordered flow: validate → price → check payment → quote shipping → reserve → order → ship → pay. PR-1913: quote_shipping prices the rate and its VAT at the order main rate before create_order; the order stores shipping_amount + shipping_tax_amount and the charge, invoice and totals include them. PR-1912: create_order counts one coupon use (CouponUsageRepository.ConsumeUse) in the order-save transaction and stores orders.coupon_code; CouponUseReleaser gives the use back once on order.failed")
             Component(pricingPipeline, "PricingPipeline", "Go", "Step-based price calculation: base → catalog/cart promotions → cart discount split → tax (on net line amounts) → finalize; plugin steps at declared positions")
             Component(compositionPipeline, "CompositionPipeline", "Go, Generics", "PDP and PLP response enrichment via plugin steps, including catalog offer price and availability")
             Component(importerService, "ProductImporter", "Go", "Bulk CSV product import with attribute mapping and validation")
@@ -121,7 +122,7 @@ C4Component
             Component(searchProductSource, "SearchProductSource", "Go, pgx", "Reads products for reindex (Type + visibility axes via VisibilityFactsAdminSource); CountAll, paginated ListAll (PR-1079)")
             Component(reindexJobFinder, "ReindexJobFinder", "Go, pgx", "Looks up the search.reindex job carrying a given run_id in its payload, for the reconciliation sweep")
             Component(manualPay, "ManualPayProvider", "Go", "Offline payment processing")
-            Component(flatRate, "FlatRateShipProvider", "Go", "Fixed-cost shipping calculation")
+            Component(flatRate, "FlatRateShipProvider", "Go", "Quotes the schema-defined flat amount in the checkout currency")
             Component(cronScheduler, "CronScheduler", "Go", "In-process cron scheduler: implements Scheduler port, fires registered tasks on schedule, enqueues jobs into Queue")
             Component(postgresSchedulerStore, "PostgresSchedulerStore", "Go, pgx", "Cross-process scheduler registrations + enable/disable overrides: implements scheduler.Store (consumed by CronScheduler) and scheduler.Catalog (consumed by ScheduleAdminHandler) over one table")
             Component(smtpMailer, "SMTPMailer", "Go, net/smtp", "Sends email via SMTP: implements Mailer port")
@@ -130,7 +131,7 @@ C4Component
             Component(localCacheStore, "LocalCache Store[T]", "Go, generics", "Bounded, TTL+LRU, process-local (L1) cache sitting in front of Cache (L2); NOT a Cache implementation. Used by AdminRole's permission catalog (30s TTL) and StorefrontHandler's category tree (45s TTL). Evicted synchronously via direct domain events (e.g. catalog.EventCategoryUpdated) over the same-process EventBus — the TTL, not the broadcast, is the actual cross-replica staleness bound")
             Component(redisRateLimiter, "Redis Sliding-Window Limiter", "Go, Redis ZSET", "Opt-in HTTP rate-limit backend when rate_limit.driver=redis. Dedicated Redis client (200ms I/O, pool min(10*GOMAXPROCS, 64)). Shared window burst/rate seconds (µs scores) via Redis TIME + Lua. Rate-based circuit (20×100ms buckets). Fail-open by default. Not used for /readyz (in-process only).")
             Component(pgConfigRepo, "PostgresConfigRepo", "Go, pgx", "DB-backed config storage: implements config.Repository port")
-            Component(checkoutMethodSettingsRepo, "CheckoutMethodSettingsRepo", "Go, pgx", "Stores global and per-store checkout method settings. Runtime wiring is pending.")
+            Component(checkoutMethodSettingsRepo, "CheckoutMethodSettingsRepo", "Go, pgx", "Stores global and per-store checkout method settings")
         }
 
         Boundary(domain, "Domain Layer") {
@@ -140,6 +141,7 @@ C4Component
             Component(themeEngine, "ThemeEngine", "Go, html/template", "Loads theme templates with layout support; renders pages via Render(name, data)")
             Component(themeCatalog, "ThemeCatalog", "Go", "PR-1220: scans themes_dir for theme.yaml; resolves store active code to path with theme_path fallback; activate reloads ThemeEngine")
             Component(taxDomain, "TaxDomain", "Go", "TaxClass, TaxRate, TaxMode, Calculate — country-based VAT rate lookup and tax amount computation")
+            Component(checkoutMethodRegistries, "Checkout Method Registries", "Go", "Validate provider schemas during plugin init and freeze registration before serving requests")
             Component(checkoutMethodDomain, "Checkout Method Settings", "Go", "Settings validation, schema, per-field resolver, and schema-filtering repository over raw storage")
         }
 
@@ -311,6 +313,14 @@ C4Component
     Rel(postgresJobQueue, postgres, "Job queue queries", "pgx")
     Rel(pgCacheStore, postgres, "Key-value cache and cache_tags queries", "pgx")
     Rel(pgConfigRepo, postgres, "Config key-value queries", "pgx")
+    Rel(checkoutWorkflow, checkoutMethodRegistries, "Resolves payment providers and supplies schema defaults")
+    Rel(checkoutWorkflow, checkoutMethodAvailability, "Validates payment and shipping before reserving stock")
+    Rel(storefrontHandler, checkoutMethodAvailability, "Lists payment and shipping options for the current cart")
+    Rel(shippingHandler, checkoutMethodAvailability, "Lists shipping rate previews")
+    Rel(checkoutMethodAvailability, checkoutMethodDomain, "Loads and resolves store settings")
+    Rel(checkoutMethodAvailability, checkoutMethodRegistries, "Looks up registered shipping and payment providers")
+    Rel(checkoutMethodAvailability, postgresRepos, "Reads active shipping zones")
+    Rel(checkoutMethodDomain, checkoutMethodRegistries, "Looks up frozen payment and shipping schemas")
     Rel(checkoutMethodSettingsRepo, checkoutMethodDomain, "Implements checkoutmethod.RawRepository")
     Rel(checkoutMethodSettingsRepo, postgres, "Reads and writes checkout_method_settings", "pgx")
     Rel(jobWorker, postgresJobQueue, "Polls and claims jobs")

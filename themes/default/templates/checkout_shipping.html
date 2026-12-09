@@ -37,7 +37,7 @@
                 </fieldset>
                 <div class="checkout-actions">
                     <a class="chip" href="/checkout/address">Edit address</a>
-                    <button type="submit">Continue to Payment</button>
+                    {{ if .Rates }}<button type="submit">Continue to Payment</button>{{ end }}
                 </div>
             </form>
         </section>

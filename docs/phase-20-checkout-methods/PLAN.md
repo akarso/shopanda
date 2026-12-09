@@ -204,7 +204,7 @@ Branch `pr-20-2001-open-method-codes`. Depends on PR-2000 (`checkoutmethod.Valid
 
 Branch `pr-20-2002-method-registration`. Depends on PR-2000, PR-2001.
 
-Validate schemas at registration before accepting providers. Wire the domain repository against a concurrent-safe lookup of an immutable schema snapshot. If the registry is replaced, rebuild the repository with the new snapshot. Wire the optional invalid-schema callback through the configured project logger with `logger.WithContext(log, ctx)` so diagnostics follow the JSON format, log level, and request correlation. The repository calls it at most once per method kind and code.
+Validate schemas at registration before accepting providers. Freeze registration after plugin init and before building the repository or serving routes. Reject duplicates and late registrations. Use a concurrent-safe lookup over the frozen registry and copy schema fields and options before caching so mutable slices cannot alter a validated schema. Verify that repeated reads reuse the lookup for each method kind and code. The repository reports invalid schemas at most once per method kind and code. Wire a contextual logger callback when PR-2003 starts using the repository.
 
 ### Shipping part
 
@@ -214,8 +214,6 @@ Validate schemas at registration before accepting providers. Wire the domain rep
       CartID    string
       Currency  string
       ItemCount int
-      Country   string         // "" when unknown (rates endpoint)
-      Subtotal  shared.Money   // zero value when unknown
       Fields    map[string]any // effective non-secret method fields
   }
   type Provider interface {
@@ -237,9 +235,9 @@ Validate schemas at registration before accepting providers. Wire the domain rep
 - `payment.ProviderRegistry.Register(p, schema)` + `Schema(method)`.
 - `internal/infrastructure/manualpay`: `Schema()` with `instructions` (text, store scope, default: "Place the order. You will receive payment details from the shop." — no promise of details on a page that does not show them), `DefaultTitle "Manual payment"`, `DefaultEnabled true`, `DefaultSortOrder 10`.
 - `internal/infrastructure/stripepay`: `Schema(cfg)` with `publishable_key` (string, global, default `cfg.Payment.Stripe.PublishableKey`), `secret_key` (secret, `EnvVar SHOPANDA_PAYMENT_STRIPE_SECRET_KEY`), `webhook_secret` (secret, `EnvVar SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET`); `DefaultTitle "Stripe"`, `DefaultEnabled = cfg.Payment.Stripe.Enabled`, `DefaultSortOrder 20`.
-- Stripe registration rule stays as today in this PR (YAML `enabled` ∧ env secret). It moves to "env secret only" in PR-2004, when checkout starts filtering by the admin switch; otherwise a shop with YAML `enabled: false` would suddenly offer Stripe.
+- Register Stripe when its API secret is set, even when checkout is disabled. Payment checkout uses schema `DefaultEnabled`; refunds and webhook settlement retain access to disabled methods.
 - Stripe webhook (`cmd/api/wire_services.go` ~1203, `cmd/api/stripe_webhook.go`): mount when the env webhook secret is set; keep the startup error for "YAML enabled + secret key but no webhook secret".
-- Refunds: replace the Stripe-only refunder with per-method lookup — `returns.Service` gets the registry (or a `func(payment.PaymentMethod) (payment.Refunder, bool)`), `sendsProviderRefund` = refunder exists for `p.Method` ∧ `ProviderRef != ""`; `admin.RefundHandler` resolves the refunder per payment. A method without a refunder is refunded offline.
+- Refunds: replace the Stripe-only refunder with per-method lookup — `returns.Service` gets the registry (or a `func(payment.PaymentMethod) (payment.Refunder, bool)`), `sendsProviderRefund` = refunder exists for `p.Method` ∧ `ProviderRef != ""`; `admin.RefundHandler` resolves the refunder per payment. A registered method without a refunder is refunded offline. A removed provider fails closed.
 - `plugin.App`: `RegisterShippingMethod(p, schema)`, `RegisterPaymentMethod(p, schema)`; old `RegisterShippingRateProvider` / `RegisterPaymentProvider` call them with `checkoutmethod.Schema{DefaultTitle: string(code), DefaultEnabled: true}`.
 - Tests:
   - `TestStripeWebhook_MountedWhenSecretSet`.
@@ -258,6 +256,7 @@ Branch `pr-20-2003-checkout-shipping-methods`. Depends on PR-2002.
 ```go
 type Query struct {
     StoreID  string       // store.FromContext(ctx); "" = global only
+    StoreCurrency string
     Country  string       // "" = no country filter
     Currency string
     Total    *shared.Money // nil = no min/max filter
@@ -269,27 +268,27 @@ type ShippingOption struct {
     Provider  shipping.Provider
     Fields    map[string]any
 }
-type Availability struct { /* shipping registry, payment registry, checkoutmethod.Repository, shipping.ZoneRepository */ }
-func NewAvailability(ship *shipping.ProviderRegistry, pay *payment.ProviderRegistry, repo checkoutmethod.Repository, zones shipping.ZoneRepository) *Availability
+type Availability struct { /* shipping registry, checkoutmethod.Repository, shipping zone lister */ }
+func NewAvailability(ship *shipping.ProviderRegistry, repo checkoutmethod.Repository, zones zoneLister) *Availability
 func (a *Availability) Shipping(ctx context.Context, q Query) ([]ShippingOption, error)
 ```
 
 Filter rule (both kinds): registered ∧ `Effective.Enabled` ∧ country rule ∧ total rule; sort `SortOrder`, then code.
-- Country rule: `AllowedCountries` empty → any sell-to country (`shipping.SellsTo(zones, country)`); else country ∈ list. Skip when `q.Country == ""`.
+- Country rule: the country must be in an active sell-to zone. A non-empty `AllowedCountries` adds a method-specific restriction. Skip when `q.Country == ""`.
 - Total rule: defer when `q.Total == nil`; if a bound exists and the currency differs from the store currency, the method is unavailable. Otherwise require `min ≤ total.Amount() ≤ max` (nil bound = open). Keep the malformed-limit diagnostic when reporting unavailable methods.
 - Rows for unregistered codes are ignored. Repo errors → returned (checkout 500), not "no methods".
 
 **Callers:**
-- `QuoteShippingStep` takes `*checkoutmethod.Availability` instead of the registry. Query: store from ctx, country = `cctx.Input.Address.Country` (normalized like `service.go:131`), total = pricing subtotal after discounts (`pctx` — builder names the exact field; document it). Requested code not in options → `apperror.Validation("selected shipping method is unavailable")`; empty code → first option; no options → `apperror.Validation("no shipping method is available for this address")`. `quote.Rate.Label` = option title.
-- SSR `checkoutRates` (`storefront_checkout.go` ~983): build from `Availability.Shipping` with the draft address country and cart subtotal; label = title; keep "No shipping rates…" copy when empty. `StorefrontHandler.WithCheckout` takes the availability service instead of `[]shipping.Provider`.
+- `QuoteShippingStep` takes `*checkoutmethod.Availability` instead of the registry. Query: store from ctx, country = `cctx.Input.Address.Country` (normalized like `service.go:131`), total = pricing subtotal minus discounts (`pctx.Subtotal - pctx.DiscountsTotal`), floored at zero. Requested code not in options → `apperror.Validation("selected shipping method is unavailable")`; empty code → first option that quotes successfully; no options → `apperror.Validation("no shipping method is available for this address")`. `quote.Rate.Label` = option title.
+- SSR `checkoutRates` (`storefront_checkout.go` ~983): build from `Availability.Shipping` with the draft address country and the subtotal from the checkout pricing pipeline; label = title; keep "No shipping rates…" copy when empty. `StorefrontHandler.WithCheckout` takes the availability service instead of `[]shipping.Provider`.
 - `GET /api/v1/shipping/rates`: optional `country`; uses `Availability.Shipping` with `Total=nil`; `method` + `label` = code + title.
-- Wiring: `cmd/api/wire_services.go` (~951, ~1259) builds `Availability` once with `postgres.NewCheckoutMethodSettingsRepo` and the zone repo.
+- Wiring: `cmd/api/wire_services.go` builds `Availability` with the schema-filtered PostgreSQL checkout method settings repository and the zone repo. Use the frozen registry lookup and a contextual log callback. Keep country and subtotal in the availability query, and add provider-facing quote facts only with a shared source and a quote-parity test.
 
 **Tests** (`internal/application/checkoutmethod/availability_test.go` with in-memory repo fakes):
 - `TestShipping_NoRows_TodayDefaults` (only flat rate, 500).
 - `TestShipping_DisabledHidden`, `TestShipping_SortOrderThenCode`, `TestShipping_StoreOverrideTitleAndEnabled`.
 - `TestShipping_CountryAllowList` (PL allowed, DE refused), `TestShipping_EmptyAllowListMeansSellTo`.
-- `TestShipping_MinMaxTotal` (min 10000: total 9999 hidden, 10000 shown; max inclusive), `TestShipping_TotalOtherCurrencySkipsFilter`.
+- `TestShipping_MinMaxTotal` (min 10000: total 9999 hidden, 10000 shown; max inclusive), `TestShipping_StoreTotalLimits`.
 - `TestShipping_UnregisteredRowIgnored`.
 - Checkout: `TestQuoteShipping_DisabledMethod422`, `TestQuoteShipping_EmptyCodePicksFirstBySortOrder`, `TestQuoteShipping_FlatRateAmountFromStoreOverride` (store PLN 1500 → 15.00).
 - Storefront: `TestStorefrontCheckoutRates_UsesTitlesAndOrder`, `TestShippingRatesAPI_CountryFilter`.
@@ -304,7 +303,7 @@ Branch `pr-20-2004-checkout-payment-methods`. Depends on PR-2003 (shares `Availa
 - New core checkout step `check_payment_method` after `recalculate_pricing`, before `quote_shipping`/`reserve_inventory`: resolves the option for `Input.PaymentMethod` (empty → first) with country from the address and total from pricing; unavailable → `apperror.Validation("selected payment method is unavailable")`; stores the chosen option in meta (`payment_option`). Append to `CoreStepCatalog` (`position.go`) and alias `"payment_method"`; check plugin step positioning tests.
 - `InitiatePaymentStep` uses the meta option (provider + fields); keeps registry resolve as fallback with an error log.
 - SSR payment list (`storefrontCheckoutPaymentMethods` ~1104): from `Availability.Payment`; label = title; manual instructions = `instructions` field split by blank lines; Stripe flag stays keyed on code `stripe`.
-- Stripe registration: `plugins/core/register.go` + `plugins/core/stripe/payment.go` register Stripe whenever `SHOPANDA_PAYMENT_STRIPE_SECRET_KEY` is set; YAML `enabled` is only the default of the admin switch. Test `TestCorePayment_StripeRegisteredWhenEnvSecretSet_EvenIfYAMLDisabled` moves here.
+- Stripe registers when `SHOPANDA_PAYMENT_STRIPE_SECRET_KEY` is set. YAML `enabled` seeds the admin default; the availability service applies the stored switch.
 - Stripe publishable key: read per request from `PaymentOption.Fields["publishable_key"]`; drop `WithStripePublishableKey` boot value (or keep as fallback default only).
 - Confirmation page (`themes/default/templates/checkout_confirm.html` + its handler): when the order's payment method is `manual`, show effective `instructions` for the order's store. Theme slot doc if markup changes (`THEME_SLOTS.md`).
 - `GET /api/v1/checkout/payment-methods?country=` (storefront API, same auth as `/shipping/rates`): `[{code,title,instructions?}]` for the current store, total from the current cart if one is in session, else no total filter.
@@ -317,7 +316,7 @@ Branch `pr-20-2005-admin-methods-api`. Depends on PR-2002 (schemas); can land be
 
 - Handler `internal/interfaces/http/admin/checkout_method_admin.go`:
   - `GET /api/v1/admin/checkout-methods?kind=shipping|payment&store_id=` → `{"methods":[{code, kind, registered, title_default, schema:{fields:[…]}, global:{…}|null, store:{…}|null, effective:{…}, secrets:{key:{env_var, set:bool}}}]}`. Registered methods first (by effective sort order), then "not installed" rows. Serialize scope rows from the domain schema repository. Application tests must wrap their raw storage fake with the same domain repository. Return the row revision for conditional edits.
-  - `PUT /api/v1/admin/checkout-methods/{kind}/{code}?store_id=` body `{"values":{"enabled":true,"title":"…","amount":700,…},"inherit":["title"]}`. Common keys map to columns; Validate custom values with `Schema.NormalizeFields` so PUT uses the same rules as storage and resolution. Secret key → 422. Field with scope `global` while `store_id` set → 422. `inherit` deletes the key at that scope. Global min/max → 422. Empty row after inherit → delete row. Full replacement drops fields no longer accepted by the current schema. Return the revision from the successful mutation. Require conditional mutations using the row revision (or an absent-row precondition on create). Add `UpsertIf` and `DeleteIf` and compare the revision in the same SQL statement as the mutation. Reject stale requests with 412, including after delete and recreate.
+  - `PUT /api/v1/admin/checkout-methods/{kind}/{code}?store_id=` body `{"values":{"enabled":true,"title":"…","amount":700,…},"inherit":["title"]}`. Common keys map to columns; reject global overrides for monetary method fields and require store-currency amounts; Validate custom values with `Schema.NormalizeFields` so PUT uses the same rules as storage and resolution. Secret key → 422. Field with scope `global` while `store_id` set → 422. `inherit` deletes the key at that scope. Global min/max → 422. Empty row after inherit → delete row. Full replacement drops fields no longer accepted by the current schema. Return the revision from the successful mutation. Require conditional mutations using the row revision (or an absent-row precondition on create). Add `UpsertIf` and `DeleteIf` and compare the revision in the same SQL statement as the mutation. Reject stale requests with 412, including after delete and recreate.
   - Unknown kind / unregistered code on PUT → 404.
 - Permissions: `shipping.read|write` for kind shipping, `settings.read|write` for payment (`internal/domain/rbac/permission.go`); route registration in `cmd/api/wire_routes.go` next to shipping zone admin.
 - Audit: `admin.Auditor` with `settings.change`, resource `checkout_method`, id `kind:code`, details `store_id` + changed keys (no values for secrets — there are none stored).
