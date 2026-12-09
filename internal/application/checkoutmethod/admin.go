@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -237,12 +238,8 @@ func (a *Admin) Update(ctx context.Context, in UpdateInput) (UpdateResult, error
 		}
 	}
 
-	requested := in.Inherit
-	if !installed {
-		next = method.Settings{Kind: in.Kind, Code: in.Code, StoreID: in.StoreID}
-		in.Inherit = nil // Every stored override of an uninstalled method is dropped.
-	}
 	inherit := map[string]struct{}{}
+	var removed []string // Overrides that were actually set before this request.
 	for _, key := range in.Inherit {
 		if err := a.checkKey(schema, in.StoreID, key, true); err != nil {
 			return UpdateResult{}, err
@@ -251,6 +248,9 @@ func (a *Admin) Update(ctx context.Context, in UpdateInput) (UpdateResult, error
 			return UpdateResult{}, apperror.Validation(fmt.Sprintf("duplicate inherit key %q", key))
 		}
 		inherit[key] = struct{}{}
+		if isSet(current, key) {
+			removed = append(removed, key)
+		}
 		clearKey(&next, key)
 	}
 	for _, key := range slices.Sorted(maps.Keys(in.Values)) {
@@ -268,21 +268,15 @@ func (a *Admin) Update(ctx context.Context, in UpdateInput) (UpdateResult, error
 		}
 	}
 
-	changed := slices.Sorted(maps.Keys(inherit))
-	changed = append(changed, slices.Sorted(maps.Keys(in.Values))...)
+	changed := append(removed, slices.Sorted(maps.Keys(in.Values))...)
 	slices.Sort(changed)
-	if !installed {
-		changed = slices.Sorted(slices.Values(requested))
-	}
 
+	if sameSettings(current, next) {
+		return UpdateResult{NoOp: true}, nil
+	}
 	if isEmpty(next) {
-		if current == nil {
-			return UpdateResult{NoOp: true, Changed: changed}, nil
-		}
-		{
-			if err := a.repo.DeleteIf(ctx, in.Kind, in.Code, in.StoreID, in.ExpectedRevision); err != nil {
-				return UpdateResult{}, err
-			}
+		if err := a.repo.DeleteIf(ctx, in.Kind, in.Code, in.StoreID, in.ExpectedRevision); err != nil {
+			return UpdateResult{}, err
 		}
 		return UpdateResult{Deleted: true, Changed: changed}, nil
 	}
@@ -405,6 +399,47 @@ func wholeNumber(value any) (int64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// isSet reports whether the layer overrides key.
+func isSet(s *method.Settings, key string) bool {
+	if s == nil {
+		return false
+	}
+	switch key {
+	case "enabled":
+		return s.Enabled != nil
+	case "title":
+		return s.Title != nil
+	case "sort_order":
+		return s.SortOrder != nil
+	case "allowed_countries":
+		return s.AllowedCountries != nil
+	case "min_order_total":
+		return s.MinOrderTotal != nil
+	case "max_order_total":
+		return s.MaxOrderTotal != nil
+	}
+	_, ok := s.Fields[key]
+	return ok
+}
+
+// sameSettings reports whether saving next would not change the stored layer.
+// A missing row equals an empty one.
+func sameSettings(current *method.Settings, next method.Settings) bool {
+	if current == nil {
+		return isEmpty(next)
+	}
+	a, b := *current, next
+	a.UpdatedAt, b.UpdatedAt = time.Time{}, time.Time{}
+	a.Revision, b.Revision = 0, 0
+	if len(a.Fields) == 0 {
+		a.Fields = nil
+	}
+	if len(b.Fields) == 0 {
+		b.Fields = nil
+	}
+	return reflect.DeepEqual(a, b)
 }
 
 func isEmpty(s method.Settings) bool {

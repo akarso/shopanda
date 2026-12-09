@@ -51,11 +51,11 @@ func NewConditionalSchemaRepository(raw RawRepository, schemaFor func(Kind, stri
 	if !ok {
 		return nil, fmt.Errorf("checkout method storage does not support conditional writes")
 	}
-	repo, err := NewSchemaRepository(raw, schemaFor, onInvalidSchema)
+	repo, err := newSchemaRepository(raw, schemaFor, onInvalidSchema)
 	if err != nil {
 		return nil, err
 	}
-	return &conditionalSchemaRepository{schemaRepository: repo.(*schemaRepository), conditional: conditional}, nil
+	return &conditionalSchemaRepository{schemaRepository: repo, conditional: conditional}, nil
 }
 
 type conditionalSchemaRepository struct {
@@ -95,6 +95,10 @@ type schemaValidation struct {
 // The optional callback may run concurrently for different methods. It reports an
 // invalid schema at most once per method for this repository.
 func NewSchemaRepository(raw RawRepository, schemaFor func(Kind, string) Schema, onInvalidSchema func(context.Context, Kind, string, error)) (Repository, error) {
+	return newSchemaRepository(raw, schemaFor, onInvalidSchema)
+}
+
+func newSchemaRepository(raw RawRepository, schemaFor func(Kind, string) Schema, onInvalidSchema func(context.Context, Kind, string, error)) (*schemaRepository, error) {
 	if raw == nil || schemaFor == nil {
 		return nil, fmt.Errorf("checkout method repository requires storage and a schema lookup")
 	}

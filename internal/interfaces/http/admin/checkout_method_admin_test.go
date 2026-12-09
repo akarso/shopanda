@@ -3,6 +3,7 @@ package admin_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,9 +21,10 @@ import (
 
 // methodRaw is an in-memory raw store; the real domain repository wraps it.
 type methodRaw struct {
-	mu   sync.Mutex
-	next int64
-	rows []method.Settings
+	failWrites error
+	mu         sync.Mutex
+	next       int64
+	rows       []method.Settings
 }
 
 func (m *methodRaw) find(kind method.Kind, code, store string) int {
@@ -82,6 +84,9 @@ func (m *methodRaw) DeleteRaw(_ context.Context, kind method.Kind, code, store s
 func (m *methodRaw) UpsertIfRaw(_ context.Context, s method.Settings, expected int64) (int64, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.failWrites != nil {
+		return 0, false, m.failWrites
+	}
 	i := m.find(s.Kind, s.Code, s.StoreID)
 	if (expected == 0) != (i < 0) || (i >= 0 && m.rows[i].Revision != expected) {
 		return 0, false, nil
@@ -421,6 +426,8 @@ func TestCheckoutMethodAdmin_RejectsUnknownFieldsEmptyAndTrailingBodies(t *testi
 		"typo":     `{"revision":0,"value":{"enabled":false}}`,
 		"empty":    `{"revision":0}`,
 		"trailing": `{"revision":0,"values":{"enabled":false}} {}`,
+		"brace":    `{"revision":0,"values":{"enabled":false}}}`,
+		"bracket":  `{"revision":0,"values":{"enabled":false}}]`,
 	} {
 		if rec := f.do("PUT", url, body); rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%s: status %d, want 422", name, rec.Code)
@@ -463,8 +470,60 @@ func TestCheckoutMethodAdmin_UninstalledRowCanBeRemoved(t *testing.T) {
 
 func TestCheckoutMethodAdmin_AuditErrorsDoNotLeakInternalText(t *testing.T) {
 	f := newMethodFixture(t, nil)
-	f.do("PUT", "/api/v1/admin/checkout-methods/shipping/pickup", `{"revision":0,"values":{"nope":1}}`)
-	if f.sink.Last(t).context["result"] != "error" {
-		t.Fatal("validation failure should be audited")
+	f.raw.failWrites = errors.New("pq: secret detail")
+	rec := f.do("PUT", "/api/v1/admin/checkout-methods/shipping/pickup", `{"revision":0,"values":{"enabled":false}}`)
+	if rec.Code != 500 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	last := f.sink.Last(t).context
+	if last["result"] != "error" || last["error"] != "internal error" {
+		t.Fatalf("audit: %+v", last)
+	}
+	if strings.Contains(jsonString(last), "secret detail") {
+		t.Fatal("internal text leaked into audit")
+	}
+}
+
+func TestCheckoutMethodAdmin_InheritOfUnsetKeyIsNoOpAndAuditListsRemovedKeys(t *testing.T) {
+	f := newMethodFixture(t, nil)
+	on := true
+	title := "T"
+	rev := f.raw.put(method.Settings{Kind: method.KindShipping, Code: "pickup", Enabled: &on, Title: &title})
+	url := "/api/v1/admin/checkout-methods/shipping/pickup"
+	rec := f.do("PUT", url, `{"revision":`+itoa(rev)+`,"inherit":["sort_order"]}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "unchanged") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if len(f.sink.records) != 0 || f.raw.rows[0].Revision != rev {
+		t.Fatal("unset inherit must not write or audit")
+	}
+	f.do("PUT", url, `{"revision":`+itoa(rev)+`,"inherit":["enabled","sort_order"]}`)
+	if got := jsonString(f.sink.Last(t).context["detail_changed_keys"]); got != `["enabled"]` {
+		t.Fatalf("audit lists %s, want only the removed key", got)
+	}
+}
+
+func TestCheckoutMethodAdmin_UninstalledInheritIsPerKey(t *testing.T) {
+	f := newMethodFixture(t, nil)
+	on := true
+	title := "T"
+	rev := f.raw.put(method.Settings{Kind: method.KindPayment, Code: "old_gateway", Enabled: &on, Title: &title})
+	url := "/api/v1/admin/checkout-methods/payment/old_gateway"
+	if rec := f.do("PUT", url, `{"revision":`+itoa(rev)+`,"inherit":["bogus"]}`); rec.Code != 422 {
+		t.Fatalf("unknown key: %d", rec.Code)
+	}
+	if rec := f.do("PUT", url, `{"revision":`+itoa(rev)+`,"inherit":["enabled"]}`); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if len(f.raw.rows) != 1 || f.raw.rows[0].Enabled != nil || f.raw.rows[0].Title == nil {
+		t.Fatalf("only the named override may go: %+v", f.raw.rows)
+	}
+}
+
+func TestCheckoutMethodAdmin_AuditKeepsUIStoreSeparately(t *testing.T) {
+	f := newMethodFixture(t, nil)
+	f.do("PUT", "/api/v1/admin/checkout-methods/shipping/pickup", `{"revision":0,"values":{"enabled":false}}`)
+	if got := f.sink.Last(t).context["detail_ui_store_id"]; got != "store-1" {
+		t.Fatalf("ui_store_id = %v", got)
 	}
 }

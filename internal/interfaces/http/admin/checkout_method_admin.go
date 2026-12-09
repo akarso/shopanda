@@ -3,6 +3,7 @@ package admin
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"time"
@@ -159,7 +160,7 @@ func (h *CheckoutMethodAdminHandler) Update() http.HandlerFunc {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
 		dec.UseNumber()
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&req); err != nil || dec.More() {
+		if err := dec.Decode(&req); err != nil || dec.Decode(&struct{}{}) != io.EOF {
 			err = apperror.Validation("invalid request body")
 			h.audit(r, kind, code, storeID, nil, err)
 			httpshared.JSONError(w, err)
@@ -194,7 +195,15 @@ func (h *CheckoutMethodAdminHandler) Update() http.HandlerFunc {
 }
 
 func (h *CheckoutMethodAdminHandler) audit(r *http.Request, kind method.Kind, code, storeID string, changed []string, err error) {
+	// code and store_id come from the URL unchecked; bound them before they reach the log.
+	code, storeID = sanitizeAdminScopeValue(code), sanitizeAdminScopeValue(storeID)
 	details := map[string]interface{}{"store_id": storeID, "changed_keys": slices.Clone(changed)}
+	scope := fullAdminScopeDetailsFromRequest(r)
+	if uiStore, ok := scope["store_id"]; ok {
+		// The header store is the store the UI browses; the edited scope is store_id.
+		scope["ui_store_id"] = uiStore
+		delete(scope, "store_id")
+	}
 	result, errMsg := "success", ""
 	if err != nil {
 		result, errMsg = "error", "internal error"
@@ -207,10 +216,10 @@ func (h *CheckoutMethodAdminHandler) audit(r *http.Request, kind method.Kind, co
 		AdminID:      adminIDFromRequest(r),
 		Action:       adminapp.AuditSettingsChange,
 		ResourceType: "checkout_method",
-		ResourceID:   string(kind) + ":" + code,
+		ResourceID:   sanitizeAdminScopeValue(string(kind)) + ":" + code,
 		// The edited scope (query) wins over the admin header scope, which only says
 		// which store the admin UI is browsing.
-		Details: mergeAuditDetails(fullAdminScopeDetailsFromRequest(r), details),
+		Details: mergeAuditDetails(scope, details),
 		Result:  result,
 		Error:   errMsg,
 	})

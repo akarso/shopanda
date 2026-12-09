@@ -3362,7 +3362,7 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
-  # ── Admin: Cache ───────────────────────────────────────
+  # ── Admin: Checkout methods ───────────────────────────────────────────
   /api/v1/admin/checkout-methods:
     get:
       operationId: adminCheckoutMethodsList
@@ -3397,7 +3397,34 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Envelope"
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      methods:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            code: { type: string }
+                            kind: { type: string, enum: [shipping, payment] }
+                            registered: { type: boolean }
+                            title_default: { type: string }
+                            schema:
+                              type: object
+                              properties:
+                                fields: { type: array, items: { type: object } }
+                            global: { type: object, nullable: true, description: "Default-scope row with revision." }
+                            store: { type: object, nullable: true, description: "Row of store_id with revision." }
+                            effective: { type: object }
+                            secrets:
+                              type: object
+                              additionalProperties:
+                                type: object
+                                properties:
+                                  env_var: { type: string }
+                                  set: { type: boolean }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -3423,7 +3450,9 @@ paths:
         accepts only `inherit`, which removes its stored row. Unknown JSON
         keys are rejected. Requires `shipping.write` for shipping and
         `settings.write` otherwise. Writes a `settings.change` audit entry
-        listing changed keys, not values.
+        listing the keys actually changed, not values. `inherit` keys must be
+        known for the method; on an uninstalled method only the common keys are
+        accepted and each removes just that override.
       security:
         - bearerAuth: []
       parameters:
@@ -3452,7 +3481,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Envelope"
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      revision: { type: integer, format: int64 }
+                      deleted: { type: boolean }
+                      unchanged: { type: boolean }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -3463,6 +3499,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Envelope"
         "422": { $ref: "#/components/responses/Validation" }
+  # ── Admin: Cache ───────────────────────────────────────
   /api/v1/admin/cache/stats:
     get:
       operationId: adminCacheStats

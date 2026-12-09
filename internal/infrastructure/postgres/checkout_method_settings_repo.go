@@ -9,6 +9,8 @@ import (
 	"fmt"
 
 	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
+	"github.com/akarso/shopanda/internal/platform/apperror"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var (
@@ -147,6 +149,11 @@ func (r *CheckoutMethodSettingsRepo) UpsertIfRaw(ctx context.Context, settings c
 		return 0, false, nil
 	}
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			// The store was deleted between the admin's check and this write.
+			return 0, false, apperror.NotFound("store not found")
+		}
 		return 0, false, fmt.Errorf("conditional upsert checkout method settings: %w", err)
 	}
 	return revision, true, nil
