@@ -41,20 +41,26 @@ type ConditionalRawRepository interface {
 	DeleteIfRaw(ctx context.Context, kind Kind, code, storeID string, expectedRevision int64) (ok bool, err error)
 }
 
-// NewConditionalSchemaRepository returns the schema repository with conditional writes.
-// The raw storage must implement ConditionalRawRepository.
+// NewConditionalSchemaRepository returns the schema repository with conditional
+// writes. The raw storage must implement ConditionalRawRepository.
 func NewConditionalSchemaRepository(raw RawRepository, schemaFor func(Kind, string) Schema, onInvalidSchema func(context.Context, Kind, string, error)) (interface {
 	Repository
 	ConditionalRepository
 }, error) {
-	if _, ok := raw.(ConditionalRawRepository); !ok {
+	conditional, ok := raw.(ConditionalRawRepository)
+	if !ok {
 		return nil, fmt.Errorf("checkout method storage does not support conditional writes")
 	}
 	repo, err := NewSchemaRepository(raw, schemaFor, onInvalidSchema)
 	if err != nil {
 		return nil, err
 	}
-	return repo.(*schemaRepository), nil
+	return &conditionalSchemaRepository{schemaRepository: repo.(*schemaRepository), conditional: conditional}, nil
+}
+
+type conditionalSchemaRepository struct {
+	*schemaRepository
+	conditional ConditionalRawRepository
 }
 
 // RawRepository is the storage boundary. Application callers use Repository.
@@ -144,7 +150,7 @@ func (r *schemaRepository) Upsert(ctx context.Context, settings Settings) (int64
 	return r.raw.UpsertRaw(ctx, settings)
 }
 
-func (r *schemaRepository) UpsertIf(ctx context.Context, settings Settings, expectedRevision int64) (int64, error) {
+func (r *conditionalSchemaRepository) UpsertIf(ctx context.Context, settings Settings, expectedRevision int64) (int64, error) {
 	if expectedRevision < 0 {
 		return 0, apperror.Validation("expected revision cannot be negative")
 	}
@@ -152,7 +158,7 @@ func (r *schemaRepository) UpsertIf(ctx context.Context, settings Settings, expe
 	if err != nil {
 		return 0, err
 	}
-	revision, ok, err := r.raw.(ConditionalRawRepository).UpsertIfRaw(ctx, settings, expectedRevision)
+	revision, ok, err := r.conditional.UpsertIfRaw(ctx, settings, expectedRevision)
 	if err != nil {
 		return 0, err
 	}
@@ -162,14 +168,14 @@ func (r *schemaRepository) UpsertIf(ctx context.Context, settings Settings, expe
 	return revision, nil
 }
 
-func (r *schemaRepository) DeleteIf(ctx context.Context, kind Kind, code, storeID string, expectedRevision int64) error {
+func (r *conditionalSchemaRepository) DeleteIf(ctx context.Context, kind Kind, code, storeID string, expectedRevision int64) error {
 	if err := validateKey(kind, code); err != nil {
 		return err
 	}
 	if expectedRevision <= 0 {
 		return apperror.Validation("expected revision must be positive")
 	}
-	ok, err := r.raw.(ConditionalRawRepository).DeleteIfRaw(ctx, kind, code, storeID, expectedRevision)
+	ok, err := r.conditional.DeleteIfRaw(ctx, kind, code, storeID, expectedRevision)
 	if err != nil {
 		return err
 	}

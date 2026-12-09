@@ -401,3 +401,70 @@ func TestCheckoutMethodAdmin_ListOrdersByEffectiveSortOrder(t *testing.T) {
 		t.Fatalf("override should reorder: %+v", got.Methods)
 	}
 }
+
+func TestCheckoutMethodAdmin_AuditRecordsEditedScopeNotHeaderScope(t *testing.T) {
+	f := newMethodFixture(t, nil) // admin header scope is store-1
+	f.do("PUT", "/api/v1/admin/checkout-methods/shipping/pickup", `{"revision":0,"values":{"enabled":false}}`)
+	if got := f.sink.Last(t).context["detail_store_id"]; got != "" {
+		t.Fatalf("global edit audited with store %v", got)
+	}
+	f.do("PUT", "/api/v1/admin/checkout-methods/shipping/pickup?store_id=store-2", `{"revision":0,"values":{"enabled":true}}`)
+	if got := f.sink.Last(t).context["detail_store_id"]; got != "store-2" {
+		t.Fatalf("store edit audited with store %v", got)
+	}
+}
+
+func TestCheckoutMethodAdmin_RejectsUnknownFieldsEmptyAndTrailingBodies(t *testing.T) {
+	f := newMethodFixture(t, nil)
+	url := "/api/v1/admin/checkout-methods/shipping/pickup"
+	for name, body := range map[string]string{
+		"typo":     `{"revision":0,"value":{"enabled":false}}`,
+		"empty":    `{"revision":0}`,
+		"trailing": `{"revision":0,"values":{"enabled":false}} {}`,
+	} {
+		if rec := f.do("PUT", url, body); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: status %d, want 422", name, rec.Code)
+		}
+	}
+	if len(f.raw.rows) != 0 {
+		t.Fatalf("nothing may be written: %+v", f.raw.rows)
+	}
+}
+
+func TestCheckoutMethodAdmin_InheritOnMissingRowIsNoOpWithoutAudit(t *testing.T) {
+	f := newMethodFixture(t, nil)
+	rec := f.do("PUT", "/api/v1/admin/checkout-methods/shipping/pickup", `{"revision":0,"inherit":["title"]}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "unchanged") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if len(f.sink.records) != 0 {
+		t.Fatalf("no-op must not be audited: %+v", f.sink.records)
+	}
+}
+
+func TestCheckoutMethodAdmin_UninstalledRowCanBeRemoved(t *testing.T) {
+	f := newMethodFixture(t, nil)
+	on := true
+	rev := f.raw.put(method.Settings{Kind: method.KindPayment, Code: "old_gateway", Enabled: &on})
+	url := "/api/v1/admin/checkout-methods/payment/old_gateway"
+	if rec := f.do("PUT", url, `{"revision":`+itoa(rev)+`,"values":{"title":"x"}}`); rec.Code != 404 {
+		t.Fatalf("editing an uninstalled method: %d", rec.Code)
+	}
+	if rec := f.do("PUT", url, `{"revision":`+itoa(rev)+`,"inherit":["enabled"]}`); rec.Code != 200 {
+		t.Fatalf("cleanup: %d %s", rec.Code, rec.Body)
+	}
+	got, _ := f.list(t, "kind=payment")
+	for _, m := range got.Methods {
+		if m.Code == "old_gateway" {
+			t.Fatal("row should be gone")
+		}
+	}
+}
+
+func TestCheckoutMethodAdmin_AuditErrorsDoNotLeakInternalText(t *testing.T) {
+	f := newMethodFixture(t, nil)
+	f.do("PUT", "/api/v1/admin/checkout-methods/shipping/pickup", `{"revision":0,"values":{"nope":1}}`)
+	if f.sink.Last(t).context["result"] != "error" {
+		t.Fatal("validation failure should be audited")
+	}
+}

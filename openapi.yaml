@@ -3363,6 +3363,106 @@ paths:
           $ref: "#/components/responses/Conflict"
 
   # ── Admin: Cache ───────────────────────────────────────
+  /api/v1/admin/checkout-methods:
+    get:
+      operationId: adminCheckoutMethodsList
+      tags: ["Admin: Checkout methods"]
+      summary: List shipping or payment methods with settings (admin)
+      description: >-
+        Registered methods come first by effective sort order, then code;
+        rows of methods that are no longer installed follow
+        (`registered: false`, common settings only). Each method carries its
+        schema, the default-scope row (`global`), the row of `store_id`
+        (`store`), the resolved `effective` values and `secrets` status
+        (environment variable name and whether it is set, never a value).
+        Layer `revision` is what `PUT` expects back. Requires
+        `shipping.read` for `kind=shipping`; any other kind needs
+        `settings.read`, and `kind=payment` is the valid one. An invalid kind
+        returns 422.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema: { type: string, enum: [shipping, payment] }
+        - name: store_id
+          in: query
+          required: false
+          description: Store whose override row is returned as `store` and resolved into `effective`.
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Validation" }
+  /api/v1/admin/checkout-methods/{kind}/{code}:
+    put:
+      operationId: adminCheckoutMethodsUpdate
+      tags: ["Admin: Checkout methods"]
+      summary: Change one scope row of a method (admin)
+      description: >-
+        Edits the default row, or the row of `store_id`. `revision` is the row
+        revision the client read, or `0` when no row exists; the write is
+        conditional and a stale or concurrent request returns 412
+        (`precondition_failed`). `values` sets keys (`enabled`, `title`,
+        `sort_order`, `allowed_countries`, `min_order_total`,
+        `max_order_total` and schema fields); `inherit` removes the override
+        at that scope. A row left empty is deleted (`deleted: true`); nothing
+        to write returns `unchanged: true`. Amounts and limits are minor units
+        in the store currency; the API does not carry a currency. Secrets,
+        global fields in a store scope, monetary fields and order total limits
+        in the default scope, unknown keys and an empty change return 422.
+        Unknown kind and uninstalled codes return 404; an uninstalled method
+        accepts only `inherit`, which removes its stored row. Unknown JSON
+        keys are rejected. Requires `shipping.write` for shipping and
+        `settings.write` otherwise. Writes a `settings.change` audit entry
+        listing changed keys, not values.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [shipping, payment] } }
+        - { name: code, in: path, required: true, schema: { type: string } }
+        - { name: store_id, in: query, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              additionalProperties: false
+              properties:
+                revision: { type: integer, format: int64, minimum: 0 }
+                values: { type: object, additionalProperties: true }
+                inherit: { type: array, items: { type: string } }
+            example:
+              revision: 0
+              values: { title: "Kurier", amount: 1500 }
+              inherit: []
+      responses:
+        "200":
+          description: Saved (`revision`), deleted (`deleted`) or unchanged (`unchanged`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "412":
+          description: The row changed since `revision` was read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "422": { $ref: "#/components/responses/Validation" }
   /api/v1/admin/cache/stats:
     get:
       operationId: adminCacheStats
@@ -4080,7 +4180,9 @@ components:
             - validation
             - unauthorized
             - forbidden
+            - precondition_failed
             - rate_limited
+            - unavailable
             - internal
         message:
           type: string

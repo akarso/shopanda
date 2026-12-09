@@ -1,6 +1,7 @@
 package checkoutmethod
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -84,15 +85,14 @@ type SecretStatus struct {
 
 // MethodView is one row of the admin method list.
 type MethodView struct {
-	Code         string
-	Kind         method.Kind
-	Registered   bool
-	TitleDefault string
-	Schema       method.Schema
-	Global       *method.Settings
-	Store        *method.Settings
-	Effective    method.Effective
-	Secrets      map[string]SecretStatus
+	Code       string
+	Kind       method.Kind
+	Registered bool
+	Schema     method.Schema
+	Global     *method.Settings
+	Store      *method.Settings
+	Effective  method.Effective
+	Secrets    map[string]SecretStatus
 }
 
 func (a *Admin) checkStore(ctx context.Context, storeID string) error {
@@ -141,8 +141,8 @@ func (a *Admin) List(ctx context.Context, kind method.Kind, storeID string) ([]M
 		views = append(views, a.view(kind, code, true, schema, globals[code], stores[code]))
 	}
 	slices.SortStableFunc(views, func(x, y MethodView) int {
-		if x.Effective.SortOrder != y.Effective.SortOrder {
-			return x.Effective.SortOrder - y.Effective.SortOrder
+		if c := cmp.Compare(x.Effective.SortOrder, y.Effective.SortOrder); c != 0 {
+			return c
 		}
 		return strings.Compare(x.Code, y.Code)
 	})
@@ -167,7 +167,7 @@ func (a *Admin) List(ctx context.Context, kind method.Kind, storeID string) ([]M
 
 func (a *Admin) view(kind method.Kind, code string, registered bool, schema method.Schema, global, st *method.Settings) MethodView {
 	v := MethodView{
-		Code: code, Kind: kind, Registered: registered, TitleDefault: schema.DefaultTitle,
+		Code: code, Kind: kind, Registered: registered,
 		Schema: schema, Global: global, Store: st,
 		Effective: method.Resolve(schema, global, st),
 		Secrets:   map[string]SecretStatus{},
@@ -195,6 +195,7 @@ type UpdateInput struct {
 type UpdateResult struct {
 	Revision int64
 	Deleted  bool
+	NoOp     bool // Nothing was written or deleted.
 	Changed  []string
 }
 
@@ -205,9 +206,13 @@ func (a *Admin) Update(ctx context.Context, in UpdateInput) (UpdateResult, error
 	if !in.Kind.IsValid() {
 		return UpdateResult{}, apperror.NotFound("unknown checkout method kind")
 	}
-	schema, ok := a.catalog.Schema(in.Kind, in.Code)
-	if !ok {
+	schema, installed := a.catalog.Schema(in.Kind, in.Code)
+	if !installed && (len(in.Values) > 0 || len(in.Inherit) == 0) {
+		// A method that is no longer installed can only be cleaned up with inherit.
 		return UpdateResult{}, apperror.NotFound("checkout method is not installed")
+	}
+	if len(in.Values) == 0 && len(in.Inherit) == 0 {
+		return UpdateResult{}, apperror.Validation("nothing to change: send values or inherit")
 	}
 	if in.ExpectedRevision < 0 {
 		return UpdateResult{}, apperror.Validation("revision cannot be negative")
@@ -232,6 +237,11 @@ func (a *Admin) Update(ctx context.Context, in UpdateInput) (UpdateResult, error
 		}
 	}
 
+	requested := in.Inherit
+	if !installed {
+		next = method.Settings{Kind: in.Kind, Code: in.Code, StoreID: in.StoreID}
+		in.Inherit = nil // Every stored override of an uninstalled method is dropped.
+	}
 	inherit := map[string]struct{}{}
 	for _, key := range in.Inherit {
 		if err := a.checkKey(schema, in.StoreID, key, true); err != nil {
@@ -261,9 +271,15 @@ func (a *Admin) Update(ctx context.Context, in UpdateInput) (UpdateResult, error
 	changed := slices.Sorted(maps.Keys(inherit))
 	changed = append(changed, slices.Sorted(maps.Keys(in.Values))...)
 	slices.Sort(changed)
+	if !installed {
+		changed = slices.Sorted(slices.Values(requested))
+	}
 
 	if isEmpty(next) {
-		if current != nil {
+		if current == nil {
+			return UpdateResult{NoOp: true, Changed: changed}, nil
+		}
+		{
 			if err := a.repo.DeleteIf(ctx, in.Kind, in.Code, in.StoreID, in.ExpectedRevision); err != nil {
 				return UpdateResult{}, err
 			}

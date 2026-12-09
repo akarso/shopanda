@@ -2,6 +2,7 @@ package admin
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"time"
@@ -104,6 +105,9 @@ func checkoutMethodView(v methodapp.MethodView) checkoutMethodJSON {
 		secrets[key] = checkoutMethodSecretJSON{EnvVar: s.EnvVar, Set: s.Set}
 	}
 	eff := v.Effective
+	if eff.Fields == nil {
+		eff.Fields = map[string]any{}
+	}
 	countries := eff.AllowedCountries
 	if countries == nil {
 		countries = []string{}
@@ -154,20 +158,31 @@ func (h *CheckoutMethodAdminHandler) Update() http.HandlerFunc {
 		var req updateCheckoutMethodRequest
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
 		dec.UseNumber()
-		if err := dec.Decode(&req); err != nil {
-			httpshared.JSONError(w, apperror.Validation("invalid request body"))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil || dec.More() {
+			err = apperror.Validation("invalid request body")
+			h.audit(r, kind, code, storeID, nil, err)
+			httpshared.JSONError(w, err)
 			return
 		}
 		if req.Revision == nil {
-			httpshared.JSONError(w, apperror.Validation("revision is required (0 when no row exists yet)"))
+			err := apperror.Validation("revision is required (0 when no row exists yet)")
+			h.audit(r, kind, code, storeID, nil, err)
+			httpshared.JSONError(w, err)
 			return
 		}
 		res, err := h.svc.Update(r.Context(), methodapp.UpdateInput{
 			Kind: kind, Code: code, StoreID: storeID, Values: req.Values, Inherit: req.Inherit, ExpectedRevision: *req.Revision,
 		})
-		h.audit(r, kind, code, storeID, res.Changed, err)
+		if err != nil || !res.NoOp {
+			h.audit(r, kind, code, storeID, res.Changed, err)
+		}
 		if err != nil {
 			httpshared.JSONError(w, err)
+			return
+		}
+		if res.NoOp {
+			httpshared.JSON(w, http.StatusOK, map[string]any{"unchanged": true})
 			return
 		}
 		if res.Deleted {
@@ -182,15 +197,21 @@ func (h *CheckoutMethodAdminHandler) audit(r *http.Request, kind method.Kind, co
 	details := map[string]interface{}{"store_id": storeID, "changed_keys": slices.Clone(changed)}
 	result, errMsg := "success", ""
 	if err != nil {
-		result, errMsg = "error", err.Error()
+		result, errMsg = "error", "internal error"
+		var appErr *apperror.Error
+		if errors.As(err, &appErr) && appErr.Code != apperror.CodeInternal {
+			errMsg = appErr.Message
+		}
 	}
 	h.auditor.LogAction(r.Context(), adminapp.AuditEntry{
 		AdminID:      adminIDFromRequest(r),
 		Action:       adminapp.AuditSettingsChange,
 		ResourceType: "checkout_method",
 		ResourceID:   string(kind) + ":" + code,
-		Details:      mergeAuditDetails(details, fullAdminScopeDetailsFromRequest(r)),
-		Result:       result,
-		Error:        errMsg,
+		// The edited scope (query) wins over the admin header scope, which only says
+		// which store the admin UI is browsing.
+		Details: mergeAuditDetails(fullAdminScopeDetailsFromRequest(r), details),
+		Result:  result,
+		Error:   errMsg,
 	})
 }
