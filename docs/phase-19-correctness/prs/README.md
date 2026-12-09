@@ -33,5 +33,30 @@
 | [PR-1963](PR-1963.md) | done | Category image, cropped to the home tile |
 | [PR-1964](PR-1964.md) | done | Checkout countries follow active shipping zones |
 | [PR-1965](PR-1965.md) | done | Checkout draft kept in the browser tab |
+| [PR-1989](PR-1989.md) | done | Installer covers server questions; storefront defaults on |
+| [PR-1966](PR-1966.md) | planned | Homepage 404 does not say the storefront is off |
+| [PR-1967](PR-1967.md) | planned | One catalog file for category, product, price, stock, and the link |
+| [PR-1968](PR-1968.md) | planned | Show the typed password on password fields |
+| [PR-1969](PR-1969.md) | planned | CLI to create, disable, and change an admin password |
+| [PR-1970](PR-1970.md) | planned | Stores screen cannot add a store |
+| [PR-1971](PR-1971.md) | planned | Stores screen cannot edit a store |
+| [PR-1972](PR-1972.md) | planned | Wrong price currency cannot be fixed from the admin |
+| [PR-1974](PR-1974.md) | planned | Upload a file from anywhere in the admin, not only Media |
+| [PR-1975](PR-1975.md) | planned | Media upload 500s when the install directory was created as root |
+| [PR-1976](PR-1976.md) | planned | Category beside layered filters should stay a filter |
+| [PR-1977](PR-1977.md) | planned | Drag menus and categories into a tree; show category tree on a menu item |
+| [PR-1978](PR-1978.md) | planned | Filtering reloads the page and closes the filter panel |
+| [PR-1979](PR-1979.md) | planned | Similar products, switchable from the admin |
+| [PR-1980](PR-1980.md) | planned | Cross-sells and upsells, switchable from the admin |
+| [PR-1981](PR-1981.md) | planned | Promotion rules editor a merchant can use without JSON |
+| [PR-1982](PR-1982.md) | planned | Backorders at shop level and product level |
+| [PR-1983](PR-1983.md) | planned | Zero-stock display at shop level and product level |
+| [PR-1984](PR-1984.md) | planned | Back-in-stock reminder at shop level and product level |
+| [PR-1985](PR-1985.md) | planned | Batch attribute edit in the admin |
+| [PR-1986](PR-1986.md) | planned | Create a store, or copy an existing store |
+| [PR-1987](PR-1987.md) | planned | A default store exists after install |
+| [PR-1988](PR-1988.md) | planned | Product import price follows the store; blank store is the default |
+| [PR-1990](PR-1990.md) | planned | Product gallery with a zoom overlay |
+| [PR-1991](PR-1991.md) | planned | Resized images, srcset, and an admin size choice |
 
-Tracks B–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts.
+Tracks D–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts. Track G specs are written when the observation is recorded.

@@ -914,7 +914,7 @@ func defaults() Config {
 			Driver: "postgres",
 		},
 		Frontend: FrontendConfig{
-			Enabled:   false,
+			Enabled:   true,
 			Mode:      "ssr",
 			ThemePath: "themes/default",
 			ThemesDir: "themes",
