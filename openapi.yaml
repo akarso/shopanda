@@ -3399,6 +3399,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  error: { $ref: "#/components/schemas/ErrorBody" }
                   data:
                     type: object
                     properties:
@@ -3441,16 +3442,19 @@ paths:
         (`precondition_failed`). `values` sets keys (`enabled`, `title`,
         `sort_order`, `allowed_countries`, `min_order_total`,
         `max_order_total` and schema fields); `inherit` removes the override
-        at that scope. A row left empty is deleted (`deleted: true`); nothing
-        to write returns `unchanged: true`. Amounts and limits are minor units
+        at that scope. A row left empty is deleted (`deleted: true`), also
+        when its only stored values are ones the schema hides (for example
+        fields of an uninstalled method). A change that leaves the row equal
+        after normalization (trimmed title, upper-case countries, same
+        numbers) returns `unchanged: true`. Amounts and limits are minor units
         in the store currency; the API does not carry a currency. Secrets,
         global fields in a store scope, monetary fields and order total limits
         in the default scope, unknown keys and an empty change return 422.
-        Unknown kind and uninstalled codes return 404; an uninstalled method
-        accepts only `inherit`, which removes its stored row. Unknown JSON
-        keys are rejected. Requires `shipping.write` for shipping and
+        Unknown kind and uninstalled codes return 404, except `inherit` on an
+        uninstalled method. Unknown JSON keys are rejected. Requires `shipping.write` for shipping and
         `settings.write` otherwise. Writes a `settings.change` audit entry
-        listing the keys actually changed, not values. `inherit` keys must be
+        listing the keys whose value changed (not the values), plus
+        `row_deleted` when the row was removed. `inherit` keys must be
         known for the method; on an uninstalled method only the common keys are
         accepted and each removes just that override.
       security:
@@ -3483,6 +3487,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  error: { $ref: "#/components/schemas/ErrorBody" }
                   data:
                     type: object
                     properties:

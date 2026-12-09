@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -239,7 +238,6 @@ func (a *Admin) Update(ctx context.Context, in UpdateInput) (UpdateResult, error
 	}
 
 	inherit := map[string]struct{}{}
-	var removed []string // Overrides that were actually set before this request.
 	for _, key := range in.Inherit {
 		if err := a.checkKey(schema, in.StoreID, key, true); err != nil {
 			return UpdateResult{}, err
@@ -248,9 +246,6 @@ func (a *Admin) Update(ctx context.Context, in UpdateInput) (UpdateResult, error
 			return UpdateResult{}, apperror.Validation(fmt.Sprintf("duplicate inherit key %q", key))
 		}
 		inherit[key] = struct{}{}
-		if isSet(current, key) {
-			removed = append(removed, key)
-		}
 		clearKey(&next, key)
 	}
 	for _, key := range slices.Sorted(maps.Keys(in.Values)) {
@@ -268,17 +263,30 @@ func (a *Admin) Update(ctx context.Context, in UpdateInput) (UpdateResult, error
 		}
 	}
 
-	changed := append(removed, slices.Sorted(maps.Keys(in.Values))...)
-	slices.Sort(changed)
-
-	if sameSettings(current, next) {
-		return UpdateResult{NoOp: true}, nil
+	// Canonicalize as the save would (trimmed title, upper-case countries,
+	// int64 amounts), so equal values compare equal to the stored row.
+	if err := next.Normalize(); err != nil {
+		return UpdateResult{}, err
 	}
+	if next.Fields, err = schema.NormalizeFields(&next); err != nil {
+		return UpdateResult{}, err
+	}
+	changed := changedKeys(current, next)
+
 	if isEmpty(next) {
+		if current == nil {
+			return UpdateResult{NoOp: true}, nil
+		}
+		// current is the schema-filtered row: it can look empty while the stored row
+		// still holds values the schema hides (e.g. an uninstalled method's fields).
+		// Delete it anyway so such rows can be cleaned up.
 		if err := a.repo.DeleteIf(ctx, in.Kind, in.Code, in.StoreID, in.ExpectedRevision); err != nil {
 			return UpdateResult{}, err
 		}
 		return UpdateResult{Deleted: true, Changed: changed}, nil
+	}
+	if len(changed) == 0 {
+		return UpdateResult{NoOp: true}, nil
 	}
 	next.UpdatedAt = time.Time{}
 	revision, err := a.repo.UpsertIf(ctx, next, in.ExpectedRevision)
@@ -401,45 +409,48 @@ func wholeNumber(value any) (int64, bool) {
 	return 0, false
 }
 
-// isSet reports whether the layer overrides key.
-func isSet(s *method.Settings, key string) bool {
-	if s == nil {
-		return false
+// changedKeys lists the keys whose override differs between current and next.
+// Both must be canonical; a missing row has no overrides.
+func changedKeys(current *method.Settings, next method.Settings) []string {
+	var cur method.Settings
+	if current != nil {
+		cur = *current
 	}
-	switch key {
-	case "enabled":
-		return s.Enabled != nil
-	case "title":
-		return s.Title != nil
-	case "sort_order":
-		return s.SortOrder != nil
-	case "allowed_countries":
-		return s.AllowedCountries != nil
-	case "min_order_total":
-		return s.MinOrderTotal != nil
-	case "max_order_total":
-		return s.MaxOrderTotal != nil
+	var changed []string
+	add := func(key string, differs bool) {
+		if differs {
+			changed = append(changed, key)
+		}
 	}
-	_, ok := s.Fields[key]
-	return ok
+	add("enabled", !samePtr(cur.Enabled, next.Enabled))
+	add("title", !samePtr(cur.Title, next.Title))
+	add("sort_order", !samePtr(cur.SortOrder, next.SortOrder))
+	add("allowed_countries", (cur.AllowedCountries == nil) != (next.AllowedCountries == nil) ||
+		(cur.AllowedCountries != nil && !slices.Equal(*cur.AllowedCountries, *next.AllowedCountries)))
+	add("min_order_total", !samePtr(cur.MinOrderTotal, next.MinOrderTotal))
+	add("max_order_total", !samePtr(cur.MaxOrderTotal, next.MaxOrderTotal))
+	keys := map[string]struct{}{}
+	for key := range cur.Fields {
+		keys[key] = struct{}{}
+	}
+	for key := range next.Fields {
+		keys[key] = struct{}{}
+	}
+	for key := range keys {
+		before, hadBefore := cur.Fields[key]
+		after, hasAfter := next.Fields[key]
+		// Canonical field values are scalars (string, bool, int64), so == is safe.
+		add(key, hadBefore != hasAfter || before != after)
+	}
+	slices.Sort(changed)
+	return changed
 }
 
-// sameSettings reports whether saving next would not change the stored layer.
-// A missing row equals an empty one.
-func sameSettings(current *method.Settings, next method.Settings) bool {
-	if current == nil {
-		return isEmpty(next)
+func samePtr[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
 	}
-	a, b := *current, next
-	a.UpdatedAt, b.UpdatedAt = time.Time{}, time.Time{}
-	a.Revision, b.Revision = 0, 0
-	if len(a.Fields) == 0 {
-		a.Fields = nil
-	}
-	if len(b.Fields) == 0 {
-		b.Fields = nil
-	}
-	return reflect.DeepEqual(a, b)
+	return *a == *b
 }
 
 func isEmpty(s method.Settings) bool {

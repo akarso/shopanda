@@ -162,13 +162,13 @@ func (h *CheckoutMethodAdminHandler) Update() http.HandlerFunc {
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil || dec.Decode(&struct{}{}) != io.EOF {
 			err = apperror.Validation("invalid request body")
-			h.audit(r, kind, code, storeID, nil, err)
+			h.audit(r, kind, code, storeID, methodapp.UpdateResult{}, err)
 			httpshared.JSONError(w, err)
 			return
 		}
 		if req.Revision == nil {
 			err := apperror.Validation("revision is required (0 when no row exists yet)")
-			h.audit(r, kind, code, storeID, nil, err)
+			h.audit(r, kind, code, storeID, methodapp.UpdateResult{}, err)
 			httpshared.JSONError(w, err)
 			return
 		}
@@ -176,7 +176,7 @@ func (h *CheckoutMethodAdminHandler) Update() http.HandlerFunc {
 			Kind: kind, Code: code, StoreID: storeID, Values: req.Values, Inherit: req.Inherit, ExpectedRevision: *req.Revision,
 		})
 		if err != nil || !res.NoOp {
-			h.audit(r, kind, code, storeID, res.Changed, err)
+			h.audit(r, kind, code, storeID, res, err)
 		}
 		if err != nil {
 			httpshared.JSONError(w, err)
@@ -194,15 +194,29 @@ func (h *CheckoutMethodAdminHandler) Update() http.HandlerFunc {
 	}
 }
 
-func (h *CheckoutMethodAdminHandler) audit(r *http.Request, kind method.Kind, code, storeID string, changed []string, err error) {
+func (h *CheckoutMethodAdminHandler) audit(r *http.Request, kind method.Kind, code, storeID string, res methodapp.UpdateResult, err error) {
 	// code and store_id come from the URL unchecked; bound them before they reach the log.
-	code, storeID = sanitizeAdminScopeValue(code), sanitizeAdminScopeValue(storeID)
-	details := map[string]interface{}{"store_id": storeID, "changed_keys": slices.Clone(changed)}
+	storeID = sanitizeAdminScopeValue(storeID)
+	if !kind.IsValid() {
+		kind = "invalid"
+	}
+	if !method.ValidCode(code) {
+		code = "invalid"
+	}
+	details := map[string]interface{}{"store_id": storeID, "changed_keys": slices.Clone(res.Changed)}
+	if res.Deleted {
+		// A removed row can hide values the schema no longer shows, so changed_keys
+		// may be empty; record the deletion itself.
+		details["row_deleted"] = true
+	}
 	scope := fullAdminScopeDetailsFromRequest(r)
-	if uiStore, ok := scope["store_id"]; ok {
-		// The header store is the store the UI browses; the edited scope is store_id.
-		scope["ui_store_id"] = uiStore
-		delete(scope, "store_id")
+	delete(scope, "store_id")
+	if ac, err := adminapp.FromContext(r.Context()); err == nil && ac != nil {
+		// The header store is the store the UI browses, whether or not the full
+		// scope is set; the edited scope is store_id.
+		if ui := sanitizeAdminScopeValue(ac.StoreID); ui != "" {
+			scope["ui_store_id"] = ui
+		}
 	}
 	result, errMsg := "success", ""
 	if err != nil {
@@ -216,7 +230,7 @@ func (h *CheckoutMethodAdminHandler) audit(r *http.Request, kind method.Kind, co
 		AdminID:      adminIDFromRequest(r),
 		Action:       adminapp.AuditSettingsChange,
 		ResourceType: "checkout_method",
-		ResourceID:   sanitizeAdminScopeValue(string(kind)) + ":" + code,
+		ResourceID:   string(kind) + ":" + code,
 		// The edited scope (query) wins over the admin header scope, which only says
 		// which store the admin UI is browsing.
 		Details: mergeAuditDetails(scope, details),

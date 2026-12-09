@@ -527,3 +527,75 @@ func TestCheckoutMethodAdmin_AuditKeepsUIStoreSeparately(t *testing.T) {
 		t.Fatalf("ui_store_id = %v", got)
 	}
 }
+
+func TestCheckoutMethodAdmin_UninstalledRowWithOnlyHiddenFieldsCanBeRemoved(t *testing.T) {
+	f := newMethodFixture(t, nil)
+	rev := f.raw.put(method.Settings{Kind: method.KindPayment, Code: "old_gateway", Fields: map[string]any{"merchant_id": "m1"}})
+	rec := f.do("PUT", "/api/v1/admin/checkout-methods/payment/old_gateway", `{"revision":`+itoa(rev)+`,"inherit":["enabled"]}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"deleted":true`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if len(f.raw.rows) != 0 {
+		t.Fatalf("row should be gone: %+v", f.raw.rows)
+	}
+	if got := f.sink.Last(t).context["detail_row_deleted"]; got != true {
+		t.Fatalf("audit must record the deletion: %+v", f.sink.Last(t).context)
+	}
+}
+
+func TestCheckoutMethodAdmin_EqualValuesAfterNormalizationAreNoOp(t *testing.T) {
+	f := newMethodFixture(t, nil)
+	url := "/api/v1/admin/checkout-methods/shipping/flat_rate?store_id=store-1"
+	if rec := f.do("PUT", url, `{"revision":0,"values":{"amount":900,"title":"Kurier","allowed_countries":["PL","DE"]}}`); rec.Code != 200 {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body)
+	}
+	rev := f.raw.rows[0].Revision
+	audits := len(f.sink.records)
+	for name, body := range map[string]string{
+		"same amount":          `{"amount":900}`,
+		"padded title":         `{"title":"  Kurier "}`,
+		"lower-case countries": `{"allowed_countries":["pl","de","PL"]}`,
+	} {
+		rec := f.do("PUT", url, `{"revision":`+itoa(rev)+`,"values":`+body+`}`)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "unchanged") {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	if f.raw.rows[0].Revision != rev || len(f.sink.records) != audits {
+		t.Fatal("equal values must not write or audit")
+	}
+}
+
+func TestCheckoutMethodAdmin_AuditListsOnlyValuesThatChanged(t *testing.T) {
+	f := newMethodFixture(t, nil)
+	url := "/api/v1/admin/checkout-methods/shipping/flat_rate?store_id=store-1"
+	f.do("PUT", url, `{"revision":0,"values":{"amount":900,"title":"Kurier"}}`)
+	rev := f.raw.rows[0].Revision
+	if rec := f.do("PUT", url, `{"revision":`+itoa(rev)+`,"values":{"amount":900,"title":"Poczta"}}`); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if got := jsonString(f.sink.Last(t).context["detail_changed_keys"]); got != `["title"]` {
+		t.Fatalf("audit lists %s, want only title", got)
+	}
+}
+
+func TestCheckoutMethodAdmin_AuditBoundsURLValuesAndKeepsPartialUIStore(t *testing.T) {
+	f := newMethodFixture(t, nil)
+	long := strings.Repeat("x", 300)
+	req := httptest.NewRequest("PUT", "/api/v1/admin/checkout-methods/shipping/"+long+"?store_id="+long, strings.NewReader(`{"revision":0,"values":{"enabled":true}}`))
+	ac := &adminapp.AdminContext{AdminID: "admin-1", StoreID: "store-ui"} // no language or currency
+	req = req.WithContext(ac.WithContext(req.Context()))
+	id, _ := identity.NewIdentity("admin-1", identity.RoleAdmin)
+	req = req.WithContext(auth.WithIdentity(req.Context(), id))
+	f.mux.ServeHTTP(httptest.NewRecorder(), req)
+	last := f.sink.Last(t).context
+	if last["resource_id"] != "shipping:invalid" {
+		t.Fatalf("resource_id = %v", last["resource_id"])
+	}
+	if got, _ := last["detail_store_id"].(string); len(got) > 64 {
+		t.Fatalf("store_id not bounded: %d", len(got))
+	}
+	if last["detail_ui_store_id"] != "store-ui" {
+		t.Fatalf("ui_store_id = %v", last["detail_ui_store_id"])
+	}
+}
