@@ -3,6 +3,7 @@ package mfa_test
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,7 +26,13 @@ func enrolledAdmin(t *testing.T) (*mfaApp.Service, *customer.Customer, string) {
 	repo := &stubMFARepo{states: map[string]mfadomain.State{}}
 	customers := &stubCustomerRepo{byID: map[string]*customer.Customer{"u1": admin}}
 	svc := mfaApp.NewService(repo, customers, &stubConfigRepo{}, "test-secret", true)
-	begin, err := svc.BeginEnrollment(context.Background(), "u1")
+	return svc, admin, enroll(t, svc, "u1")
+}
+
+// enroll completes TOTP enrollment for customerID and returns the secret.
+func enroll(t *testing.T, svc *mfaApp.Service, customerID string) string {
+	t.Helper()
+	begin, err := svc.BeginEnrollment(context.Background(), customerID)
 	if err != nil {
 		t.Fatalf("BeginEnrollment: %v", err)
 	}
@@ -33,10 +40,10 @@ func enrolledAdmin(t *testing.T) (*mfaApp.Service, *customer.Customer, string) {
 	if err != nil {
 		t.Fatalf("GenerateTOTPCode: %v", err)
 	}
-	if _, err := svc.ConfirmEnrollment(context.Background(), "u1", code); err != nil {
+	if _, err := svc.ConfirmEnrollment(context.Background(), customerID, code); err != nil {
 		t.Fatalf("ConfirmEnrollment: %v", err)
 	}
-	return svc, admin, begin.Secret
+	return begin.Secret
 }
 
 func pendingFor(t *testing.T, svc *mfaApp.Service, c *customer.Customer) string {
@@ -128,5 +135,52 @@ func TestService_CompleteLogin_SuccessClearsFailures(t *testing.T) {
 	}
 	if _, err := svc.CompleteLogin(context.Background(), pending, validCode(t, secret)); err != nil {
 		t.Fatalf("expected success after a cleared count, got %v", err)
+	}
+}
+
+// slowStateRepo delays GetState so concurrent CompleteLogin calls overlap
+// while their codes are being checked, and counts the checks.
+type slowStateRepo struct {
+	*stubMFARepo
+	checks atomic.Int32
+	armed  atomic.Bool
+}
+
+func (s *slowStateRepo) GetState(ctx context.Context, customerID string) (mfadomain.State, error) {
+	if s.armed.Load() {
+		s.checks.Add(1)
+		time.Sleep(5 * time.Millisecond)
+	}
+	return s.stubMFARepo.GetState(ctx, customerID)
+}
+
+// F14 review: parallel wrong codes must not get more than the limit of
+// checks (the lock check and the failure count must be one step).
+func TestService_CompleteLogin_ParallelCodesCappedAtLimit(t *testing.T) {
+	admin := &customer.Customer{
+		ID:              "u1",
+		Email:           "admin@example.com",
+		Role:            customer.RoleAdmin,
+		Status:          customer.StatusActive,
+		TokenGeneration: 1,
+	}
+	repo := &slowStateRepo{stubMFARepo: &stubMFARepo{states: map[string]mfadomain.State{}}}
+	customers := &stubCustomerRepo{byID: map[string]*customer.Customer{"u1": admin}}
+	svc := mfaApp.NewService(repo, customers, &stubConfigRepo{}, "test-secret", true)
+	enroll(t, svc, "u1")
+	pending := pendingFor(t, svc, admin)
+
+	repo.armed.Store(true)
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = svc.CompleteLogin(context.Background(), pending, "000000")
+		}()
+	}
+	wg.Wait()
+	if got := repo.checks.Load(); got > 5 {
+		t.Fatalf("wrong codes checked = %d, want at most 5", got)
 	}
 }
