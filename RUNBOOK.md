@@ -443,6 +443,12 @@ Long-term: keyset `(created_at, id)` or SQL-level visibility predicates (post-10
 - A role change (Admin users, or any other role write) applies from the signed-in user's **next request**: the server takes the role from the stored account, not from the JWT `role` claim (PR-1930). Nobody is logged out by it. A JWT still carries a `role` claim for clients; the server ignores it.
 - To end a user's sessions as well, disable the account or use `POST /api/v1/admin/customers/{customerId}/revoke-sessions`.
 
+## Admin MFA login lockout
+
+- After 5 wrong MFA codes (`POST /api/v1/auth/login/mfa`) an admin account is refused for 5 minutes from the first wrong code, also with a new pending token from a fresh password login (PR-1932). The answer is the usual `invalid or expired login challenge`. A correct code clears the count.
+- Each code is counted before it is checked, so parallel requests cannot get more than 5 checks per window.
+- The count lives in each API process: with N replicas an attacker who already has the password gets up to N × 5 tries per window. The default rate limits have no `/login/mfa` rule; the example config adds one (burst 5, per IP). A restart clears the count.
+
 ## Admin product type
 
 - Product `type` is **mutable** via admin create/update (`simple` \| `virtual` \| `bundle` \| `grouped` \| `configurable` \| `downloadable`). Create may omit `type` (defaults to `simple`); update must omit the field to leave type unchanged — an explicit empty/whitespace `type` is rejected.

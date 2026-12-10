@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/akarso/shopanda/internal/domain/customer"
@@ -18,24 +19,95 @@ const pendingLoginTTL = 5 * time.Minute
 const totpIssuer = "Shopanda Admin"
 const maxLoginMFAFailures = 5
 
+// loginAttemptGuard counts MFA code checks per account (a correct code clears
+// the count, so what stays counted are wrong codes). It is shared by all
+// requests of the process, so every access holds mu (F14 / PR-1932). An
+// entry expires window after its first failure; expired entries are dropped
+// on access and when a new account is recorded, so the map stays small.
 type loginAttemptGuard struct {
-	counts map[string]int
+	mu      sync.Mutex
+	entries map[string]loginAttemptEntry
+	window  time.Duration
+	now     func() time.Time
 }
 
-func (g *loginAttemptGuard) locked(token string) bool {
-	return g.counts[hashLoginAttemptKey(token)] >= maxLoginMFAFailures
+type loginAttemptEntry struct {
+	failures int
+	first    time.Time
 }
 
-func (g *loginAttemptGuard) recordFailure(token string) {
-	g.counts[hashLoginAttemptKey(token)]++
+func newLoginAttemptGuard(window time.Duration) *loginAttemptGuard {
+	return &loginAttemptGuard{
+		entries: make(map[string]loginAttemptEntry),
+		window:  window,
+		now:     time.Now,
+	}
 }
 
-func (g *loginAttemptGuard) reset(token string) {
-	delete(g.counts, hashLoginAttemptKey(token))
+func (g *loginAttemptGuard) locked(customerID string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e, ok := g.liveEntryLocked(customerID, g.now())
+	return ok && e.failures >= maxLoginMFAFailures
 }
 
-func hashLoginAttemptKey(token string) string {
-	return customer.HashToken(token)
+// reserve counts one code check for customerID before the code is checked,
+// so parallel requests cannot all pass the limit (check and count are one
+// step). It returns false when the account is already locked. A check that
+// fails for a reason other than a wrong code is given back with release.
+func (g *loginAttemptGuard) reserve(customerID string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := g.now()
+	e, ok := g.liveEntryLocked(customerID, now)
+	if !ok {
+		g.sweepLocked(now)
+		e = loginAttemptEntry{first: now}
+	}
+	if e.failures >= maxLoginMFAFailures {
+		return false
+	}
+	e.failures++
+	g.entries[customerID] = e
+	return true
+}
+
+// release gives back a reservation whose check did not finish.
+func (g *loginAttemptGuard) release(customerID string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e, ok := g.liveEntryLocked(customerID, g.now())
+	if !ok || e.failures == 0 {
+		return
+	}
+	e.failures--
+	g.entries[customerID] = e
+}
+
+func (g *loginAttemptGuard) reset(customerID string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.entries, customerID)
+}
+
+func (g *loginAttemptGuard) liveEntryLocked(customerID string, now time.Time) (loginAttemptEntry, bool) {
+	e, ok := g.entries[customerID]
+	if !ok {
+		return loginAttemptEntry{}, false
+	}
+	if !now.Before(e.first.Add(g.window)) {
+		delete(g.entries, customerID)
+		return loginAttemptEntry{}, false
+	}
+	return e, true
+}
+
+func (g *loginAttemptGuard) sweepLocked(now time.Time) {
+	for id, e := range g.entries {
+		if !now.Before(e.first.Add(g.window)) {
+			delete(g.entries, id)
+		}
+	}
 }
 
 // Service manages admin TOTP enrollment and login verification.
@@ -45,7 +117,7 @@ type Service struct {
 	config        security.ConfigGetter
 	jwtSecret     string
 	deployEnabled bool
-	loginAttempts loginAttemptGuard
+	loginAttempts *loginAttemptGuard
 }
 
 // NewService creates an MFA service.
@@ -71,7 +143,7 @@ func NewService(
 		config:        config,
 		jwtSecret:     jwtSecret,
 		deployEnabled: deployEnabled,
-		loginAttempts: loginAttemptGuard{counts: make(map[string]int)},
+		loginAttempts: newLoginAttemptGuard(pendingLoginTTL),
 	}
 }
 
@@ -139,11 +211,13 @@ func (s *Service) CompleteLogin(ctx context.Context, pendingToken, code string) 
 	if pendingToken == "" || code == "" {
 		return nil, apperror.Validation("pending token and code are required")
 	}
-	if s.loginAttempts.locked(pendingToken) {
-		return nil, apperror.Unauthorized("invalid or expired login challenge")
-	}
 	claims, err := mfasec.VerifyPendingLogin(s.jwtSecret, pendingToken)
 	if err != nil {
+		return nil, apperror.Unauthorized("invalid or expired login challenge")
+	}
+	// Counted per account, so a new password login (new pending token) does
+	// not reset the limit.
+	if s.loginAttempts.locked(claims.CustomerID) {
 		return nil, apperror.Unauthorized("invalid or expired login challenge")
 	}
 	c, err := s.customers.FindByID(ctx, claims.CustomerID)
@@ -159,16 +233,19 @@ func (s *Service) CompleteLogin(ctx context.Context, pendingToken, code string) 
 	if !customer.IsAdminRole(c.Role) {
 		return nil, apperror.Unauthorized("invalid or expired login challenge")
 	}
+	if !s.loginAttempts.reserve(c.ID) {
+		return nil, apperror.Unauthorized("invalid or expired login challenge")
+	}
 	if ok, err := s.validateCode(ctx, c.ID, code); err != nil {
+		s.loginAttempts.release(c.ID)
 		return nil, err
 	} else if !ok {
-		s.loginAttempts.recordFailure(pendingToken)
-		if s.loginAttempts.locked(pendingToken) {
+		if s.loginAttempts.locked(c.ID) {
 			return nil, apperror.Unauthorized("invalid or expired login challenge")
 		}
 		return nil, apperror.Unauthorized("invalid authentication code")
 	}
-	s.loginAttempts.reset(pendingToken)
+	s.loginAttempts.reset(c.ID)
 	return c, nil
 }
 
