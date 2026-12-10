@@ -124,7 +124,7 @@ Migrations: none planned.
 | [PR-1940](prs/PR-1940.md) | F15 | Recover panics in async event handlers | planned |
 | [PR-1941](prs/PR-1941.md) | F16 | Kafka: a not-due delayed job is written back, not stranded | planned |
 | [PR-1942](prs/PR-1942.md) | F23 | SQS: visibility kept while a job runs; attempts from the receive count (D16) | planned |
-| [PR-1943](prs/PR-1943.md) | F24 | RabbitMQ reconnects | planned |
+| [PR-1943](prs/PR-1943.md) | F24 | RabbitMQ reconnects | done |
 | [PR-1944](prs/PR-1944.md) | F30 | Cron remembers the last evaluated minute; catches up 5 (D15) | planned |
 | [PR-1945](prs/PR-1945.md) | F31 | Job attempt numbers never go down (D14) | planned |
 | — | F40 | Kafka and RabbitMQ lose the attempt count when a worker dies mid-job | deferred |
