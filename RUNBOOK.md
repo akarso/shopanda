@@ -482,6 +482,13 @@ WHERE country = 'FR' AND class = 'digital' AND store_id = '' AND rate = 0;
 - Staff register: `GET /api/v1/admin/vouchers`, `…/lookup?code=`, redeem/unredeem (`vouchers.write`; unredeem requires a note). PDF downloads use authenticated `fetch` + blob (Bearer). GUI gates nav / order panel on `vouchers.read`.
 - Not a coupon and not store credit — codes are redeemed by staff, not at checkout.
 
+## Removing an admin account
+
+- An account with an admin role (`admin`, `manager`, `editor`, `support`) cannot be deleted as a customer: `DELETE /api/v1/admin/customers/{customerId}` and the account's own delete (`DELETE /api/v1/account`, storefront **Security → Delete account**) return **422** "account has an admin role and cannot be deleted; disable it under Admin users instead". The admin refusal is written to the audit log (`customer.delete`, result `error`). PR-1935.
+- To take an admin out of service: **Settings → Users & Roles** (`/admin/settings/users`) → set status **disabled** (sessions are revoked). This keeps the row; nothing else is needed.
+- The Users & Roles screen only assigns admin roles, so it cannot turn an admin back into a plain customer today; an admin-role row is therefore never deleted through the API.
+- The check is also in the delete statement (`role = 'customer'`), so a promotion racing a customer delete cannot remove the new admin.
+
 ## Admin store credit issuance
 
 - `POST /api/v1/admin/customers/{customerId}/store-credit/issue` mints store credit; gated by the dedicated `customers.store_credit.write` permission (`RoleAdmin` only by default), not `customers.write`.

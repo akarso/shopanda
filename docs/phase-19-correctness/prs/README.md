@@ -33,7 +33,7 @@
 | [PR-1932](PR-1932.md) | planned | MFA attempt guard synchronized, per account |
 | [PR-1933](PR-1933.md) | planned | Returns only by the order's owner |
 | [PR-1934](PR-1934.md) | done | Targeted customer updates |
-| [PR-1935](PR-1935.md) | planned | Admin-role accounts not deletable as customers |
+| [PR-1935](PR-1935.md) | done | Admin-role accounts not deletable as customers |
 | [PR-1936](PR-1936.md) | planned | Role permissions reloaded in every process |
 | [PR-1937](PR-1937.md) | planned | Extension field definitions reloaded in every process |
 | [PR-1960](PR-1960.md) | done | Public local uploads are served at their media URL |

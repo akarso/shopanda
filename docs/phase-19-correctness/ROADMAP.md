@@ -25,7 +25,7 @@ Fix the defects in [`AUDIT.md`](AUDIT.md). Money and stock first, then payments/
 | D9 | Does a return refund include VAT and shipping? | **Decided.** Each returned line refunds its net amount plus its VAT. Shipping and its VAT are refunded only when the whole order is returned (EU withdrawal rule for standard delivery). |
 | D10 | How is a return refunded when store credit paid part of the order? | **Decided (PR-1929).** By the same split as the payment. With G = order grand total and C = store credit used, all refunds of the order so far give back round_half_up(refunded × C / G) as store credit (cumulative rounding), the card gets the rest; all returns together return exactly C to store credit and G − C to the card. A return refunded earlier counts as all card. Only a card part above what is left of the payment is refused. The admin full refund outside returns is unchanged. |
 | D11 | Where does a signed-in request take its role from? | **Decided (PR-1939).** From the stored account, not the token claim. The token parser already loads the account on every request; a role change applies from the next request and logs nobody out. |
-| D12 | Who can delete an account that has an admin role? | **Decided (PR-1939).** Nobody through a customer delete: neither `DELETE /api/v1/admin/customers/{id}` nor the account's own delete. Change the role or disable the account under Admin users first. |
+| D12 | Who can delete an account that has an admin role? | **Decided (PR-1939).** Nobody through a customer delete: neither `DELETE /api/v1/admin/customers/{id}` nor the account's own delete. Such an account is disabled under Admin users (Admin users assigns only admin roles, so there is no demotion to customer). |
 | D13 | How do other processes learn about a role-permission or extension-field change? | **Decided (PR-1939).** Every API process reloads role permissions, and every API and worker process reloads extension field definitions, from the database every 30 s (the worker checks no permissions). No migration, works behind pgbouncer; other processes may lag up to 30 s. The process that made the change applies it at once, as today. |
 
 ## Track A — Order close-out (critical, first slice)
@@ -95,7 +95,7 @@ PR-1929 came after PR-1921, PR-1925 and PR-1926 (same refund path).
 | [PR-1932](prs/PR-1932.md) | F14 | MFA attempt guard: synchronized, per account, entries expire | planned |
 | [PR-1933](prs/PR-1933.md) | F17 | Returns: only the order's owner files, reads or cancels | planned |
 | [PR-1934](prs/PR-1934.md) | F18 | Targeted customer updates (no full-row write-back) | done |
-| [PR-1935](prs/PR-1935.md) | F19 | Accounts with an admin role cannot be deleted as customers (D12) | planned |
+| [PR-1935](prs/PR-1935.md) | F19 | Accounts with an admin role cannot be deleted as customers (D12) | done |
 | [PR-1936](prs/PR-1936.md) | F20 | Reload role permissions in every process (D13) | planned |
 | [PR-1937](prs/PR-1937.md) | F20 | Reload extension field definitions in every process (D13) | planned |
 | — | F39 | Admin without TOTP cannot log in while MFA is required | deferred |

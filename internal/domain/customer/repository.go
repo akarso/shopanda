@@ -43,7 +43,8 @@ type CustomerRepository interface {
 	// and invalidates previously issued tokens by incrementing token generation.
 	ChangePasswordAndBumpTokenGeneration(ctx context.Context, customerID, passwordHash string) error
 
-	// Delete removes a customer by ID.
-	// Returns apperror.NotFound when the customer does not exist.
+	// Delete removes a customer by ID. Only accounts with role customer are
+	// removed: an admin-role account returns AdminRoleDeleteRefused (validation)
+	// and stays. Returns apperror.NotFound when the customer does not exist.
 	Delete(ctx context.Context, id string) error
 }

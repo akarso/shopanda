@@ -355,11 +355,13 @@ func (r *CustomerRepo) ChangePasswordAndBumpTokenGeneration(ctx context.Context,
 	return nil
 }
 
-// Delete removes a customer by ID.
+// Delete removes a customer by ID. Only role customer is removed, in the same
+// statement, so a concurrent promotion cannot slip through; an existing
+// admin-role row returns customer.AdminRoleDeleteRefused.
 func (r *CustomerRepo) Delete(ctx context.Context, id string) error {
-	const q = `DELETE FROM customers WHERE id = $1`
+	const q = `DELETE FROM customers WHERE id = $1 AND role = $2`
 
-	result, err := r.exec(ctx, q, id)
+	result, err := r.exec(ctx, q, id, string(customer.RoleCustomer))
 	if err != nil {
 		return fmt.Errorf("customer_repo: delete: %w", err)
 	}
@@ -368,10 +370,18 @@ func (r *CustomerRepo) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return fmt.Errorf("customer_repo: delete rows affected: %w", err)
 	}
-	if rows == 0 {
-		return apperror.NotFound("customer not found")
+	if rows > 0 {
+		return nil
 	}
-	return nil
+
+	var exists bool
+	if err := r.queryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1)`, id).Scan(&exists); err != nil {
+		return fmt.Errorf("customer_repo: delete check: %w", err)
+	}
+	if exists {
+		return customer.AdminRoleDeleteRefused()
+	}
+	return apperror.NotFound("customer not found")
 }
 
 // queryRow delegates to tx or db.

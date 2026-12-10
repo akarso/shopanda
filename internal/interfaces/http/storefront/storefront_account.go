@@ -602,6 +602,11 @@ func (h *StorefrontHandler) AccountDelete() http.HandlerFunc {
 			return
 		}
 		if err := h.account.DeleteAccount(r.Context(), customerID); err != nil {
+			if apperror.Is(err, apperror.CodeValidation) {
+				page.DeleteErrorMessage = customerErrorText(err)
+				h.renderPageStatus(w, "account_security", page, http.StatusUnprocessableEntity)
+				return
+			}
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
