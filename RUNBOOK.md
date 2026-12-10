@@ -581,6 +581,7 @@ Cache occupancy/clear also has an admin GUI under **Operations → Cache** (PR-1
   - If you *do* see `409` with a different message — `"is registered but not part of this process's local scheduler"` — that means more than one process is embedding a scheduler with different task sets (e.g. two `serve --embed-scheduler` instances with different plugin configs). Running more than one embedded scheduler is unsupported: each one independently fires its own tick, so more than one active at a time double-fires every scheduled task. Fix by running exactly one embedded scheduler, or none (standalone `./app scheduler`, the recommended production setup).
 - A disabled task can still be triggered manually — disabling only stops the *automatic* tick from firing it, exactly like a paused-but-manually-runnable job.
 - Unknown task name: **404**, on any of the four endpoints.
+- **Missed minutes (PR-1944):** the scheduler evaluates each minute at most once. If the clock steps back, or two ticks land in one minute, the repeated minute does nothing. If ticks were missed (clock stepped forward, stalled process), the next tick catches up the **5 most recent** missed minutes; a task that matches several of them fires once. Older missed minutes are skipped and logged as warning `scheduler.minutes.skipped` (`count`, `from`, `to`) — run `schedule:trigger <name>` for any task you need from that window. Minutes missed while the process was down are not caught up after a restart.
 - Every list/trigger/enable/disable call is written to the admin audit log (`schedule.list`, `schedule.trigger`, `schedule.enable`, `schedule.disable`; `ResourceType: "schedule"`).
 - **CLI equivalents** (PR-1032): `app schedule:list [--json]`, `app schedule:enable <name>`, `app schedule:disable <name>` call the exact same `schedulerApp.Service` methods as the HTTP routes above (Postgres-backed, always work regardless of process), and write to the same admin audit log the HTTP routes do (`schedule.enable`/`schedule.disable`/`schedule.trigger`), with `AdminID` set to `cli:<os-user>` instead of a real admin user ID (there's no authenticated admin session in a CLI invocation).
 - **`app schedule:trigger <name>` does not call the same method the HTTP route does** — the CLI process has no embedded scheduler to reuse either, so instead of hitting the same 409 a `serve`-without-embedding process would, it registers every task itself (mirroring `./app scheduler`'s own registration, including plugin-registered cron jobs) and fires the requested one directly, then exits once it's done. This means CLI trigger always works where HTTP trigger against production `serve` doesn't — that's by design (see the source comment on `runScheduleTrigger`), not a bug in either.
@@ -899,6 +900,12 @@ Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forw
 - A fixed amount and a `min_cart_total` carry a currency and apply only to carts in that currency.
 - **After upgrade:** fixed-amount and minimum-cart-total promotions saved before PR-1914 have no currency and **do not apply** until an admin sets one (Marketing → Promotions → edit → Currency). Renaming or deactivating them still works without a currency.
 - Find them: `SELECT id, name, type FROM promotions WHERE (actions->>'type' = 'fixed' AND actions->>'currency' IS NULL) OR (conditions->>'type' = 'min_cart_total' AND conditions->>'currency' IS NULL);`
+
+## Async event handler panics
+
+- A panic in an `OnAsync` handler (core or plugin, including a plugin `WithEventJobID` callback) is recovered and logged as `event.async_handler.panicked` (error, with `event_id`, `event_name` and the panic value); the process keeps running and the event's other async handlers still run (PR-1940).
+- Whatever that handler was doing is not done: for `RegisterOnEvent` the sync job is **not enqueued** for that event. Fix the plugin, then trigger the sync again (admin or the plugin's own CLI).
+- Sync (`On`) handler panics are not caught by the bus; they reach the publisher (HTTP recovery middleware, job worker recovery).
 
 ## SQS job queue (PR-1942)
 
