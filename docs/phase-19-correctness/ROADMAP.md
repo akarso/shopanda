@@ -27,6 +27,9 @@ Fix the defects in [`AUDIT.md`](AUDIT.md). Money and stock first, then payments/
 | D11 | Where does a signed-in request take its role from? | **Decided (PR-1939).** From the stored account, not the token claim. The token parser already loads the account on every request; a role change applies from the next request and logs nobody out. |
 | D12 | Who can delete an account that has an admin role? | **Decided (PR-1939).** Nobody through a customer delete: neither `DELETE /api/v1/admin/customers/{id}` nor the account's own delete. Such an account is disabled under Admin users (Admin users assigns only admin roles, so there is no demotion to customer). |
 | D13 | How do other processes learn about a role-permission or extension-field change? | **Decided (PR-1939).** Every API process reloads role permissions, and every API and worker process reloads extension field definitions, from the database every 30 s (the worker checks no permissions). No migration, works behind pgbouncer; other processes may lag up to 30 s. The process that made the change applies it at once, as today. |
+| D14 | How is a stale job outcome kept from matching a new run after Retry? | **Decided (PR-1949).** Attempt numbers never go down. `Retry` and `ReplaceFailed` keep `attempts` and set a new column `jobs.retry_base` to it; the limit counts from there (`retry_base + max_retries`), so a Retry still gives the job its own number of tries. No change to the queue interface or the plugin SDK. |
+| D15 | What does cron do with minutes it did not evaluate (clock step forward, stalled process)? | **Decided (PR-1949).** Catches up at most the 5 most recent missed minutes; each matching task fires once per catch-up; older minutes are skipped with a warning. A minute is never evaluated twice (clock step back). |
+| D16 | Which broker drivers keep the attempt count when a worker dies mid-job? | **Decided (PR-1949).** SQS in Track E (broker receive count). Kafka and RabbitMQ deferred as F40: RabbitMQ needs quorum queues (`x-delivery-count`), a change for existing deployments; Kafka needs its own design. |
 
 ## Track A — Order close-out (critical, first slice)
 
@@ -117,12 +120,28 @@ Migrations: none planned.
 
 | PR | Finding | Responsibility | Status |
 | --- | --- | --- | --- |
-| PR-1940 | F15 | Recover panics in async bus handlers | planned |
-| PR-1941 | F16 | Kafka delayed retries | planned |
-| PR-1942 | F23 | SQS visibility extension and attempt persistence | planned |
-| PR-1943 | F24 | RabbitMQ reconnect | planned |
-| PR-1944 | F30 | Cron last-evaluated minute | planned |
-| PR-1945 | F31 | Claim token instead of attempt number for outcomes | planned |
+| [PR-1949](prs/PR-1949.md) | — | Track E plan: decisions D14–D16; finding F40; specs | done |
+| [PR-1940](prs/PR-1940.md) | F15 | Recover panics in async event handlers | planned |
+| [PR-1941](prs/PR-1941.md) | F16 | Kafka: a not-due delayed job is written back, not stranded | planned |
+| [PR-1942](prs/PR-1942.md) | F23 | SQS: visibility kept while a job runs; attempts from the receive count (D16) | planned |
+| [PR-1943](prs/PR-1943.md) | F24 | RabbitMQ reconnects | planned |
+| [PR-1944](prs/PR-1944.md) | F30 | Cron remembers the last evaluated minute; catches up 5 (D15) | planned |
+| [PR-1945](prs/PR-1945.md) | F31 | Job attempt numbers never go down (D14) | planned |
+| — | F40 | Kafka and RabbitMQ lose the attempt count when a worker dies mid-job | deferred |
+
+All six findings were re-checked against `dev` at `be699085` (Track D merged); none was fixed by Phase 20 work.
+
+PR-1949 takes the last slot of Track E's range, as PR-1939 did for Track D. PR-1945 was planned as a claim token; D14 keeps the interface and adds `jobs.retry_base` instead.
+
+F40 is deferred (D16): RabbitMQ classic queues have no delivery count, so the fix is a move to quorum queues; Kafka has no per-message receive count. Both need a design of their own. Until then a job that kills the worker on those drivers is retried forever; the worker's panic recovery covers handler panics, so this needs a process crash (OOM, kill).
+
+Waves:
+
+1. All six fix PRs are independent (bus, Kafka, SQS, RabbitMQ, cron, Postgres queue are separate files).
+
+Broker PRs (PR-1941–PR-1943) are tested with fake clients; no broker runs locally. Each PR says so.
+
+Migrations: one, in PR-1945 (`jobs.retry_base`). Take the next free number when the PR is written; Phase 20 adds migrations too.
 
 ## Track F — Stock, cart, plugins
 
@@ -172,7 +191,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 
 1. Track A (PR-1901–1904), in parallel.
 2. Track B, then Track C (returns and refunds need paid orders from PR-1902).
-3. Track D and Track E (B and C are done); PR-1932 and PR-1940 are small crash fixes and can go any time.
+3. Track D (done) and Track E (B and C are done); PR-1940 is a small crash fix and can go any time.
 4. Track F after D4.
 5. Track G when a batch of pain points is ready to fix. Recording a row does not start the code.
 

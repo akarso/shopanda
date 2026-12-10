@@ -50,6 +50,7 @@ Adversarial audit of seven risk areas: checkout and orders, payments and refunds
 | F37 | critical | The database refuses Stripe payments (and non-flat-rate shipments) | PR-1928 |
 | F38 | high | A return on an order paid partly with store credit cannot be refunded; store credit is never given back | PR-1929 |
 | F39 | medium | With admin MFA required, an admin without TOTP cannot log in at all | deferred |
+| F40 | medium | Kafka and RabbitMQ: attempt count lost when a worker dies mid-job | deferred |
 
 ## Critical
 
@@ -175,6 +176,8 @@ Found while fixing Tracks B–D; not in the original audit run.
 - **F38 — Store credit is never given back by a return (high, verified).** For an order paid partly with store credit and partly by card, a return refund went all to the card. Since PR-1926 a return refunds net + VAT (+ shipping on a full return), so the refund can exceed what is left of the card payment; the PR-1921 guard then refuses the whole refund (422) and the admin cannot refund the return at all. The store credit the customer spent was never returned. Decision D10. Found while closing Track C.
 
 - **F39 — Admin MFA policy locks out admins without TOTP (medium, traced).** With `auth.mfa_enabled` and `security.admin_mfa_required` on, `RequiredForLogin` (`internal/application/mfa/service.go:104`) issues an MFA challenge to every admin; for an admin who never enrolled, `validateCode` always fails, so the account cannot log in. The admin panel also has no code step at all (`dist/admin.js` login expects a token), so even enrolled admins cannot use the panel while the policy is on. PR-1931 adds the code step; letting unenrolled admins in to enroll is deferred (needs a forced-enrollment flow). Found while planning Track D.
+
+- **F40 — Kafka and RabbitMQ lose the attempt count across a worker crash (medium, traced).** `kafka/job_queue.go` and `rabbitmq/job_queue.go` `Dequeue` increment `Attempts` only in memory; an uncommitted (Kafka) or unacked (RabbitMQ) message comes back after the process dies with the count it had before. A job that crashes the process (OOM, kill) is retried forever and never reaches `max_retries`. SQS has the same gap (F23) and is fixed by PR-1942 from the broker's receive count; Kafka and RabbitMQ have no such count on classic setups. Deferred (D16). Found while planning Track E.
 
 ## Checked and found correct (summary)
 
