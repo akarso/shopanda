@@ -151,7 +151,9 @@ type EnrollConfirmResult struct {
 	RecoveryCodes []string `json:"recovery_codes"`
 }
 
-// RequiredForLogin reports whether MFA must complete before issuing a JWT.
+// RequiredForLogin reports whether MFA must complete before issuing a JWT:
+// for an admin while MFA is deployed, when the admin has enrolled TOTP or the
+// admin MFA policy is on.
 func (s *Service) RequiredForLogin(ctx context.Context, c *customer.Customer) (bool, error) {
 	if c == nil || !customer.IsAdminRole(c.Role) {
 		return false, nil
@@ -159,14 +161,16 @@ func (s *Service) RequiredForLogin(ctx context.Context, c *customer.Customer) (b
 	if !s.deployEnabled {
 		return false, nil
 	}
-	required, err := security.AdminMFARequired(ctx, s.config, "")
+	// An enrolled admin is always challenged (D3, F13 / PR-1931); the policy
+	// flag decides only whether an admin without TOTP must pass a challenge.
+	state, err := s.repo.GetState(ctx, c.ID)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("mfa: required for login: %w", err)
 	}
-	if !required {
-		return false, nil
+	if state.Enrolled() {
+		return true, nil
 	}
-	return true, nil
+	return security.AdminMFARequired(ctx, s.config, "")
 }
 
 // IssuePendingLogin creates a short-lived token after password verification.

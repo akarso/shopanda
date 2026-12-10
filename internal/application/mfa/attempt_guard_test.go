@@ -25,7 +25,13 @@ func enrolledAdmin(t *testing.T) (*mfaApp.Service, *customer.Customer, string) {
 	repo := &stubMFARepo{states: map[string]mfadomain.State{}}
 	customers := &stubCustomerRepo{byID: map[string]*customer.Customer{"u1": admin}}
 	svc := mfaApp.NewService(repo, customers, &stubConfigRepo{}, "test-secret", true)
-	begin, err := svc.BeginEnrollment(context.Background(), "u1")
+	return svc, admin, enroll(t, svc, "u1")
+}
+
+// enroll completes TOTP enrollment for customerID and returns the secret.
+func enroll(t *testing.T, svc *mfaApp.Service, customerID string) string {
+	t.Helper()
+	begin, err := svc.BeginEnrollment(context.Background(), customerID)
 	if err != nil {
 		t.Fatalf("BeginEnrollment: %v", err)
 	}
@@ -33,10 +39,10 @@ func enrolledAdmin(t *testing.T) (*mfaApp.Service, *customer.Customer, string) {
 	if err != nil {
 		t.Fatalf("GenerateTOTPCode: %v", err)
 	}
-	if _, err := svc.ConfirmEnrollment(context.Background(), "u1", code); err != nil {
+	if _, err := svc.ConfirmEnrollment(context.Background(), customerID, code); err != nil {
 		t.Fatalf("ConfirmEnrollment: %v", err)
 	}
-	return svc, admin, begin.Secret
+	return begin.Secret
 }
 
 func pendingFor(t *testing.T, svc *mfaApp.Service, c *customer.Customer) string {

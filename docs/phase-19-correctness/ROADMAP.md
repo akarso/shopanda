@@ -91,7 +91,7 @@ PR-1929 came after PR-1921, PR-1925 and PR-1926 (same refund path).
 | --- | --- | --- | --- |
 | [PR-1939](prs/PR-1939.md) | — | Track D plan: decisions D3, D11–D13; finding F39; specs | done |
 | [PR-1930](prs/PR-1930.md) | F12 | Role comes from the stored account, not the token (D11) | planned |
-| [PR-1931](prs/PR-1931.md) | F13 | Enrolled admins always get the MFA challenge; admin login has a code step (D3) | planned |
+| [PR-1931](prs/PR-1931.md) | F13 | Enrolled admins always get the MFA challenge; admin login has a code step (D3) | done |
 | [PR-1932](prs/PR-1932.md) | F14 | MFA attempt guard: synchronized, per account, entries expire | done |
 | [PR-1933](prs/PR-1933.md) | F17 | Returns: only the order's owner files, reads or cancels | planned |
 | [PR-1934](prs/PR-1934.md) | F18 | Targeted customer updates (no full-row write-back) | planned |

@@ -412,6 +412,12 @@ Stock/price events purge `fpc:listing` only while enforce is on — every order 
 
 Long-term: keyset `(created_at, id)` or SQL-level visibility predicates (post-1057). Offset-based cursors can drift when products are inserted or deleted between requests.
 
+## Admin MFA at login
+
+- With `auth.mfa_enabled` on, an admin who enrolled TOTP always gets the code step after the password, whatever `security.admin_mfa_required` says (PR-1931). The admin panel shows a code field (TOTP or recovery code); **Back** returns to the password form. An expired or locked challenge sends the user back to the password with a message.
+- `security.admin_mfa_required` on also challenges admins **without** TOTP, and they cannot pass it (F39, deferred: no forced enrollment yet). Before turning the flag on, enroll every admin: `POST /api/v1/admin/mfa/enroll`, then `POST /api/v1/admin/mfa/enroll/confirm` with a code. Check: `GET /api/v1/admin/mfa` as each admin (`enrolled: true`).
+- Locked out with the flag on: `UPDATE config SET value = 'false' WHERE key = 'security.admin_mfa_required';` (or `SHOPANDA_AUTH_MFA_ENABLED=false` and restart), enroll, then turn it back on. The flag is not in the admin settings screens.
+
 ## Admin MFA login lockout
 
 - After 5 wrong MFA codes (`POST /api/v1/auth/login/mfa`) an admin account is refused for 5 minutes from the first wrong code, also with a new pending token from a fresh password login (PR-1932). The answer is the usual `invalid or expired login challenge`. A correct code clears the count.

@@ -193,6 +193,7 @@ Responses always include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DE
 | --- | --- | --- | --- |
 | `SHOPANDA_AUTH_JWT_SECRET` | Yes | none | JWT HMAC secret: ≥32 bytes after trim (installer `openssl rand -hex 32` / 64 hex chars accepted as-is). Required; weak/empty values refuse startup |
 | `SHOPANDA_AUTH_JWT_TTL` | No | `24h` | Token lifetime |
+| `SHOPANDA_AUTH_MFA_ENABLED` | No | `false` | Deploys admin TOTP MFA. When on, an admin who enrolled TOTP always enters a code at login (admin panel code step, `POST /api/v1/auth/login/mfa`). The database flag `security.admin_mfa_required` additionally challenges admins without TOTP, who then cannot log in (enroll every admin first). Off: nobody is challenged. |
 
 ### Mail
 
