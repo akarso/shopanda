@@ -900,6 +900,15 @@ Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forw
 - **After upgrade:** fixed-amount and minimum-cart-total promotions saved before PR-1914 have no currency and **do not apply** until an admin sets one (Marketing → Promotions → edit → Currency). Renaming or deactivating them still works without a currency.
 - Find them: `SELECT id, name, type FROM promotions WHERE (actions->>'type' = 'fixed' AND actions->>'currency' IS NULL) OR (conditions->>'type' = 'min_cart_total' AND conditions->>'currency' IS NULL);`
 
+## SQS job queue (PR-1942)
+
+With `queue.driver=sqs`:
+
+- **Visibility heartbeat.** While a job runs, the worker extends its message's visibility to 300 s every 60 s, so a long job is not handed to a second worker. The heartbeat stops when the job completes or fails. A failed extension logs `job_queue.sqs.visibility_extend_failed` (with `job_id`) and is retried on the next beat; several in a row mean the job may become visible again and run twice — check SQS reachability and IAM (`sqs:ChangeMessageVisibility`).
+- **Attempts count crashes.** A claim's attempt is the stored attempt count (earlier failures) plus SQS's `ApproximateReceiveCount`. A job that kills the worker (OOM, kill) therefore uses up its tries. When a received job is already past `max_retries`, it is moved to the failed queue without running (dropped if no failed queue is configured) and `job_queue.sqs.attempts_exhausted` is logged.
+- **Not-ready jobs.** A job received before its `run_at` is sent again with a delay (at most 900 s) and the received copy is deleted; a second message for a job already running here is sent again with a 60 s delay. Expect more `SendMessage`/`DeleteMessage` calls than before for delayed retries longer than 15 minutes.
+- Not verified against a real SQS queue; tested with a fake client only.
+
 ## Event bus drain (SIGTERM)
 
 After HTTP connections drain, `serve` stops the embedded scheduler and job worker and **drains async event handlers**, waited **in parallel**. Handler budget is **10 seconds** (`Drain`); `ShutdownBackground` waits **11 seconds** (10s + 1s slack) so `event.bus.drain.timeout` can be logged before the process exits. Event-bus policy is **wait-then-cancel** (not cancel at t=0):
