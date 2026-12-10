@@ -126,7 +126,7 @@ Migrations: none planned.
 | [PR-1942](prs/PR-1942.md) | F23 | SQS: visibility kept while a job runs; attempts from the receive count (D16) | planned |
 | [PR-1943](prs/PR-1943.md) | F24 | RabbitMQ reconnects | planned |
 | [PR-1944](prs/PR-1944.md) | F30 | Cron remembers the last evaluated minute; catches up 5 (D15) | planned |
-| [PR-1945](prs/PR-1945.md) | F31 | Job attempt numbers never go down (D14) | planned |
+| [PR-1945](prs/PR-1945.md) | F31 | Job attempt numbers never go down (D14) | done |
 | — | F40 | Kafka and RabbitMQ lose the attempt count when a worker dies mid-job | deferred |
 
 All six findings were re-checked against `dev` at `be699085` (Track D merged); none was fixed by Phase 20 work.
@@ -141,7 +141,7 @@ Waves:
 
 Broker PRs (PR-1941–PR-1943) are tested with fake clients; no broker runs locally. Each PR says so.
 
-Migrations: one, in PR-1945 (`jobs.retry_base`). Take the next free number when the PR is written; Phase 20 adds migrations too.
+Migrations: one, in PR-1945 (`140_add_jobs_retry_base.sql`, `jobs.retry_base`); 140 was free on `dev` and every Phase 20 branch when written.
 
 ## Track F — Stock, cart, plugins
 

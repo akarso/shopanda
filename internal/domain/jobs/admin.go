@@ -10,10 +10,13 @@ import "context"
 // implementation has no queryable/updatable job table the way the
 // Postgres implementation does.
 type Admin interface {
-	// Retry resets a failed job back to pending (attempts reset to 0,
-	// run_at set to now) so the worker picks it up again. Returns a
-	// *apperror.Error with CodeNotFound if no job with that ID exists, or
-	// CodeConflict if the job exists but isn't currently failed.
+	// Retry moves a failed job back to pending (run_at set to now) so the
+	// worker picks it up again, with its full number of tries. Attempt
+	// numbers never go down: the Postgres queue keeps attempts and counts
+	// the limit from them (PR-1945), so a stale worker's outcome cannot
+	// match the new run. Returns a *apperror.Error with CodeNotFound if no
+	// job with that ID exists, or CodeConflict if the job exists but isn't
+	// currently failed.
 	Retry(ctx context.Context, id string) error
 
 	// Cancel marks a pending job cancelled — it will never be dequeued.
