@@ -18,6 +18,7 @@ Related:
 
 | I want to… | Use |
 | --- | --- |
+| Offer a shipping or payment method the merchant can switch and configure | **Method registration** — `Host.RegisterShippingMethod` / `RegisterPaymentMethod` with an `extapi.MethodSchema` (return the error from Init) |
 | Validate or veto a cart mutation in the same request | **Hooks** — `Host.Hooks(name).Register(extapi.HookCart…, priority, handler)` |
 | Adjust line/totals during pricing recalculate | **Pricing pipeline** — `Host.RegisterPricingStep` + `pluginsdk.After/Before/Replace` |
 | Run ordered checkout-side effects inside checkout | **Checkout workflow** — `Host.RegisterCheckoutStep` |

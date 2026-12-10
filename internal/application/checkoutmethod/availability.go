@@ -153,6 +153,21 @@ func IsShippingSelectionError(err error) bool {
 
 // Quote logs quote errors consistently for checkout and both preview surfaces.
 func (a *Availability) Quote(ctx context.Context, q Query, option ShippingOption, req shipping.QuoteRequest) (shipping.ShippingRate, error) {
+	// One place fills the destination and subtotal for every caller (checkout,
+	// storefront preview, rate endpoint), so a plugin sees the same facts everywhere.
+	// The query is the source of truth, so caller-set Country/Subtotal fields are
+	// overwritten; a caller with better data must put it in the Query instead.
+	req.Country = normalizeCountry(q.Country)
+	req.SubtotalMinor, req.SubtotalKnown = 0, false
+	if q.Total != nil {
+		if q.Total.Currency() == req.Currency {
+			req.SubtotalMinor, req.SubtotalKnown = q.Total.Amount(), true
+		} else if a.log != nil {
+			logger.WithContext(a.log, ctx).Warn("checkout_method.quote_currency_mismatch", map[string]interface{}{
+				"code": option.Code, "total_currency": q.Total.Currency(), "request_currency": req.Currency,
+			})
+		}
+	}
 	rate, err := option.Quote(ctx, req)
 	if err != nil && a.log != nil {
 		logger.WithContext(a.log, ctx).Warn("checkout_method.quote_failed", map[string]interface{}{
@@ -321,4 +336,14 @@ func allowsTotal(effective method.Effective, q Query) bool {
 	amount := q.Total.Amount()
 	return (effective.MinOrderTotal == nil || amount >= *effective.MinOrderTotal) &&
 		(effective.MaxOrderTotal == nil || amount <= *effective.MaxOrderTotal)
+}
+
+// normalizeCountry returns an upper-case two-letter ASCII code, or "" when the
+// value is not one (the input is user-controlled).
+func normalizeCountry(c string) string {
+	c = strings.ToUpper(strings.TrimSpace(c))
+	if len(c) != 2 || c[0] < 'A' || c[0] > 'Z' || c[1] < 'A' || c[1] > 'Z' {
+		return ""
+	}
+	return c
 }

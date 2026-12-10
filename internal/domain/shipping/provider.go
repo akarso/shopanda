@@ -18,7 +18,14 @@ type QuoteRequest struct {
 	CartID    string
 	Currency  string
 	ItemCount int
-	Fields    map[string]any
+	// Country is the destination country code and SubtotalMinor the cart subtotal
+	// after discounts (minor units of Currency), as known at checkout quote time.
+	Country       string
+	SubtotalMinor int64
+	// SubtotalKnown is false when the caller has no cart total (rate preview) or in
+	// another currency; SubtotalMinor is then meaningless, not a real zero.
+	SubtotalKnown bool
+	Fields        map[string]any
 }
 
 // Provider defines the interface for shipping rate calculation.
