@@ -13,6 +13,7 @@ import (
 	"time"
 
 	adminApp "github.com/akarso/shopanda/internal/application/admin"
+	adminroleApp "github.com/akarso/shopanda/internal/application/adminrole"
 	adminuserApp "github.com/akarso/shopanda/internal/application/adminuser"
 	cacheApp "github.com/akarso/shopanda/internal/application/cache"
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
@@ -361,6 +362,15 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		close(workerDone)
 	}()
 
+	// Reload role permissions so changes made on another replica apply
+	// here within adminroleApp.ReloadInterval (PR-1936, D13).
+	roleReloadCtx, roleReloadCancel := context.WithCancel(serveCtx)
+	roleReloadDone := make(chan struct{})
+	go func() {
+		defer close(roleReloadDone)
+		rt.adminRoleService.RunReload(roleReloadCtx, adminroleApp.ReloadInterval, log)
+	}()
+
 	// Metrics: dedicated listener, only started when metrics.enabled (see
 	// configs/config.example.yaml). Scrapes are stateless, so an abrupt
 	// Close() on shutdown is sufficient — no drain grace needed.
@@ -369,8 +379,8 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		// Scheduler/worker are already running goroutines at this point —
 		// cancel and wait for them (bounded) instead of leaking them into a
 		// process that returns an error but doesn't necessarily exit.
-		earlyCancels := []func(){workerCancel}
-		earlyDones := []<-chan struct{}{workerDone}
+		earlyCancels := []func(){workerCancel, roleReloadCancel}
+		earlyDones := []<-chan struct{}{workerDone, roleReloadDone}
 		if schedulerCancel != nil {
 			earlyCancels = append(earlyCancels, schedulerCancel)
 			earlyDones = append(earlyDones, schedulerDone)
@@ -390,8 +400,8 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		cancels = append(cancels, schedulerCancel)
 		dones = append(dones, schedulerDone)
 	}
-	cancels = append(cancels, workerCancel)
-	dones = append(dones, workerDone)
+	cancels = append(cancels, workerCancel, roleReloadCancel)
+	dones = append(dones, workerDone, roleReloadDone)
 	if metricsSrv != nil {
 		cancels = append(cancels, func() { metricsSrv.Close() })
 		dones = append(dones, metricsDone)
