@@ -1594,7 +1594,7 @@ const conflictingLinkedParentAssignmentMessage = "cart item already has a differ
 
 const linkedParentUnitQuantityMessage = "a card binds one ticket. Remove the line and add each ticket on its own."
 
-const deferredQuantityMessage = "assign later binds one ticket. Remove the line and add each ticket on its own."
+const deferredQuantityMessage = "assign later binds one set. Remove the line and add each set on its own."
 
 func oneTicketQuantityMessage(existing, incoming catalog.AssignmentContext) string {
 	if assignmentNamesUnit(existing) || assignmentNamesUnit(incoming) {

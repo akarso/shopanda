@@ -732,7 +732,7 @@ func TestStorefrontHandler_CartAdd_LinkedParentSecondModeConflicts(t *testing.T)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(cartCookie)
 	newStorefrontRouter(h).ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "assign later binds one ticket") {
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "assign later binds one set") {
 		t.Fatalf("deferred again status = %d body %s", rec.Code, rec.Body.String())
 	}
 }
