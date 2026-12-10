@@ -16,7 +16,7 @@ Fix the defects in [`AUDIT.md`](AUDIT.md). Money and stock first, then payments/
 | --- | --- | --- |
 | D1 | When does a stock reservation become final? | **Decided.** At order creation the reservation is linked to the order and held for a payment window (24 h). It is confirmed when the order is paid and released when the order fails or is cancelled. An unpaid order returns its stock after the window. |
 | D2 | What happens to the cart when checkout fails? | **Decided (PR-1903).** The cart is closed at the start of checkout (optimistic lock, so a parallel checkout loses). It is reopened only when no order was persisted. Once an order exists the cart stays closed; a shopper retry is a new cart (matches "shopper retry = new order"). |
-| D3 | Does an enrolled admin always get an MFA challenge? | **Proposed:** yes; the policy flag only forces enrollment. Needed before PR-1931. |
+| D3 | Does an enrolled admin always get an MFA challenge? | **Decided (PR-1939).** Yes, whenever MFA is deployed (`auth.mfa_enabled`); the policy flag `security.admin_mfa_required` only decides whether an admin without TOTP may log in. The admin login screen gets a code step (it had none: MFA worked only through the API). An admin without TOTP while the flag is on stays refused (F39, deferred). |
 | D4 | What does `stock.quantity` mean? | **Open.** Today it is "sellable" (holds already subtracted) for checkout and "on hand" for the admin view and search. Needed before PR-1950/1951. |
 | D5 | Does a full refund outside returns revoke download grants and vouchers? | **Decided.** Yes. A full refund (admin or provider dashboard) revokes the order's download grants and voids its unredeemed vouchers; vouchers already redeemed stay redeemed and are logged for staff. |
 | D6 | How are discounts stored on the order? | **Decided.** Per line. Catalog discounts stay on their line; cart-level discounts are split across lines in proportion to line value (largest remainder, so the split sums exactly). VAT is computed on each line after its discount. The order line stores its discount; the order keeps subtotal, discount total, tax and total. A returned line refunds its net amount. |
@@ -24,6 +24,9 @@ Fix the defects in [`AUDIT.md`](AUDIT.md). Money and stock first, then payments/
 | D8 | A payment succeeds after its order was failed (declined card, then a retry on the same PaymentIntent). | **Decided.** Revive the order when possible: re-reserve its stock and re-take its store credit; if both succeed the order becomes paid as normal. If anything is missing, refund the payment automatically and log it; the order stays failed. |
 | D9 | Does a return refund include VAT and shipping? | **Decided.** Each returned line refunds its net amount plus its VAT. Shipping and its VAT are refunded only when the whole order is returned (EU withdrawal rule for standard delivery). |
 | D10 | How is a return refunded when store credit paid part of the order? | **Decided (PR-1929).** By the same split as the payment. With G = order grand total and C = store credit used, all refunds of the order so far give back round_half_up(refunded × C / G) as store credit (cumulative rounding), the card gets the rest; all returns together return exactly C to store credit and G − C to the card. A return refunded earlier counts as all card. Only a card part above what is left of the payment is refused. The admin full refund outside returns is unchanged. |
+| D11 | Where does a signed-in request take its role from? | **Decided (PR-1939).** From the stored account, not the token claim. The token parser already loads the account on every request; a role change applies from the next request and logs nobody out. |
+| D12 | Who can delete an account that has an admin role? | **Decided (PR-1939).** Nobody through a customer delete: neither `DELETE /api/v1/admin/customers/{id}` nor the account's own delete. Change the role or disable the account under Admin users first. |
+| D13 | How do other processes learn about a role-permission or extension-field change? | **Decided (PR-1939).** Every API process reloads role permissions, and every API and worker process reloads extension field definitions, from the database every 30 s (the worker checks no permissions). No migration, works behind pgbouncer; other processes may lag up to 30 s. The process that made the change applies it at once, as today. |
 
 ## Track A — Order close-out (critical, first slice)
 
@@ -86,13 +89,29 @@ PR-1929 came after PR-1921, PR-1925 and PR-1926 (same refund path).
 
 | PR | Finding | Responsibility | Status |
 | --- | --- | --- | --- |
-| PR-1930 | F12 | Revoke sessions on role change | planned |
-| PR-1931 | F13 | Challenge enrolled admins (needs D3) | planned |
-| PR-1932 | F14 | Synchronize the MFA attempt guard | planned |
-| PR-1933 | F17 | Guest-order returns require the order owner | planned |
-| PR-1934 | F18 | Targeted profile updates (no full-row write-back) | planned |
-| PR-1935 | F19 | Customer delete refuses admin accounts | planned |
-| PR-1936 | F20 | Reload role permissions and field registry across processes | planned |
+| [PR-1939](prs/PR-1939.md) | — | Track D plan: decisions D3, D11–D13; finding F39; specs | done |
+| [PR-1930](prs/PR-1930.md) | F12 | Role comes from the stored account, not the token (D11) | planned |
+| [PR-1931](prs/PR-1931.md) | F13 | Enrolled admins always get the MFA challenge; admin login has a code step (D3) | planned |
+| [PR-1932](prs/PR-1932.md) | F14 | MFA attempt guard: synchronized, per account, entries expire | planned |
+| [PR-1933](prs/PR-1933.md) | F17 | Returns: only the order's owner files, reads or cancels | planned |
+| [PR-1934](prs/PR-1934.md) | F18 | Targeted customer updates (no full-row write-back) | planned |
+| [PR-1935](prs/PR-1935.md) | F19 | Accounts with an admin role cannot be deleted as customers (D12) | planned |
+| [PR-1936](prs/PR-1936.md) | F20 | Reload role permissions in every process (D13) | planned |
+| [PR-1937](prs/PR-1937.md) | F20 | Reload extension field definitions in every process (D13) | planned |
+| — | F39 | Admin without TOTP cannot log in while MFA is required | deferred |
+
+All seven findings were re-checked against `dev` at `945cb6d4`; none was fixed by Phase 16 or Phase 20 work.
+
+PR-1939 is numbered after the fixes because PR-1929 (the slot before PR-1930) belongs to Track C; the fix PRs keep the numbers the audit gave them. F20 is split into PR-1936 and PR-1937: one root cause, but two stores with separate reload code and tests.
+
+F39 is deferred: letting an admin without TOTP in means a forced-enrollment flow and an enrollment screen in the admin panel, which is a new feature, not a fix. Until then: enroll every admin (API `POST /api/v1/admin/mfa/enroll`) before turning `security.admin_mfa_required` on (RUNBOOK, PR-1931).
+
+Waves:
+
+1. PR-1930, PR-1932, PR-1933, PR-1934, PR-1936 — independent.
+2. PR-1931 after PR-1932 (both change the MFA service). PR-1935 after PR-1934 (both change the customer repository). PR-1937 after PR-1936 (same reload loop and wiring).
+
+Migrations: none planned.
 
 ## Track E — Background work
 
@@ -149,7 +168,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 
 1. Track A (PR-1901–1904), in parallel.
 2. Track B, then Track C (returns and refunds need paid orders from PR-1902).
-3. Track D and Track E in parallel with B/C; PR-1932 and PR-1940 are small crash fixes and can go any time.
+3. Track D and Track E (B and C are done); PR-1932 and PR-1940 are small crash fixes and can go any time.
 4. Track F after D4.
 5. Track G when a batch of pain points is ready to fix. Recording a row does not start the code.
 

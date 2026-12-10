@@ -30,7 +30,7 @@ Adversarial audit of seven risk areas: checkout and orders, payments and refunds
 | F17 | medium | Any signed-in customer can file or cancel returns on a guest order | PR-1933 |
 | F18 | medium | Full-row customer update can undo password change, revoke, disable, demotion | PR-1934 |
 | F19 | medium | `DELETE /admin/customers/{id}` deletes admins, including the last one | PR-1935 |
-| F20 | medium | Role permissions and extension field registry change only in one process | PR-1936 |
+| F20 | medium | Role permissions and extension field registry change only in one process | PR-1936, PR-1937 |
 | F21 | medium | Stacked promotions can exceed the line/cart total | PR-1914 |
 | F22 | medium | Absolute stock set while reservations are held inflates stock on release | PR-1950 |
 | F23 | medium | SQS: no visibility extension; attempts not persisted on redelivery | PR-1942 |
@@ -49,6 +49,7 @@ Adversarial audit of seven risk areas: checkout and orders, payments and refunds
 | F36 | medium | Plugin pricing fees never reach the order or the charge | PR-1927 |
 | F37 | critical | The database refuses Stripe payments (and non-flat-rate shipments) | PR-1928 |
 | F38 | high | A return on an order paid partly with store credit cannot be refunded; store credit is never given back | PR-1929 |
+| F39 | medium | With admin MFA required, an admin without TOTP cannot log in at all | deferred |
 
 ## Critical
 
@@ -164,7 +165,7 @@ Adversarial audit of seven risk areas: checkout and orders, payments and refunds
 
 ## Added during Phase 19 (2026-12)
 
-Found while fixing Track B; not in the original audit run.
+Found while fixing Tracks B–D; not in the original audit run.
 
 - **F35 — Return refunds leave out VAT (high, verified).** The refund sends only the returned lines' net amount (`order_return_items.refund_amount`, PR-1917); the order stores no per-line VAT, so the VAT the customer paid on returned goods is never refunded. Shipping is never refunded, even when the whole order comes back. Decision D9.
 - **F36 — Plugin pricing fees are dropped (medium, verified).** `FeesTotal` from the pricing pipeline is not read by order creation, so a fee added by a plugin pricing step is shown in the cart but never charged.
@@ -172,6 +173,8 @@ Found while fixing Track B; not in the original audit run.
 - **F37 — The database refuses Stripe payments (critical, verified).** Migration 012 created `payments.method` with `CHECK (method IN ('manual'))` and no later migration widened it, so inserting a `stripe` payment fails with `payments_method_check`: card checkout cannot complete on Postgres. Unit tests use in-memory repositories, so nothing caught it. Migration 013 has the same mismatch for shipments (`flat_rate` only; the domain also accepts `weight_based` and `free_shipping`). Found by PR-1920.
 
 - **F38 — Store credit is never given back by a return (high, verified).** For an order paid partly with store credit and partly by card, a return refund went all to the card. Since PR-1926 a return refunds net + VAT (+ shipping on a full return), so the refund can exceed what is left of the card payment; the PR-1921 guard then refuses the whole refund (422) and the admin cannot refund the return at all. The store credit the customer spent was never returned. Decision D10. Found while closing Track C.
+
+- **F39 — Admin MFA policy locks out admins without TOTP (medium, traced).** With `auth.mfa_enabled` and `security.admin_mfa_required` on, `RequiredForLogin` (`internal/application/mfa/service.go:104`) issues an MFA challenge to every admin; for an admin who never enrolled, `validateCode` always fails, so the account cannot log in. The admin panel also has no code step at all (`dist/admin.js` login expects a token), so even enrolled admins cannot use the panel while the policy is on. PR-1931 adds the code step; letting unenrolled admins in to enroll is deferred (needs a forced-enrollment flow). Found while planning Track D.
 
 ## Checked and found correct (summary)
 
