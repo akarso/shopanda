@@ -29,7 +29,7 @@
 | [PR-1929](PR-1929.md) | done | Return refunds split between card and store credit |
 | [PR-1939](PR-1939.md) | done | Track D plan (D3, D11–D13; F39) |
 | [PR-1930](PR-1930.md) | done | Role from the stored account |
-| [PR-1931](PR-1931.md) | planned | Enrolled admins always challenged; admin login code step |
+| [PR-1931](PR-1931.md) | done | Enrolled admins always challenged; admin login code step |
 | [PR-1932](PR-1932.md) | done | MFA attempt guard synchronized, per account |
 | [PR-1933](PR-1933.md) | done | Returns only by the order's owner |
 | [PR-1934](PR-1934.md) | done | Targeted customer updates |

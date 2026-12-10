@@ -214,6 +214,13 @@ func (h *StorefrontHandler) Login() http.HandlerFunc {
 			h.renderPageStatus(w, "account_login", page, storefrontAccountErrorStatus(err))
 			return
 		}
+		if out.MFARequired {
+			// This page has no MFA code step (PR-1931): no session, and the
+			// guest cart stays a guest cart.
+			page.ErrorMessage = "This account uses two-step sign-in. Sign in through the admin panel."
+			h.renderPageStatus(w, "account_login", page, http.StatusForbidden)
+			return
+		}
 		if err := h.syncStorefrontGuestCart(w, r, out.CustomerID); err != nil {
 			h.logStorefrontAccountCartSyncFailure("storefront.account.login.cart_sync_failed", err, r)
 		}

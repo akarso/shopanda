@@ -5267,42 +5267,97 @@
         if (initialMessage) {
             errBox.textContent = initialMessage;
         }
+        function completeLogin(token) {
+            setToken(token);
+            loadCurrentUser().then(function (user) {
+                if (!user || !hasAdminPanelAccess(user.role)) {
+                    clearToken();
+                    errBox.textContent = "This account has no admin permissions.";
+                    return;
+                }
+                loadContextSwitcherData().then(function () {
+                    refreshJobsNavVisibility();
+                    refreshSearchNavVisibility();
+                    refreshCacheNavVisibility();
+                    refreshAssignmentsNavVisibility();
+                    refreshVouchersNavVisibility();
+                    navigateTo("/admin/dashboard");
+                });
+            }).catch(function () {
+                clearToken();
+                errBox.textContent = "Failed to verify admin permissions";
+            });
+        }
+
+        // MFA code step (PR-1931): shown when the password login answers
+        // mfa_required. An expired or locked challenge goes back to the
+        // password form.
+        function showCodeStep(pendingToken) {
+            var codeForm = document.createElement("form");
+            codeForm.id = "login-mfa-form";
+            codeForm.setAttribute("autocomplete", "off");
+            codeForm.innerHTML =
+                '<p class="login-note">Enter the 6-digit code from your authenticator app, or a recovery code.</p>' +
+                '<label>Authentication code<input type="text" name="code" required inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" spellcheck="false"></label>' +
+                "<button type=\"submit\">Verify</button>" +
+                '<button type="button" class="secondary" id="login-mfa-back">Back</button>';
+            form.parentNode.insertBefore(codeForm, form.nextSibling);
+            codeForm.appendChild(errBox);
+            form.hidden = true;
+            codeForm.elements.code.focus();
+
+            function backToPassword(message) {
+                form.appendChild(errBox);
+                errBox.textContent = message || "";
+                codeForm.parentNode.removeChild(codeForm);
+                form.hidden = false;
+                form.elements.password.value = "";
+                form.elements.password.focus();
+            }
+
+            document.getElementById("login-mfa-back").addEventListener("click", function () {
+                backToPassword("");
+            });
+            codeForm.addEventListener("submit", function (e) {
+                e.preventDefault();
+                errBox.textContent = "";
+                ShopandaAdminLogin.verifyCode(fetch, API_BASE, pendingToken, codeForm.elements.code.value)
+                    .then(function (out) {
+                        if (out.token) {
+                            completeLogin(out.token);
+                            return;
+                        }
+                        if (out.expired) {
+                            backToPassword("The sign-in challenge expired or was locked. Sign in again.");
+                            return;
+                        }
+                        errBox.textContent = out.error;
+                        codeForm.elements.code.value = "";
+                        codeForm.elements.code.focus();
+                    })
+                    .catch(function () {
+                        errBox.textContent = "Network error";
+                    });
+            });
+        }
+
         form.addEventListener("submit", function (e) {
             e.preventDefault();
             var email = form.elements.email.value;
             var password = form.elements.password.value;
             errBox.textContent = "";
 
-            fetch(API_BASE + "/auth/login", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email: email, password: password })
-            })
-                .then(function (res) { return res.json().then(function (body) { return { status: res.status, body: body }; }); })
-                .then(function (result) {
-                    if (result.status !== 200 || !result.body.data || !result.body.data.token) {
-                        errBox.textContent = (result.body.error && result.body.error.message) || "Login failed";
+            ShopandaAdminLogin.signIn(fetch, API_BASE, email, password)
+                .then(function (out) {
+                    if (out.token) {
+                        completeLogin(out.token);
                         return;
                     }
-                    setToken(result.body.data.token);
-                    loadCurrentUser().then(function (user) {
-                        if (!user || !hasAdminPanelAccess(user.role)) {
-                            clearToken();
-                            errBox.textContent = "This account has no admin permissions.";
-                            return;
-                        }
-                        loadContextSwitcherData().then(function () {
-                            refreshJobsNavVisibility();
-                            refreshSearchNavVisibility();
-                            refreshCacheNavVisibility();
-                            refreshAssignmentsNavVisibility();
-                            refreshVouchersNavVisibility();
-                            navigateTo("/admin/dashboard");
-                        });
-                    }).catch(function () {
-                        clearToken();
-                        errBox.textContent = "Failed to verify admin permissions";
-                    });
+                    if (out.pendingToken) {
+                        showCodeStep(out.pendingToken);
+                        return;
+                    }
+                    errBox.textContent = out.error;
                 })
                 .catch(function () {
                     errBox.textContent = "Network error";

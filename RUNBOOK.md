@@ -443,6 +443,13 @@ Long-term: keyset `(created_at, id)` or SQL-level visibility predicates (post-10
 - A role change (Admin users, or any other role write) applies from the signed-in user's **next request**: the server takes the role from the stored account, not from the JWT `role` claim (PR-1930). Nobody is logged out by it. A JWT still carries a `role` claim for clients; the server ignores it.
 - To end a user's sessions as well, disable the account or use `POST /api/v1/admin/customers/{customerId}/revoke-sessions`.
 
+## Admin MFA at login
+
+- With `auth.mfa_enabled` on, an admin who enrolled TOTP always gets the code step after the password, whatever `security.admin_mfa_required` says (PR-1931). The admin panel shows a code field (TOTP or recovery code); **Back** returns to the password form. An expired or locked challenge sends the user back to the password with a message.
+- The storefront sign-in page (`/account/login`) has no code step: an account that needs a code gets "This account uses two-step sign-in. Sign in through the admin panel." (403), no session, and the guest cart is not moved.
+- `security.admin_mfa_required` on also challenges admins **without** TOTP, and they cannot pass it (F39, deferred: no forced enrollment yet). Before turning the flag on, enroll every admin: `POST /api/v1/admin/mfa/enroll`, then `POST /api/v1/admin/mfa/enroll/confirm` with a code. Check: `GET /api/v1/admin/mfa` as each admin (`enrolled: true`).
+- Locked out with the flag on: `UPDATE config SET value = 'false' WHERE key = 'security.admin_mfa_required';` (or `SHOPANDA_AUTH_MFA_ENABLED=false` and restart), enroll, then turn it back on. The flag is not in the admin settings screens.
+
 ## Admin MFA login lockout
 
 - After 5 wrong MFA codes (`POST /api/v1/auth/login/mfa`) an admin account is refused for 5 minutes from the first wrong code, also with a new pending token from a fresh password login (PR-1932). The answer is the usual `invalid or expired login challenge`. A correct code clears the count.
