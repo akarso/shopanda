@@ -125,6 +125,14 @@ For general `429`/`rate_limited` (not login-specific): with `rate_limit.driver=m
 
 **Fix:** wait 30 s; if `adminrole.reload.failed` repeats, fix database access for that replica (or restart it, which loads permissions at boot).
 
+### An extension field change isn't applied on some instances
+
+**Symptom:** after creating, changing (for example visibility → private) or deleting an extension field in the admin, some API responses or worker jobs still use the old definition.
+
+**Check:** the API process that saved the change applies it at once. Every other `serve` replica, and the worker when it loads order-line extensions (plugins with `CapOrders`), reloads field definitions from the database every 30 s (PR-1937), so the old definition may last up to 30 s there. Past that, look for `extension.field_reload.failed` warnings in that process's logs: a failed reload keeps the definitions it already had and tries again on the next tick. A field a plugin registers in code is never changed or removed by the reload; in a process that runs that plugin, the code definition wins, as at boot.
+
+**Fix:** wait 30 s; if `extension.field_reload.failed` repeats, fix database access for that process (or restart it, which loads definitions at boot).
+
 ### A shopper reports seeing someone else's data
 
 **Symptom:** a storefront page (PDP, category, search, CMS, home) shows another customer's name, cart, order, or a CSRF token that isn't theirs. Treat this as the same severity class as SSRF/lockout — shared HTML was served from the full-page cache (PR-1044).
@@ -342,7 +350,7 @@ app extension-field retire <code> --purge-values --confirm-idle
 
 - Audited as `extension_field.retire` (`cli:<os-user>`), including still-registered refusals (missing `--confirm-idle` is rejected before audit).
 - Soft-delete and purge are separate steps: `--purge-values` refuses an active definition (`field is active; soft-delete before purging values`) so a restore mid-purge is not undone by a purge re-run. Value deletes run in short batches (each batch locks the field row). A purge timeout keeps completed batches and returns `definition retired; value purge incomplete` with a re-run hint. If Save restores the row between batches, purge stops with `field definition is active again` (no re-run hint) and leaves the definition active. A hard-deleted definition row returns `field definition no longer exists` (leftover values may remain). The CLI refuses when any plugin fails `Init` / migration verify, or when plugin boot still registers the code (`plugin still registers`, any definition, not only plugin-only).
-- After a successful retire, restart `serve` / `worker` so their registries drop the code (`LoadPersisted` will not reload a soft-deleted row).
+- After a successful retire, processes that no longer register the code in plugin code drop it within 30 s (field reload, PR-1937). A process still running the owning plugin keeps it until it is restarted without that plugin.
 - Ordinary (non-plugin-only) fields keep using admin `DELETE`; `extension-field retire` refuses them.
 - Restoring a retired code is possible by creating/saving a new definition with the same code (Save clears `deleted_at`). While a purge batch holds `FOR UPDATE` on the field row, Save cannot clear `deleted_at`.
 

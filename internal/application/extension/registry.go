@@ -32,14 +32,19 @@ type Registry struct {
 	mu     sync.RWMutex
 	fields map[string]domainext.ExtensionField
 	owners map[string]string // code -> registering plugin; absent = unowned
-	order  []string
+	// persisted marks codes whose definition came from the database
+	// (LoadPersisted, FieldService). Only these are touched by
+	// ReconcilePersisted; anything else was registered in code.
+	persisted map[string]struct{}
+	order     []string
 }
 
 // NewRegistry creates an empty extension field registry.
 func NewRegistry() *Registry {
 	return &Registry{
-		fields: make(map[string]domainext.ExtensionField),
-		owners: make(map[string]string),
+		fields:    make(map[string]domainext.ExtensionField),
+		owners:    make(map[string]string),
+		persisted: make(map[string]struct{}),
 	}
 }
 
@@ -163,8 +168,46 @@ func (r *Registry) mergeField(field domainext.ExtensionField) bool {
 		return false
 	}
 	r.fields[field.Code] = field
+	r.persisted[field.Code] = struct{}{}
 	r.order = append(r.order, field.Code)
 	return true
+}
+
+// registerPersisted registers a definition the caller has just stored, marking
+// it database-backed. Duplicate codes return ErrAlreadyRegistered.
+func (r *Registry) registerPersisted(field domainext.ExtensionField) error {
+	if !r.mergeField(field) {
+		return ErrAlreadyRegistered
+	}
+	return nil
+}
+
+// reconcilePersisted brings the database-backed definitions in line with
+// fields (all active rows): new codes are registered, existing database-backed
+// ones replaced, and database-backed codes missing from fields removed.
+// Definitions registered in code are never replaced or removed, as at boot
+// where plugin registrations win. Readers see either the old or the new set.
+func (r *Registry) reconcilePersisted(fields []domainext.ExtensionField) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	active := make(map[string]struct{}, len(fields))
+	for _, field := range fields {
+		active[field.Code] = struct{}{}
+		if _, exists := r.fields[field.Code]; !exists {
+			r.fields[field.Code] = field
+			r.persisted[field.Code] = struct{}{}
+			r.order = append(r.order, field.Code)
+			continue
+		}
+		if _, fromDB := r.persisted[field.Code]; fromDB {
+			r.fields[field.Code] = field
+		}
+	}
+	for code := range r.persisted {
+		if _, ok := active[code]; !ok {
+			r.removeLocked(code)
+		}
+	}
 }
 
 // ValidateReplace reports whether Replace(field) would be accepted, without
@@ -223,11 +266,16 @@ func (r *Registry) Remove(code string) bool {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.removeLocked(code)
+}
+
+func (r *Registry) removeLocked(code string) bool {
 	if _, exists := r.fields[code]; !exists {
 		return false
 	}
 	delete(r.fields, code)
 	delete(r.owners, code)
+	delete(r.persisted, code)
 	for i, c := range r.order {
 		if c == code {
 			r.order = append(r.order[:i], r.order[i+1:]...)

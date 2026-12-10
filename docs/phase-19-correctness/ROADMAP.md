@@ -97,7 +97,7 @@ PR-1929 came after PR-1921, PR-1925 and PR-1926 (same refund path).
 | [PR-1934](prs/PR-1934.md) | F18 | Targeted customer updates (no full-row write-back) | done |
 | [PR-1935](prs/PR-1935.md) | F19 | Accounts with an admin role cannot be deleted as customers (D12) | planned |
 | [PR-1936](prs/PR-1936.md) | F20 | Reload role permissions in every process (D13) | done |
-| [PR-1937](prs/PR-1937.md) | F20 | Reload extension field definitions in every process (D13) | planned |
+| [PR-1937](prs/PR-1937.md) | F20 | Reload extension field definitions in every process (D13) | done |
 | — | F39 | Admin without TOTP cannot log in while MFA is required | deferred |
 
 All seven findings were re-checked against `dev` at `945cb6d4`; none was fixed by Phase 16 or Phase 20 work.

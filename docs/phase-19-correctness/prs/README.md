@@ -35,7 +35,7 @@
 | [PR-1934](PR-1934.md) | done | Targeted customer updates |
 | [PR-1935](PR-1935.md) | planned | Admin-role accounts not deletable as customers |
 | [PR-1936](PR-1936.md) | done | Role permissions reloaded in every process |
-| [PR-1937](PR-1937.md) | planned | Extension field definitions reloaded in every process |
+| [PR-1937](PR-1937.md) | done | Extension field definitions reloaded in every process |
 | [PR-1960](PR-1960.md) | done | Public local uploads are served at their media URL |
 | [PR-1961](PR-1961.md) | done | Header menu is a picker of pages, categories, and custom links |
 | [PR-1962](PR-1962.md) | done | Media library accepts ICO favicons |
