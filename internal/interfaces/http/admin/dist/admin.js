@@ -9755,11 +9755,140 @@
         });
     }
 
+    var checkoutMethodsUI = (typeof ShopandaCheckoutMethodsAdminUI !== "undefined") ? ShopandaCheckoutMethodsAdminUI : null;
+
+    // loadCheckoutMethodsPanel mounts the method table and inline editor for kind
+    // "shipping" or "payment" at the active settings scope (scope.storeID). The
+    // flow lives in ShopandaCheckoutMethodsAdminUI.createController; this only binds the DOM.
+    function loadCheckoutMethodsPanel(kind, panelID, msgID, scope, emptyText) {
+        var panel = document.getElementById(panelID);
+        var msg = document.getElementById(msgID);
+        if (!panel) {
+            return;
+        }
+        if (!checkoutMethodsUI) {
+            panel.innerHTML = '<p role="alert">Method settings could not load because a page script is missing. Reload the page.</p>';
+            return;
+        }
+        panel.innerHTML = '<div data-method-table><p>Loading methods…</p></div><div data-method-editor></div>';
+        var tableEl = panel.querySelector('[data-method-table]');
+        var editorEl = panel.querySelector('[data-method-editor]');
+        var ctrl = null;
+
+        function bindTable() {
+            Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-switch]'), function (box) {
+                box.addEventListener('change', function () { ctrl.toggle(box.getAttribute('data-method-switch'), box.checked); });
+            });
+            Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-scope]'), function (btn) {
+                btn.addEventListener('click', function () { ctrl.setDefaultScope(btn.getAttribute('data-method-scope') === 'default'); });
+            });
+            Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-edit]'), function (btn) {
+                btn.addEventListener('click', function () { ctrl.edit(btn.getAttribute('data-method-edit')); });
+            });
+        }
+
+        function bindEditor() {
+            var form = editorEl.querySelector('form');
+            if (!form) {
+                return;
+            }
+            var escapeKey = function (key) {
+                return (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(key) : String(key).replace(/["\\]/g, '\\$&');
+            };
+            var syncInherit = function (toggle) {
+                // Only toggles marked data-method-lock ("Use default") disable their field.
+                if (!toggle.hasAttribute('data-method-lock')) {
+                    return;
+                }
+                var field = form.querySelector('[data-method-field="' + escapeKey(toggle.getAttribute('data-method-inherit')) + '"]');
+                if (field) {
+                    field.disabled = toggle.checked;
+                }
+            };
+            Array.prototype.forEach.call(form.querySelectorAll('[data-method-inherit]'), function (toggle) {
+                syncInherit(toggle);
+                toggle.addEventListener('change', function () { syncInherit(toggle); });
+            });
+            form.querySelector('[data-method-cancel]').addEventListener('click', function () { ctrl.cancel(); });
+            var submit = function (force) {
+                var state = { values: {}, inherit: {} };
+                Array.prototype.forEach.call(form.querySelectorAll('[data-method-field]'), function (input) {
+                    state.values[input.getAttribute('data-method-field')] = input.type === 'checkbox' ? input.checked : input.value;
+                });
+                Array.prototype.forEach.call(form.querySelectorAll('[data-method-inherit]'), function (toggle) {
+                    state.inherit[toggle.getAttribute('data-method-inherit')] = toggle.checked;
+                });
+                ctrl.save(form.getAttribute('data-method-form'), state, force === true);
+            };
+            form.addEventListener('submit', function (ev) { ev.preventDefault(); submit(false); });
+            var forceBtn = form.querySelector('[data-method-force]');
+            forceBtn.style.display = 'none';
+            forceBtn.addEventListener('click', function () { submit(true); });
+            // Any edit after a warning withdraws the offer; the next Save warns again if needed.
+            form.addEventListener('input', function () { forceBtn.hidden = true; forceBtn.style.display = 'none'; });
+            form.addEventListener('change', function () { forceBtn.hidden = true; forceBtn.style.display = 'none'; });
+        }
+
+        ctrl = checkoutMethodsUI.createController({
+            api: api,
+            kind: kind,
+            scope: scope,
+            emptyText: emptyText,
+            zonesURL: kind === 'shipping' ? '/admin/shipping/zones' : '',
+            zoneHint: 'Countries could not be checked against your shipping zones here, so they are saved as entered.',
+            confirm: function (text) { return confirmAdmin(text); },
+            view: {
+                renderTable: function (html) { tableEl.innerHTML = html; bindTable(); },
+                renderEditor: function (html) { editorEl.innerHTML = html || ''; bindEditor(); },
+                setMessage: function (text, isError) {
+                    // While an editor is open its messages appear next to the form, not above the table.
+                    var inner = editorEl.querySelector('[data-method-form-msg]');
+                    if (inner && text) {
+                        setShippingZonesMessage(msg, '', false);
+                        setShippingZonesMessage(inner, text, isError);
+                    } else {
+                        if (inner) { setShippingZonesMessage(inner, '', false); }
+                        setShippingZonesMessage(msg, text, isError);
+                    }
+                },
+                offerForce: function (on) {
+                    var btn = editorEl.querySelector('[data-method-force]');
+                    if (btn) { btn.hidden = !on; btn.style.display = on ? '' : 'none'; }
+                },
+                setBusy: function (busy) {
+                    panel.setAttribute('aria-busy', busy ? 'true' : 'false');
+                    // The fieldset keeps each field's own locked state while the whole form is frozen.
+                    var fields = editorEl.querySelector('[data-method-fields]');
+                    if (fields) {
+                        fields.disabled = busy;
+                    }
+                    Array.prototype.forEach.call(panel.querySelectorAll('[data-method-save], [data-method-force], [data-method-switch], [data-method-edit], [data-method-scope]'), function (el) {
+                        if (el.hasAttribute('data-method-edit') || el.hasAttribute('data-method-scope') || el.hasAttribute('data-method-force')) {
+                            el.disabled = busy;
+                            return;
+                        }
+                        el.disabled = busy || el.hasAttribute('data-method-fixed') ||
+                            (el.hasAttribute('data-method-switch') && editorEl.querySelector('form') !== null);
+                    });
+                },
+                showLoadError: function (text, retryable) {
+                    var canRetry = retryable !== false;
+                    tableEl.innerHTML = '<p role="alert">' + esc(text) + (canRetry ? ' <button type="button" data-method-retry>Retry</button>' : '') + '</p>';
+                    if (canRetry) {
+                        tableEl.querySelector('[data-method-retry]').addEventListener('click', function () { ctrl.load(); });
+                    }
+                }
+            }
+        });
+        ctrl.load();
+    }
+
     function renderShippingSettingsPage(container) {
         container.innerHTML =
             '<h2>Shipping</h2>' +
             '<div id="shipping-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
+            '<section><h3>Shipping methods</h3><div id="shipping-methods-msg"></div><div id="shipping-methods-panel"></div></section>' +
             '<section><h3>Tax Rules</h3><div id="settings-tax-msg"></div><form id="settings-tax-form"></form></section>' +
             '<section><h3>EU Price Indication (Omnibus)</h3><div id="settings-legal-msg"></div><form id="settings-legal-form"></form></section>' +
             '<section><h3>Shipping Zones</h3><div id="shipping-zones-msg"></div><div id="shipping-zones-panel"></div></section>' +
@@ -9778,6 +9907,7 @@
             renderSettingsScopeBanner(stores, activeScope, 'shipping-scope-banner');
             renderTaxSettingsForm(container, taxPayload.entries, taxPayload.fieldScopes, activeScope.storeID);
             renderLegalSettingsForm(container, legalPayload.entries, legalPayload.fieldScopes, activeScope.storeID);
+            loadCheckoutMethodsPanel('shipping', 'shipping-methods-panel', 'shipping-methods-msg', activeScope, 'No shipping methods.');
             loadShippingZonesPanel();
         }).catch(function () {
             container.innerHTML = '<h2>Shipping</h2><p role="alert">Failed to load shipping settings.</p>';

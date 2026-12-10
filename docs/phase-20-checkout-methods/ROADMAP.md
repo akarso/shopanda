@@ -22,7 +22,7 @@ All PRs target `dev`. Branch `pr-20-<num>-<slug>`. Details per PR: [`PLAN.md`](P
 | [PR-2003](prs/PR-2003.md) | Checkout follows shipping method settings | PR-2002 | done |
 | [PR-2004](prs/PR-2004.md) | Checkout follows payment method settings | PR-2003 | done |
 | [PR-2005](prs/PR-2005.md) | Admin API for method settings | PR-2002 | done |
-| PR-2006 | Admin UI: shipping methods | PR-2005 | planned |
+| [PR-2006](prs/PR-2006.md) | Admin UI: shipping methods | PR-2005 | done |
 | PR-2007 | Admin UI: payment methods | PR-2006 | planned |
 | PR-2008 | SDK: plugin shipping and payment methods | PR-2004 | planned |
 | PR-2009 | SDK: payment settle port for async plugin payments | PR-2008 | planned |
