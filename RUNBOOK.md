@@ -925,6 +925,15 @@ Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forw
 - Whatever that handler was doing is not done: for `RegisterOnEvent` the sync job is **not enqueued** for that event. Fix the plugin, then trigger the sync again (admin or the plugin's own CLI).
 - Sync (`On`) handler panics are not caught by the bus; they reach the publisher (HTTP recovery middleware, job worker recovery).
 
+## SQS job queue (PR-1942)
+
+With `queue.driver=sqs`:
+
+- **Visibility heartbeat.** While a job runs, the worker extends its message's visibility to 300 s every 60 s, so a long job is not handed to a second worker. The heartbeat stops when the job completes or fails. A failed extension logs `job_queue.sqs.visibility_extend_failed` (with `job_id`) and is retried on the next beat; several in a row mean the job may become visible again and run twice — check SQS reachability and IAM (`sqs:ChangeMessageVisibility`).
+- **Attempts count crashes.** A claim's attempt is the stored attempt count (earlier failures) plus SQS's `ApproximateReceiveCount`. A job that kills the worker (OOM, kill) therefore uses up its tries. When a received job is already past `max_retries`, it is moved to the failed queue without running (dropped if no failed queue is configured) and `job_queue.sqs.attempts_exhausted` is logged.
+- **Not-ready jobs.** A job received before its `run_at` is sent again with a delay (at most 900 s) and the received copy is deleted; a second message for a job already running here is sent again with a 60 s delay. Expect more `SendMessage`/`DeleteMessage` calls than before for delayed retries longer than 15 minutes.
+- Not verified against a real SQS queue; tested with a fake client only.
+
 ## Event bus drain (SIGTERM)
 
 After HTTP connections drain, `serve` stops the embedded scheduler and job worker and **drains async event handlers**, waited **in parallel**. Handler budget is **10 seconds** (`Drain`); `ShutdownBackground` waits **11 seconds** (10s + 1s slack) so `event.bus.drain.timeout` can be logged before the process exits. Event-bus policy is **wait-then-cancel** (not cancel at t=0):

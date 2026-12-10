@@ -12,11 +12,3 @@ func TestSQSDelaySecondsCapsBeforeCast(t *testing.T) {
 		t.Fatalf("sqsDelaySeconds = %d, want 900", got)
 	}
 }
-
-func TestVisibilityTimeoutCapsBeforeCast(t *testing.T) {
-	until := time.Now().Add(2000 * time.Hour)
-	got := visibilityTimeout(until)
-	if got != 43200 {
-		t.Fatalf("visibilityTimeout = %d, want 43200", got)
-	}
-}
