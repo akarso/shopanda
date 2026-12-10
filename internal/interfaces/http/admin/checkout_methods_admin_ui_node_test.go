@@ -38,9 +38,30 @@ func TestAdminHandler_CheckoutMethodsAdminUIScript(t *testing.T) {
 
 	adminJS := httptest.NewRecorder()
 	h.ServeHTTP(adminJS, httptest.NewRequest(http.MethodGet, "/admin/admin.js", nil))
-	for _, expected := range []string{"Shipping methods", "loadCheckoutMethodsPanel('shipping'"} {
+	for _, expected := range []string{"Shipping methods", "loadCheckoutMethodsPanel('shipping'", "Payment methods", "loadCheckoutMethodsPanel('payment'",
+		"page script is missing. Reload the page.", "page script is out of date. Reload the page", "checkoutMethodsUI.apiVersion !== 3",
+		"Refund API is not available. Stripe must be installed and keyed in the server environment; ask your technical operator."} {
 		if !strings.Contains(adminJS.Body.String(), expected) {
 			t.Fatalf("expected %q in admin.js", expected)
+		}
+	}
+	body := adminJS.Body.String()
+	start := strings.Index(body, "function renderPaymentSettingsPage")
+	if start < 0 {
+		t.Fatal("renderPaymentSettingsPage missing")
+	}
+	page := body[start:]
+	if end := strings.Index(page, "var emailTemplatesUI"); end > 0 {
+		page = page[:end]
+	}
+	methods := strings.Index(page, `id="payment-methods-panel"`)
+	currency := strings.Index(page, `id="settings-currency-form"`)
+	if methods < 0 || currency < 0 || methods > currency {
+		t.Fatal("Payment methods section must come before Currency & Display on the payments page")
+	}
+	for _, id := range []string{`id="payment-methods-msg"`, `loadCheckoutMethodsPanel('payment', 'payment-methods-panel', 'payment-methods-msg'`} {
+		if !strings.Contains(page, id) {
+			t.Fatalf("payments page missing %q", id)
 		}
 	}
 }

@@ -9770,6 +9770,10 @@
             panel.innerHTML = '<p role="alert">Method settings could not load because a page script is missing. Reload the page.</p>';
             return;
         }
+        if (checkoutMethodsUI.apiVersion !== 3) {
+            panel.innerHTML = '<p role="alert">Method settings could not load because a page script is out of date. Reload the page (Ctrl+F5 if it persists).</p>';
+            return;
+        }
         panel.innerHTML = '<div data-method-table><p>Loading methods…</p></div><div data-method-editor></div>';
         var tableEl = panel.querySelector('[data-method-table]');
         var editorEl = panel.querySelector('[data-method-editor]');
@@ -9777,6 +9781,8 @@
 
         function bindTable() {
             Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-switch]'), function (box) {
+                // Never trust the browser's checkbox state after a repaint: the markup is the truth.
+                box.checked = box.hasAttribute('checked');
                 box.addEventListener('change', function () { ctrl.toggle(box.getAttribute('data-method-switch'), box.checked); });
             });
             Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-scope]'), function (btn) {
@@ -9839,6 +9845,12 @@
             confirm: function (text) { return confirmAdmin(text); },
             view: {
                 renderTable: function (html) { tableEl.innerHTML = html; bindTable(); },
+                // Reset the checkboxes in place so keyboard focus stays on the switch.
+                restoreSwitches: function () {
+                    Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-switch]'), function (box) {
+                        box.checked = box.hasAttribute('checked');
+                    });
+                },
                 renderEditor: function (html) { editorEl.innerHTML = html || ''; bindEditor(); },
                 setMessage: function (text, isError) {
                     // While an editor is open its messages appear next to the form, not above the table.
@@ -9919,21 +9931,59 @@
             '<h2>Payments</h2>' +
             '<div id="payments-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
+            '<section><h3>Payment methods</h3><div id="payment-methods-msg"></div><div id="payment-methods-panel"></div></section>' +
             '<section><h3>Currency & Display</h3><div id="settings-currency-msg"></div><form id="settings-currency-form"></form></section>' +
             '</div>';
 
+        // The methods panel must not depend on the currency settings call: a failure there
+        // only affects the currency form, and the scope falls back to the header selection.
         Promise.all([
-            api('/admin/stores'),
-            api('/admin/config?group=currency')
+            api('/admin/stores').catch(function (err) { console.error('payments page: stores failed', err); return null; }),
+            api('/admin/config?group=currency').catch(function (err) { console.error('payments page: currency failed', err); return null; })
         ]).then(function (results) {
             var stores = normalizeStores(results[0] && results[0].data && results[0].data.stores ? results[0].data.stores : []);
-            var currencyPayload = settingsPayloadFromResult(results[1]);
+            var currencyPayload = null;
+            if (results[1]) {
+                try {
+                    currencyPayload = settingsPayloadFromResult(results[1]);
+                } catch (err) {
+                    console.error('payments page: currency payload unreadable', err);
+                }
+            }
             var activeScope = resolveSettingsScope([currencyPayload]);
 
-            renderSettingsScopeBanner(stores, activeScope, 'payments-scope-banner');
-            renderCurrencySettingsForm(container, currencyPayload.entries, currencyPayload.fieldScopes, activeScope.storeID);
-        }).catch(function () {
-            container.innerHTML = '<h2>Payments</h2><p role="alert">Failed to load payment settings.</p>';
+            if (results[0]) {
+                renderSettingsScopeBanner(stores, activeScope, 'payments-scope-banner');
+            } else {
+                var banner = document.getElementById('payments-scope-banner');
+                if (banner) {
+                    banner.innerHTML = '<p role="alert">The store list could not be loaded, so the scope below may not be the one you expect. Reload the page.</p>';
+                }
+            }
+            loadCheckoutMethodsPanel('payment', 'payment-methods-panel', 'payment-methods-msg', activeScope, 'No payment methods.');
+            if (currencyPayload) {
+                renderCurrencySettingsForm(container, currencyPayload.entries, currencyPayload.fieldScopes, activeScope.storeID);
+            } else {
+                var currencyMsg = document.getElementById('settings-currency-msg');
+                if (currencyMsg) {
+                    // One function renders the error and wires its Retry, so every failure gets a working button.
+                    var showCurrencyError = function (text) {
+                        currencyMsg.innerHTML = '<p role="alert">' + esc(text) + ' <button type="button" id="settings-currency-retry">Retry</button></p>';
+                        document.getElementById('settings-currency-retry').addEventListener('click', retryCurrency);
+                    };
+                    var retryCurrency = function () {
+                        api('/admin/config?group=currency').then(function (res) {
+                            var payload = settingsPayloadFromResult(res);
+                            currencyMsg.innerHTML = '';
+                            renderCurrencySettingsForm(container, payload.entries, payload.fieldScopes, activeScope.storeID);
+                        }).catch(function (err) {
+                            console.error('payments page: currency retry failed', err);
+                            showCurrencyError('Still could not load currency settings.');
+                        });
+                    };
+                    showCurrencyError('Failed to load currency settings.');
+                }
+            }
         });
     }
 
@@ -14498,7 +14548,7 @@
         if (!refundRouteAvailable) {
             return {
                 eligible: false,
-                reason: "Refund API is not available. Enable the Stripe payment provider with refund support in Operations → Payments."
+                reason: "Refund API is not available. Stripe must be installed and keyed in the server environment; ask your technical operator."
             };
         }
         if (!userHasPermission("orders.write")) {

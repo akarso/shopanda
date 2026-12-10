@@ -652,8 +652,8 @@ test("controller: scope change is refused while an editor is open; default-scope
     assert.equal(puts.length, 1);
     await c.setDefaultScope(false);
     asked.length = 0;
-    await c.toggle("flat_rate", false);
-    assert.equal(asked.length, 0, "no confirm in store scope");
+    await c.toggle("flat_rate", true);
+    assert.equal(asked.length, 0, "no confirm when enabling in store scope");
 });
 
 test("controller: own-code bugs are not reported as connection problems; forbidden has no retry", async () => {
@@ -805,4 +805,265 @@ test("controller: a late confirmation after a scope change or with an editor ope
     const r2 = await p2;
     assert.equal(r2.stale, true);
     assert.equal(puts.length, 0);
+});
+
+const stripe = () => ({
+    code: "stripe", kind: "payment", registered: true, title_default: "Card payment (Stripe)",
+    schema: { fields: [
+        { key: "secret_key", label: "Secret key", type: "string", scope: "global", secret: true },
+        { key: "webhook_secret", label: "Webhook secret", type: "string", scope: "global", secret: true }
+    ] },
+    global: { revision: 4, enabled: false, fields: {} }, store: null,
+    effective: { enabled: false, title: "", sort_order: 20, allowed_countries: [], fields: {} },
+    secrets: { secret_key: { env_var: "SHOPANDA_PAYMENT_STRIPE_SECRET_KEY", set: true }, webhook_secret: { env_var: "SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET", set: false } }
+});
+const manual = () => ({
+    code: "manual", kind: "payment", registered: true, title_default: "Bank transfer",
+    schema: { fields: [{ key: "instructions", label: "Instructions", type: "text", scope: "store", secret: false }] },
+    global: null, store: null,
+    effective: { enabled: true, title: "", sort_order: 10, allowed_countries: [], fields: { instructions: "Pay to IBAN" } }, secrets: {}
+});
+
+test("payment: Stripe secrets show env status and never an input or payload key", () => {
+    const html = ui.methodEditFormHTML(stripe(), { storeID: "s1", currency: "PLN" });
+    assert.match(html, /Set in environment: yes \(<code>SHOPANDA_PAYMENT_STRIPE_SECRET_KEY<\/code>\)/);
+    assert.match(html, /Set in environment: no \(<code>SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET<\/code>\)/);
+    assert.doesNotMatch(html, /data-method-field="secret_key"|data-method-field="webhook_secret"/);
+    const built = ui.buildUpdatePayload(stripe(), { values: { secret_key: "leak", webhook_secret: "leak", title: "Karta" }, inherit: { title: false } }, { storeID: "s1" });
+    assert.equal(JSON.stringify(built.payload).includes("leak"), false);
+    assert.equal(built.payload.values.title, "Karta");
+});
+
+test("payment: manual instructions render as a textarea and save at store scope", () => {
+    const html = ui.methodEditFormHTML(manual(), { storeID: "s1" });
+    assert.match(html, /<textarea[^>]*data-method-field="instructions"[^>]*>Pay to IBAN<\/textarea>/);
+    const built = ui.buildUpdatePayload(manual(), { values: { instructions: "Pay to IBAN 123" }, inherit: { instructions: false } }, { storeID: "s1" });
+    assert.equal(built.payload.values.instructions, "Pay to IBAN 123");
+    const table = ui.methodsTableHTML([stripe(), manual()], { storeID: "s1", emptyText: "No payment methods." });
+    assert.match(table, /Card payment \(Stripe\)/);
+    assert.match(table, /Bank transfer/);
+});
+
+test("controller: payment kind reads payment methods and never requests zones, before or after edit and save", async () => {
+    const urls = [];
+    const puts = [];
+    const c = ui.createController({
+        api: (url, o) => {
+            urls.push(url);
+            if (o && o.method === "PUT") { puts.push(url); return Promise.resolve({ data: { revision: 2 } }); }
+            return Promise.resolve({ data: { methods: [manual(), stripe()] } });
+        },
+        kind: "payment", scope: { storeID: "s1", currency: "PLN" }, emptyText: "No payment methods.",
+        view: { renderTable() {}, renderEditor() {}, setMessage() {}, setBusy() {}, showLoadError() {} }
+    });
+    await c.load();
+    c.edit("manual");
+    await c.save("manual", { values: { allowed_countries: "FR", instructions: "x" }, inherit: { allowed_countries: false, instructions: false } });
+    assert.equal(urls.some((u) => u.indexOf("zones") >= 0), false, "no zones request at any point");
+    assert.equal(urls.every((u) => u.indexOf("kind=payment") >= 0 || u.indexOf("/checkout-methods/payment/") >= 0), true);
+    assert.equal(puts.length, 1, "countries are saved without a zone warning for payment");
+});
+
+const realStripe = () => ({
+    code: "stripe", kind: "payment", registered: true, title_default: "Stripe",
+    schema: { fields: [
+        { key: "publishable_key", label: "Publishable key", type: "string", scope: "global", secret: false },
+        { key: "secret_key", label: "", type: "string", scope: "global", secret: true },
+        { key: "webhook_secret", label: "", type: "string", scope: "global", secret: true }
+    ] },
+    global: { revision: 4, enabled: true, fields: {} }, store: null,
+    effective: { enabled: true, title: "", sort_order: 20, allowed_countries: [], fields: { publishable_key: "pk_test_1" } },
+    secrets: { secret_key: { env_var: "SECRET_ENV", set: true }, webhook_secret: { env_var: "WH_ENV", set: false } }
+});
+
+test("payment default scope: store-only text is editable, global fields editable, no Use default, secrets still never sent", () => {
+    const html = ui.methodEditFormHTML(manual(), { storeID: "" });
+    assert.match(html, /<textarea[^>]*data-method-field="instructions"(?![^>]*disabled)/);
+    assert.doesNotMatch(html, /data-method-inherit/);
+    const stripeHTML = ui.methodEditFormHTML(realStripe(), { storeID: "" });
+    assert.match(stripeHTML, /data-method-field="publishable_key"(?![^>]*disabled)/);
+    const built = ui.buildUpdatePayload(realStripe(), { values: { publishable_key: "pk_live_9", secret_key: "leak" }, inherit: {} }, { storeID: "" });
+    assert.equal(built.payload.values.publishable_key, "pk_live_9");
+    assert.equal(JSON.stringify(built.payload).includes("leak"), false);
+    assert.equal(built.payload.revision, 4, "default scope uses the global revision");
+});
+
+test("payment store scope: global publishable key is read-only with the default-scope note; missing secret is flagged", () => {
+    const html = ui.methodEditFormHTML(realStripe(), { storeID: "s1" });
+    assert.match(html, /data-method-field="publishable_key"[^>]*disabled/);
+    assert.match(html, /Set in default scope/);
+    assert.match(html, /WH_ENV<\/code>\) <strong>Not set in the environment\. Ask your technical operator/);
+    assert.doesNotMatch(html, /SECRET_ENV<\/code>\) <strong>Not set/);
+    const none = ui.buildUpdatePayload(realStripe(), { values: { publishable_key: "pk_other" }, inherit: {} }, { storeID: "s1" });
+    assert.equal(none.nothing, true, "a read-only global field is never sent from a store");
+});
+
+test("payment: a stale save (412) reloads and closes the editor like shipping", async () => {
+    let listCalls = 0;
+    const msgs = [];
+    const editors = [];
+    const c = ui.createController({
+        api: (url, o) => {
+            if (o && o.method === "PUT") { return Promise.resolve({ error: { code: "precondition_failed", message: "stale" } }); }
+            listCalls += 1;
+            return Promise.resolve({ data: { methods: [manual(), realStripe()] } });
+        },
+        kind: "payment", scope: { storeID: "s1" }, emptyText: "x",
+        view: { renderTable() {}, renderEditor: (h) => editors.push(h), setMessage: (t) => msgs.push(t), setBusy() {}, showLoadError() {} }
+    });
+    await c.load();
+    c.edit("manual");
+    await c.save("manual", { values: { instructions: "new" }, inherit: { instructions: false } });
+    assert.equal(listCalls, 2);
+    assert.equal(editors[editors.length - 1], null);
+    assert.match(msgs[msgs.length - 1], /changed elsewhere/);
+});
+
+test("payment: merchant text is escaped in the instructions textarea and the table", () => {
+    const evil = "</textarea><script>alert(1)</script>";
+    const m = manual();
+    m.effective.fields.instructions = evil;
+    m.title_default = "<b>x</b>";
+    const form = ui.methodEditFormHTML(m, { storeID: "s1" });
+    assert.doesNotMatch(form, /<script>/);
+    assert.match(form, /&lt;\/textarea&gt;&lt;script&gt;/);
+    const table = ui.methodsTableHTML([m], { storeID: "s1" });
+    assert.doesNotMatch(table, /<b>x<\/b>/);
+});
+
+test("controller: disabling the last enabled method asks first; enabling or a second enabled method does not", async () => {
+    const mk = (list, answers) => {
+        const asked = [];
+        const puts = [];
+        const c = ui.createController({
+            api: (url, o) => Promise.resolve(o && o.method === "PUT" ? (puts.push(url), { data: { revision: 2 } }) : { data: { methods: list } }),
+            kind: "payment", scope: { storeID: "s1" }, emptyText: "x",
+            confirm: (t) => { asked.push(t); return Promise.resolve(answers); },
+            view: { renderTable() {}, renderEditor() {}, setMessage() {}, setBusy() {}, showLoadError() {} }
+        });
+        return { c, asked, puts };
+    };
+    const on = (code) => Object.assign(flatRate({ code, kind: "payment", secrets: {} }), { effective: { enabled: true, title: "T", sort_order: 1, allowed_countries: [], fields: {} } });
+    const off = (code) => Object.assign(flatRate({ code, kind: "payment", secrets: {} }), { effective: { enabled: false, title: "T", sort_order: 1, allowed_countries: [], fields: {} } });
+
+    const last = mk([on("manual"), off("stripe")], false);
+    await last.c.load();
+    const r = await last.c.toggle("manual", false);
+    assert.equal(r.cancelled, true);
+    assert.match(last.asked[0], /last usable payment method, so shoppers may be unable to pay/);
+    assert.equal(last.puts.length, 0);
+
+    const yes = mk([on("manual"), off("stripe")], true);
+    await yes.c.load();
+    await yes.c.toggle("manual", false);
+    assert.equal(yes.puts.length, 1);
+
+    const two = mk([on("manual"), on("stripe")], true);
+    await two.c.load();
+    await two.c.toggle("manual", false);
+    assert.equal(two.asked.length, 0);
+    assert.equal(two.puts.length, 1);
+
+    const enabling = mk([off("manual"), off("stripe")], true);
+    await enabling.c.load();
+    await enabling.c.toggle("manual", true);
+    assert.equal(enabling.asked.length, 0);
+});
+
+test("controller: usable means installed, enabled and no missing secret; shipping has its own wording", async () => {
+    const mk = (kind, list) => {
+        const asked = [];
+        const c = ui.createController({
+            api: (url, o) => Promise.resolve(o && o.method === "PUT" ? { data: { revision: 2 } } : { data: { methods: list } }),
+            kind, scope: { storeID: "s1" }, emptyText: "x",
+            confirm: (t) => { asked.push(t); return Promise.resolve(false); },
+            view: { renderTable() {}, renderEditor() {}, setMessage() {}, setBusy() {}, showLoadError() {} }
+        });
+        return { c, asked };
+    };
+    const base = (code, over) => Object.assign(flatRate({ code }), { effective: { enabled: true, title: "T", sort_order: 1, allowed_countries: [], fields: {} } }, over || {});
+    // a second method that is on but has an unset secret does not count as usable
+    const broken = mk("payment", [base("manual"), base("stripe", { secrets: { secret_key: { env_var: "E", set: false } } })]);
+    await broken.c.load();
+    await broken.c.toggle("manual", false);
+    assert.equal(broken.asked.length, 1);
+    // an uninstalled second method does not count either
+    const gone = mk("payment", [base("manual"), base("old", { registered: false })]);
+    await gone.c.load();
+    await gone.c.toggle("manual", false);
+    assert.equal(gone.asked.length, 1);
+    const ship = mk("shipping", [base("flat_rate")]);
+    await ship.c.load();
+    await ship.c.toggle("flat_rate", false);
+    assert.match(ship.asked[0], /shoppers with physical items may be unable to choose shipping/);
+    assert.doesNotMatch(ship.asked[0], /pay/);
+});
+
+test("controller: a second toggle while a confirmation is unanswered repaints the table with the saved state", async () => {
+    const tables = [];
+    const msgs = [];
+    const c = ui.createController({
+        api: (url) => Promise.resolve({ data: { methods: [Object.assign(flatRate(), { effective: { enabled: true, title: "T", sort_order: 1, allowed_countries: [], fields: {} } })] } }),
+        kind: "payment", scope: { storeID: "" }, emptyText: "x",
+        confirm: () => new Promise(() => {}),
+        view: { renderTable: (h) => tables.push(h), renderEditor() {}, setMessage: (t) => msgs.push(t), setBusy() {}, showLoadError() {} }
+    });
+    await c.load();
+    c.toggle("flat_rate", false);
+    const before = tables.length;
+    await c.toggle("flat_rate", true);
+    assert.equal(tables.length, before + 1, "repainted from saved state");
+    assert.match(tables[tables.length - 1], /data-method-switch="flat_rate" checked/);
+    assert.match(msgs[msgs.length - 1], /reload the page/i);
+});
+
+test("controller: while a confirmation is open the table shows the saved state and even enabling is refused", async () => {
+    const tables = [];
+    const puts = [];
+    let answer;
+    const m = Object.assign(flatRate({ secrets: {} }), { effective: { enabled: true, title: "T", sort_order: 1, allowed_countries: [], fields: {} } });
+    const c = ui.createController({
+        api: (url, o) => Promise.resolve(o && o.method === "PUT" ? (puts.push(url), { data: { revision: 2 } }) : { data: { methods: [m] } }),
+        kind: "payment", scope: { storeID: "" }, emptyText: "x",
+        confirm: () => new Promise((r) => { answer = r; }),
+        view: { renderTable: (h) => tables.push(h), renderEditor() {}, setMessage() {}, setBusy() {}, showLoadError() {} }
+    });
+    await c.load();
+    const asked = c.toggle("flat_rate", false);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.match(tables[tables.length - 1], /data-method-switch="flat_rate" checked/, "saved state shown while asking");
+    // the checkbox looks off (delayed dialog event), so the next click means "enable"
+    const second = await c.toggle("flat_rate", true);
+    assert.equal(second.cancelled, true);
+    assert.equal(puts.length, 0, "no write while the question is open");
+    answer(false);
+    await asked;
+    assert.equal(puts.length, 0);
+});
+
+test("controller: with an in-place restore the table is not repainted while asking (focus stays), cancel restores again", async () => {
+    let tables = 0;
+    let restores = 0;
+    let answer;
+    const m = Object.assign(flatRate({ secrets: {} }), { effective: { enabled: true, title: "T", sort_order: 1, allowed_countries: [], fields: {} } });
+    const c = ui.createController({
+        api: () => Promise.resolve({ data: { methods: [m] } }),
+        kind: "payment", scope: { storeID: "" }, emptyText: "x",
+        confirm: () => new Promise((r) => { answer = r; }),
+        view: { renderTable: () => { tables += 1; }, restoreSwitches: () => { restores += 1; }, renderEditor() {}, setMessage() {}, setBusy() {}, showLoadError() {} }
+    });
+    await c.load();
+    const loaded = tables;
+    const asked = c.toggle("flat_rate", false);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(tables, loaded, "no repaint while asking");
+    assert.equal(restores, 1);
+    answer(false);
+    await asked;
+    assert.equal(tables, loaded, "no repaint on cancel either");
+    assert.equal(restores, 2);
+});
+
+test("the module reports the api version admin.js requires", () => {
+    assert.equal(ui.apiVersion, 3);
 });

@@ -9,7 +9,7 @@
 | [PR-2004](PR-2004.md) | done | Checkout follows payment method settings |
 | [PR-2005](PR-2005.md) | done | Admin API for method settings |
 | [PR-2006](PR-2006.md) | done | Admin UI: shipping methods |
-| PR-2007 | planned | Admin UI: payment methods |
+| [PR-2007](PR-2007.md) | done | Admin UI: payment methods |
 | PR-2008 | planned | SDK: plugin shipping and payment methods |
 | PR-2009 | planned | SDK: payment settle port |
 | PR-2010 | needs approval | Core shipping methods: free shipping, flat rate per item |
