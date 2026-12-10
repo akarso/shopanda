@@ -31,7 +31,7 @@
 | [PR-1930](PR-1930.md) | planned | Role from the stored account |
 | [PR-1931](PR-1931.md) | planned | Enrolled admins always challenged; admin login code step |
 | [PR-1932](PR-1932.md) | planned | MFA attempt guard synchronized, per account |
-| [PR-1933](PR-1933.md) | planned | Returns only by the order's owner |
+| [PR-1933](PR-1933.md) | done | Returns only by the order's owner |
 | [PR-1934](PR-1934.md) | planned | Targeted customer updates |
 | [PR-1935](PR-1935.md) | planned | Admin-role accounts not deletable as customers |
 | [PR-1936](PR-1936.md) | planned | Role permissions reloaded in every process |
