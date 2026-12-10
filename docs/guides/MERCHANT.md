@@ -256,7 +256,7 @@ The shipping page uses checkout pricing, including discounts, to estimate eligib
 **Managing shipping methods.** Open **Operations → Shipping**. The first section, *Shipping methods*, lists every method with a switch, its title, code and sort order. Methods whose plugin is no longer installed show a *not installed* badge and cannot be changed.
 
 - The switch saves immediately. With a store selected in the header, it changes that store only and the row shows *store override*; without a store it changes the default for all stores. Close the editor first: switches are locked while it is open.
-- **Edit** opens the settings: enabled, title, sort order, *Only these countries* (two-letter codes; empty means all countries you sell to; codes must belong to an active shipping zone), and the settings of that method.
+- **Edit** opens the settings: enabled, title, sort order, *Only these countries* (two-letter codes; empty means all countries you sell to; a code outside your shipping zones only triggers a warning), and the settings of that method.
 - Minimum and maximum order total appear only with a store selected and are entered in that store's currency, for example `7,00`. Amounts are checked against the subtotal after discounts.
 - With a store selected, *Use default* next to a setting keeps the default scope's value; unchecking it saves the current value for this store, and it then no longer follows later changes to the default. Settings that exist only in the default scope are read-only in a store; use *Edit default settings for all stores* above the table to change them (*Back to this store* returns). In that mode a banner reminds you the change applies to every store without its own setting, and the on/off switch asks for confirmation. A country outside your shipping zones only triggers a warning; use *Save anyway* to keep it.
 - Secrets such as API keys are never edited here. The page shows whether the environment variable is set.
@@ -387,9 +387,17 @@ Open **Operations → Shipping** at `/admin/operations/shipping` to configure:
 
 The shipping rate the shopper picks is charged on the order, net, plus VAT at the order's main rate: the VAT rate of the products with the highest value in the cart (a tie takes the higher rate). The order total, the charge, the invoice (a "Shipping" line) and the confirmation email all include shipping and its VAT. Store credit can pay for shipping. Orders that contain only virtual or downloadable products have no shipping charge.
 
-### Payments display
+### Payment methods and display
 
-Open **Operations → Payments** at `/admin/operations/payments` for currency display format. Payment **provider credentials** (Stripe keys, etc.) remain deployment-level configuration—coordinate with your technical operator.
+Open **Operations → Payments** at `/admin/operations/payments`. The first section, *Payment methods*, works like *Shipping methods* (see *Managing shipping methods* above): a switch per method, *Edit* for title, sort order, countries, minimum and maximum order total (with a store selected), and the method's own settings, with *Use default* per store and *Edit default settings for all stores*.
+
+- **Bank transfer / manual payment:** the *Instructions* text shoppers see at checkout and on the confirmation page is a multi-line field here.
+- **Card payments (Stripe):** the switch controls whether shoppers can choose Stripe at checkout. The page shows whether the secret key and webhook secret are set in the server environment (and which variable) but never lets you type them. Stripe must still be installed and keyed by your technical operator; turning it off here keeps refunds and webhook settlement working for existing payments.
+- A method that is not installed shows *not installed* and cannot be changed. A secret that is not set is flagged in the form; fix it in the server environment before turning the method on.
+- If you switch off every payment method for a store, shoppers see "No payment method is available for this cart right now" at checkout and cannot order. Keep at least one on.
+- Online refunds from the order page depend on Stripe being installed and keyed in the server environment, not on the checkout switch.
+
+Below that, *Currency & Display* sets the currency display format. Payment **provider credentials** (Stripe keys, etc.) remain deployment-level configuration—coordinate with your technical operator.
 
 ### Jobs
 
@@ -552,7 +560,7 @@ Phases 4–6 delivered merchant-complete admin coverage for catalog, sales, mark
 | Customer groups | B2B plugin + license — PR-610 |
 | Store credit | Customer detail panel — PR-611 |
 | Webhooks | Integrations → Webhooks — PR-620 |
-| Payment provider setup | Deployment-level (Stripe keys, etc.) |
+| Payment provider keys | Deployment-level (Stripe keys, etc.); on/off and texts in Operations → Payments |
 | Non-English admin UI | Not available |
 
 EU directive overview: [Compliance Reference](COMPLIANCE_EU.md).

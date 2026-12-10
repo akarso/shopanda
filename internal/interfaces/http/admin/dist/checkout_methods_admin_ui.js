@@ -194,7 +194,8 @@
             var id = "cm-" + method.code + "-" + f.key;
             if (f.secret) {
                 html += '<p class="admin-form-hint"><strong>' + esc(f.label) + ":</strong> Set in environment: " +
-                    (f.envSet ? "yes" : "no") + (f.envVar ? " (<code>" + esc(f.envVar) + "</code>)" : "") + "</p>";
+                    (f.envSet ? "yes" : "no") + (f.envVar ? " (<code>" + esc(f.envVar) + "</code>)" : "") +
+                    (f.envSet ? "" : " <strong>Not set in the environment. Ask your technical operator.</strong>") + "</p>";
                 return;
             }
             html += '<div class="form-row"><label for="' + esc(id) + '">' + esc(f.label) +
@@ -479,6 +480,15 @@
             }
             return null;
         }
+        // restoreSwitches resets the checkboxes to the saved state. When the view can do it in place
+        // it does (focus stays on the switch); otherwise the table is repainted.
+        function restoreSwitches() {
+            if (view.restoreSwitches) {
+                view.restoreSwitches();
+            } else {
+                paintTable();
+            }
+        }
         function paintTable() {
             view.renderTable(methodsTableHTML(methods, opts()));
         }
@@ -581,28 +591,51 @@
 
         function toggle(code, checked, confirmed) {
             var m = find(code);
+            if (confirming) {
+                // Any switch while a question is open (also enabling) is refused: the answer decides first.
+                restoreSwitches();
+                view.setMessage("A confirmation is still waiting. If no dialog is visible, reload the page.", true);
+                return Promise.resolve({ cancelled: true });
+            }
             if (!m || editing !== null || toggling || saving) {
                 paintTable(); // restore the checkbox the browser already flipped
                 return Promise.resolve();
             }
-            if (!confirmed && storeID === "" && deps.confirm) {
+            // Only methods that look usable count: installed, enabled, and no secret missing.
+            // Country and amount limits are not considered, so this is a hint, not a guarantee.
+            var others = 0;
+            methods.forEach(function (x) {
+                var missing = false;
+                Object.keys(x.secrets || {}).forEach(function (k) {
+                    if (x.secrets[k] && x.secrets[k].set === false) {
+                        missing = true;
+                    }
+                });
+                if (x.code !== code && x.registered && x.effective && x.effective.enabled && !missing) {
+                    others += 1;
+                }
+            });
+            var lastEnabled = !checked && others === 0 && !!(m.effective && m.effective.enabled);
+            if (!confirmed && (storeID === "" || lastEnabled) && deps.confirm) {
                 // The default scope changes every store without its own setting: ask first (async dialog).
                 // The panel is not locked while asking, so a dialog that never answers cannot freeze it;
                 // a second attempt says so and points to a reload.
-                if (confirming) {
-                    paintTable();
-                    view.setMessage("A confirmation is still waiting. If no dialog is visible, reload the page.", true);
-                    return Promise.resolve({ cancelled: true });
-                }
                 confirming = true;
+                restoreSwitches(); // the switch shows the saved state while the question is open
                 var askedStore = storeID;
                 var askedGeneration = generation;
                 var shown = (m.effective && m.effective.title) || m.title_default || code;
-                var question = (checked ? "Enable " : "Disable ") + shown + " for every store without its own setting?";
+                var question = (checked ? "Enable " : "Disable ") + shown +
+                    (storeID === "" ? " for every store without its own setting?" : "?");
+                if (lastEnabled) {
+                    question += deps.kind === "shipping"
+                        ? " It looks like the last usable shipping method, so shoppers with physical items may be unable to choose shipping."
+                        : " It looks like the last usable payment method, so shoppers may be unable to pay.";
+                }
                 return Promise.resolve().then(function () { return deps.confirm(question); }).then(function (ok) {
                     confirming = false;
                     if (!ok) {
-                        paintTable();
+                        restoreSwitches();
                         return { cancelled: true };
                     }
                     // A late answer must not act on a different scope, list or open editor.
@@ -736,6 +769,7 @@
         createController: createController
     };
 
+    api.apiVersion = 3; // admin.js refuses an older cached copy of this script
     root.ShopandaCheckoutMethodsAdminUI = api;
     if (typeof module !== "undefined" && module.exports) {
         module.exports = api;
