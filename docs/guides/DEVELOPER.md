@@ -783,7 +783,7 @@ Practical rules:
 
 `POST /api/v1/admin/jobs/{id}/retry` and `POST /api/v1/admin/jobs/{id}/cancel` — gated by `jobs.write` — apply the one correction each state supports:
 
-- **Retry** only works on a `failed` job: resets `attempts` to 0 and `run_at` to now so the worker picks it up again. Any other status returns `409 conflict`.
+- **Retry** only works on a `failed` job: sets `run_at` to now so the worker picks it up again, with the job's full number of tries. `attempts` keeps counting (it never goes down), and the shown limit grows by the job's tries (e.g. `3/3` → `3/6`). Any other status returns `409 conflict`.
 - **Cancel** only works on a `pending` job: flips it to the terminal `cancelled` status so it's never dequeued. There is no in-flight cancellation — a `processing` job cannot be cancelled, and the `409` response explains this explicitly rather than returning a generic conflict message.
 
 Both endpoints are Postgres-queue-only, the same limitation as the read endpoints above: a broker-backed queue driver (Redis, RabbitMQ, etc.) has no queryable/updatable job table, so `serve` fails startup with a clear error if the configured queue driver doesn't support this rather than silently omitting the routes.

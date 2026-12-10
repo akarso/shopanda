@@ -1417,8 +1417,8 @@ func emailJobPayload(msg mail.Message) map[string]interface{} {
 }
 
 // healExistingEmailJob replaces a terminal-failed invoice email.send with a
-// fresh payload and resets attempts under the same stable id. Other dedupe
-// kinds only log (order confirmation / shipment must not reset attempts on
+// fresh payload and a fresh try budget under the same stable id. Other dedupe
+// kinds only log (order confirmation / shipment must not reset the budget on
 // every order.paid republish). Pending/done jobs are left alone. A missing
 // invoice job releases the dedupe claim so the next republish can enqueue.
 func (s *Service) healExistingEmailJob(ctx context.Context, jobID, handler string, logFields map[string]interface{}, msg mail.Message, subjectKey, kind string) error {

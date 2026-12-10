@@ -58,7 +58,8 @@ func parseJobsRequeueArgs(args []string) (jobsRequeueArgs, error) {
 }
 
 // terminalAttemptsExhausted matches Fail's permanent-fail predicate
-// (attempts >= max_retries), including max_retries == 0.
+// (attempts >= max_retries), including max_retries == 0. On Postgres,
+// Get returns the effective limit (retry_base + max_retries, PR-1945).
 func terminalAttemptsExhausted(attempts, maxRetries int) bool {
 	return attempts >= maxRetries
 }
@@ -81,7 +82,7 @@ func validateJobsRequeueStatus(status domainjobs.Status, attempts, maxRetries in
 		if status != domainjobs.StatusProcessing {
 			switch status {
 			case domainjobs.StatusFailed:
-				return fmt.Errorf("jobs:requeue: job is failed, not processing — use jobs:retry (reset attempts) or --terminal --force (keep attempts; production failed is usually exhausted)")
+				return fmt.Errorf("jobs:requeue: job is failed, not processing — use jobs:retry (fresh try budget) or --terminal --force (keep attempts; production failed is usually exhausted)")
 			case domainjobs.StatusDone, domainjobs.StatusCancelled:
 				return fmt.Errorf("jobs:requeue: job is %s, not processing — use --terminal --force to re-pend keeping attempts (duplicate side-effect risk)", status)
 			default:
@@ -133,7 +134,7 @@ func jobsRequeueSuccessMessage(id string, prior domainjobs.Status, attempts, max
 	if terminal {
 		msg := fmt.Sprintf("Job %s requeued (%s → pending, attempts=%d kept; terminal)", id, prior, attempts)
 		if terminalAttemptsExhausted(attempts, maxRetries) && prior == domainjobs.StatusFailed {
-			msg += fmt.Sprintf("; WARNING: attempts>=max_retries (%d) — next Fail is permanent (jobs:retry resets attempts)", maxRetries)
+			msg += fmt.Sprintf("; WARNING: attempts>=max_retries (%d) — next Fail is permanent (jobs:retry gives a fresh try budget)", maxRetries)
 		}
 		if domainjobs.TerminalRequeueNeedsForce(prior) {
 			msg += "; WARNING: resurrected terminal success/cancel — handlers must be idempotent"
