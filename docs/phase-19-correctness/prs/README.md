@@ -67,5 +67,9 @@
 | [PR-1988](PR-1988.md) | planned | Product import price follows the store; blank store is the default |
 | [PR-1990](PR-1990.md) | planned | Product gallery with a zoom overlay |
 | [PR-1991](PR-1991.md) | planned | Resized images, srcset, and an admin size choice |
+| [PR-1996](PR-1996.md) | planned | Claim a guest order into an existing account |
+| [PR-1997](PR-1997.md) | planned | Demote an admin to customer |
+| [PR-1998](PR-1998.md) | planned | Plain error messages on account pages |
+| [PR-1999](PR-1999.md) | planned | Return request does not reveal foreign unpaid orders |
 
 Tracks D–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts. Track G specs are written when the observation is recorded.
