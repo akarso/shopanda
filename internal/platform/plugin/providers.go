@@ -162,6 +162,25 @@ func (a *App) RegisterPaymentMethod(provider payment.Provider, schema checkoutme
 	return a.paymentRegistry.Register(provider, schema)
 }
 
+// SetPaymentMethodOwner records which plugin registered a payment method, so the
+// payments port can refuse settling another plugin's payments.
+func (a *App) SetPaymentMethodOwner(code, owner string) {
+	a.paymentOwnersMu.Lock()
+	defer a.paymentOwnersMu.Unlock()
+	if a.paymentOwners == nil {
+		a.paymentOwners = make(map[string]string)
+	}
+	a.paymentOwners[code] = owner
+}
+
+// PaymentMethodOwner returns the plugin that registered a payment method.
+func (a *App) PaymentMethodOwner(code string) (string, bool) {
+	a.paymentOwnersMu.RLock()
+	defer a.paymentOwnersMu.RUnlock()
+	owner, ok := a.paymentOwners[code]
+	return owner, ok && owner != ""
+}
+
 // RegisterMediaStorage registers the active media storage backend implementation.
 func (a *App) RegisterMediaStorage(storage media.Storage) {
 	if storage == nil {

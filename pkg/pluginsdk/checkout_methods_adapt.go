@@ -250,3 +250,11 @@ func truncateStack(b []byte) string {
 	}
 	return string(b[:cut]) + "...(truncated)"
 }
+
+func truncateText(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max]) + "..."
+}
