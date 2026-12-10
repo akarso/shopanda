@@ -47,7 +47,7 @@
 | [PR-1950](PR-1950.md) | planned | Setting stock counts held units |
 | [PR-1951](PR-1951.md) | planned | Search does not subtract holds twice |
 | [PR-1952](PR-1952.md) | planned | Guest-cart claim respects exclusive values |
-| [PR-1953](PR-1953.md) | planned | Discard only a cart Ensure created |
+| [PR-1953](PR-1953.md) | done | Discard only a cart Ensure created |
 | [PR-1960](PR-1960.md) | done | Public local uploads are served at their media URL |
 | [PR-1961](PR-1961.md) | done | Header menu is a picker of pages, categories, and custom links |
 | [PR-1962](PR-1962.md) | done | Media library accepts ICO favicons |
