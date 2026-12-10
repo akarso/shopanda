@@ -498,6 +498,10 @@ Scale `app` horizontally for HTTP capacity; each replica also runs an embedded w
 
 For bare-metal or custom orchestration without Compose, run the same three commands as separate processes — see [Example systemd units](#example-systemd-units).
 
+### Kafka job queue
+
+With `queue.driver=kafka` (`SHOPANDA_QUEUE_KAFKA_BROKERS`, `SHOPANDA_QUEUE_KAFKA_TOPIC_PREFIX`), retries and future-dated jobs wait in the delay topic `<prefix>.jobs.delay`. Set that topic's retention longer than the longest retry delay (backoff caps at 5 minutes plus jitter) and longer than any planned worker downtime; the Kafka default of 7 days is enough. A waiting job is rewritten to the delay topic every few seconds, so the topic grows with the number of waiting jobs until retention removes old copies. See RUNBOOK "Kafka job queue: delayed jobs".
+
 ## Deploy To Cloud Platforms
 
 These examples are intentionally minimal and use the current runtime contract: one image, commands for `serve`, `worker`, and `scheduler`, plus PostgreSQL.
