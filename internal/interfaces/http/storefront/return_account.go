@@ -50,7 +50,7 @@ func (h *ReturnAccountHandler) Get() http.HandlerFunc {
 			httpshared.JSONError(w, err)
 			return
 		}
-		if ret.CustomerID != "" && ret.CustomerID != customerID {
+		if customerID == "" || ret.CustomerID != customerID {
 			httpshared.JSONError(w, apperror.Forbidden("return not found"))
 			return
 		}
@@ -114,7 +114,7 @@ func (h *ReturnAccountHandler) Cancel() http.HandlerFunc {
 			httpshared.JSONError(w, err)
 			return
 		}
-		if ret.CustomerID != "" && ret.CustomerID != customerID {
+		if customerID == "" || ret.CustomerID != customerID {
 			httpshared.JSONError(w, apperror.Forbidden("return not found"))
 			return
 		}

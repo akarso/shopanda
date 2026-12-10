@@ -77,8 +77,10 @@ type App struct {
 	requeuedHooks    []RequeuedHook
 	paymentRegistry  *payment.ProviderRegistry
 	shippingRegistry *shipping.ProviderRegistry
-	mediaStorage     media.Storage // plugin-registered backend (RegisterMediaStorage)
-	boundMedia       media.Storage // composition-root bind after resolve
+	paymentOwnersMu  sync.RWMutex
+	paymentOwners    map[string]string // payment method code -> registering plugin
+	mediaStorage     media.Storage     // plugin-registered backend (RegisterMediaStorage)
+	boundMedia       media.Storage     // composition-root bind after resolve
 	taxCalculator    tax.Calculator
 	mailSender       mail.Mailer
 

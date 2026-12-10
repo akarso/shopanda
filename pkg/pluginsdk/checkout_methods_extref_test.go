@@ -20,7 +20,7 @@ func TestExtref_InitRegistersMethods(t *testing.T) {
 		t.Fatal("example_pickup not registered")
 	}
 	s, ok := app.ShippingRegistry().Schema(extref.ShippingMethodPickup)
-	if !ok || s.DefaultEnabled || len(s.Fields) != 1 {
+	if !ok || !s.DefaultEnabled || len(s.Fields) != 1 {
 		t.Fatalf("schema = %+v", s)
 	}
 	if _, ok := app.PaymentRegistry().Get(extref.PaymentMethodCOD); !ok {

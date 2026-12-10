@@ -121,7 +121,7 @@ func (h *StorefrontHandler) AccountReturnCancel() http.HandlerFunc {
 		}
 		returnID := strings.TrimSpace(r.PathValue("returnId"))
 		ret, err := h.returns.Get(r.Context(), returnID)
-		if err != nil || ret == nil || (ret.CustomerID != "" && ret.CustomerID != customerID) {
+		if err != nil || ret == nil || customerID == "" || ret.CustomerID != customerID {
 			http.NotFound(w, r)
 			return
 		}
