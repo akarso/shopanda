@@ -171,7 +171,11 @@ func (h *appHost) RegisterPaymentMethod(code string, schema extapi.MethodSchema,
 	if initiate == nil {
 		return fmt.Errorf("pluginsdk: payment method %q needs an initiate function", code)
 	}
-	return h.app.RegisterPaymentMethod(&paymentMethodBridge{method: payment.PaymentMethod(code), initiate: initiate, guard: newMethodGuard(h.app.Logger)}, adaptMethodSchema(schema))
+	if err := h.app.RegisterPaymentMethod(&paymentMethodBridge{method: payment.PaymentMethod(code), initiate: initiate, guard: newMethodGuard(h.app.Logger)}, adaptMethodSchema(schema)); err != nil {
+		return err
+	}
+	h.app.SetPaymentMethodOwner(code, h.pluginName)
+	return nil
 }
 
 func (h *appHost) RegisterMailSender(sender extapi.MailSender) {
@@ -355,6 +359,21 @@ func (h *appHost) Jobs() (JobsPort, bool) {
 	}
 	jp, ok := p.(JobsPort)
 	return jp, ok
+}
+
+func (h *appHost) Payments() (PaymentsPort, bool) {
+	if !h.declaredOrUnscoped(plugin.CapPayments) {
+		return nil, false
+	}
+	raw, ok := h.app.PaymentsPort()
+	if !ok {
+		return nil, false
+	}
+	backend, ok := raw.(PaymentsBackend)
+	if !ok {
+		return nil, false
+	}
+	return newPaymentsPort(backend, h.pluginName, h.app.PaymentMethodOwner), true
 }
 
 func (h *appHost) Media() (MediaPort, bool) {

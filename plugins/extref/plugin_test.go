@@ -10,7 +10,7 @@ import (
 
 func TestPlugin_AdaptInit(t *testing.T) {
 	res, err := harness.AdaptInit(extref.New(), harness.Options{
-		Satisfy: []pluginsdk.Capability{pluginsdk.CapCart},
+		Satisfy: []pluginsdk.Capability{pluginsdk.CapCart, pluginsdk.CapPayments},
 	})
 	if err != nil {
 		t.Fatalf("AdaptInit: %v", err)

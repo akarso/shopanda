@@ -244,6 +244,7 @@ modules and their own sibling packages) — never `internal/*`. `plugins/plugin_
 - `RegisterConfig` — admin-editable settings (string/int/bool) for this plugin
 - `Slots(registrant)`, `Hooks(registrant)` — storefront slots and hook registration
 - `RegisterField` / `RegisterFieldFor` — extension fields
+- `Payments()` — settle payments of the methods this plugin registered (`MarkPaid` / `MarkFailed` / `Get`; serve only, needs `CapPayments`; see PLUGINS.md)
 - `Cart()`, `Catalog()`, `CatalogSeed()`, `Orders()`, `Customers()`, `Jobs()`, `Media()`,
   `BootstrapDB()` — ports bound by the composition root (`(port, bool)`; declare with
   `Require(cap)`). **Bind then assert:** serve binds CapCart (and CapJobs/CapMedia via

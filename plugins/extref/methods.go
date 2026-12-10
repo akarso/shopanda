@@ -19,7 +19,9 @@ func registerMethods(h pluginsdk.Host) error {
 	pickup := extapi.MethodSchema{
 		DefaultTitle:     "Pickup (example)",
 		DefaultSortOrder: 900,
-		DefaultEnabled:   false, // off until the merchant switches it on in the admin
+		// On by default: once a plugin registers a shipping method the core flat rate no
+		// longer defaults to enabled, and checkout needs at least one enabled method at boot.
+		DefaultEnabled: true,
 		Fields: []extapi.MethodField{{
 			Key: "amount", Label: "Pickup fee", Type: extapi.MethodFieldMoney,
 			Scope: extapi.MethodScopeStore, Default: int64(0),
@@ -28,8 +30,15 @@ func registerMethods(h pluginsdk.Host) error {
 	if err := h.RegisterShippingMethod(ShippingMethodPickup, pickup, quotePickup); err != nil {
 		return err
 	}
-	cod := extapi.MethodSchema{DefaultTitle: "Cash on delivery (example)", DefaultSortOrder: 900}
-	return h.RegisterPaymentMethod(PaymentMethodCOD, cod, initiateCOD)
+	// Same for payments: a plugin payment method replaces the core manual default.
+	cod := extapi.MethodSchema{DefaultTitle: "Cash on delivery (example)", DefaultSortOrder: 900, DefaultEnabled: true}
+	if err := h.RegisterPaymentMethod(PaymentMethodCOD, cod, initiateCOD); err != nil {
+		return err
+	}
+	if err := h.RegisterPaymentMethod(PaymentMethodInvoice, invoiceSchema(), initiateInvoice); err != nil {
+		return err
+	}
+	return h.RegisterPublicRoute("POST /api/extref/payments/confirm", confirmHandler(h))
 }
 
 // A real plugin with a secret (API key) declares a MethodField{Secret: true, EnvVar: "X"}

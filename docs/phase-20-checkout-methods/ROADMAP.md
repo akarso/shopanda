@@ -25,7 +25,7 @@ All PRs target `dev`. Branch `pr-20-<num>-<slug>`. Details per PR: [`PLAN.md`](P
 | [PR-2006](prs/PR-2006.md) | Admin UI: shipping methods | PR-2005 | done |
 | [PR-2007](prs/PR-2007.md) | Admin UI: payment methods | PR-2006 | done |
 | [PR-2008](prs/PR-2008.md) | SDK: plugin shipping and payment methods | PR-2004 | done |
-| PR-2009 | SDK: payment settle port for async plugin payments | PR-2008 | planned |
+| [PR-2009](prs/PR-2009.md) | SDK: payment settle port for async plugin payments | PR-2008 | done |
 | PR-2010 | Core shipping methods: free shipping, flat rate per item (proposal) | PR-2003 | needs approval |
 
 Parallel work: after PR-2002, Track B (PR-2003 → PR-2004) and Track C (PR-2005 → PR-2006 → PR-2007) can run side by side; they touch different files except `cmd/api/wire_*.go` (merge carefully).
