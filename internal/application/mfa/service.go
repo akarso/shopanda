@@ -19,7 +19,8 @@ const pendingLoginTTL = 5 * time.Minute
 const totpIssuer = "Shopanda Admin"
 const maxLoginMFAFailures = 5
 
-// loginAttemptGuard counts wrong MFA codes per account. It is shared by all
+// loginAttemptGuard counts MFA code checks per account (a correct code clears
+// the count, so what stays counted are wrong codes). It is shared by all
 // requests of the process, so every access holds mu (F14 / PR-1932). An
 // entry expires window after its first failure; expired entries are dropped
 // on access and when a new account is recorded, so the map stays small.
@@ -50,7 +51,11 @@ func (g *loginAttemptGuard) locked(customerID string) bool {
 	return ok && e.failures >= maxLoginMFAFailures
 }
 
-func (g *loginAttemptGuard) recordFailure(customerID string) {
+// reserve counts one code check for customerID before the code is checked,
+// so parallel requests cannot all pass the limit (check and count are one
+// step). It returns false when the account is already locked. A check that
+// fails for a reason other than a wrong code is given back with release.
+func (g *loginAttemptGuard) reserve(customerID string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now()
@@ -59,7 +64,23 @@ func (g *loginAttemptGuard) recordFailure(customerID string) {
 		g.sweepLocked(now)
 		e = loginAttemptEntry{first: now}
 	}
+	if e.failures >= maxLoginMFAFailures {
+		return false
+	}
 	e.failures++
+	g.entries[customerID] = e
+	return true
+}
+
+// release gives back a reservation whose check did not finish.
+func (g *loginAttemptGuard) release(customerID string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e, ok := g.liveEntryLocked(customerID, g.now())
+	if !ok || e.failures == 0 {
+		return
+	}
+	e.failures--
 	g.entries[customerID] = e
 }
 
@@ -216,10 +237,13 @@ func (s *Service) CompleteLogin(ctx context.Context, pendingToken, code string) 
 	if !customer.IsAdminRole(c.Role) {
 		return nil, apperror.Unauthorized("invalid or expired login challenge")
 	}
+	if !s.loginAttempts.reserve(c.ID) {
+		return nil, apperror.Unauthorized("invalid or expired login challenge")
+	}
 	if ok, err := s.validateCode(ctx, c.ID, code); err != nil {
+		s.loginAttempts.release(c.ID)
 		return nil, err
 	} else if !ok {
-		s.loginAttempts.recordFailure(c.ID)
 		if s.loginAttempts.locked(c.ID) {
 			return nil, apperror.Unauthorized("invalid or expired login challenge")
 		}
