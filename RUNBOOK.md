@@ -776,6 +776,15 @@ A full refund from admin (`POST /api/v1/admin/orders/{id}/refund`) or from the S
 - A handler error is logged by the bus as `event.async_handler.failed` (`event_name` `payment.refunded`); there is no retry queue, and a re-delivered webhook answers `already_processed` without publishing again. Revoke by hand then (admin download grants / vouchers).
 - Check: `SELECT status FROM payments WHERE order_id = '<order id>';`, `SELECT id, expires_at FROM download_grants WHERE order_item_id LIKE '<order id>/%';`, `SELECT code, redeemed_count, max_redemptions, voided_at FROM vouchers WHERE order_id = '<order id>';`
 
+### Who can file, read or cancel a return (PR-1933)
+
+Only the signed-in customer who owns the order sees its returnable lines, files a return, lists its returns, and reads or cancels a return (API and account pages). Before PR-1933 a guest order (no customer) passed that check for any signed-in customer.
+
+- **Guest order:** refused like another customer's order (request: 422 `order does not belong to customer`; returnable lines and order returns: 403 `order not found`). The buyer first claims the order into an account (claim email → register; this sets the order's customer), then files the return from that account.
+- **Return with no customer** (filed on a guest order before PR-1933): account `GET` and cancel answer 403 `return not found`; the account page cancel answers 404. Admin returns (approve, reject, receive, refund) are unchanged and still handle it.
+- Claiming always registers a new account; a buyer who already has an account cannot claim a guest order into it, and admin has no route to file a return for them. Settle by hand (the admin full refund covers a whole order only).
+- Check: `SELECT id, customer_id FROM orders WHERE id = '<order id>';` and `SELECT id, customer_id, status FROM order_returns WHERE order_id = '<order id>';` (`customer_id = ''` = no customer).
+
 ### Return refund failed or retried (PR-1921)
 
 **Refund** on a received return calls the payment provider first and marks the return `refunded` only after the provider accepted the refund.

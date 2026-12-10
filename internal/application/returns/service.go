@@ -431,7 +431,7 @@ func (s *Service) RequestReturn(ctx context.Context, orderID, customerID, reason
 	if ord.Status() != order.OrderStatusPaid {
 		return nil, apperror.Validation("returns are only allowed for paid orders")
 	}
-	if customerID != "" && ord.CustomerID != "" && ord.CustomerID != customerID {
+	if !ownsOrder(ord, customerID) {
 		return nil, apperror.Validation("order does not belong to customer")
 	}
 
@@ -1085,10 +1085,17 @@ func (s *Service) assertOrderCustomer(ctx context.Context, orderID, customerID s
 	if ord == nil {
 		return apperror.NotFound("order not found")
 	}
-	if customerID != "" && ord.CustomerID != "" && ord.CustomerID != customerID {
+	if !ownsOrder(ord, customerID) {
 		return apperror.Forbidden("order not found")
 	}
 	return nil
+}
+
+// ownsOrder reports whether customerID is the order's customer. A guest order
+// (no customer) or an empty caller id never matches (PR-1933, F17): the guest
+// claims the order into an account first.
+func ownsOrder(ord *order.Order, customerID string) bool {
+	return customerID != "" && ord.CustomerID == customerID
 }
 
 // assertParentsReturnable blocks returning a unit that still has live
