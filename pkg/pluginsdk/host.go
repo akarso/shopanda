@@ -87,6 +87,10 @@ type Host interface {
 	// Jobs returns the jobs read/requeue port when CapJobs is declared and
 	// bound (Postgres Reader+Queue). Broker queues leave CapJobs unbound.
 	Jobs() (JobsPort, bool)
+	// Payments returns the port to settle payments of the payment methods this plugin
+	// registered, when CapPayments is declared and bound. Serve binds it; worker and
+	// plugin CLIs do not (Host.Payments is then (nil, false)).
+	Payments() (PaymentsPort, bool)
 	// Media returns the bound media storage port when CapMedia is declared
 	// and BindMediaStorage has run (serve/worker/scheduler/…).
 	Media() (MediaPort, bool)
