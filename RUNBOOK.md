@@ -569,6 +569,14 @@ With `queue.driver=kafka`, retries and jobs with a future run time wait in the d
 - Before PR-1941 a not-due job fetched from the delay topic was never fetched again until restart, and a later due job's commit skipped it: the retry was lost.
 - Check: consumer group `<prefix>.delay` lag on `<prefix>.jobs.delay` should stay small; growing lag while workers run means passes fail — look for `worker.dequeue.failed` lines whose error starts with `job_queue: promote`.
 
+## RabbitMQ queue reconnect (PR-1943)
+
+- With `queue.driver=rabbitmq`, a closed connection or channel (broker restart, network break) is replaced before the next enqueue or dequeue. The queue dials again, opens a channel and declares its three queues again. No process restart is needed.
+- Redials are at least 1 s apart. During that second, queue calls return the last dial error (the worker logs its usual dequeue failure and keeps polling).
+- Logs: `job_queue.rabbitmq.reconnected` (info, with `dropped_inflight`) and `job_queue.rabbitmq.reconnect_failed` (warning, with `error`).
+- Jobs running when the channel closed: the broker puts their unacked messages back on the queue, so they run again (at-least-once). Their complete/fail returns "outcome not applied"; handlers must be idempotent.
+- While the broker is unreachable, one redial can block queue calls up to the 30 s connect timeout.
+
 ## Admin cache (stats / clear)
 
 Cache occupancy/clear also has an admin GUI under **Operations → Cache** (PR-1043). Purge-by-URL is API/CLI only today (`POST /api/v1/admin/cache/purge-url`, `app cache:purge-url`).

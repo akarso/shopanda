@@ -40,7 +40,7 @@
 | [PR-1940](PR-1940.md) | done | Panics in async event handlers recovered |
 | [PR-1941](PR-1941.md) | done | Kafka delayed jobs not stranded |
 | [PR-1942](PR-1942.md) | done | SQS visibility heartbeat; attempts survive a crash |
-| [PR-1943](PR-1943.md) | planned | RabbitMQ reconnects |
+| [PR-1943](PR-1943.md) | done | RabbitMQ reconnects |
 | [PR-1944](PR-1944.md) | done | Cron evaluates each minute once; catches up 5 |
 | [PR-1945](PR-1945.md) | planned | Job attempt numbers never go down |
 | [PR-1960](PR-1960.md) | done | Public local uploads are served at their media URL |
