@@ -41,9 +41,14 @@ func (m *mockAdminCustomerRepo) Create(_ context.Context, _ *customer.Customer) 
 	return nil
 }
 
-func (m *mockAdminCustomerRepo) Update(_ context.Context, _ *customer.Customer) error {
+func (m *mockAdminCustomerRepo) UpdateProfile(_ context.Context, _, _, _ string) error { return nil }
+func (m *mockAdminCustomerRepo) SetPendingEmailNonce(_ context.Context, _, _ string) error {
 	return nil
 }
+func (m *mockAdminCustomerRepo) ConfirmEmailChange(_ context.Context, _, _, _ string) error {
+	return nil
+}
+func (m *mockAdminCustomerRepo) MarkEmailVerified(_ context.Context, _ string) error { return nil }
 
 func (m *mockAdminCustomerRepo) ListCustomers(ctx context.Context, offset, limit int) ([]customer.Customer, error) {
 	if m.listCustomersFn != nil {

@@ -32,7 +32,7 @@
 | [PR-1931](PR-1931.md) | planned | Enrolled admins always challenged; admin login code step |
 | [PR-1932](PR-1932.md) | done | MFA attempt guard synchronized, per account |
 | [PR-1933](PR-1933.md) | done | Returns only by the order's owner |
-| [PR-1934](PR-1934.md) | planned | Targeted customer updates |
+| [PR-1934](PR-1934.md) | done | Targeted customer updates |
 | [PR-1935](PR-1935.md) | planned | Admin-role accounts not deletable as customers |
 | [PR-1936](PR-1936.md) | done | Role permissions reloaded in every process |
 | [PR-1937](PR-1937.md) | planned | Extension field definitions reloaded in every process |

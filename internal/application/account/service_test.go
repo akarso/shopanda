@@ -25,8 +25,13 @@ func (m *mockCustomerRepo) FindByID(context.Context, string) (*customer.Customer
 func (m *mockCustomerRepo) FindByEmail(context.Context, string) (*customer.Customer, error) {
 	return nil, nil
 }
-func (m *mockCustomerRepo) Create(context.Context, *customer.Customer) error { return nil }
-func (m *mockCustomerRepo) Update(context.Context, *customer.Customer) error { return nil }
+func (m *mockCustomerRepo) Create(context.Context, *customer.Customer) error            { return nil }
+func (m *mockCustomerRepo) UpdateProfile(context.Context, string, string, string) error { return nil }
+func (m *mockCustomerRepo) SetPendingEmailNonce(context.Context, string, string) error  { return nil }
+func (m *mockCustomerRepo) ConfirmEmailChange(context.Context, string, string, string) error {
+	return nil
+}
+func (m *mockCustomerRepo) MarkEmailVerified(context.Context, string) error { return nil }
 func (m *mockCustomerRepo) ListCustomers(context.Context, int, int) ([]customer.Customer, error) {
 	return nil, nil
 }
