@@ -430,6 +430,11 @@ Stock/price events purge `fpc:listing` only while enforce is on — every order 
 
 Long-term: keyset `(created_at, id)` or SQL-level visibility predicates (post-1057). Offset-based cursors can drift when products are inserted or deleted between requests.
 
+## Admin role changes
+
+- A role change (Admin users, or any other role write) applies from the signed-in user's **next request**: the server takes the role from the stored account, not from the JWT `role` claim (PR-1930). Nobody is logged out by it. A JWT still carries a `role` claim for clients; the server ignores it.
+- To end a user's sessions as well, disable the account or use `POST /api/v1/admin/customers/{customerId}/revoke-sessions`.
+
 ## Admin product type
 
 - Product `type` is **mutable** via admin create/update (`simple` \| `virtual` \| `bundle` \| `grouped` \| `configurable` \| `downloadable`). Create may omit `type` (defaults to `simple`); update must omit the field to leave type unchanged — an explicit empty/whitespace `type` is rejected.

@@ -45,7 +45,8 @@ func NewValidatingTokenParser(issuer *jwt.Issuer, customers customer.CustomerRep
 }
 
 // Parse extracts an Identity from a JWT bearer token, verifying that the
-// token generation matches the customer's current generation.
+// token generation matches the customer's current generation. The identity
+// role is the customer's stored role; the token's role claim is ignored.
 func (p *ValidatingTokenParser) Parse(ctx context.Context, token string) (identity.Identity, error) {
 	claims, err := p.issuer.Parse(token)
 	if err != nil {
@@ -66,7 +67,9 @@ func (p *ValidatingTokenParser) Parse(ctx context.Context, token string) (identi
 		return identity.Identity{}, apperror.Unauthorized("token revoked")
 	}
 
-	role := identity.Role(claims.Role)
+	// The role comes from the stored account, not the token claim, so a
+	// role change applies from the next request (F12 / PR-1930).
+	role := identity.Role(c.Role)
 	id, err := identity.NewIdentity(claims.Sub, role)
 	if err != nil {
 		return identity.Identity{}, fmt.Errorf("validating parser: %w", err)

@@ -153,3 +153,49 @@ func TestValidatingTokenParser_Parse_GenerationMismatch(t *testing.T) {
 		t.Fatalf("revoked/generation mismatch must not be ErrNotCustomerToken: %v", err)
 	}
 }
+
+// F12 / PR-1930: the role comes from the stored account, not the token claim.
+func TestValidatingTokenParser_Parse_DemotedAdminGetsStoredRole(t *testing.T) {
+	issuer, _ := jwt.NewIssuer(jwttest.TestSecret, time.Hour)
+	repo := newMockRepo()
+	parser := auth.NewValidatingTokenParser(issuer, repo, 0)
+
+	c, _ := customer.NewCustomer("user-1", "alice@example.com")
+	c.Role = customer.RoleAdmin
+	_ = repo.Create(context.Background(), &c)
+
+	token, _, _ := issuer.Create("user-1", string(customer.RoleAdmin), 0)
+
+	// Demote after the token was issued (no token generation bump).
+	stored, _ := repo.FindByID(context.Background(), "user-1")
+	stored.Role = customer.RoleCustomer
+
+	id, err := parser.Parse(context.Background(), token)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if id.Role != identity.RoleCustomer {
+		t.Fatalf("Role = %q, want customer (stored role, not the token claim)", id.Role)
+	}
+}
+
+func TestValidatingTokenParser_Parse_PromotedGetsStoredRole(t *testing.T) {
+	issuer, _ := jwt.NewIssuer(jwttest.TestSecret, time.Hour)
+	repo := newMockRepo()
+	parser := auth.NewValidatingTokenParser(issuer, repo, 0)
+
+	c, _ := customer.NewCustomer("user-1", "alice@example.com")
+	_ = repo.Create(context.Background(), &c)
+	token, _, _ := issuer.Create("user-1", string(customer.RoleCustomer), 0)
+
+	stored, _ := repo.FindByID(context.Background(), "user-1")
+	stored.Role = customer.RoleManager
+
+	id, err := parser.Parse(context.Background(), token)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if id.Role != identity.Role(customer.RoleManager) {
+		t.Fatalf("Role = %q, want manager", id.Role)
+	}
+}
