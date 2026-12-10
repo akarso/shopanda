@@ -1,0 +1,132 @@
+package mfa_test
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	mfaApp "github.com/akarso/shopanda/internal/application/mfa"
+	"github.com/akarso/shopanda/internal/domain/customer"
+	mfadomain "github.com/akarso/shopanda/internal/domain/mfa"
+	"github.com/akarso/shopanda/internal/platform/mfasec"
+)
+
+// enrolledAdmin returns a service with one enrolled admin "u1" and its TOTP secret.
+func enrolledAdmin(t *testing.T) (*mfaApp.Service, *customer.Customer, string) {
+	t.Helper()
+	admin := &customer.Customer{
+		ID:              "u1",
+		Email:           "admin@example.com",
+		Role:            customer.RoleAdmin,
+		Status:          customer.StatusActive,
+		TokenGeneration: 1,
+	}
+	repo := &stubMFARepo{states: map[string]mfadomain.State{}}
+	customers := &stubCustomerRepo{byID: map[string]*customer.Customer{"u1": admin}}
+	svc := mfaApp.NewService(repo, customers, &stubConfigRepo{}, "test-secret", true)
+	begin, err := svc.BeginEnrollment(context.Background(), "u1")
+	if err != nil {
+		t.Fatalf("BeginEnrollment: %v", err)
+	}
+	code, err := mfasec.GenerateTOTPCode(begin.Secret, time.Now())
+	if err != nil {
+		t.Fatalf("GenerateTOTPCode: %v", err)
+	}
+	if _, err := svc.ConfirmEnrollment(context.Background(), "u1", code); err != nil {
+		t.Fatalf("ConfirmEnrollment: %v", err)
+	}
+	return svc, admin, begin.Secret
+}
+
+func pendingFor(t *testing.T, svc *mfaApp.Service, c *customer.Customer) string {
+	t.Helper()
+	pending, _, err := svc.IssuePendingLogin(c)
+	if err != nil {
+		t.Fatalf("IssuePendingLogin: %v", err)
+	}
+	return pending
+}
+
+func validCode(t *testing.T, secret string) string {
+	t.Helper()
+	code, err := mfasec.GenerateTOTPCode(secret, time.Now())
+	if err != nil {
+		t.Fatalf("GenerateTOTPCode: %v", err)
+	}
+	return code
+}
+
+// F14: concurrent wrong codes must not race on the guard (run with -race).
+func TestService_CompleteLogin_ConcurrentFailuresDoNotRace(t *testing.T) {
+	svc, admin, _ := enrolledAdmin(t)
+	tokens := []string{pendingFor(t, svc, admin), pendingFor(t, svc, admin)}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			for j := 0; j < 5; j++ {
+				_, _ = svc.CompleteLogin(context.Background(), tokens[i%2], "000000")
+			}
+		}(i)
+	}
+	wg.Wait()
+}
+
+// F14: a new password login (new pending token) must not reset the limit.
+func TestService_CompleteLogin_LockoutSurvivesNewPendingToken(t *testing.T) {
+	svc, admin, secret := enrolledAdmin(t)
+	first := pendingFor(t, svc, admin)
+	for i := 0; i < 5; i++ {
+		_, _ = svc.CompleteLogin(context.Background(), first, "000000")
+	}
+
+	// Tokens issued in the same second are identical; wait for a new one.
+	second := pendingFor(t, svc, admin)
+	for second == first {
+		time.Sleep(50 * time.Millisecond)
+		second = pendingFor(t, svc, admin)
+	}
+	if _, err := svc.CompleteLogin(context.Background(), second, validCode(t, secret)); err == nil {
+		t.Fatal("expected the account to stay locked with a new pending token")
+	}
+}
+
+func TestService_CompleteLogin_LockoutExpires(t *testing.T) {
+	svc, admin, secret := enrolledAdmin(t)
+	now := time.Now()
+	mfaApp.SetClockForTest(svc, func() time.Time { return now })
+
+	pending := pendingFor(t, svc, admin)
+	for i := 0; i < 5; i++ {
+		_, _ = svc.CompleteLogin(context.Background(), pending, "000000")
+	}
+	if _, err := svc.CompleteLogin(context.Background(), pending, validCode(t, secret)); err == nil {
+		t.Fatal("expected lockout inside the window")
+	}
+
+	now = now.Add(5*time.Minute + time.Second)
+	pending = pendingFor(t, svc, admin)
+	if _, err := svc.CompleteLogin(context.Background(), pending, validCode(t, secret)); err != nil {
+		t.Fatalf("expected login after the window, got %v", err)
+	}
+}
+
+func TestService_CompleteLogin_SuccessClearsFailures(t *testing.T) {
+	svc, admin, secret := enrolledAdmin(t)
+	pending := pendingFor(t, svc, admin)
+	for i := 0; i < 4; i++ {
+		_, _ = svc.CompleteLogin(context.Background(), pending, "000000")
+	}
+	if _, err := svc.CompleteLogin(context.Background(), pending, validCode(t, secret)); err != nil {
+		t.Fatalf("CompleteLogin: %v", err)
+	}
+	for i := 0; i < 4; i++ {
+		_, _ = svc.CompleteLogin(context.Background(), pending, "000000")
+	}
+	if _, err := svc.CompleteLogin(context.Background(), pending, validCode(t, secret)); err != nil {
+		t.Fatalf("expected success after a cleared count, got %v", err)
+	}
+}

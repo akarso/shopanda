@@ -30,7 +30,7 @@
 | [PR-1939](PR-1939.md) | done | Track D plan (D3, D11–D13; F39) |
 | [PR-1930](PR-1930.md) | planned | Role from the stored account |
 | [PR-1931](PR-1931.md) | planned | Enrolled admins always challenged; admin login code step |
-| [PR-1932](PR-1932.md) | planned | MFA attempt guard synchronized, per account |
+| [PR-1932](PR-1932.md) | done | MFA attempt guard synchronized, per account |
 | [PR-1933](PR-1933.md) | planned | Returns only by the order's owner |
 | [PR-1934](PR-1934.md) | planned | Targeted customer updates |
 | [PR-1935](PR-1935.md) | planned | Admin-role accounts not deletable as customers |

@@ -412,6 +412,11 @@ Stock/price events purge `fpc:listing` only while enforce is on — every order 
 
 Long-term: keyset `(created_at, id)` or SQL-level visibility predicates (post-1057). Offset-based cursors can drift when products are inserted or deleted between requests.
 
+## Admin MFA login lockout
+
+- After 5 wrong MFA codes (`POST /api/v1/auth/login/mfa`) an admin account is refused for 5 minutes from the first wrong code, also with a new pending token from a fresh password login (PR-1932). The answer is the usual `invalid or expired login challenge`. A correct code clears the count.
+- The count lives in each API process: with N replicas an attacker who already has the password gets up to N × 5 tries per window; the login rate limit (`/login/mfa` burst 5) still applies. A restart clears it.
+
 ## Admin product type
 
 - Product `type` is **mutable** via admin create/update (`simple` \| `virtual` \| `bundle` \| `grouped` \| `configurable` \| `downloadable`). Create may omit `type` (defaults to `simple`); update must omit the field to leave type unchanged — an explicit empty/whitespace `type` is rejected.
