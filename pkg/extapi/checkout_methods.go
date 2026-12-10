@@ -126,3 +126,22 @@ type PaymentResult struct {
 // system failures; a business decline is PaymentResult with neither flag set. The
 // call is bounded by a timeout and a panic is turned into an error.
 type PaymentInitiateFunc func(ctx context.Context, req PaymentRequest) (PaymentResult, error)
+
+// PaymentView is a plugin's read model of one of its payments.
+type PaymentView struct {
+	ID          string
+	OrderID     string
+	Method      string
+	Status      string // a PaymentStatus* value
+	AmountMinor int64
+	Currency    string
+	ProviderRef string
+}
+
+// Payment status values of PaymentView.Status.
+const (
+	PaymentStatusPending   = "pending"
+	PaymentStatusCompleted = "completed"
+	PaymentStatusFailed    = "failed"
+	PaymentStatusRefunded  = "refunded"
+)

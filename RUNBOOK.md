@@ -73,6 +73,24 @@ Compare against the blocked ranges in ["Outbound webhooks (SSRF)"](#outbound-web
 
 Check the effective Stripe publishable key after changing checkout settings. Use a `pk_test_` key with a test API key and a `pk_live_` key with a live API key. Both keys must belong to the same Stripe account. A missing or mismatched key hides Stripe from new checkouts and logs `checkout_method.publishable_key_unavailable`. If settings change after an order is placed, a mode mismatch on confirmation logs `storefront.checkout.stripe_key_mode_mismatch`. Disabling Stripe checkout prevents shoppers who have yet to submit card details from completing an existing Stripe payment. Coordinate a shutdown with shoppers who have open orders.
 
+### Plugin payment stuck pending
+
+- Symptom: an order with a plugin payment method stays unpaid after the shopper paid.
+- The plugin's provider callback route must call `MarkPaid`. Check that route's logs and the provider's delivery log first; a plugin payment initiate that timed out (`plugin_method.timeout`, with `payment_id`) can leave the provider holding a payment the core recorded as failed. Reconcile by hand against the provider, using the payment id as the idempotency key.
+- `plugin_payment.marked_failed` and `plugin_payment.settle_outcome` (late payment refunded or revived) record what the plugin port did.
+- A `MarkPaid` repeat with the same provider ref is safe. `MarkPaid` returns `ErrPaymentRefunded` / `ErrPaymentNeedsRefund` / a conflict when the money was refunded as a late payment or the payment is failed and could not be revived: do not confirm that to the provider. The log event `plugin_payment.needs_manual_refund` (error level) means the money is held and must be refunded by hand at the provider.
+- There is no automatic expiry or admin action for plugin payments that stay pending (the order and its stock stay held). Until one exists, settle with the provider by hand. **Warning:** if you cancel the order first and the provider later reports the payment as paid, `MarkPaid` completes the payment but the cancelled order cannot take it: the plugin gets `ErrPaymentNeedsRefund` and `plugin_payment.order_not_payable` is logged at error level; refund that payment at the provider. `ErrPaymentNeedsRefund` always means the core did **not** refund: it is also returned when the order is cancelled, failed or was already paid some other way (the provider charged twice is a different ref: a conflict). To list payments that hold money (completed on a cancelled or failed order; an order has one payment row, so there is no second payment to double-count):
+
+```sql
+SELECT p.id, p.order_id, p.method, p.amount, p.currency, p.provider_ref, o.status AS order_status
+FROM payments p JOIN orders o ON o.id = p.order_id
+WHERE p.status = 'completed' AND (
+  o.status IN ('cancelled', 'failed'))
+ORDER BY p.updated_at;
+```
+
+There is no flag on the payment: this query is the durable list (a payment you already refunded by hand stays in it until you mark it refunded). The first alert is an error log; provider retries of the same callback only log `plugin_payment.order_not_payable_repeat` at warn.
+
 ### Rate-limit / login lockouts
 
 **Symptom:** a specific user gets `429` / `too many login attempts, try again later` on login; or general API clients get `429` / `rate_limited`.

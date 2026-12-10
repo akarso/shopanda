@@ -41,6 +41,7 @@ import (
 	mfaApp "github.com/akarso/shopanda/internal/application/mfa"
 	"github.com/akarso/shopanda/internal/application/notification"
 	orderApp "github.com/akarso/shopanda/internal/application/order"
+	"github.com/akarso/shopanda/internal/application/paymentsettle"
 	"github.com/akarso/shopanda/internal/application/pluginreport"
 	portsapp "github.com/akarso/shopanda/internal/application/ports"
 	appPricing "github.com/akarso/shopanda/internal/application/pricing"
@@ -970,9 +971,6 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	if err := pluginApp.BindCartPort(pluginsdk.NewCartPort(cartService)); err != nil {
 		return nil, err
 	}
-	if err := assertServeNeedsMet(pluginApp); err != nil {
-		return nil, err
-	}
 	storeCreditService := storecreditApp.NewService(repos.storeCreditRepo, repos.customerRepo).
 		WithMaxIssueAmount(cfg.StoreCredit.MaxIssueAmount)
 
@@ -1233,6 +1231,15 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, fmt.Errorf("late payment repo: %w", err)
 	}
 	latePayment := checkoutApp.NewLatePayment(repos.paymentRepo, repos.orderRepo, lateRevivals, paymentSettler, payRegistry.Refunder, bus, log)
+	// Plugin payments (CapPayments) settle through the same service as the webhooks.
+	// Bound here, late like the cart, then the plugin Needs are asserted.
+	if err := pluginApp.BindPaymentsPort(pluginsdk.NewPaymentsBackend(
+		paymentsettle.New(repos.paymentRepo, bus).WithPaymentSettler(paymentSettler).WithLatePayment(latePayment), log)); err != nil {
+		return nil, err
+	}
+	if err := assertServeNeedsMet(pluginApp); err != nil {
+		return nil, err
+	}
 	paymentWebhook := shophttp.NewPaymentWebhookHandler(repos.paymentRepo, bus, webhookVerifier).
 		WithPaymentSettler(paymentSettler).
 		WithLatePayment(latePayment)
