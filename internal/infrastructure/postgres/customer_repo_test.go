@@ -544,3 +544,49 @@ func TestCustomerRepo_WithTx_RollbackInvisible(t *testing.T) {
 		t.Error("expected customer not visible after rollback")
 	}
 }
+
+func TestCustomerRepo_Delete_CustomerRow(t *testing.T) {
+	repo, ctx := newCustomerRepoForTest(t)
+
+	c := mustNewCustomer(t, "delete-customer@example.com")
+	if err := repo.Create(ctx, &c); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := repo.Delete(ctx, c.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	got, err := repo.FindByID(ctx, c.ID)
+	if err != nil || got != nil {
+		t.Fatalf("FindByID after delete = %v, %v; want nil, nil", got, err)
+	}
+}
+
+func TestCustomerRepo_Delete_AdminRoleRowKept(t *testing.T) {
+	repo, ctx := newCustomerRepoForTest(t)
+
+	for _, role := range []customer.Role{customer.RoleAdmin, customer.RoleManager, customer.RoleEditor, customer.RoleSupport} {
+		t.Run(string(role), func(t *testing.T) {
+			c := mustNewCustomer(t, "delete-"+string(role)+"@example.com")
+			c.Role = role
+			if err := repo.Create(ctx, &c); err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+			err := repo.Delete(ctx, c.ID)
+			if !apperror.Is(err, apperror.CodeValidation) {
+				t.Fatalf("Delete err = %v, want validation", err)
+			}
+			if got := mustFindCustomer(t, repo, c.ID); got.Role != role {
+				t.Errorf("role = %q, want %q", got.Role, role)
+			}
+		})
+	}
+}
+
+func TestCustomerRepo_Delete_NotFound(t *testing.T) {
+	repo, ctx := newCustomerRepoForTest(t)
+
+	err := repo.Delete(ctx, id.New())
+	if !apperror.Is(err, apperror.CodeNotFound) {
+		t.Fatalf("Delete err = %v, want not_found", err)
+	}
+}

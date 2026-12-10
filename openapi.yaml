@@ -1331,6 +1331,10 @@ paths:
       operationId: deleteAccount
       tags: [Account]
       summary: Delete account (GDPR right to be forgotten)
+      description: >-
+        Accounts with an admin role (admin, manager, editor, support) are
+        refused with 422; such an account can only be disabled under Admin
+        users.
       security:
         - bearerAuth: []
       responses:
@@ -1346,6 +1350,8 @@ paths:
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/Validation"
 
   /api/v1/account/addresses:
     get:
