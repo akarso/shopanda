@@ -240,6 +240,7 @@ type serveRuntime struct {
 	adminUserHandler               *admin.AdminUserHandler
 	setupHandler                   *shophttp.SetupHandler
 	adminRoleHandler               *admin.AdminRoleHandler
+	adminRoleService               *adminroleApp.Service
 	storeCreditAdmin               *admin.StoreCreditAdminHandler
 	storeCreditAccount             *storefront.StoreCreditAccountHandler
 	jobAdmin                       *admin.JobAdminHandler
@@ -1633,6 +1634,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		adminUserHandler:               adminUserHandler,
 		setupHandler:                   setupHandler,
 		adminRoleHandler:               adminRoleHandler,
+		adminRoleService:               adminRoleService,
 		storeCreditAdmin:               storeCreditAdmin,
 		storeCreditAccount:             storeCreditAccount,
 		jobAdmin:                       jobAdmin,

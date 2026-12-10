@@ -11,6 +11,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/rbac"
 	"github.com/akarso/shopanda/internal/infrastructure/localcache"
 	"github.com/akarso/shopanda/internal/platform/apperror"
+	"github.com/akarso/shopanda/internal/platform/logger"
 )
 
 // catalogCacheTTL bounds how long a computed Catalog() result is reused
@@ -192,6 +193,30 @@ func (s *Service) LoadEffective(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.loadEffectiveLocked(ctx)
+}
+
+// ReloadInterval is how often RunReload re-reads role permissions, so a
+// change made by another API process applies here within this time (D13).
+const ReloadInterval = 30 * time.Second
+
+// RunReload reloads role permissions from the repository every interval
+// until ctx is done. A failed read logs a warning and keeps the current
+// permissions. Callers run it in its own goroutine.
+func (s *Service) RunReload(ctx context.Context, interval time.Duration, log logger.Logger) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := s.LoadEffective(ctx); err != nil && ctx.Err() == nil && log != nil {
+				log.Warn("adminrole.reload.failed", map[string]interface{}{
+					"error": err.Error(),
+				})
+			}
+		}
+	}
 }
 
 // SyncPluginDefaults inserts plugin default grants that are not yet persisted.
