@@ -10,7 +10,7 @@ This phase fixes them. It does not add merchant features.
 
 ## Status
 
-**Active.** Track A (order close-out, PR-1900–1904), Track B (charged amount, PR-1909–1917) and Track C (payments and refunds, PR-1919–1929) are done. Track D (access control) is planned (PR-1939) and in progress. Tracks E (background work) and F (stock, cart, plugins) are next. Track G (pain points, PR-1966–1991) records operator observations and stays planned until a batch is ready to fix. PR-1960 (public local media URLs), PR-1961 (header menu picker), PR-1962 (ICO favicons), PR-1963 (category images), PR-1964 (checkout countries follow shipping zones), PR-1965 (checkout draft kept in the tab), and PR-1989 (installer asks the server questions and the storefront defaults on) are done and are not audit findings.
+**Active.** Track A (order close-out, PR-1900–1904), Track B (charged amount, PR-1909–1917) and Track C (payments and refunds, PR-1919–1929) are done. Track D (access control, PR-1930–1939) is done. Track E (background work) is planned (PR-1949) and in progress. Track F (stock, cart, plugins) is next and waits for D4. Track G (pain points, PR-1966–1991) records operator observations and stays planned until a batch is ready to fix. PR-1960 (public local media URLs), PR-1961 (header menu picker), PR-1962 (ICO favicons), PR-1963 (category images), PR-1964 (checkout countries follow shipping zones), PR-1965 (checkout draft kept in the tab), and PR-1989 (installer asks the server questions and the storefront defaults on) are done and are not audit findings.
 
 ## Relationship
 
