@@ -397,8 +397,15 @@ func (s *stubCheckoutCustomerRepo) FindByID(_ context.Context, id string) (*cust
 func (s *stubCheckoutCustomerRepo) FindByEmail(_ context.Context, _ string) (*customer.Customer, error) {
 	return nil, nil
 }
-func (s *stubCheckoutCustomerRepo) Create(_ context.Context, _ *customer.Customer) error { return nil }
-func (s *stubCheckoutCustomerRepo) Update(_ context.Context, _ *customer.Customer) error { return nil }
+func (s *stubCheckoutCustomerRepo) Create(_ context.Context, _ *customer.Customer) error  { return nil }
+func (s *stubCheckoutCustomerRepo) UpdateProfile(_ context.Context, _, _, _ string) error { return nil }
+func (s *stubCheckoutCustomerRepo) SetPendingEmailNonce(_ context.Context, _, _ string) error {
+	return nil
+}
+func (s *stubCheckoutCustomerRepo) ConfirmEmailChange(_ context.Context, _, _, _ string) error {
+	return nil
+}
+func (s *stubCheckoutCustomerRepo) MarkEmailVerified(_ context.Context, _ string) error { return nil }
 func (s *stubCheckoutCustomerRepo) ListCustomers(_ context.Context, _, _ int) ([]customer.Customer, error) {
 	return nil, nil
 }
