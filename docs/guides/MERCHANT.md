@@ -252,7 +252,15 @@ Shoppers see enabled payment methods for their store and destination. Payment mi
 
 Checkout displays enabled shipping methods for the current store and delivery country in their configured order. Store overrides can change the name or rate and can set minimum or maximum order subtotals in the store currency. Checkout checks the subtotal after discounts before reserving inventory. Existing orders keep their stored shipping charge.
 
-The shipping page uses checkout pricing, including discounts, to estimate eligibility. If pricing or a promotion changes before confirmation, checkout refreshes the available methods. Stored shipping rate overrides apply in the store currency. Shipping method settings will become editable in the admin in a later release.
+The shipping page uses checkout pricing, including discounts, to estimate eligibility. If pricing or a promotion changes before confirmation, checkout refreshes the available methods. Stored shipping rate overrides apply in the store currency. 
+**Managing shipping methods.** Open **Operations → Shipping**. The first section, *Shipping methods*, lists every method with a switch, its title, code and sort order. Methods whose plugin is no longer installed show a *not installed* badge and cannot be changed.
+
+- The switch saves immediately. With a store selected in the header, it changes that store only and the row shows *store override*; without a store it changes the default for all stores. Close the editor first: switches are locked while it is open.
+- **Edit** opens the settings: enabled, title, sort order, *Only these countries* (two-letter codes; empty means all countries you sell to; codes must belong to an active shipping zone), and the settings of that method.
+- Minimum and maximum order total appear only with a store selected and are entered in that store's currency, for example `7,00`. Amounts are checked against the subtotal after discounts.
+- With a store selected, *Use default* next to a setting keeps the default scope's value; unchecking it saves the current value for this store, and it then no longer follows later changes to the default. Settings that exist only in the default scope are read-only in a store; use *Edit default settings for all stores* above the table to change them (*Back to this store* returns). In that mode a banner reminds you the change applies to every store without its own setting, and the on/off switch asks for confirmation. A country outside your shipping zones only triggers a warning; use *Save anyway* to keep it.
+- Secrets such as API keys are never edited here. The page shows whether the environment variable is set.
+- If someone else changed the same method meanwhile, your save is refused, the list reloads, and you can apply the change again. Other errors keep the form open with what you typed.
 
 ### Update shipment / tracking
 
