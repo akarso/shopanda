@@ -227,3 +227,48 @@ func TestShipping_ReportsIgnoredGlobalMoneyOncePerRevision(t *testing.T) {
 		t.Fatalf("got %d warnings: %s", got, logs.String())
 	}
 }
+
+type captureProvider struct{ got *shipping.QuoteRequest }
+
+func (captureProvider) Method() shipping.ShippingMethod { return "capture" }
+func (c captureProvider) CalculateRate(_ context.Context, req shipping.QuoteRequest) (shipping.ShippingRate, error) {
+	*c.got = req
+	zero, _ := shared.NewMoney(0, req.Currency)
+	return shipping.ShippingRate{Cost: zero}, nil
+}
+
+// Every caller (checkout, preview, rate endpoint) goes through Quote, so the
+// destination and subtotal reach the provider the same way everywhere.
+func TestQuote_FillsCountryAndSubtotalFromQuery(t *testing.T) {
+	var got shipping.QuoteRequest
+	reg := shipping.NewProviderRegistry()
+	if err := reg.Register(captureProvider{&got}, method.Schema{DefaultEnabled: true, DefaultTitle: "c"}); err != nil {
+		t.Fatal(err)
+	}
+	a := app.NewAvailability(reg, settingsRepo{}, zones{})
+	total, _ := shared.NewMoney(9900, "PLN")
+	opt := app.ShippingOption{Code: "capture", Provider: captureProvider{&got}}
+
+	if _, err := a.Quote(context.Background(), app.Query{Country: " pl ", Currency: "PLN", Total: &total}, opt, shipping.QuoteRequest{Currency: "PLN"}); err != nil {
+		t.Fatal(err)
+	}
+	if got.Country != "PL" || got.SubtotalMinor != 9900 || !got.SubtotalKnown {
+		t.Fatalf("got %+v", got)
+	}
+	// No total (rate preview) or another currency: subtotal stays unknown (0).
+	got = shipping.QuoteRequest{}
+	_, _ = a.Quote(context.Background(), app.Query{Country: "DE", Currency: "PLN"}, opt, shipping.QuoteRequest{Currency: "PLN"})
+	if got.Country != "DE" || got.SubtotalMinor != 0 || got.SubtotalKnown {
+		t.Fatalf("no total: %+v", got)
+	}
+	_, _ = a.Quote(context.Background(), app.Query{Currency: "EUR", Total: &total}, opt, shipping.QuoteRequest{Currency: "EUR"})
+	if got.SubtotalMinor != 0 || got.SubtotalKnown || got.Country != "" {
+		t.Fatalf("currency mismatch must not leak subtotal: %+v", got)
+	}
+	// A real zero total is known; a caller-set country cannot bypass normalisation.
+	zero, _ := shared.NewMoney(0, "PLN")
+	_, _ = a.Quote(context.Background(), app.Query{Country: "pl1", Currency: "PLN", Total: &zero}, opt, shipping.QuoteRequest{Currency: "PLN", Country: "xx"})
+	if !got.SubtotalKnown || got.SubtotalMinor != 0 || got.Country != "" {
+		t.Fatalf("zero total: %+v", got)
+	}
+}

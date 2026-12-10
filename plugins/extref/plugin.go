@@ -80,6 +80,10 @@ func (p *Plugin) Init(h pluginsdk.Host) error {
 		return fmt.Errorf("extref: public route: %w", err)
 	}
 
+	if err := registerMethods(h); err != nil {
+		return fmt.Errorf("extref: checkout methods: %w", err)
+	}
+
 	handler, err := newDesignLineHandler(h)
 	if err != nil {
 		return err
