@@ -434,12 +434,14 @@ func TestService_UpdateItemQuantity_DynamicBundleLeaf_StampedLine_EmptyRequest(t
 	if _, err := svc.AddItem(addCtx, c.ID, "", "bundle-v", 1, cartApp.AddItemOptions{}); err != nil {
 		t.Fatalf("AddItem: %v", err)
 	}
-	got, err := svc.UpdateItemQuantity(context.Background(), c.ID, "", "bundle-v", 2)
-	if err != nil {
-		t.Fatalf("increase dynamic bundle with stamped line: %v", err)
+	// An assign-later line binds one ticket, so raising its quantity is refused.
+	_, err = svc.UpdateItemQuantity(context.Background(), c.ID, "", "bundle-v", 2)
+	if !apperror.Is(err, apperror.CodeValidation) || !strings.Contains(err.Error(), "assign later binds one ticket") {
+		t.Fatalf("increase dynamic bundle with stamped line: err = %v", err)
 	}
-	if len(got.Items) != 1 || got.Items[0].Quantity != 2 || !got.Items[0].AssignmentDeferred {
-		t.Fatalf("line = %+v, want qty 2 deferred", got.Items)
+	stored, err := carts.FindByID(context.Background(), c.ID)
+	if err != nil || stored == nil || len(stored.Items) != 1 || stored.Items[0].Quantity != 1 || !stored.Items[0].AssignmentDeferred {
+		t.Fatalf("stored = %+v err=%v, want qty 1 deferred", stored, err)
 	}
 }
 
