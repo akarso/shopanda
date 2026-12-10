@@ -900,6 +900,12 @@ Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forw
 - **After upgrade:** fixed-amount and minimum-cart-total promotions saved before PR-1914 have no currency and **do not apply** until an admin sets one (Marketing → Promotions → edit → Currency). Renaming or deactivating them still works without a currency.
 - Find them: `SELECT id, name, type FROM promotions WHERE (actions->>'type' = 'fixed' AND actions->>'currency' IS NULL) OR (conditions->>'type' = 'min_cart_total' AND conditions->>'currency' IS NULL);`
 
+## Async event handler panics
+
+- A panic in an `OnAsync` handler (core or plugin, including a plugin `WithEventJobID` callback) is recovered and logged as `event.async_handler.panicked` (error, with `event_id`, `event_name` and the panic value); the process keeps running and the event's other async handlers still run (PR-1940).
+- Whatever that handler was doing is not done: for `RegisterOnEvent` the sync job is **not enqueued** for that event. Fix the plugin, then trigger the sync again (admin or the plugin's own CLI).
+- Sync (`On`) handler panics are not caught by the bus; they reach the publisher (HTTP recovery middleware, job worker recovery).
+
 ## Event bus drain (SIGTERM)
 
 After HTTP connections drain, `serve` stops the embedded scheduler and job worker and **drains async event handlers**, waited **in parallel**. Handler budget is **10 seconds** (`Drain`); `ShutdownBackground` waits **11 seconds** (10s + 1s slack) so `event.bus.drain.timeout` can be logged before the process exits. Event-bus policy is **wait-then-cancel** (not cancel at t=0):

@@ -37,7 +37,7 @@
 | [PR-1936](PR-1936.md) | done | Role permissions reloaded in every process |
 | [PR-1937](PR-1937.md) | done | Extension field definitions reloaded in every process |
 | [PR-1949](PR-1949.md) | done | Track E plan (D14–D16; F40) |
-| [PR-1940](PR-1940.md) | planned | Panics in async event handlers recovered |
+| [PR-1940](PR-1940.md) | done | Panics in async event handlers recovered |
 | [PR-1941](PR-1941.md) | planned | Kafka delayed jobs not stranded |
 | [PR-1942](PR-1942.md) | planned | SQS visibility heartbeat; attempts survive a crash |
 | [PR-1943](PR-1943.md) | planned | RabbitMQ reconnects |
