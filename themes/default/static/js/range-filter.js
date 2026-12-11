@@ -1,30 +1,37 @@
 // Listing range filters (PR-1335; was inline in _listing_filters.html).
 // Keeps the two sliders and the From/To fields in step and submits the form
 // when a slider is released. The form works without this script.
+// Listens on the document (PR-1978) so a filter panel swapped in place by
+// listing-filters.js keeps working.
 (function () {
-    document.querySelectorAll("[data-range-filter]").forEach(function (form) {
-        var minRange = form.querySelector("[data-range='min']");
-        var maxRange = form.querySelector("[data-range='max']");
-        var minNum = form.querySelector("[data-range-number='min']");
-        var maxNum = form.querySelector("[data-range-number='max']");
-        if (!minRange || !maxRange || !minNum || !maxNum) { return; }
-        function sync(changed) {
-            var lo = Number(minRange.value);
-            var hi = Number(maxRange.value);
-            if (lo > hi) {
-                if (changed === minRange) { maxRange.value = minRange.value; }
-                else { minRange.value = maxRange.value; }
-            }
-            minNum.value = minRange.value;
-            maxNum.value = maxRange.value;
+    function slider(event) {
+        var input = event.target;
+        if (!input || !input.matches || !input.matches("[data-range-filter] [data-range]")) { return null; }
+        var form = input.closest("[data-range-filter]");
+        var p = {
+            minRange: form.querySelector("[data-range='min']"),
+            maxRange: form.querySelector("[data-range='max']"),
+            minNum: form.querySelector("[data-range-number='min']"),
+            maxNum: form.querySelector("[data-range-number='max']")
+        };
+        if (!p.minRange || !p.maxRange || !p.minNum || !p.maxNum) { return null; }
+        return { input: input, form: form, p: p };
+    }
+    document.addEventListener("input", function (event) {
+        var s = slider(event);
+        if (!s) { return; }
+        var p = s.p;
+        if (Number(p.minRange.value) > Number(p.maxRange.value)) {
+            if (s.input === p.minRange) { p.maxRange.value = p.minRange.value; }
+            else { p.minRange.value = p.maxRange.value; }
         }
-        function submit() {
-            if (form.requestSubmit) { form.requestSubmit(); return; }
-            form.submit();
-        }
-        minRange.addEventListener("input", function () { sync(minRange); });
-        maxRange.addEventListener("input", function () { sync(maxRange); });
-        minRange.addEventListener("change", submit);
-        maxRange.addEventListener("change", submit);
+        p.minNum.value = p.minRange.value;
+        p.maxNum.value = p.maxRange.value;
+    });
+    document.addEventListener("change", function (event) {
+        var s = slider(event);
+        if (!s) { return; }
+        if (s.form.requestSubmit) { s.form.requestSubmit(); return; }
+        s.form.submit();
     });
 })();

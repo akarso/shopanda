@@ -68,7 +68,7 @@
 | [PR-1976](PR-1976.md) | done | Category beside layered filters should stay a filter |
 | [PR-1977](PR-1977.md) | done | Drag menu items into a tree; show category tree on a menu item |
 | [PR-1977b](PR-1977b.md) | done | Drag categories into a tree (stacked on PR-1977) |
-| [PR-1978](PR-1978.md) | planned | Filtering reloads the page and closes the filter panel |
+| [PR-1978](PR-1978.md) | done | Filtering reloads the page and closes the filter panel |
 | [PR-1979](PR-1979.md) | planned | Similar products, switchable from the admin |
 | [PR-1980](PR-1980.md) | planned | Cross-sells and upsells, switchable from the admin |
 | [PR-1981](PR-1981.md) | planned | Promotion rules editor a merchant can use without JSON |
