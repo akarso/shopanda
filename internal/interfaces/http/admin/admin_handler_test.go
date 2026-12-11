@@ -469,8 +469,14 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if !strings.Contains(normalizedBody, "renderCategoriesPage") || !strings.Contains(normalizedBody, "/admin/catalog/categories") || !strings.Contains(normalizedBody, "/admin/categories") {
 		t.Fatalf("expected categories admin surface wiring in JS")
 	}
-	if !strings.Contains(normalizedBody, "renderCategoryForm") || !strings.Contains(normalizedBody, "/admin/categories/new") || !strings.Contains(normalizedBody, "Delete Category") || !strings.Contains(normalizedBody, "Move up") || !strings.Contains(normalizedBody, "Move down") || !strings.Contains(normalizedBody, "aria-label=\"Move category") || !strings.Contains(normalizedBody, "aria-label=\"Delete category") {
+	if !strings.Contains(normalizedBody, "renderCategoryForm") || !strings.Contains(normalizedBody, "/admin/categories/new") || !strings.Contains(normalizedBody, "Delete Category") || !strings.Contains(normalizedBody, "Move up") || !strings.Contains(normalizedBody, "Move down") || !strings.Contains(normalizedBody, "'category ' + categoryLabel") || !strings.Contains(normalizedBody, "aria-label=\"Delete category") {
 		t.Fatalf("expected category CRUD routing in JS")
+	}
+	// PR-1977b: categories are dragged into a tree; Move in/out are the keyboard alternative.
+	for _, expected := range []string{"bindCategoryTreeMoves", "saveCategoryTreeMove", "ShopandaTreeDrag.flattenTree", `data-tree-id="' + esc(String(node.id`} {
+		if !strings.Contains(normalizedBody, expected) {
+			t.Fatalf("expected category drag wiring %q in JS", expected)
+		}
 	}
 	if !strings.Contains(normalizedBody, "renderProductsGrid") || !strings.Contains(normalizedBody, "renderVariants") || !strings.Contains(normalizedBody, "renderOrdersGrid") {
 		t.Fatalf("expected product, variant, and orders admin surface wiring in JS")

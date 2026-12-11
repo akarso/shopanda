@@ -174,6 +174,21 @@
         });
     }
 
+    // flattenTree turns nested nodes ({id, parent_id, position, children})
+    // into display-order items without children; a missing parent_id is "".
+    function flattenTree(nodes, out) {
+        out = out || [];
+        for (var i = 0; i < (nodes || []).length; i++) {
+            var copy = Object.assign({}, nodes[i]);
+            var children = copy.children;
+            delete copy.children;
+            copy.parent_id = key(copy.parent_id);
+            out.push(copy);
+            flattenTree(children, out);
+        }
+        return out;
+    }
+
     var DROP_CLASSES = ["tree-drop-before", "tree-drop-inside", "tree-drop-after"];
 
     function clearDrop(rootEl) {
@@ -279,6 +294,7 @@
         availableMoves: availableMoves,
         dropPlace: dropPlace,
         changedItems: changedItems,
+        flattenTree: flattenTree,
         moveButtons: moveButtons,
         bindTreeDrag: bindTreeDrag
     };

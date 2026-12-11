@@ -101,3 +101,21 @@ test("changedItems returns only rows whose parent or position moved", () => {
     const after = tree.moveByKey(before, "a1", "down");
     assert.deepEqual(tree.changedItems(before, after).map((it) => it.id), ["a2", "a1"]);
 });
+
+test("flattenTree turns nested nodes into display-order items (PR-1977b)", () => {
+    const tree = load();
+    const flat = tree.flattenTree([
+        { id: "a", parent_id: null, position: 3, name: "A", children: [
+            { id: "a1", parent_id: "a", position: 0, name: "A1", children: [] }
+        ] },
+        { id: "b", position: 5, name: "B" }
+    ]);
+    assert.deepEqual(flat, [
+        { id: "a", parent_id: "", position: 3, name: "A" },
+        { id: "a1", parent_id: "a", position: 0, name: "A1" },
+        { id: "b", parent_id: "", position: 5, name: "B" }
+    ]);
+    const moved = tree.moveByKey(flat, "b", "in");
+    // The group b left is renumbered too, so a moves from 3 to 0.
+    assert.deepEqual(tree.changedItems(flat, moved).map((it) => [it.id, it.parent_id, it.position]), [["a", "", 0], ["b", "a", 1]]);
+});

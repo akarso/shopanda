@@ -1473,6 +1473,15 @@ form[data-add-category-form] label:has(:required)::before,
     margin: 0.35rem 0;
 }
 
+/* PR-1977b: category rows are drop targets for the drag tree. */
+.category-tree-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.15rem 0;
+}
+
 .product-category-picker {
     margin-top: 0.75rem;
 }
