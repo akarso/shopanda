@@ -171,14 +171,6 @@ func (r *memStockRepo) SetStock(_ context.Context, entry *inventory.StockEntry) 
 	r.qty[entry.VariantID] = entry.Quantity
 	return nil
 }
-func (r *memStockRepo) SetStocks(ctx context.Context, entries []inventory.StockEntry) error {
-	for i := range entries {
-		if err := r.SetStock(ctx, &entries[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 func (r *memStockRepo) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }
@@ -1098,7 +1090,6 @@ func (b *bufferingStock) SetStock(_ context.Context, entry *inventory.StockEntry
 	b.qty[entry.VariantID] = entry.Quantity
 	return nil
 }
-func (b *bufferingStock) SetStocks(context.Context, []inventory.StockEntry) error { return nil }
 func (b *bufferingStock) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }
@@ -1126,7 +1117,6 @@ func (t *bufferingStockTx) SetStock(_ context.Context, entry *inventory.StockEnt
 	t.qty[entry.VariantID] = entry.Quantity
 	return nil
 }
-func (t *bufferingStockTx) SetStocks(context.Context, []inventory.StockEntry) error { return nil }
 func (t *bufferingStockTx) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }

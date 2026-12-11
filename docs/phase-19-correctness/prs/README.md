@@ -54,6 +54,7 @@
 | [PR-1963](PR-1963.md) | done | Category image, cropped to the home tile |
 | [PR-1964](PR-1964.md) | done | Checkout countries follow active shipping zones |
 | [PR-1965](PR-1965.md) | done | Checkout draft kept in the browser tab |
+| [PR-1973](PR-1973.md) | done | Cart page is not cached by the browser |
 | [PR-1989](PR-1989.md) | done | Installer covers server questions; storefront defaults on |
 | [PR-1966](PR-1966.md) | planned | Homepage 404 does not say the storefront is off |
 | [PR-1967](PR-1967.md) | planned | One catalog file for category, product, price, stock, and the link |
@@ -63,7 +64,7 @@
 | [PR-1971](PR-1971.md) | planned | Stores screen cannot edit a store |
 | [PR-1972](PR-1972.md) | planned | Wrong price currency cannot be fixed from the admin |
 | [PR-1974](PR-1974.md) | planned | Upload a file from anywhere in the admin, not only Media |
-| [PR-1975](PR-1975.md) | planned | Media upload 500s when the install directory was created as root |
+| [PR-1975](PR-1975.md) | done | Media upload 500s when the install directory was created as root |
 | [PR-1976](PR-1976.md) | planned | Category beside layered filters should stay a filter |
 | [PR-1977](PR-1977.md) | planned | Drag menus and categories into a tree; show category tree on a menu item |
 | [PR-1978](PR-1978.md) | planned | Filtering reloads the page and closes the filter panel |
@@ -89,7 +90,7 @@
 | [PR-1946](PR-1946.md) | planned | Reload reads have a deadline |
 | [PR-1954](PR-1954.md) | planned | Stock import and seed count held units |
 | [PR-1955](PR-1955.md) | planned | Meilisearch index carries price and stock |
-| [PR-1956](PR-1956.md) | planned | Broken bulk stock write removed |
+| [PR-1956](PR-1956.md) | done | Broken bulk stock write removed |
 | [PR-1994](PR-1994.md) | done | Payment test cleans up its rows |
 | [PR-1995](PR-1995.md) | planned | Admin MFA code step guarded; lockout message |
 

@@ -179,7 +179,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1971](prs/PR-1971.md) | The Stores screen cannot edit a store | planned |
 | [PR-1972](prs/PR-1972.md) | Price rows in the wrong currency cannot be fixed from the admin | planned |
 | [PR-1974](prs/PR-1974.md) | Uploading a file is only on the Media screen | planned |
-| [PR-1975](prs/PR-1975.md) | First media upload is a 500 when the install directory is owned by root | planned |
+| [PR-1975](prs/PR-1975.md) | First media upload is a 500 when the install directory is owned by root | done |
 | [PR-1976](prs/PR-1976.md) | A category chosen beside layered filters opens the categories index | planned |
 | [PR-1977](prs/PR-1977.md) | Drag menu items and categories into a tree; a category item can show its tree | planned |
 | [PR-1978](prs/PR-1978.md) | Each filter click loads a new page and closes the filter panel | planned |
@@ -205,7 +205,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1946](prs/PR-1946.md) | The 30 s reloads have no time limit on the database read | planned |
 | [PR-1954](prs/PR-1954.md) | Stock import, seed and catalog seed ignore held units | planned |
 | [PR-1955](prs/PR-1955.md) | The Meilisearch index carries no price or stock | planned |
-| [PR-1956](prs/PR-1956.md) | Remove the broken bulk stock write | planned |
+| [PR-1956](prs/PR-1956.md) | Remove the broken bulk stock write | done |
 | [PR-1994](prs/PR-1994.md) | A payment test leaves rows that break the return tests | done |
 | [PR-1995](prs/PR-1995.md) | Admin MFA code step: double submit and lockout message | planned |
 
@@ -221,7 +221,7 @@ PR-1938, PR-1946, PR-1954–PR-1956, PR-1994 and PR-1995 were found while closin
 
 ## Outside the audit
 
-Media, CMS, themes, and most of the admin UI were out of scope for the December audit. PR-1960 fixes a storefront/admin break found while saving an image: the library URL was `/media/...` and the catch-all answered `page not found`. PR-1961 is a merchant request: the header lists the header menu, and the editor picks pages, categories, and custom links. PR-1962 lets a `.ico` favicon into that library. PR-1963 puts a media-library image on the home category tile. PR-1964 makes the checkout country list follow active shipping zones. PR-1965 keeps the guest checkout draft in the browser tab when a later step loads a fresh page. PR-1989 makes `install.sh` ask the server questions, write `sslmode=require`, generate the media sign secret, and leave the storefront on.
+Media, CMS, themes, and most of the admin UI were out of scope for the December audit. PR-1960 fixes a storefront/admin break found while saving an image: the library URL was `/media/...` and the catch-all answered `page not found`. PR-1961 is a merchant request: the header lists the header menu, and the editor picks pages, categories, and custom links. PR-1962 lets a `.ico` favicon into that library. PR-1963 puts a media-library image on the home category tile. PR-1964 makes the checkout country list follow active shipping zones. PR-1965 keeps the guest checkout draft in the browser tab when a later step loads a fresh page. PR-1989 makes `install.sh` ask the server questions, write `sslmode=require`, generate the media sign secret, and leave the storefront on. PR-1973 stops the browser from reusing an earlier cart page for five minutes.
 
 | PR | Responsibility | Status |
 | --- | --- | --- |
@@ -231,4 +231,5 @@ Media, CMS, themes, and most of the admin UI were out of scope for the December 
 | [PR-1963](prs/PR-1963.md) | Category image from the media library, cropped to the home tile | done |
 | [PR-1964](prs/PR-1964.md) | Checkout and saved addresses list countries from active shipping zones | done |
 | [PR-1965](prs/PR-1965.md) | Keep the checkout draft in the browser tab across steps | done |
+| [PR-1973](prs/PR-1973.md) | Do not let the browser cache the cart page | done |
 | [PR-1989](prs/PR-1989.md) | Installer covers the server questions; the storefront defaults on | done |
