@@ -2711,6 +2711,148 @@ code {
     color: var(--text-muted);
 }
 
+/* PR-1990: product gallery. The main image is a link to the large size;
+   thumbnails switch it. pdp-gallery.js opens the zoom overlay. */
+.pdp-gallery {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.pdp-gallery__open {
+    display: block;
+    height: 100%;
+    min-height: 0;
+    cursor: zoom-in;
+}
+
+.pdp-gallery__thumbs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.pdp-gallery__thumb {
+    display: block;
+    width: 4.5rem;
+    height: 4.5rem;
+    overflow: hidden;
+    border: 2px solid transparent;
+    border-radius: var(--radius-control);
+    background: var(--accent-soft);
+}
+
+.pdp-gallery__thumb[aria-current="true"] {
+    border-color: var(--text);
+}
+
+.pdp-gallery__thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.pdp-lightbox {
+    width: 100vw;
+    max-width: none;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: rgba(12, 11, 10, 0.94);
+    color: #f7f4ef;
+    overflow: hidden;
+}
+
+.pdp-lightbox::backdrop {
+    background: rgba(12, 11, 10, 0.6);
+}
+
+.pdp-lightbox__stage {
+    position: absolute;
+    inset: 3.5rem 0 2.5rem;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.pdp-lightbox__img {
+    max-width: 100%;
+    max-height: 100%;
+    transform-origin: 0 0;
+    cursor: zoom-in;
+}
+
+.pdp-lightbox--zoomed .pdp-lightbox__img {
+    cursor: grab;
+}
+
+.pdp-lightbox__count,
+.pdp-lightbox__hint {
+    position: absolute;
+    left: var(--space-4);
+    margin: 0;
+    font-size: var(--font-size-sm);
+}
+
+.pdp-lightbox__count {
+    top: var(--space-4);
+}
+
+.pdp-lightbox__hint {
+    bottom: var(--space-3);
+    opacity: 0.75;
+}
+
+.pdp-lightbox__close,
+.pdp-lightbox__nav {
+    position: absolute;
+    z-index: 1;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(247, 244, 239, 0.14);
+    color: inherit;
+    font-size: 1.75rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.pdp-lightbox__close:focus-visible,
+.pdp-lightbox__nav:focus-visible {
+    outline: 2px solid #f7f4ef;
+    outline-offset: 2px;
+}
+
+.pdp-lightbox__close {
+    top: var(--space-2);
+    right: var(--space-3);
+}
+
+.pdp-lightbox__nav {
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.pdp-lightbox__nav--prev {
+    left: var(--space-3);
+}
+
+.pdp-lightbox__nav--next {
+    right: var(--space-3);
+}
+
 .product-detail-card__body {
     position: sticky;
     top: var(--space-5);

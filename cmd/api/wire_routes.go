@@ -537,6 +537,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithLayeredNavAttributes(rt.attributeStore).
 			WithAdvancedSearchAttributes(rt.attributeStore).
 			WithProductAttributes(rt.attributeStore).
+			WithImageRenditions(rt.mediaService).
 			WithCSPEnabled(cfg.Frontend.CSPEnabled)
 		sfHandler = attachStorefrontClaimAPI(sfHandler, rt, cfg)
 		if cfg.Cache.FullPage.Enabled && rt.appCache != nil {

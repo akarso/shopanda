@@ -224,6 +224,7 @@ type serveRuntime struct {
 	storeIdentityAdmin             *admin.StoreIdentityAdminHandler
 	storeIdentityHandler           *storefront.StoreIdentityHandler
 	siteIdentitySvc                *siteidentity.Service
+	mediaService                   *mediaApp.Service
 	siteIdentityAdmin              *admin.SiteIdentityAdminHandler
 	taxRateAdmin                   *admin.TaxRateAdminHandler
 	themeCatalog                   *themeapp.Catalog
@@ -1633,6 +1634,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		storeIdentityAdmin:             storeIdentityAdmin,
 		storeIdentityHandler:           storeIdentityHandler,
 		siteIdentitySvc:                siteIdentitySvc,
+		mediaService:                   mediaService,
 		siteIdentityAdmin:              siteIdentityAdmin,
 		taxRateAdmin:                   taxRateAdmin,
 		themeCatalog:                   themeCatalog,
