@@ -744,6 +744,9 @@ func (s *Service) mergeIntoCustomerCart(ctx context.Context, guestCart, customer
 	if err != nil {
 		return nil, err
 	}
+	if err := s.dropExclusiveValueConflicts(ctx, guestCart, customerCart, dropped); err != nil {
+		return nil, err
+	}
 	for _, item := range guestCart.Items {
 		if _, skip := dropped[item.VariantID]; skip {
 			continue
@@ -863,6 +866,76 @@ func (s *Service) mergeIntoCustomerCart(ctx context.Context, guestCart, customer
 		"customer_id":      customerCart.CustomerID,
 	})
 	return customerCart, nil
+}
+
+// dropExclusiveValueConflicts adds to dropped every guest line whose
+// variant is also on the customer cart with a different non-empty value of
+// an ExclusiveString field (private fields included). The customer line is
+// kept as it is (D17). It only reads, so it runs before any write.
+func (s *Service) dropExclusiveValueConflicts(ctx context.Context, guestCart, customerCart *domainCart.Cart, dropped map[string]struct{}) error {
+	if s.extensions == nil {
+		return nil
+	}
+	exclusive, ok := s.extensions.(exclusiveStringChecker)
+	if !ok {
+		return nil
+	}
+	var overlap []string
+	for _, item := range guestCart.Items {
+		if _, skip := dropped[item.VariantID]; skip {
+			continue
+		}
+		if customerLineQty(customerCart, item.VariantID) > 0 {
+			overlap = append(overlap, item.VariantID)
+		}
+	}
+	if len(overlap) == 0 {
+		return nil
+	}
+	guestVals, err := s.extensions.ListByCartItems(ctx, guestCart.ID, overlap, true)
+	if err != nil {
+		return fmt.Errorf("cart service: claim guest cart: list guest extensions: %w", err)
+	}
+	customerVals, err := s.extensions.ListByCartItems(ctx, customerCart.ID, overlap, true)
+	if err != nil {
+		return fmt.Errorf("cart service: claim guest cart: list customer extensions: %w", err)
+	}
+	var conflicted []string
+	for _, variantID := range overlap {
+		if exclusiveValuesConflict(exclusive, guestVals[variantID], customerVals[variantID]) {
+			dropped[variantID] = struct{}{}
+			conflicted = append(conflicted, variantID)
+		}
+	}
+	if len(conflicted) > 0 {
+		s.log.Warn("cart.guest.claim.lines_dropped", map[string]interface{}{
+			"guest_cart_id": guestCart.ID,
+			"variant_ids":   conflicted,
+			"reason":        "exclusive_value",
+		})
+	}
+	return nil
+}
+
+// exclusiveValuesConflict reports whether an ExclusiveString field is
+// non-empty on both lines with different values.
+func exclusiveValuesConflict(exclusive exclusiveStringChecker, guest, customer []domainext.Value) bool {
+	kept := map[string]string{}
+	for _, v := range customer {
+		if exclusive.IsExclusiveString(v.FieldCode) && v.Payload.StringValue != nil {
+			kept[v.FieldCode] = strings.TrimSpace(*v.Payload.StringValue)
+		}
+	}
+	for _, v := range guest {
+		if !exclusive.IsExclusiveString(v.FieldCode) || v.Payload.StringValue == nil {
+			continue
+		}
+		incoming := strings.TrimSpace(*v.Payload.StringValue)
+		if prev := kept[v.FieldCode]; prev != "" && incoming != "" && prev != incoming {
+			return true
+		}
+	}
+	return false
 }
 
 // finishMergedGuestExtensionCopies used to re-copy every guest variant that

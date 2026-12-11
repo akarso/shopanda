@@ -151,7 +151,7 @@ Migrations: one, in PR-1945 (`140_add_jobs_retry_base.sql`, `jobs.retry_base`); 
 | [PR-1959](prs/PR-1959.md) | — | Track F plan: decisions D4, D17; specs | done |
 | [PR-1950](prs/PR-1950.md) | F22 | Setting stock counts the held units; admin view shows them (D4) | done |
 | [PR-1951](prs/PR-1951.md) | F29 | Search does not subtract holds twice (D4) | done |
-| [PR-1952](prs/PR-1952.md) | F25 | Guest-cart claim respects exclusive values (D17) | planned |
+| [PR-1952](prs/PR-1952.md) | F25 | Guest-cart claim respects exclusive values (D17) | done |
 | [PR-1953](prs/PR-1953.md) | F32 | Discard only a cart Ensure created | done |
 
 All four findings were re-checked against `dev` at `ee116418` (Track E merged).
