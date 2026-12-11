@@ -1008,8 +1008,7 @@ type adminOwnStock struct {
 func (m adminOwnStock) GetStock(_ context.Context, variantID string) (inventory.StockEntry, error) {
 	return inventory.StockEntry{VariantID: variantID, Quantity: m.qty[variantID]}, nil
 }
-func (adminOwnStock) SetStock(context.Context, *inventory.StockEntry) error   { return nil }
-func (adminOwnStock) SetStocks(context.Context, []inventory.StockEntry) error { return nil }
+func (adminOwnStock) SetStock(context.Context, *inventory.StockEntry) error { return nil }
 func (adminOwnStock) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }
@@ -1085,8 +1084,7 @@ type txVisibleStock struct {
 func (txVisibleStock) GetStock(context.Context, string) (inventory.StockEntry, error) {
 	return inventory.StockEntry{Quantity: 0}, nil
 }
-func (txVisibleStock) SetStock(context.Context, *inventory.StockEntry) error   { return nil }
-func (txVisibleStock) SetStocks(context.Context, []inventory.StockEntry) error { return nil }
+func (txVisibleStock) SetStock(context.Context, *inventory.StockEntry) error { return nil }
 func (txVisibleStock) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }
@@ -1115,9 +1113,6 @@ func (b *txVisibleStockBound) GetStockForUpdate(context.Context, string) (invent
 	return inventory.StockEntry{Quantity: b.src.inTx}, nil
 }
 func (txVisibleStockBound) SetStock(context.Context, *inventory.StockEntry) error { return nil }
-func (txVisibleStockBound) SetStocks(context.Context, []inventory.StockEntry) error {
-	return nil
-}
 func (txVisibleStockBound) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }
