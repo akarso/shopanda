@@ -153,6 +153,36 @@
         };
     }
 
+    // generalStoreFieldsHTML is the store record form body shared by
+    // Settings → Store and the Stores screen (PR-1970). Validation is the
+    // same everywhere: required inputs here, the rest on the server.
+    function generalStoreFieldsHTML() {
+        return '' +
+            '<label>Code<input name="code" required></label>' +
+            '<label>Name<input name="name" required></label>' +
+            '<label>Domain / URL<input name="domain"></label>' +
+            '<label>Country<input name="country" required></label>' +
+            '<label>Language<input name="language" required></label>' +
+            '<label>Currency<input name="currency" required></label>' +
+            '<label><input type="checkbox" name="is_default"> Default store</label>';
+    }
+
+    // storeSaveRequest: no id creates a store, an id updates that store.
+    function storeSaveRequest(storeID) {
+        if (!storeID) {
+            return { method: "POST", path: "/admin/stores" };
+        }
+        return { method: "PUT", path: "/admin/stores/" + encodeURIComponent(storeID) };
+    }
+
+    // storeEditHref opens the store editor on the Stores screen (PR-1971).
+    function storeEditHref(storeID) {
+        if (!storeID) {
+            return "/admin/store";
+        }
+        return "/admin/store?edit=" + encodeURIComponent(storeID);
+    }
+
     function applyIdentityValues(targets, identity) {
         identity = identity || {};
         if (!targets) {
@@ -263,6 +293,9 @@
         shouldConfirmTaxOverwrite: shouldConfirmTaxOverwrite,
         partitionTaxTypes: partitionTaxTypes,
         buildGeneralStorePutBody: buildGeneralStorePutBody,
+        generalStoreFieldsHTML: generalStoreFieldsHTML,
+        storeSaveRequest: storeSaveRequest,
+        storeEditHref: storeEditHref,
         applyIdentityValues: applyIdentityValues,
         applyGeneralStoreValues: applyGeneralStoreValues,
         composeSuccessReloadMessage: composeSuccessReloadMessage,

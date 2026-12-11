@@ -60,8 +60,8 @@
 | [PR-1967](PR-1967.md) | done | One catalog file for category, product, price, stock, and the link |
 | [PR-1968](PR-1968.md) | planned | Show the typed password on password fields |
 | [PR-1969](PR-1969.md) | planned | CLI to create, disable, and change an admin password |
-| [PR-1970](PR-1970.md) | planned | Stores screen cannot add a store |
-| [PR-1971](PR-1971.md) | planned | Stores screen cannot edit a store |
+| [PR-1970](PR-1970.md) | done | Stores screen cannot add a store |
+| [PR-1971](PR-1971.md) | done | Stores screen cannot edit a store |
 | [PR-1972](PR-1972.md) | planned | Wrong price currency cannot be fixed from the admin |
 | [PR-1974](PR-1974.md) | planned | Upload a file from anywhere in the admin, not only Media |
 | [PR-1975](PR-1975.md) | done | Media upload 500s when the install directory was created as root |
@@ -76,7 +76,7 @@
 | [PR-1984](PR-1984.md) | planned | Back-in-stock reminder at shop level and product level |
 | [PR-1985](PR-1985.md) | planned | Batch attribute edit in the admin |
 | [PR-1986](PR-1986.md) | planned | Create a store, or copy an existing store |
-| [PR-1987](PR-1987.md) | planned | A default store exists after install |
+| [PR-1987](PR-1987.md) | done | A default store exists after install |
 | [PR-1988](PR-1988.md) | done | Product import price follows the store; blank store is the default |
 | [PR-1990](PR-1990.md) | planned | Product gallery with a zoom overlay |
 | [PR-1991](PR-1991.md) | planned | Resized images, srcset, and an admin size choice |
@@ -89,7 +89,7 @@
 | [PR-1938](PR-1938.md) | done | Plugin default permission not re-granted after revoke |
 | [PR-1946](PR-1946.md) | done | Reload reads have a deadline |
 | [PR-1954](PR-1954.md) | done | Stock import and seed count held units |
-| [PR-1955](PR-1955.md) | planned | Meilisearch index carries price and stock |
+| [PR-1955](PR-1955.md) | done | Meilisearch index carries price and stock |
 | [PR-1956](PR-1956.md) | done | Broken bulk stock write removed |
 | [PR-1994](PR-1994.md) | done | Payment test cleans up its rows |
 | [PR-1995](PR-1995.md) | done | Admin MFA code step guarded; lockout message |
