@@ -291,6 +291,12 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 
 **Fix:** turn the flag off if the SKU should sell standalone. On the default theme, choose Assign later or an owned card before Add to cart. A custom theme posts `assignment_deferred` or `assignment_parent_unit_id` (and `assignment_parent_product_id` only when that client names a catalog parent). One required flagged bundle leaf uses that same choice on the default bundle page. Phase 12 PR-1096 is still open. When it lands, an exploded kit with two or more required flagged leaves asks for Assign later or one owned card on each ticket (`assignment_leaf_deferred_<product id>` or `assignment_leaf_unit_<product id>`). JSON `assignment_leaves` uses `defer` or a unit id. A kit that stays one order line stays Assign later only. One parent unit on the kit line is still refused when more than one ticket needs a card. An optional leaf does not ask for one. `import:bundle-components` attempts to purge that kit's full-page cache and product cache after the rows are written and exits non-zero if a kit page delete does not finish (Phase 12 PR-1097). `cache_status` is `purged`, `skipped`, `timed_out`, or `failed`. Search for that kit still waits for `search:reindex`. Complete eligibility rules and Assignments for card↔ticket ops. Specific RequiresLinkedParent case of ["Why can't I add this product to cart"](#why-cant-i-add-this-product-to-cart).
 
+### A shopper sees "Sorry, something went wrong" on an account page
+
+**Symptom:** sign-in, register, profile, password, email change, addresses, preferences, order claim or a return request shows the generic sorry text.
+
+**Check:** logs for `storefront.account.error` (with `path`). It holds the real error. Known errors (validation, wrong password, conflict, not found, rate limit) show their own message without a code prefix and are not logged there (PR-1998).
+
 ## Changing a store currency with checkout method limits
 
 Checkout method order limits are stored in the store currency's minor units. Changing the store currency keeps the stored numbers and changes the currency they represent. Record the current shipping and payment limits before the currency change, then review and update them in the new currency before reopening checkout. A method with an order limit requires a subtotal in the store currency.

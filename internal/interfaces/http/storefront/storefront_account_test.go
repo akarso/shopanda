@@ -107,6 +107,7 @@ type storefrontAccountCustomerRepoStub struct {
 	customers map[string]*customer.Customer
 	byEmail   map[string]*customer.Customer
 	bumpErr   error
+	changeErr error
 }
 
 func newStorefrontAccountCustomerRepoStub() *storefrontAccountCustomerRepoStub {
@@ -183,6 +184,9 @@ func (r *storefrontAccountCustomerRepoStub) BumpTokenGeneration(_ context.Contex
 }
 
 func (r *storefrontAccountCustomerRepoStub) ChangePasswordAndBumpTokenGeneration(_ context.Context, customerID, passwordHash string) error {
+	if r.changeErr != nil {
+		return r.changeErr
+	}
 	if c := r.customers[customerID]; c != nil {
 		c.PasswordHash = passwordHash
 		c.BumpTokenGeneration()

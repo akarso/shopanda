@@ -45,7 +45,7 @@ func (h *StorefrontHandler) AccountEmailChange() http.HandlerFunc {
 		newEmail := strings.TrimSpace(r.FormValue("new_email"))
 		now := time.Now().UTC()
 		if err := h.security.canSendEmailLink(customerID, now); err != nil {
-			page.EmailErrorMessage = storefrontAccountErrorMessage(err)
+			page.EmailErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_security", page, storefrontAccountErrorStatus(err))
 			return
 		}
@@ -70,7 +70,7 @@ func (h *StorefrontHandler) AccountEmailChange() http.HandlerFunc {
 			Nonce:      nonce,
 			VerifyURL:  confirmURL,
 		}); err != nil {
-			page.EmailErrorMessage = storefrontAccountErrorMessage(err)
+			page.EmailErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_security", page, storefrontAccountErrorStatus(err))
 			return
 		}

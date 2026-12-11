@@ -199,7 +199,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1993](prs/PR-1993.md) | A default attribute group in every new product | planned |
 | [PR-1996](prs/PR-1996.md) | A guest order cannot be claimed into an existing account | planned |
 | [PR-1997](prs/PR-1997.md) | An admin cannot be turned back into a customer | planned |
-| [PR-1998](prs/PR-1998.md) | Storefront account pages show technical error prefixes | planned |
+| [PR-1998](prs/PR-1998.md) | Storefront account pages show technical error prefixes | done |
 | [PR-1999](prs/PR-1999.md) | A return request reveals another customer's unpaid order | planned |
 | [PR-1938](prs/PR-1938.md) | A revoked plugin default permission comes back on restart | done |
 | [PR-1946](prs/PR-1946.md) | The 30 s reloads have no time limit on the database read | done |
