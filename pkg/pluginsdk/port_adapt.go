@@ -1333,6 +1333,11 @@ func (p *cartPort) DiscardEmptyGuestCart(ctx context.Context, w http.ResponseWri
 	if cartID == "" {
 		return nil
 	}
+	// The request's own cookie cart existed before this request (Ensure only
+	// reused it); keep it so a shopper's empty cart (e.g. with a coupon) survives.
+	if cookieID, ok := storefrontsession.CartIDFromRequest(r); ok && cookieID == cartID {
+		return nil
+	}
 	discarded, err := p.svc.DiscardEmptyGuestCart(ctx, cartID)
 	// Clear the cookie as soon as the row is gone — even if orphan purge failed —
 	// so Ensure's Set-Cookie is not left pointing at a deleted cart.
