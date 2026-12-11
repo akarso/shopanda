@@ -780,6 +780,15 @@ Stock is subtracted when checkout reserves it. What happens next:
 - Logs: `inventory.order_reservations.confirmed` / `inventory.order_reservations.released` with `order_id` and a count.
 - Check a hold: `SELECT status, order_id, expires_at FROM reservations WHERE order_id = '<order id>';`
 
+### Setting stock while units are reserved (PR-1950)
+
+`stock.quantity` is the sellable quantity: a hold lowers it, a release adds it back. A number set in the admin inventory screen or by a warehouse stock sync means **units not yet sold** (the shelf count, reserved units included). The store subtracts the units held at that moment (all `active` reservations, expired or not) and stores the rest, never below 0.
+
+- Admin inventory columns: **On hand** = sellable + held (the number to enter), **Reserved** = held, **Available** = sellable. Low stock and "in stock" follow Available.
+- Audit `stock.update`: `quantity_before` / `quantity_after` are On hand numbers; `held` is the held units; `quantity_entered` appears when the entered number was below the held units.
+- Log `inventory.set_below_held` (warn; `variant_id`, `sku`, `entered`, `held`, `source` = `admin` or `stock_sync`): fewer units were entered than are held, so 0 was stored. The holds stay; when they are released, stock goes up by their units. If the shelf really has fewer units, those orders cannot all ship: check the open orders for that SKU.
+- CSV `import:stock` and seeding still write the number as is (not changed by PR-1950).
+
 ### Coupon usage limits (PR-1912)
 
 A coupon use is counted when checkout saves the order, not when the shopper applies the code.

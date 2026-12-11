@@ -5,14 +5,18 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/akarso/shopanda/internal/domain/inventory"
 )
 
-// Compile-time check that StockRepo implements inventory.StockRepository.
-var _ inventory.StockRepository = (*StockRepo)(nil)
+// Compile-time checks that StockRepo implements the inventory ports.
+var (
+	_ inventory.StockRepository = (*StockRepo)(nil)
+	_ inventory.HeldStockWriter = (*StockRepo)(nil)
+)
 
 // StockRepo implements inventory.StockRepository using PostgreSQL.
 type StockRepo struct {
@@ -170,6 +174,101 @@ func (r *StockRepo) SetStocks(ctx context.Context, entries []inventory.StockEntr
 	return nil
 }
 
+// SetStocksNetOfHolds stores each entered number of units not yet sold as
+// stock.quantity = max(0, entered - held), where held is the sum of the
+// variant's active reservations, expired or not (D4). The repo must be bound
+// to a transaction: the stock rows are created if missing and locked in
+// variant order before the holds are read, so a concurrent reserve waits and
+// a concurrent release adds its units back after this write. A duplicate
+// variant keeps its last entry. Results are in variant order.
+func (r *StockRepo) SetStocksNetOfHolds(ctx context.Context, entries []inventory.StockEntry) ([]inventory.HeldStockSet, error) {
+	if r.tx == nil {
+		return nil, fmt.Errorf("stock_repo: set stocks net of holds: transaction required")
+	}
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	byVariantID := make(map[string]inventory.StockEntry, len(entries))
+	for _, entry := range entries {
+		if entry.VariantID == "" {
+			return nil, fmt.Errorf("stock_repo: set stocks net of holds: empty variantID")
+		}
+		byVariantID[entry.VariantID] = entry
+	}
+	ids := make([]string, 0, len(byVariantID))
+	for vid := range byVariantID {
+		ids = append(ids, vid)
+	}
+	sort.Strings(ids)
+	now := time.Now().UTC()
+
+	const create = `INSERT INTO stock (variant_id, quantity, updated_at)
+		SELECT variant_id, 0, $2 FROM UNNEST($1::uuid[]) AS t(variant_id)
+		ORDER BY variant_id
+		ON CONFLICT (variant_id) DO NOTHING`
+	if _, err := r.tx.ExecContext(ctx, create, ids, now); err != nil {
+		return nil, fmt.Errorf("stock_repo: set stocks net of holds: create rows: %w", err)
+	}
+
+	const lock = `SELECT variant_id, quantity FROM stock
+		WHERE variant_id = ANY($1::uuid[])
+		ORDER BY variant_id
+		FOR UPDATE`
+	before, err := scanVariantInts(r.tx.QueryContext(ctx, lock, ids))
+	if err != nil {
+		return nil, fmt.Errorf("stock_repo: set stocks net of holds: lock rows: %w", err)
+	}
+
+	const heldQ = `SELECT variant_id, SUM(quantity)::int FROM reservations
+		WHERE variant_id = ANY($1::uuid[]) AND status = 'active'
+		GROUP BY variant_id`
+	held, err := scanVariantInts(r.tx.QueryContext(ctx, heldQ, ids))
+	if err != nil {
+		return nil, fmt.Errorf("stock_repo: set stocks net of holds: read holds: %w", err)
+	}
+
+	out := make([]inventory.HeldStockSet, 0, len(ids))
+	quantities := make([]int, 0, len(ids))
+	for _, vid := range ids {
+		entered := byVariantID[vid].Quantity
+		set := inventory.HeldStockSet{
+			VariantID: vid,
+			Entered:   entered,
+			Held:      held[vid],
+			Before:    before[vid],
+			Quantity:  inventory.NetOfHolds(entered, held[vid]),
+		}
+		out = append(out, set)
+		quantities = append(quantities, set.Quantity)
+	}
+
+	const upd = `UPDATE stock s SET quantity = t.quantity, updated_at = $3
+		FROM UNNEST($1::uuid[], $2::int[]) AS t(variant_id, quantity)
+		WHERE s.variant_id = t.variant_id`
+	if _, err := r.tx.ExecContext(ctx, upd, ids, quantities, now); err != nil {
+		return nil, fmt.Errorf("stock_repo: set stocks net of holds: update: %w", err)
+	}
+	return out, nil
+}
+
+// scanVariantInts reads (variant_id, int) rows into a map.
+func scanVariantInts(rows *sql.Rows, err error) (map[string]int, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]int)
+	for rows.Next() {
+		var vid string
+		var n int
+		if err := rows.Scan(&vid, &n); err != nil {
+			return nil, err
+		}
+		out[vid] = n
+	}
+	return out, rows.Err()
+}
+
 // ListStock returns a page of stock entries ordered by variant_id.
 func (r *StockRepo) ListStock(ctx context.Context, offset, limit int) ([]inventory.StockEntry, error) {
 	if offset < 0 {
@@ -205,6 +304,8 @@ func (r *StockRepo) ListStock(ctx context.Context, offset, limit int) ([]invento
 }
 
 // ListInventory returns a paginated admin inventory view for all variants.
+// Quantity is stock plus all active holds (expired or not, as release adds
+// them back), so Available() is the stored sellable quantity (D4).
 func (r *StockRepo) ListInventory(ctx context.Context, offset, limit int, search string) ([]inventory.InventoryListItem, error) {
 	if offset < 0 {
 		return nil, fmt.Errorf("stock_repo: list inventory: negative offset")
@@ -229,7 +330,7 @@ func (r *StockRepo) ListInventory(ctx context.Context, offset, limit int, search
 			v.sku,
 			p.name,
 			COALESCE(v.name, ''),
-			COALESCE(s.quantity, 0),
+			COALESCE(s.quantity, 0) + COALESCE(reserved.reserved_qty, 0),
 			COALESCE(reserved.reserved_qty, 0),
 			s.updated_at
 		FROM variants v
@@ -240,7 +341,6 @@ func (r *StockRepo) ListInventory(ctx context.Context, offset, limit int, search
 			FROM reservations r
 			WHERE r.variant_id = v.id
 			  AND r.status = 'active'
-			  AND r.expires_at > now()
 		) reserved ON TRUE`
 
 	const q = inventorySelect + `
@@ -306,7 +406,7 @@ func (r *StockRepo) GetInventoryItem(ctx context.Context, variantID string) (inv
 			v.sku,
 			p.name,
 			COALESCE(v.name, ''),
-			COALESCE(s.quantity, 0),
+			COALESCE(s.quantity, 0) + COALESCE(reserved.reserved_qty, 0),
 			COALESCE(reserved.reserved_qty, 0),
 			s.updated_at
 		FROM variants v
@@ -317,7 +417,6 @@ func (r *StockRepo) GetInventoryItem(ctx context.Context, variantID string) (inv
 			FROM reservations r
 			WHERE r.variant_id = v.id
 			  AND r.status = 'active'
-			  AND r.expires_at > now()
 		) reserved ON TRUE
 		WHERE v.id = $1`
 

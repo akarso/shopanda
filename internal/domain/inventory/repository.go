@@ -27,3 +27,12 @@ type StockRepository interface {
 	// GetInventoryItem returns the admin inventory view for a single variant.
 	GetInventoryItem(ctx context.Context, variantID string) (InventoryListItem, error)
 }
+
+// HeldStockWriter sets stock from a number of units not yet sold (D4): it
+// locks each stock row (creating a missing one), reads the units held by
+// active reservations, and stores max(0, entered - held). The Postgres
+// repository implements it on a repo bound to a transaction (WithTx), so
+// the write commits with the caller's other row locks.
+type HeldStockWriter interface {
+	SetStocksNetOfHolds(ctx context.Context, entries []StockEntry) ([]HeldStockSet, error)
+}

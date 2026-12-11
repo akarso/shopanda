@@ -27,6 +27,7 @@ type mockStockRepo struct {
 	getStockFn         func(ctx context.Context, variantID string) (inventory.StockEntry, error)
 	setStockFn         func(ctx context.Context, entry *inventory.StockEntry) error
 	setStockCalls      int
+	heldQty            int
 }
 
 func (m *mockStockRepo) GetStock(ctx context.Context, variantID string) (inventory.StockEntry, error) {
@@ -45,6 +46,28 @@ func (m *mockStockRepo) SetStock(ctx context.Context, entry *inventory.StockEntr
 }
 
 func (m *mockStockRepo) SetStocks(context.Context, []inventory.StockEntry) error { return nil }
+
+// SetStocksNetOfHolds reads the current row through GetStock, holds nothing
+// (heldQty), and writes through SetStock so setStockFn/setStockCalls apply.
+func (m *mockStockRepo) SetStocksNetOfHolds(ctx context.Context, entries []inventory.StockEntry) ([]inventory.HeldStockSet, error) {
+	out := make([]inventory.HeldStockSet, 0, len(entries))
+	for i := range entries {
+		before, err := m.GetStock(ctx, entries[i].VariantID)
+		if err != nil {
+			return nil, err
+		}
+		stored := entries[i]
+		stored.Quantity = inventory.NetOfHolds(entries[i].Quantity, m.heldQty)
+		if err := m.SetStock(ctx, &stored); err != nil {
+			return nil, err
+		}
+		out = append(out, inventory.HeldStockSet{
+			VariantID: stored.VariantID, Entered: entries[i].Quantity, Held: m.heldQty,
+			Before: before.Quantity, Quantity: stored.Quantity,
+		})
+	}
+	return out, nil
+}
 
 func (m *mockStockRepo) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil

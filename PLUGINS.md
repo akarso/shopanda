@@ -214,6 +214,8 @@ For combining multiple plugins (ordering, shared context, cart/import/ERP patter
 
 **Integrator / ERP work:** cart rules, CSV import transforms, SAP-style inbound REST, warehouse/PIM sync — see [Integrator Platform spec](docs/guides/INTEGRATOR_PLATFORM.md). Use explicit ports and pipeline hooks; do not fork core importers or patch `main.go` when `RegisterPublicRoute` suffices.
 
+**Warehouse stock sync:** `extapi.IntegrationStockSyncer.UpsertBySKU` takes each `Quantity` as **units not yet sold** (the warehouse count). The store subtracts the units it holds for open checkouts and unpaid orders and stores the rest, not below 0 (PR-1950). Send the warehouse count; do not subtract reservations yourself.
+
 ---
 
 ## Enable core plugins
