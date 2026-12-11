@@ -139,6 +139,9 @@ Use price export before large edits so you have a clean rollback file.
 2. Upload images with the file picker or drag-and-drop.
 3. Return to a product edit page.
 4. In **Featured Image**, choose an asset from the media library.
+5. Optional: in **Gallery Images**, add more pictures with **Add From Library**. **Earlier**/**Later** set the order, **Remove** takes one out. Save the product.
+
+The product page shows the featured image first, then the gallery images as thumbnails. Clicking the large image opens it full screen: click or tap to zoom 2x, drag to move, pinch on touch, arrows or swipe for the next picture, Esc to close. A product with only a featured image looks as before.
 
 The media library shows a thumbnail, file name, file size, public URL, and delete action for each asset.
 

@@ -1483,6 +1483,7 @@
                 html += renderSchemaField(schema.fields[i], product, translations, !!productID);
             }
             html += renderProductMediaField(product);
+            html += renderProductGalleryField(product);
             html += '<div class="admin-form-actions"><button type="submit">' + (productID ? 'Save Product' : 'Create Product') + '</button></div>';
             form.innerHTML = html;
 
@@ -1500,6 +1501,7 @@
             });
 
             setupProductMediaPicker(form, product);
+            setupProductGalleryField(form, product);
 
             form.addEventListener("submit", function (e) {
                 e.preventDefault();
@@ -2994,6 +2996,7 @@
             payload.attributes.image_asset_id = form.elements.image_asset_id.value;
             payload.attributes.image_url = form.elements.image_url.value;
         }
+        appendProductGalleryPayload(form, payload);
         if (Object.keys(payload.attributes).length === 0) {
             delete payload.attributes;
         }
@@ -3062,6 +3065,38 @@
         }
         html += '<p>Asset ID: ' + esc(assetID || 'n/a') + '</p>';
         return html;
+    }
+
+    // Gallery images after the featured image (PR-1990); see product_gallery_field.js.
+    function renderProductGalleryField(product) {
+        if (typeof ShopandaProductGalleryField === "undefined") {
+            return "";
+        }
+        var attrs = product && product.attributes ? product.attributes : {};
+        return ShopandaProductGalleryField.sectionHTML(ShopandaProductGalleryField.fromAttributes(attrs));
+    }
+
+    function setupProductGalleryField(form, product) {
+        if (typeof ShopandaProductGalleryField === "undefined") {
+            return;
+        }
+        var attrs = product && product.attributes ? product.attributes : {};
+        form._shopandaGallery = ShopandaProductGalleryField.bind(document, ShopandaProductGalleryField.fromAttributes(attrs), {
+            openPicker: openMediaPicker
+        });
+    }
+
+    // appendProductGalleryPayload sends gallery_images only when the product
+    // had some or the list was changed, like the featured image fields.
+    function appendProductGalleryPayload(form, payload) {
+        var gallery = form && form._shopandaGallery;
+        if (!gallery) {
+            return;
+        }
+        var state = gallery.state();
+        if (state.dirty) {
+            payload.attributes[ShopandaProductGalleryField.ATTR] = state.list;
+        }
     }
 
     function setupProductMediaPicker(form, product) {

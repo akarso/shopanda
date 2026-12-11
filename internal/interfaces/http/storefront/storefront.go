@@ -104,6 +104,7 @@ type StorefrontHandler struct {
 	layeredNavAttrs      LayeredNavAttributeLister
 	advancedSearchAttrs  AdvancedSearchAttributeLister
 	productAttrs         ProductAttributeLister
+	imageRenditions      ImageRenditionLookup
 	assets               *assetsApp.Registry
 	cspEnabled           bool
 	trustedProxies       []*net.IPNet
@@ -213,6 +214,8 @@ type StorefrontProductPageData struct {
 	Theme                     theme.Theme
 	CartForm                  *StorefrontCartFormData
 	ImageURL                  string
+	ImageZoomURL              string                   // overlay size of ImageURL; empty means ImageURL
+	Gallery                   []StorefrontGalleryImage // all images, main first; thumbnails show when len > 1
 	PriceText                 string
 	Availability              string // display label only
 	StockKnown                bool
@@ -918,6 +921,11 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		h.applyConfigurableSellPrice(r, form, ctx)
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
 		imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(product, form, ctx)
+		gallery := h.storefrontProductGallery(r.Context(), product.Attributes)
+		imageZoomURL := ""
+		if len(gallery) > 0 {
+			imageURL, imageZoomURL = gallery[0].URL, gallery[0].ZoomURL
+		}
 		layout := h.layoutForCacheablePage(w, r, nil)
 		var attrDefs []catalog.Attribute
 		if h.productAttrs != nil {
@@ -931,6 +939,8 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			Theme:                     h.themeMeta(),
 			CartForm:                  form,
 			ImageURL:                  imageURL,
+			ImageZoomURL:              imageZoomURL,
+			Gallery:                   gallery,
 			PriceText:                 priceText,
 			Availability:              availability,
 			StockKnown:                stockKnown,

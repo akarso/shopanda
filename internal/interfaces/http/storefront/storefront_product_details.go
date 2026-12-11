@@ -32,6 +32,7 @@ type StorefrontProductProperty struct {
 var storefrontHiddenProductAttrs = map[string]struct{}{
 	"image_url":      {},
 	"image_asset_id": {},
+	"gallery_images": {},
 }
 
 // storefrontProductProperties turns product attributes into labeled rows.
