@@ -164,6 +164,7 @@ CSV row → parse headers → ImportContext{entity, row map} → plugin steps �
 | categories | `import:categories` | `import.category.row` |
 | customers | `import:customers` | `import.customer.row` |
 | attributes | `import:attributes` | `import.attribute.row` |
+| full catalog file | `import:catalog` | none (row hooks run on the per-entity commands only) |
 
 **ImportContext** (application layer, not domain):
 

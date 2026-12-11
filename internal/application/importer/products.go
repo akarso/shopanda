@@ -60,6 +60,8 @@ type ProductImporter struct {
 	rowHooks  *RowHookRunner
 	bus       *event.Bus
 	reindex   *searchApp.ReindexService
+	// sourceLines is set by CatalogImporter (see sourceLine).
+	sourceLines []int
 }
 
 // NewProductImporter creates a ProductImporter.
@@ -198,9 +200,10 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 	groups := make(map[string][]productImportRow)
 	var allRows []productImportRow
 	result := &Result{}
-	lineNum := 1
+	csvLine := 1
 	for {
-		lineNum++
+		csvLine++
+		lineNum := sourceLine(imp.sourceLines, csvLine)
 		record, err := reader.Read()
 		if err == io.EOF {
 			break
