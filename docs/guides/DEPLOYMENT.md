@@ -93,6 +93,8 @@ If you prefer explicit CLI commands instead of `setup`:
 ./shopanda seed
 ```
 
+When the `stores` table is empty, `migrate` (and `setup`, also with `--skip-seed`) leaves one default store: code `default`, name `Sklep Domyslny`, currency PLN, country PL, language pl. A shop that already has any store is left alone. `seed` then skips the store, and the web installer can rename it.
+
 `seed` also inserts inactive legal pages and footer links. See [RUNBOOK.md](../../RUNBOOK.md#legal-page-seed-shopanda-seed).
 
 Run `migrate` (or `setup`) **before** `serve` / `worker` / `scheduler` so plugin-owned tables exist before processes boot. `InitAll` still applies the same `Migrator` FS idempotently before `Init` if migrate was skipped.
