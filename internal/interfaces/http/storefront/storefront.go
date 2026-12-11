@@ -76,6 +76,7 @@ type StorefrontHandler struct {
 	orderClaim           *orderApp.ClaimService
 	emailer              OrderClaimEmailer
 	orderLinker          OrderLinker
+	guestOrders          GuestOrderAttacher
 	account              AccountDeleter
 	addresses            customer.AddressRepository
 	consents             legal.ConsentRepository
