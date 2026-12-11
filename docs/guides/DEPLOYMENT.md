@@ -307,7 +307,7 @@ Metrics are served on a **separate listener** from the main app port, and are **
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `SHOPANDA_SEED_ADMIN_PASSWORD` | Optional | none | When set and `admin@example.com` does not yet exist, `setup` or `seed` creates the seeded admin user with this password. When unset, admin creation is skipped. |
+| `SHOPANDA_SEED_ADMIN_PASSWORD` | Optional | none | When set and `admin@example.com` does not yet exist, `setup` or `seed` creates the seeded admin user with this password. When unset, admin creation is skipped. A later seed does not change the password: use `app admin:set-password` (PR-1969). |
 
 ### Development and Testing
 

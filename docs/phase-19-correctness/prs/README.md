@@ -59,7 +59,7 @@
 | [PR-1966](PR-1966.md) | done | Homepage 404 does not say the storefront is off |
 | [PR-1967](PR-1967.md) | done | One catalog file for category, product, price, stock, and the link |
 | [PR-1968](PR-1968.md) | planned | Show the typed password on password fields |
-| [PR-1969](PR-1969.md) | planned | CLI to create, disable, and change an admin password |
+| [PR-1969](PR-1969.md) | done | CLI to create, disable, and change an admin password |
 | [PR-1970](PR-1970.md) | done | Stores screen cannot add a store |
 | [PR-1971](PR-1971.md) | done | Stores screen cannot edit a store |
 | [PR-1972](PR-1972.md) | done | Wrong price currency cannot be fixed from the admin |

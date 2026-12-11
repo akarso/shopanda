@@ -195,6 +195,12 @@ func run() error {
 			return runCachePurgeURL(os.Stdout, cfg, log, os.Args[2:])
 		case "theme:init":
 			return runThemeInit(cfg, log, os.Args[2:])
+		case "admin:create":
+			return runAdminCreate(os.Stdout, cfg, log, os.Args[2:])
+		case "admin:disable":
+			return runAdminDisable(os.Stdout, cfg, log, os.Args[2:])
+		case "admin:set-password":
+			return runAdminSetPassword(os.Stdout, cfg, log, os.Args[2:])
 		case "schedule:list":
 			return runScheduleList(os.Stdout, cfg, log, os.Args[2:])
 		case "schedule:trigger":
@@ -906,6 +912,13 @@ Commands:
   extension-field retire <code>
                        Soft-delete a plugin-only field; purge values with [--purge-values --confirm-idle]
   theme:init <name>    Create a child theme directory; does not activate it
+  admin:create --email <e> [--name <n>] [--password-stdin]
+                       Create an active admin (role admin); password is prompted twice
+                       without echo, or read as one line from stdin with --password-stdin
+  admin:disable --email <e>
+                       Disable an admin account and end its sessions (not the last active admin)
+  admin:set-password --email <e> [--password-stdin]
+                       Set an admin's password (min 8 characters) and end its older sessions
   help                 Show this help message
 `))
 }
