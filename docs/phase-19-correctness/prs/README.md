@@ -60,7 +60,7 @@
 | [PR-1967](PR-1967.md) | planned | One catalog file for category, product, price, stock, and the link |
 | [PR-1968](PR-1968.md) | planned | Show the typed password on password fields |
 | [PR-1969](PR-1969.md) | planned | CLI to create, disable, and change an admin password |
-| [PR-1970](PR-1970.md) | planned | Stores screen cannot add a store |
+| [PR-1970](PR-1970.md) | done | Stores screen cannot add a store |
 | [PR-1971](PR-1971.md) | planned | Stores screen cannot edit a store |
 | [PR-1972](PR-1972.md) | planned | Wrong price currency cannot be fixed from the admin |
 | [PR-1974](PR-1974.md) | planned | Upload a file from anywhere in the admin, not only Media |

@@ -48,6 +48,8 @@ func TestAdminHandler_StoreInformationAdminUIScript(t *testing.T) {
 		"applyGeneralStoreValues",
 		"setTaxPanelActionsLocked",
 		"buildGeneralStorePutBody",
+		"generalStoreFieldsHTML",
+		"storeSaveRequest",
 	} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("expected %q in store_information_admin_ui.js", expected)
