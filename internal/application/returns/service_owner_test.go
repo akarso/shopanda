@@ -119,3 +119,31 @@ func TestService_ClaimedGuestOrder_OwnerCanReturn(t *testing.T) {
 	_, err = svc.RequestReturn(ctx, "o1", "cB", "damaged", []returnsApp.RequestLine{{VariantID: "v1", Quantity: 1}})
 	assertAppError(t, "RequestReturn other customer", err, apperror.CodeValidation, "order does not belong to customer")
 }
+
+// PR-1999: ownership is checked before payment status, so a foreign order
+// answers the same whether it is paid or not.
+func TestService_RequestReturn_ForeignOrderSameAnswerWhateverStatus(t *testing.T) {
+	unpaidOrder := func(t *testing.T) *order.Order {
+		t.Helper()
+		item, err := order.NewItem("v1", "SKU-1", "Widget", 2, shared.MustNewMoney(1000, "EUR"))
+		if err != nil {
+			t.Fatalf("NewItem: %v", err)
+		}
+		ord, err := order.NewOrder("o1", "c1", "", "EUR", []order.Item{item})
+		if err != nil {
+			t.Fatalf("NewOrder: %v", err)
+		}
+		return &ord
+	}
+	request := func(ord *order.Order) error {
+		svc := newService(t, &memOrderRepo{order: ord}, newMemReturnRepo(), &memStockRepo{qty: map[string]int{"v1": 5}}, &memPaymentRepo{}, nil)
+		_, err := svc.RequestReturn(context.Background(), "o1", "cB", "damaged", []returnsApp.RequestLine{{VariantID: "v1", Quantity: 1}})
+		return err
+	}
+
+	paidErr := request(paidOrder(t))
+	unpaidErr := request(unpaidOrder(t))
+
+	assertAppError(t, "RequestReturn foreign paid", paidErr, apperror.CodeValidation, "order does not belong to customer")
+	assertAppError(t, "RequestReturn foreign unpaid", unpaidErr, apperror.CodeValidation, "order does not belong to customer")
+}
