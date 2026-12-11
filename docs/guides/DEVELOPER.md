@@ -688,6 +688,8 @@ If neither happens, changes won't reach the search index until the next manual/s
 
 `inventory.StockUpdatedData` carries optional `OnHand` (resulting absolute) and `Delta` (signed change); producers set whichever they already have, and must not stuff a delta into `OnHand` or an absolute into `Delta`. The search subscriber reads `ProductID` (and parent bundle IDs when fan-out is wired).
 
+**Stock meaning (PR-1950, D4):** `stock.quantity` is the sellable quantity; a reservation lowers it and a release adds it back. A number set by the admin or by `StockSyncService.UpsertBySKU` (warehouse sync, `extapi.StockLevelUpdate.Quantity`) is **units not yet sold**: the Postgres `StockRepo.SetStocksNetOfHolds` (`inventory.HeldStockWriter`, on a repo bound to the caller's transaction) locks the stock rows, reads the active holds (expired or not) and stores `max(0, entered − held)`. Admin `OnHand` in `inventory.stock.updated` is the stored sellable quantity.
+
 ### Example listener
 
 ```go

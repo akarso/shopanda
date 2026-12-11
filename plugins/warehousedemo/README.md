@@ -1,6 +1,6 @@
 # warehousedemo — outbound warehouse stock reference plugin
 
-Demonstrates **Track E** outbound integration: pull absolute stock levels from a mock warehouse REST API on a cron schedule and upsert via `extapi.IntegrationStockSyncer` (no direct Postgres imports).
+Demonstrates **Track E** outbound integration: pull stock levels (units not yet sold; the store subtracts its own holds) from a mock warehouse REST API on a cron schedule and upsert via `extapi.IntegrationStockSyncer` (no direct Postgres imports).
 
 ## Flow
 

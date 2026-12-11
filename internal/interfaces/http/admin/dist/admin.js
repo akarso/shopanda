@@ -7769,7 +7769,7 @@
                         var item = items[i];
                         var status = item.low_stock
                             ? statusBadge("low-stock", "low stock")
-                            : (item.quantity > 0 ? statusBadge("in-stock", "in stock") : statusBadge("out-of-stock", "out of stock"));
+                            : (item.available > 0 ? statusBadge("in-stock", "in stock") : statusBadge("out-of-stock", "out of stock"));
                         html += '<tr data-variant-id="' + esc(item.variant_id || '') + '">' +
                             '<td>' + esc(item.sku || '') + '</td>' +
                             '<td>' + esc(item.product_name || '') + '</td>' +
@@ -7784,8 +7784,9 @@
                     }
                 }
                 html += '</tbody></table>';
+                html += '<p class="hint">On hand is every unit not yet sold, including reserved ones. Enter that number; the store subtracts units reserved in open checkouts and unpaid orders, and Available is what customers can buy.</p>';
                 if (typeof threshold === "number") {
-                    html += '<p class="hint">Low stock badge applies when on-hand quantity is below ' + esc(String(threshold)) + '.</p>';
+                    html += '<p class="hint">Low stock badge applies when available quantity is below ' + esc(String(threshold)) + '.</p>';
                 }
                 grid.innerHTML = html;
 
