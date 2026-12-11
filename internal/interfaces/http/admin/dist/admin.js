@@ -609,8 +609,10 @@
                     return;
                 }
 
-                tree.innerHTML = renderCategoryTreeNodes(categories);
+                var flat = window.ShopandaTreeDrag ? window.ShopandaTreeDrag.flattenTree(categories) : [];
+                tree.innerHTML = renderCategoryTreeNodes(categories, flat);
                 bindCategoryTreeActions(tree, categories, setMessage, loadCategories);
+                bindCategoryTreeMoves(tree, flat, setMessage, loadCategories);
             }).catch(function (err) {
                 tree.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load categories.')) + '</p>';
             });
@@ -623,10 +625,11 @@
         loadCategories();
     }
 
-    function renderCategoryTreeNodes(nodes) {
+    function renderCategoryTreeNodes(nodes, flat) {
         if (!Array.isArray(nodes) || nodes.length === 0) {
             return '';
         }
+        flat = flat || [];
 
         var html = '<ul class="admin-tree-list">';
         for (var i = 0; i < nodes.length; i++) {
@@ -636,15 +639,13 @@
             var reindexControl = userHasPermission('search.reindex')
                 ? ' <button type="button" class="chip category-row-reindex" data-id="' + esc(String(node.id || '')) + '">Reindex now</button>'
                 : '';
-            var orderingControls = '';
-            if (i > 0) {
-                orderingControls += ' <button type="button" aria-label="Move category ' + categoryLabel + ' up" data-category-move="up" data-category-id="' + esc(String(node.id || '')) + '">Move up</button>';
-            }
-            if (i < nodes.length - 1) {
-                orderingControls += ' <button type="button" aria-label="Move category ' + categoryLabel + ' down" data-category-move="down" data-category-id="' + esc(String(node.id || '')) + '">Move down</button>';
-            }
-            html += '<li>' +
-                '<div>' +
+            // PR-1977b: Move up / down / in / out, the keyboard alternative to dragging.
+            var orderingControls = window.ShopandaTreeDrag
+                ? ' ' + window.ShopandaTreeDrag.moveButtons(window.ShopandaTreeDrag.availableMoves(flat, String(node.id || '')), 'category ' + categoryLabel)
+                : '';
+            html += '<li data-tree-id="' + esc(String(node.id || '')) + '">' +
+                '<div class="category-tree-row" data-tree-row>' +
+                '<span class="tree-drag-handle" data-tree-handle title="Drag to move" aria-hidden="true">&#8942;</span> ' +
                 '<strong>' + esc(node.name || node.slug || node.id || '') + '</strong>' +
                 ' <span class="settings-scope-note">/' + esc(node.slug || '') + '</span>' +
                 ' <span class="settings-scope-note">position ' + esc(String(node.position == null ? 0 : node.position)) + '</span>' +
@@ -653,7 +654,7 @@
                 ' <button type="button" aria-label="Delete category ' + categoryLabel + '" data-category-delete="' + esc(String(node.id || '')) + '" data-category-name="' + esc(String(node.name || node.slug || node.id || '')) + '">Delete</button>' +
                 reindexControl +
                 '</div>' +
-                renderCategoryTreeNodes(children) +
+                renderCategoryTreeNodes(children, flat) +
                 '</li>';
         }
         html += '</ul>';
@@ -684,15 +685,6 @@
             });
         }
 
-        var moveButtons = container.querySelectorAll('[data-category-move]');
-        for (var j = 0; j < moveButtons.length; j++) {
-            moveButtons[j].addEventListener('click', function () {
-                var categoryID = this.getAttribute('data-category-id');
-                var direction = this.getAttribute('data-category-move');
-                moveCategoryOrdering(categories, categoryID, direction, setMessage, reload);
-            });
-        }
-
         // Reindex now (PR-1038): synchronous single-item path, no reload
         // needed — the category's own data didn't change, only its search
         // index entry.
@@ -719,44 +711,68 @@
         }
     }
 
-    function moveCategoryOrdering(categories, categoryID, direction, setMessage, reload) {
-        var match = findCategorySiblings(categories, categoryID);
-        if (!match || !Array.isArray(match.siblings)) {
-            setMessage('Failed to save category order.', true);
+    // bindCategoryTreeMoves wires drag-and-drop and the Move buttons on the
+    // Categories screen (PR-1977b). Each move is saved at once.
+    // categoryTreeFocus keeps keyboard focus on the moved category across
+    // the reload that follows a Move button.
+    var categoryTreeFocus = null;
+
+    function bindCategoryTreeMoves(container, flat, setMessage, reload) {
+        var tree = window.ShopandaTreeDrag;
+        if (!tree) {
             return;
         }
-
-        var fromIndex = match.index;
-        var toIndex = direction === 'up' ? fromIndex - 1 : fromIndex + 1;
-        if (toIndex < 0 || toIndex >= match.siblings.length) {
-            return;
+        var buttons = container.querySelectorAll('[data-tree-row] [data-tree-move]');
+        for (var i = 0; i < buttons.length; i++) {
+            buttons[i].addEventListener('click', function () {
+                var row = this.closest('[data-tree-id]');
+                var categoryID = row ? row.getAttribute('data-tree-id') : '';
+                var action = this.getAttribute('data-tree-move');
+                categoryTreeFocus = { id: categoryID, move: action };
+                saveCategoryTreeMove(flat, tree.moveByKey(flat, categoryID, action), setMessage, reload);
+            });
         }
-
-        var reordered = match.siblings.slice();
-        var moved = reordered.splice(fromIndex, 1)[0];
-        reordered.splice(toIndex, 0, moved);
-
-        var requests = [];
-        for (var i = 0; i < reordered.length; i++) {
-            var sibling = reordered[i] || {};
-            var nextPosition = i;
-            if (Number(sibling.position) === nextPosition) {
-                continue;
+        if (categoryTreeFocus) {
+            var focus = categoryTreeFocus;
+            categoryTreeFocus = null;
+            var rows = container.querySelectorAll('[data-tree-id]');
+            for (var r = 0; r < rows.length; r++) {
+                if (rows[r].getAttribute('data-tree-id') !== focus.id) {
+                    continue;
+                }
+                var rowEl = rows[r].querySelector('[data-tree-row]');
+                var target = rowEl && (rowEl.querySelector('[data-tree-move="' + focus.move + '"]') || rowEl.querySelector('[data-tree-move]'));
+                if (target) {
+                    target.focus();
+                }
             }
-            requests.push(api('/admin/categories/' + encodeURIComponent(String(sibling.id || '')), {
-                method: 'PUT',
-                body: JSON.stringify({ position: nextPosition })
-            }));
         }
+        tree.bindTreeDrag(container, function (dragId, targetId, place) {
+            saveCategoryTreeMove(flat, tree.moveItem(flat, dragId, targetId, place), setMessage, reload);
+        });
+    }
 
-        if (requests.length === 0) {
+    // saveCategoryTreeMove sends parent and position for each category the
+    // move changed, then reloads the tree.
+    function saveCategoryTreeMove(before, after, setMessage, reload) {
+        if (!after) {
             return;
         }
-
-        Promise.all(requests).then(function (responses) {
+        var changed = window.ShopandaTreeDrag.changedItems(before, after);
+        if (changed.length === 0) {
+            return;
+        }
+        setMessage('Saving category order…', false);
+        Promise.all(changed.map(function (item) {
+            return api('/admin/categories/' + encodeURIComponent(String(item.id || '')), {
+                method: 'PUT',
+                body: JSON.stringify({ parent_id: item.parent_id || '', position: Number(item.position) || 0 })
+            });
+        })).then(function (responses) {
             for (var k = 0; k < responses.length; k++) {
                 if (responses[k] && responses[k].error) {
                     setMessage(responses[k].error.message || 'Failed to save category order.', true);
+                    reload();
                     return;
                 }
             }
@@ -764,24 +780,8 @@
             reload();
         }).catch(function (err) {
             setMessage(extractErrorMessage(err, 'Failed to save category order.'), true);
+            reload();
         });
-    }
-
-    function findCategorySiblings(nodes, categoryID) {
-        if (!Array.isArray(nodes)) {
-            return null;
-        }
-        for (var i = 0; i < nodes.length; i++) {
-            var node = nodes[i] || {};
-            if (String(node.id || '') === String(categoryID || '')) {
-                return { siblings: nodes, index: i };
-            }
-            var nested = findCategorySiblings(node.children, categoryID);
-            if (nested) {
-                return nested;
-            }
-        }
-        return null;
     }
 
     function renderCategoryCreate(container) {

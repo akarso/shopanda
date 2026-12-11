@@ -146,6 +146,7 @@ The media library shows a thumbnail, file name, file size, public URL, and delet
 
 1. Open **Catalog → Categories** at `/admin/catalog/categories`.
 2. Create or edit categories in the tree. **Image** picks a media-library file. The home page category tile crops it to the tile (`object-fit: cover`). The URL is stored as `image_url` in the category meta.
+   - **Arrange the tree:** drag a category by its handle (⋮). Drop it on the top or bottom edge of another category to place it before or after; drop it on the middle to make it a subcategory. **Move up**, **Move down**, **Move in** (under the category above), and **Move out** (after its parent) do the same from the keyboard. Each move is saved at once; the storefront menu and category pages follow the new order.
 3. On a product edit page, use the **Categories** checkbox tree to assign the product.
 
 For very large catalog migrations, CSV workflows remain available.
