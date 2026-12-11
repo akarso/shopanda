@@ -175,8 +175,8 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1967](prs/PR-1967.md) | One catalog file for category, product, price, stock, and the category link | planned |
 | [PR-1968](prs/PR-1968.md) | Password fields have no control to show the typed password | planned |
 | [PR-1969](prs/PR-1969.md) | No CLI to create, disable, or change an admin account | planned |
-| [PR-1970](prs/PR-1970.md) | The Stores screen cannot add a store | planned |
-| [PR-1971](prs/PR-1971.md) | The Stores screen cannot edit a store | planned |
+| [PR-1970](prs/PR-1970.md) | The Stores screen cannot add a store | done |
+| [PR-1971](prs/PR-1971.md) | The Stores screen cannot edit a store | done |
 | [PR-1972](prs/PR-1972.md) | Price rows in the wrong currency cannot be fixed from the admin | planned |
 | [PR-1974](prs/PR-1974.md) | Uploading a file is only on the Media screen | planned |
 | [PR-1975](prs/PR-1975.md) | First media upload is a 500 when the install directory is owned by root | done |
@@ -191,7 +191,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1984](prs/PR-1984.md) | Back-in-stock reminder, switchable for the shop and for a product | planned |
 | [PR-1985](prs/PR-1985.md) | Change one attribute on many products at once | planned |
 | [PR-1986](prs/PR-1986.md) | Create a store from scratch or by copying an existing one | planned |
-| [PR-1987](prs/PR-1987.md) | Install always leaves a default store | planned |
+| [PR-1987](prs/PR-1987.md) | Install always leaves a default store | done |
 | [PR-1988](prs/PR-1988.md) | Full product import: price in the store currency, blank store means the default | planned |
 | [PR-1990](prs/PR-1990.md) | Product gallery with a zoom overlay | planned |
 | [PR-1991](prs/PR-1991.md) | Serve resized images with srcset; the admin can pick a size or auto | planned |
@@ -204,7 +204,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1938](prs/PR-1938.md) | A revoked plugin default permission comes back on restart | done |
 | [PR-1946](prs/PR-1946.md) | The 30 s reloads have no time limit on the database read | done |
 | [PR-1954](prs/PR-1954.md) | Stock import, seed and catalog seed ignore held units | done |
-| [PR-1955](prs/PR-1955.md) | The Meilisearch index carries no price or stock | planned |
+| [PR-1955](prs/PR-1955.md) | The Meilisearch index carries no price or stock | done |
 | [PR-1956](prs/PR-1956.md) | Remove the broken bulk stock write | done |
 | [PR-1994](prs/PR-1994.md) | A payment test leaves rows that break the return tests | done |
 | [PR-1995](prs/PR-1995.md) | Admin MFA code step: double submit and lockout message | done |
