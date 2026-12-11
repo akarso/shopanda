@@ -428,11 +428,12 @@ func (s *Service) RequestReturn(ctx context.Context, orderID, customerID, reason
 	if ord == nil {
 		return nil, apperror.NotFound("order not found")
 	}
-	if ord.Status() != order.OrderStatusPaid {
-		return nil, apperror.Validation("returns are only allowed for paid orders")
-	}
+	// Owner first: a foreign order answers the same whatever its status (PR-1999).
 	if !ownsOrder(ord, customerID) {
 		return nil, apperror.Validation("order does not belong to customer")
+	}
+	if ord.Status() != order.OrderStatusPaid {
+		return nil, apperror.Validation("returns are only allowed for paid orders")
 	}
 
 	basis, err := newRefundBasis(ord)

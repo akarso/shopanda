@@ -85,7 +85,7 @@
 | [PR-1996](PR-1996.md) | planned | Claim a guest order into an existing account |
 | [PR-1997](PR-1997.md) | planned | Demote an admin to customer |
 | [PR-1998](PR-1998.md) | done | Plain error messages on account pages |
-| [PR-1999](PR-1999.md) | planned | Return request does not reveal foreign unpaid orders |
+| [PR-1999](PR-1999.md) | done | Return request does not reveal foreign unpaid orders |
 | [PR-1938](PR-1938.md) | done | Plugin default permission not re-granted after revoke |
 | [PR-1946](PR-1946.md) | done | Reload reads have a deadline |
 | [PR-1954](PR-1954.md) | planned | Stock import and seed count held units |
