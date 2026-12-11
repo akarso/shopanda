@@ -721,8 +721,7 @@ func (s fixedQtyStock) GetStock(_ context.Context, variantID string) (inventory.
 	return inventory.StockEntry{VariantID: variantID, Quantity: s.qty}, nil
 }
 
-func (fixedQtyStock) SetStock(context.Context, *inventory.StockEntry) error   { return nil }
-func (fixedQtyStock) SetStocks(context.Context, []inventory.StockEntry) error { return nil }
+func (fixedQtyStock) SetStock(context.Context, *inventory.StockEntry) error { return nil }
 func (fixedQtyStock) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }
