@@ -27,6 +27,14 @@ pg_isready -h <host> -p <port>                                    # or: psql "$D
 
 **Fix:** restore Postgres connectivity (network/credentials/DB itself). If the DB was down at process **start**, the process already exited and needs a manual/orchestrator restart once connectivity is confirmed. If it dropped **mid-run**, both `/readyz` and the worker self-heal on the next successful ping/dequeue — no restart needed. See ["Liveness vs readiness"](#liveness-vs-readiness) below for the full probe contract.
 
+### Media directory not writable (PR-1975)
+
+**Symptom:** with `media.storage=local`, `serve` or `worker` exits at startup with `media storage: localfs: media.local.base_path <absolute path> is not writable by user <user> (…): <cause>`. Before PR-1975 the process started and the first admin upload returned 500 (`localfs: mkdir: … permission denied`).
+
+**Check:** the message names the absolute path and the process user. A relative `base_path` (default `./var/media`) is resolved from the working directory, so it often points into an install directory copied in as root.
+
+**Fix:** either `chown -R <user> <path>` (or create it owned by that user), or set `SHOPANDA_MEDIA_LOCAL_BASE_PATH` to an absolute directory outside the web root owned by the service user. Restart. S3 storage is not checked at startup.
+
 ### Bad migration
 
 **Symptom:** `./shopanda migrate` exits non-zero: `migrate <file>: exec: <pg error>` or `migrate <file>: record version: <pg error>`.

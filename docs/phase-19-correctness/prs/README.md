@@ -63,7 +63,7 @@
 | [PR-1971](PR-1971.md) | planned | Stores screen cannot edit a store |
 | [PR-1972](PR-1972.md) | planned | Wrong price currency cannot be fixed from the admin |
 | [PR-1974](PR-1974.md) | planned | Upload a file from anywhere in the admin, not only Media |
-| [PR-1975](PR-1975.md) | planned | Media upload 500s when the install directory was created as root |
+| [PR-1975](PR-1975.md) | done | Media upload 500s when the install directory was created as root |
 | [PR-1976](PR-1976.md) | planned | Category beside layered filters should stay a filter |
 | [PR-1977](PR-1977.md) | planned | Drag menus and categories into a tree; show category tree on a menu item |
 | [PR-1978](PR-1978.md) | planned | Filtering reloads the page and closes the filter panel |
