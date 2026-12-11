@@ -195,6 +195,8 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1988](prs/PR-1988.md) | Full product import: price in the store currency, blank store means the default | planned |
 | [PR-1990](prs/PR-1990.md) | Product gallery with a zoom overlay | planned |
 | [PR-1991](prs/PR-1991.md) | Serve resized images with srcset; the admin can pick a size or auto | planned |
+| [PR-1992](prs/PR-1992.md) | "This item has weight": hard product field that shipping can price from | planned |
+| [PR-1993](prs/PR-1993.md) | A default attribute group in every new product | planned |
 | [PR-1996](prs/PR-1996.md) | A guest order cannot be claimed into an existing account | planned |
 | [PR-1997](prs/PR-1997.md) | An admin cannot be turned back into a customer | planned |
 | [PR-1998](prs/PR-1998.md) | Storefront account pages show technical error prefixes | planned |
