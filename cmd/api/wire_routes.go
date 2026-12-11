@@ -738,7 +738,13 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	// resolved entity type + ID as JSON — callers (frontend, API composers)
 	// decide how to render or redirect from there, per the original design
 	// in PR-089 (storefront rewrite resolver). On no match, 404.
-	router.Handle("GET /{path...}", shophttp.ResolverMiddleware(rt.repos.rewriteRepo, log)(storefront.NewRewriteHandler().Resolve()))
+	// frontend.enabled=false: GET / names the switch (PR-1966). Headless mode
+	// (enabled, mode=headless) is a deliberate choice and keeps the plain 404.
+	rewriteHandler := storefront.NewRewriteHandler()
+	if !cfg.Frontend.Enabled {
+		rewriteHandler = rewriteHandler.WithStorefrontOffHint()
+	}
+	router.Handle("GET /{path...}", shophttp.ResolverMiddleware(rt.repos.rewriteRepo, log)(rewriteHandler.Resolve()))
 
 	// Probes skip the store/auth stack (hung DB must not block liveness).
 	// Cheap middleware is applied to probe handlers only — not re-wrapped around the app.

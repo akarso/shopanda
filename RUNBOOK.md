@@ -35,6 +35,14 @@ pg_isready -h <host> -p <port>                                    # or: psql "$D
 
 **Fix:** either `chown -R <user> <path>` (or create it owned by that user), or set `SHOPANDA_MEDIA_LOCAL_BASE_PATH` to an absolute directory outside the web root owned by the service user. Restart. S3 storage is not checked at startup.
 
+### Homepage is a 404 (PR-1966)
+
+**Symptom:** `GET /` returns 404 JSON while `/admin` loads.
+
+**Check:** if the message is `storefront is switched off: set SHOPANDA_FRONTEND_ENABLED=true …`, the process runs with `frontend.enabled=false`. If it is the plain `page not found`, check `frontend.mode` / `SHOPANDA_FRONTEND_MODE`: `headless` skips HTML on purpose and gives no hint.
+
+**Fix:** set `SHOPANDA_FRONTEND_ENABLED=true` (and `SHOPANDA_FRONTEND_MODE=ssr` or unset) in the env file and restart `serve`.
+
 ### Bad migration
 
 **Symptom:** `./shopanda migrate` exits non-zero: `migrate <file>: exec: <pg error>` or `migrate <file>: record version: <pg error>`.

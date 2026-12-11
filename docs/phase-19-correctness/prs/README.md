@@ -56,7 +56,7 @@
 | [PR-1965](PR-1965.md) | done | Checkout draft kept in the browser tab |
 | [PR-1973](PR-1973.md) | done | Cart page is not cached by the browser |
 | [PR-1989](PR-1989.md) | done | Installer covers server questions; storefront defaults on |
-| [PR-1966](PR-1966.md) | planned | Homepage 404 does not say the storefront is off |
+| [PR-1966](PR-1966.md) | done | Homepage 404 does not say the storefront is off |
 | [PR-1967](PR-1967.md) | planned | One catalog file for category, product, price, stock, and the link |
 | [PR-1968](PR-1968.md) | planned | Show the typed password on password fields |
 | [PR-1969](PR-1969.md) | planned | CLI to create, disable, and change an admin password |
