@@ -1737,6 +1737,92 @@ paths:
         "422":
           $ref: "#/components/responses/Validation"
 
+  /api/v1/admin/products/batch-attributes:
+    get:
+      operationId: adminListBatchAttributes
+      tags: ["Admin: Products"]
+      summary: Attributes offered by the batch attribute edit
+      description: >-
+        Lists attribute definitions (code, label, type, required, options) and
+        `max_products` (500). Needs `products.write` (PR-1985).
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  attributes:
+                    - code: color
+                      label: Color
+                      type: select
+                      required: false
+                      options: [red, blue]
+                  max_products: 500
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: adminApplyBatchAttributes
+      tags: ["Admin: Products"]
+      summary: Set attribute values on many products
+      description: >-
+        Writes each key of `attributes` onto every product in `product_ids`
+        (1..500 UUIDs, duplicates ignored). Attributes not in the body stay as
+        they are. Each value is checked against its attribute definition.
+        All-or-nothing: a bad value (422) or a missing product (404) writes
+        nothing. One audit entry `product.batch_attributes` per request; one
+        `catalog.product.updated` event per product. Needs `products.write`
+        (PR-1985).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product_ids, attributes]
+              properties:
+                product_ids:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+                attributes:
+                  type: object
+                  additionalProperties: true
+            example:
+              product_ids: ["5d3c0a5e-7f1b-4a0e-9f61-6f0d0c1b2a01"]
+              attributes:
+                color: blue
+      responses:
+        "200":
+          description: Written
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  updated: 1
+                  product_ids: ["5d3c0a5e-7f1b-4a0e-9f61-6f0d0c1b2a01"]
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Validation"
   /api/v1/admin/products/{id}:
     get:
       operationId: adminGetProduct

@@ -173,7 +173,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | --- | --- | --- |
 | [PR-1966](prs/PR-1966.md) | A homepage 404 does not say the storefront is switched off | done |
 | [PR-1967](prs/PR-1967.md) | One catalog file for category, product, price, stock, and the category link | done |
-| [PR-1968](prs/PR-1968.md) | Password fields have no control to show the typed password | planned |
+| [PR-1968](prs/PR-1968.md) | Password fields have no control to show the typed password | done |
 | [PR-1969](prs/PR-1969.md) | No CLI to create, disable, or change an admin account | planned |
 | [PR-1970](prs/PR-1970.md) | The Stores screen cannot add a store | done |
 | [PR-1971](prs/PR-1971.md) | The Stores screen cannot edit a store | done |
@@ -189,7 +189,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1982](prs/PR-1982.md) | Backorders, switchable for the shop and for a product | planned |
 | [PR-1983](prs/PR-1983.md) | How a zero-stock product is shown, shop default and product override | planned |
 | [PR-1984](prs/PR-1984.md) | Back-in-stock reminder, switchable for the shop and for a product | planned |
-| [PR-1985](prs/PR-1985.md) | Change one attribute on many products at once | planned |
+| [PR-1985](prs/PR-1985.md) | Change one attribute on many products at once | done |
 | [PR-1986](prs/PR-1986.md) | Create a store from scratch or by copying an existing one | done |
 | [PR-1987](prs/PR-1987.md) | Install always leaves a default store | done |
 | [PR-1988](prs/PR-1988.md) | Full product import: price in the store currency, blank store means the default | done |

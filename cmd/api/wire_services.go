@@ -162,6 +162,7 @@ type serveRuntime struct {
 
 	productHandler                 *storefront.ProductHandler
 	productAdmin                   *admin.ProductAdminHandler
+	productBatchAttributesAdmin    *admin.ProductBatchAttributesHandler
 	productCompositionAdmin        *admin.ProductCompositionAdminHandler
 	linkedEligibilityAdmin         *admin.LinkedEligibilityAdminHandler
 	downloadableFileAdmin          *admin.DownloadableFileAdminHandler
@@ -1180,6 +1181,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithVariantPrices(repos.variantRepo, repos.priceRepo).
 		WithVariantStock(repos.stockRepo).
 		WithTxStarter(conn)
+	productBatchAttributesAdmin := admin.NewProductBatchAttributesHandler(
+		adminApp.NewProductAttributeBatch(attributeStore, repos.productRepo), bus, sharedAuditor)
 	productCompositionAdmin := admin.NewProductCompositionAdminHandler(repos.productRepo, bundleService, groupedService, sharedAuditor)
 	productCompositionAdmin.WithConfigurableOptions(configurableOptionService)
 	productCompositionAdmin.WithConfigurableVariantBindings(configurableBindingService)
@@ -1568,6 +1571,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		log:                            log,
 		productHandler:                 productHandler,
 		productAdmin:                   productAdmin,
+		productBatchAttributesAdmin:    productBatchAttributesAdmin,
 		productCompositionAdmin:        productCompositionAdmin,
 		linkedEligibilityAdmin:         linkedEligibilityAdmin,
 		downloadableFileAdmin:          downloadableFileAdmin,
