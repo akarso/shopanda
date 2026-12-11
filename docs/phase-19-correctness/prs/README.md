@@ -76,7 +76,7 @@
 | [PR-1984](PR-1984.md) | planned | Back-in-stock reminder at shop level and product level |
 | [PR-1985](PR-1985.md) | planned | Batch attribute edit in the admin |
 | [PR-1986](PR-1986.md) | planned | Create a store, or copy an existing store |
-| [PR-1987](PR-1987.md) | planned | A default store exists after install |
+| [PR-1987](PR-1987.md) | done | A default store exists after install |
 | [PR-1988](PR-1988.md) | planned | Product import price follows the store; blank store is the default |
 | [PR-1990](PR-1990.md) | planned | Product gallery with a zoom overlay |
 | [PR-1991](PR-1991.md) | planned | Resized images, srcset, and an admin size choice |

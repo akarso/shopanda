@@ -498,6 +498,10 @@ Flags:
 		}
 		return fmt.Errorf("setup: %w", err)
 	}
+	// Same as migrate: a shop with no store gets the default one, even with --skip-seed.
+	if err := ensureDefaultStore(context.Background(), log, conn); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
 	if applied > 0 {
 		fmt.Printf("✓ %d core migrations applied\n", applied)
 	} else {
@@ -559,10 +563,14 @@ func runMigrate(cfg *config.Config, log logger.Logger) error {
 	}
 	defer conn.Close()
 
+	return migrateDatabase(context.Background(), cfg, log, conn, "migrations")
+}
+
+// migrateDatabase applies core then plugin migrations on conn.
+func migrateDatabase(ctx context.Context, cfg *config.Config, log logger.Logger, conn *sql.DB, migrationsDir string) error {
 	log.Info("migrate.start", nil)
 
-	ctx := context.Background()
-	applied, err := migrate.Run(conn, "migrations")
+	applied, err := migrate.Run(conn, migrationsDir)
 	if err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
@@ -575,11 +583,31 @@ func runMigrate(cfg *config.Config, log logger.Logger) error {
 		return err
 	}
 
+	if err := ensureDefaultStore(ctx, log, conn); err != nil {
+		return err
+	}
+
 	log.Info("migrate.complete", map[string]interface{}{
 		"applied":        applied,
 		"plugin_applied": pluginRes.Applied,
 		"plugin_adopted": pluginRes.Adopted,
 	})
+	return nil
+}
+
+// ensureDefaultStore leaves one default store after migrations when the
+// shop has none (same values as the seed). Existing stores are untouched.
+func ensureDefaultStore(ctx context.Context, log logger.Logger, conn *sql.DB) error {
+	st, _, err := seed.EnsureDefaultStore(ctx, conn)
+	if err != nil {
+		return fmt.Errorf("migrate: default store: %w", err)
+	}
+	if st != nil {
+		log.Info("migrate.default_store.created", map[string]interface{}{
+			"code":     st.Code,
+			"currency": st.Currency,
+		})
+	}
 	return nil
 }
 
