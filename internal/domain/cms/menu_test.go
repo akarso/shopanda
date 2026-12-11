@@ -57,3 +57,16 @@ func TestValidateMenuItemsUnknownParent(t *testing.T) {
 		t.Fatal("expected unknown parent error")
 	}
 }
+
+func TestMenuItemShowCategoryTree_OnlyCategoryLinks(t *testing.T) {
+	cat, _ := cms.NewMenuItem("c", "menu-1", "", "Shoes", cms.LinkTypeCategory, "cat-1", 0)
+	cat.SetShowCategoryTree(true)
+	if !cat.ShowCategoryTree() {
+		t.Fatal("category item: expected show category tree on")
+	}
+	link, _ := cms.NewMenuItem("u", "menu-1", "", "Home", cms.LinkTypeURL, "/", 1)
+	link.SetShowCategoryTree(true)
+	if link.ShowCategoryTree() {
+		t.Fatal("url item: show category tree must stay off")
+	}
+}

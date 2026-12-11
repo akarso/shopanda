@@ -494,8 +494,16 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 		"renderNavigationEdit",
 		"/admin/content/navigation/",
 		"menu-items-editor",
-		"add-menu-item-btn",
+		// PR-1961 replaced the single "Add item" button with source lists.
+		"menu-source-add",
+		"add-custom-link",
 		"menu-item-remove-btn",
+		// PR-1977: drag tree, keyboard moves, and the category tree checkbox.
+		"bindMenuItemMoves",
+		"window.ShopandaTreeDrag",
+		"data-tree-handle",
+		`name="show_category_tree"`,
+		"Show category tree",
 		"Failed to load menus.",
 		"Failed to load menu form.",
 		"Menu not found.",
