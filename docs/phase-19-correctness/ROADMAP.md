@@ -183,7 +183,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1976](prs/PR-1976.md) | A category chosen beside layered filters keeps the filters | done |
 | [PR-1977](prs/PR-1977.md) | Drag menu items into a tree; a category item can show its tree | done |
 | [PR-1977b](prs/PR-1977b.md) | Drag categories into a tree (split from PR-1977) | done |
-| [PR-1978](prs/PR-1978.md) | Each filter click loads a new page and closes the filter panel | planned |
+| [PR-1978](prs/PR-1978.md) | Filters update the listing in place; the panel stays open | done |
 | [PR-1979](prs/PR-1979.md) | Similar products on the product page, with an admin on/off switch | planned |
 | [PR-1980](prs/PR-1980.md) | Cross-sells and upsells, each with an admin on/off switch | planned |
 | [PR-1981](prs/PR-1981.md) | Promotion rules a merchant can edit without JSON | planned |

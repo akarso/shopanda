@@ -7,7 +7,7 @@
         <span class="eyebrow">{{ .Eyebrow }}</span>
         <h1>{{ .Category.Name }}</h1>
         {{ if .Category.Description }}<p>{{ .Category.Description }}</p>{{ end }}
-        <p>{{ .ResultSummary }}</p>
+        <p data-listing-summary>{{ .ResultSummary }}</p>
     </div>
     {{ template "_listing_toolbar.html" . }}
 </section>
@@ -48,6 +48,7 @@
 </div>
 {{/slot_container}}
 </div>
+<script src="{{ static_url "js/listing-filters.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
 {{ end }}
 
 {{ template "layout.html" . }}
