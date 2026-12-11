@@ -13413,6 +13413,7 @@
             form.elements.currency.value = store.currency || "";
             form.elements.is_default.checked = !!store.is_default;
         }
+        setupStorePriceCurrencyWarning(form, store);
 
         form.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -13449,6 +13450,66 @@
                 renderSettingsPage(container);
             }).catch(function (err) {
                 setSettingsMessage('settings-store-msg', extractErrorMessage(err, 'Failed to save store settings.'), true);
+            });
+        });
+    }
+
+    // PR-1972: warn on Settings → Store when price rows are in another
+    // currency than the store, and offer to relabel them (amount unchanged).
+    function setupStorePriceCurrencyWarning(form, store) {
+        var ui = (typeof ShopandaPriceCurrencyAdminUI !== "undefined") ? ShopandaPriceCurrencyAdminUI : null;
+        if (!ui || !form || !form.parentNode || !store || !store.id || !userHasPermission("products.read")) {
+            return;
+        }
+        var old = document.getElementById('settings-store-price-currency');
+        if (old && old.parentNode) {
+            old.parentNode.removeChild(old);
+        }
+        var host = document.createElement('div');
+        host.id = 'settings-store-price-currency';
+        form.parentNode.insertBefore(host, form);
+        loadStorePriceCurrencyWarning(ui, host, store.id, '');
+    }
+
+    function loadStorePriceCurrencyWarning(ui, host, storeID, notice) {
+        var noticeHTML = notice ? '<p class="admin-alert" role="status">' + esc(notice) + '</p>' : '';
+        api(ui.mixURL(storeID)).then(function (body) {
+            var mix = body && !body.error ? body.data : null;
+            if (!mix) {
+                host.innerHTML = noticeHTML;
+                return;
+            }
+            host.innerHTML = noticeHTML + ui.warningHTML(mix, userHasPermission("products.write"));
+            var btn = document.getElementById('price-currency-relabel');
+            if (btn) {
+                btn.addEventListener('click', function () {
+                    relabelStorePriceCurrency(ui, host, storeID, mix, btn);
+                });
+            }
+        }).catch(function () {
+            host.innerHTML = noticeHTML;
+        });
+    }
+
+    function relabelStorePriceCurrency(ui, host, storeID, mix, btn) {
+        confirmAdmin(ui.confirmText(mix), { danger: false, confirmLabel: 'Move prices' }).then(function (confirmed) {
+            if (!confirmed) {
+                return;
+            }
+            btn.disabled = true;
+            api(ui.relabelURL(storeID), {
+                method: 'POST',
+                body: JSON.stringify({ currency: mix.store_currency })
+            }).then(function (res) {
+                if (!res || res.error || !res.data) {
+                    btn.disabled = false;
+                    showAdminToast(extractErrorMessage(res, 'Failed to move prices.'), 'danger');
+                    return;
+                }
+                loadStorePriceCurrencyWarning(ui, host, storeID, ui.resultText(res.data));
+            }).catch(function (err) {
+                btn.disabled = false;
+                showAdminToast(extractErrorMessage(err, 'Failed to move prices.'), 'danger');
             });
         });
     }

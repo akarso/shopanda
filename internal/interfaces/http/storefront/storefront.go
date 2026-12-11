@@ -1891,7 +1891,7 @@ func (h *StorefrontHandler) buildListingPageData(r *http.Request, layout Storefr
 		Query:         params.Query,
 		ResultSummary: resultSummary,
 		EmptyMessage:  emptyMessage,
-		Products:      storefrontCards(ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta)),
+		Products:      storefrontCards(ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta)),
 		Pagination:    storefrontPagination(r, params, result.Total),
 		SortOptions:   storefrontSortLinks(r, params),
 		Filters:       storefrontInteractiveFilters(r, params, result, allCategories, activeCategory, layeredNavAttrs, searchMode, advancedSearchAttrs, listingCurrency(r, ctx)),
@@ -2027,7 +2027,7 @@ func searchProductsToCatalog(products []search.Product) []*catalog.Product {
 	return out
 }
 
-func storefrontCards(products []*catalog.Product, indexed []search.Product, currency string, indications map[string]map[string]interface{}) []StorefrontProductCard {
+func storefrontCards(products []*catalog.Product, indexed []search.Product, currency string, indications map[string]map[string]interface{}, offers map[string]composition.PublicOffer) []StorefrontProductCard {
 	indexedByID := make(map[string]search.Product, len(indexed))
 	for i := range indexed {
 		indexedByID[indexed[i].ID] = indexed[i]
@@ -2042,6 +2042,10 @@ func storefrontCards(products []*catalog.Product, indexed []search.Product, curr
 		availability := ""
 		if hasIndexedProduct {
 			priceText = formatStorefrontMoney(indexedProduct.Price, currency)
+			// PR-1972: no price row in this currency → no amount on the card.
+			if offer, ok := offers[product.ID]; ok && offer.Amount == nil {
+				priceText = ""
+			}
 			availability = "Out of stock"
 			if indexedProduct.InStock {
 				availability = "In stock"

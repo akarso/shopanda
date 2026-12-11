@@ -449,6 +449,8 @@ Open **Settings → General** at `/admin/settings` for:
 - **Email** — SMTP host, port, credentials, sender. A test email from this page only proves SMTP from the web process. Customer mail is the queued job.
 - **Media** — storage backend settings (local or S3, depending on deployment)
 
+**Prices in another currency (PR-1972):** the Store section warns when price rows are not in the store currency, with a count per currency. For the default store this includes global prices. Add to cart refuses such a price. **Move these prices to <currency>** changes only the currency code after you confirm the number of rows: the amount stays the same, no exchange rate is applied. A row is skipped when the same variant already has another price for that store (for example one already in the store currency). The result names a few skipped SKUs; fix those on the product. You need product write access. The action is in the audit log as `price.currency_relabel`.
+
 Legal name, phone, opening hours, sales/support/general emails, and tax IDs are **Settings → Store Information** (`/admin/settings/store-information`). The four structured addresses (general, invoice, shipping origin, returns) are **Settings → Store Addresses** (`/admin/settings/store-addresses`). Invoice seller details and the storefront footer read these, not the old free-text address.
 
 ### Appearance

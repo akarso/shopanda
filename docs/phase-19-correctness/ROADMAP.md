@@ -177,7 +177,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1969](prs/PR-1969.md) | No CLI to create, disable, or change an admin account | planned |
 | [PR-1970](prs/PR-1970.md) | The Stores screen cannot add a store | planned |
 | [PR-1971](prs/PR-1971.md) | The Stores screen cannot edit a store | planned |
-| [PR-1972](prs/PR-1972.md) | Price rows in the wrong currency cannot be fixed from the admin | planned |
+| [PR-1972](prs/PR-1972.md) | Price rows in the wrong currency cannot be fixed from the admin | done |
 | [PR-1974](prs/PR-1974.md) | Uploading a file is only on the Media screen | planned |
 | [PR-1975](prs/PR-1975.md) | First media upload is a 500 when the install directory is owned by root | done |
 | [PR-1976](prs/PR-1976.md) | A category chosen beside layered filters opens the categories index | planned |
