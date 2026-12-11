@@ -43,6 +43,11 @@
 | [PR-1943](PR-1943.md) | done | RabbitMQ reconnects |
 | [PR-1944](PR-1944.md) | done | Cron evaluates each minute once; catches up 5 |
 | [PR-1945](PR-1945.md) | done | Job attempt numbers never go down |
+| [PR-1959](PR-1959.md) | done | Track F plan (D4, D17) |
+| [PR-1950](PR-1950.md) | planned | Setting stock counts held units |
+| [PR-1951](PR-1951.md) | planned | Search does not subtract holds twice |
+| [PR-1952](PR-1952.md) | planned | Guest-cart claim respects exclusive values |
+| [PR-1953](PR-1953.md) | planned | Discard only a cart Ensure created |
 | [PR-1960](PR-1960.md) | done | Public local uploads are served at their media URL |
 | [PR-1961](PR-1961.md) | done | Header menu is a picker of pages, categories, and custom links |
 | [PR-1962](PR-1962.md) | done | Media library accepts ICO favicons |
