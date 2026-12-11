@@ -177,7 +177,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1969](prs/PR-1969.md) | No CLI to create, disable, or change an admin account | planned |
 | [PR-1970](prs/PR-1970.md) | The Stores screen cannot add a store | done |
 | [PR-1971](prs/PR-1971.md) | The Stores screen cannot edit a store | done |
-| [PR-1972](prs/PR-1972.md) | Price rows in the wrong currency cannot be fixed from the admin | planned |
+| [PR-1972](prs/PR-1972.md) | Price rows in the wrong currency cannot be fixed from the admin | done |
 | [PR-1974](prs/PR-1974.md) | Uploading a file is only on the Media screen | planned |
 | [PR-1975](prs/PR-1975.md) | First media upload is a 500 when the install directory is owned by root | done |
 | [PR-1976](prs/PR-1976.md) | A category chosen beside layered filters opens the categories index | planned |
@@ -190,7 +190,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1983](prs/PR-1983.md) | How a zero-stock product is shown, shop default and product override | planned |
 | [PR-1984](prs/PR-1984.md) | Back-in-stock reminder, switchable for the shop and for a product | planned |
 | [PR-1985](prs/PR-1985.md) | Change one attribute on many products at once | planned |
-| [PR-1986](prs/PR-1986.md) | Create a store from scratch or by copying an existing one | planned |
+| [PR-1986](prs/PR-1986.md) | Create a store from scratch or by copying an existing one | done |
 | [PR-1987](prs/PR-1987.md) | Install always leaves a default store | done |
 | [PR-1988](prs/PR-1988.md) | Full product import: price in the store currency, blank store means the default | done |
 | [PR-1990](prs/PR-1990.md) | Product gallery with a zoom overlay | planned |

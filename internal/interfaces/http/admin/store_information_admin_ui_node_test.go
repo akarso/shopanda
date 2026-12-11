@@ -51,6 +51,8 @@ func TestAdminHandler_StoreInformationAdminUIScript(t *testing.T) {
 		"generalStoreFieldsHTML",
 		"storeSaveRequest",
 		"storeEditHref",
+		"storeCopyFieldsHTML",
+		"storeCopyRequest",
 	} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("expected %q in store_information_admin_ui.js", expected)

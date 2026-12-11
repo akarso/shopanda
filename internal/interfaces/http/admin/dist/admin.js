@@ -9098,7 +9098,8 @@
                         '<td>' + esc(store.language || '') + '</td>' +
                         '<td>' + esc(store.currency || '') + '</td>' +
                         '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
-                        (canWrite ? '<td><button type="button" class="stores-edit-btn" data-store-id="' + esc(store.id || '') + '">Edit</button></td>' : '') +
+                        (canWrite ? '<td><button type="button" class="stores-edit-btn" data-store-id="' + esc(store.id || '') + '">Edit</button> ' +
+                            '<button type="button" class="stores-copy-btn secondary" data-store-id="' + esc(store.id || '') + '">Copy</button></td>' : '') +
                         '</tr>';
                 }
             }
@@ -9112,6 +9113,12 @@
             for (var b = 0; b < editButtons.length; b++) {
                 editButtons[b].addEventListener('click', function () {
                     renderStoreEditorForm(container, findStoreByID(stores, this.getAttribute('data-store-id')));
+                });
+            }
+            var copyButtons = grid.querySelectorAll('.stores-copy-btn');
+            for (var c = 0; c < copyButtons.length; c++) {
+                copyButtons[c].addEventListener('click', function () {
+                    renderStoreCopyForm(container, findStoreByID(stores, this.getAttribute('data-store-id')));
                 });
             }
             var editID = adminQueryParam("edit");
@@ -9181,6 +9188,56 @@
             }).catch(function (err) {
                 submit.disabled = false;
                 setSettingsMessage('stores-msg', extractErrorMessage(err, 'Failed to save store.'), true);
+            });
+        });
+    }
+
+    // renderStoreCopyForm copies a store's settings into a new store
+    // (PR-1986): the admin types the new code, the server copies the store
+    // record and its per-store settings, then the copy opens in the editor.
+    function renderStoreCopyForm(container, source) {
+        var host = document.getElementById("stores-editor");
+        if (!host || !source || !storeInfoUI) {
+            return;
+        }
+        clearStoreEditQuery();
+        host.innerHTML = '<section><h3>' + esc('Copy store ' + (source.name || source.code || source.id || '')) + '</h3>' +
+            '<p class="settings-scope-note">Copies the store settings: country, language, currency, store information, addresses, tax IDs, site identity, email templates, and shipping and payment method settings. Prices and products are not copied. The copy has no domain and is not the default store.</p>' +
+            '<form id="stores-copy-form">' + storeInfoUI.storeCopyFieldsHTML(source.name || '') +
+            '<div class="admin-form-actions"><button type="submit">Copy store</button> ' +
+            '<button type="button" class="secondary" id="stores-copy-cancel">Cancel</button></div>' +
+            '</form></section>';
+        host.hidden = false;
+        var form = document.getElementById("stores-copy-form");
+        form.elements.code.focus();
+        document.getElementById("stores-copy-cancel").addEventListener("click", function () {
+            host.hidden = true;
+            host.innerHTML = '';
+        });
+        form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            var req = storeInfoUI.storeCopyRequest(source.id, {
+                code: form.elements.code.value,
+                name: form.elements.name.value
+            });
+            var submit = form.querySelector('button[type="submit"]');
+            submit.disabled = true;
+            api(req.path, { method: req.method, body: JSON.stringify(req.body) }).then(function (response) {
+                submit.disabled = false;
+                if (response && response.error) {
+                    setSettingsMessage('stores-msg', extractErrorMessage(response, 'Failed to copy store.'), true);
+                    return;
+                }
+                var copied = normalizeStore(response && response.data && response.data.store);
+                if (copied && copied.id) {
+                    history.replaceState(null, "", storeInfoUI.storeEditHref(copied.id));
+                }
+                renderStoresGrid(container);
+                setSettingsMessage('stores-msg', 'Store copied. Check its settings, for example the country, and save.', false);
+                loadContextSwitcherData();
+            }).catch(function (err) {
+                submit.disabled = false;
+                setSettingsMessage('stores-msg', extractErrorMessage(err, 'Failed to copy store.'), true);
             });
         });
     }
@@ -13518,6 +13575,7 @@
             form.elements.currency.value = store.currency || "";
             form.elements.is_default.checked = !!store.is_default;
         }
+        setupStorePriceCurrencyWarning(form, store);
 
         form.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -13544,6 +13602,66 @@
                 renderSettingsPage(container);
             }).catch(function (err) {
                 setSettingsMessage('settings-store-msg', extractErrorMessage(err, 'Failed to save store settings.'), true);
+            });
+        });
+    }
+
+    // PR-1972: warn on Settings → Store when price rows are in another
+    // currency than the store, and offer to relabel them (amount unchanged).
+    function setupStorePriceCurrencyWarning(form, store) {
+        var ui = (typeof ShopandaPriceCurrencyAdminUI !== "undefined") ? ShopandaPriceCurrencyAdminUI : null;
+        if (!ui || !form || !form.parentNode || !store || !store.id || !userHasPermission("products.read")) {
+            return;
+        }
+        var old = document.getElementById('settings-store-price-currency');
+        if (old && old.parentNode) {
+            old.parentNode.removeChild(old);
+        }
+        var host = document.createElement('div');
+        host.id = 'settings-store-price-currency';
+        form.parentNode.insertBefore(host, form);
+        loadStorePriceCurrencyWarning(ui, host, store.id, '');
+    }
+
+    function loadStorePriceCurrencyWarning(ui, host, storeID, notice) {
+        var noticeHTML = notice ? '<p class="admin-alert" role="status">' + esc(notice) + '</p>' : '';
+        api(ui.mixURL(storeID)).then(function (body) {
+            var mix = body && !body.error ? body.data : null;
+            if (!mix) {
+                host.innerHTML = noticeHTML;
+                return;
+            }
+            host.innerHTML = noticeHTML + ui.warningHTML(mix, userHasPermission("products.write"));
+            var btn = document.getElementById('price-currency-relabel');
+            if (btn) {
+                btn.addEventListener('click', function () {
+                    relabelStorePriceCurrency(ui, host, storeID, mix, btn);
+                });
+            }
+        }).catch(function () {
+            host.innerHTML = noticeHTML;
+        });
+    }
+
+    function relabelStorePriceCurrency(ui, host, storeID, mix, btn) {
+        confirmAdmin(ui.confirmText(mix), { danger: false, confirmLabel: 'Move prices' }).then(function (confirmed) {
+            if (!confirmed) {
+                return;
+            }
+            btn.disabled = true;
+            api(ui.relabelURL(storeID), {
+                method: 'POST',
+                body: JSON.stringify({ currency: mix.store_currency })
+            }).then(function (res) {
+                if (!res || res.error || !res.data) {
+                    btn.disabled = false;
+                    showAdminToast(extractErrorMessage(res, 'Failed to move prices.'), 'danger');
+                    return;
+                }
+                loadStorePriceCurrencyWarning(ui, host, storeID, ui.resultText(res.data));
+            }).catch(function (err) {
+                btn.disabled = false;
+                showAdminToast(extractErrorMessage(err, 'Failed to move prices.'), 'danger');
             });
         });
     }

@@ -183,6 +183,27 @@
         return "/admin/store?edit=" + encodeURIComponent(storeID);
     }
 
+    // storeCopyFieldsHTML: the copy form asks only for the new code (required)
+    // and an optional name; a blank name keeps the source name (PR-1986).
+    function storeCopyFieldsHTML(sourceName) {
+        return '' +
+            '<label>New code<input name="code" required></label>' +
+            '<label>Name<input name="name" placeholder="' + escAttr(sourceName) + '"></label>';
+    }
+
+    // storeCopyRequest copies the source store's settings into a new store.
+    function storeCopyRequest(sourceID, fields) {
+        fields = fields || {};
+        return {
+            method: "POST",
+            path: "/admin/stores/" + encodeURIComponent(sourceID) + "/copy",
+            body: {
+                code: String(fields.code || "").trim(),
+                name: String(fields.name || "").trim()
+            }
+        };
+    }
+
     function applyIdentityValues(targets, identity) {
         identity = identity || {};
         if (!targets) {
@@ -296,6 +317,8 @@
         generalStoreFieldsHTML: generalStoreFieldsHTML,
         storeSaveRequest: storeSaveRequest,
         storeEditHref: storeEditHref,
+        storeCopyFieldsHTML: storeCopyFieldsHTML,
+        storeCopyRequest: storeCopyRequest,
         applyIdentityValues: applyIdentityValues,
         applyGeneralStoreValues: applyGeneralStoreValues,
         composeSuccessReloadMessage: composeSuccessReloadMessage,

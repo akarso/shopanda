@@ -62,7 +62,7 @@
 | [PR-1969](PR-1969.md) | planned | CLI to create, disable, and change an admin password |
 | [PR-1970](PR-1970.md) | done | Stores screen cannot add a store |
 | [PR-1971](PR-1971.md) | done | Stores screen cannot edit a store |
-| [PR-1972](PR-1972.md) | planned | Wrong price currency cannot be fixed from the admin |
+| [PR-1972](PR-1972.md) | done | Wrong price currency cannot be fixed from the admin |
 | [PR-1974](PR-1974.md) | planned | Upload a file from anywhere in the admin, not only Media |
 | [PR-1975](PR-1975.md) | done | Media upload 500s when the install directory was created as root |
 | [PR-1976](PR-1976.md) | planned | Category beside layered filters should stay a filter |
@@ -75,7 +75,7 @@
 | [PR-1983](PR-1983.md) | planned | Zero-stock display at shop level and product level |
 | [PR-1984](PR-1984.md) | planned | Back-in-stock reminder at shop level and product level |
 | [PR-1985](PR-1985.md) | planned | Batch attribute edit in the admin |
-| [PR-1986](PR-1986.md) | planned | Create a store, or copy an existing store |
+| [PR-1986](PR-1986.md) | done | Create a store, or copy an existing store |
 | [PR-1987](PR-1987.md) | done | A default store exists after install |
 | [PR-1988](PR-1988.md) | done | Product import price follows the store; blank store is the default |
 | [PR-1990](PR-1990.md) | planned | Product gallery with a zoom overlay |

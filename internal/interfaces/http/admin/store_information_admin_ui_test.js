@@ -317,3 +317,31 @@ test("Stores rows open the editor; sub-screens link to it", function () {
         assert.match(fn, /storeEditLinkCell\(store, canWrite\)/, name + " must link rows to the Stores editor");
     });
 });
+
+// PR-1986: copy a store's settings into a new store.
+test("storeCopyRequest posts code and name to the copy endpoint", function () {
+    assert.deepEqual(ui.storeCopyRequest("a b/1", { code: "  pl-b2b ", name: " Poland B2B " }), {
+        method: "POST",
+        path: "/admin/stores/a%20b%2F1/copy",
+        body: { code: "pl-b2b", name: "Poland B2B" }
+    });
+    assert.deepEqual(ui.storeCopyRequest("s1", {}).body, { code: "", name: "" });
+});
+
+test("storeCopyFieldsHTML asks for a required code and an optional name", function () {
+    const html = ui.storeCopyFieldsHTML("Poland");
+    assert.match(html, /<input name="code" required>/);
+    assert.match(html, /<input name="name" placeholder="Poland">/);
+    assert.match(ui.storeCopyFieldsHTML('A"B'), /placeholder="A&quot;B"/);
+});
+
+test("Stores rows offer Copy and open the copy in the editor", function () {
+    const adminSrc = fs.readFileSync(path.join(__dirname, "dist", "admin.js"), "utf8");
+    const grid = (adminSrc.match(/function renderStoresGrid[\s\S]*?\n    }\n/) || [""])[0];
+    assert.match(grid, /stores-copy-btn/);
+    assert.match(grid, /renderStoreCopyForm\(container, /);
+    const copy = (adminSrc.match(/function renderStoreCopyForm[\s\S]*?\n    }\n/) || [""])[0];
+    assert.match(copy, /storeCopyFieldsHTML/);
+    assert.match(copy, /storeCopyRequest/);
+    assert.match(copy, /storeEditHref\(/);
+});

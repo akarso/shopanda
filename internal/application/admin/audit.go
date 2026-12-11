@@ -54,6 +54,7 @@ const (
 	AuditProductTranslationUpdate AuditAction = "product.translation.update"
 	AuditPriceRead                AuditAction = "price.read"
 	AuditPriceUpdate              AuditAction = "price.update"
+	AuditPriceCurrencyRelabel     AuditAction = "price.currency_relabel"
 
 	// Scoped content editing (PR-E content slice)
 	AuditPageRead   AuditAction = "page.read"
@@ -86,6 +87,7 @@ const (
 	// Store operations
 	AuditStoreCreate AuditAction = "store.create"
 	AuditStoreUpdate AuditAction = "store.update"
+	AuditStoreCopy   AuditAction = "store.copy"
 
 	// Media operations
 	AuditMediaUpload AuditAction = "media.upload"
