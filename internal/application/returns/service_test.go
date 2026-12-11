@@ -20,6 +20,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/payment"
 	domainReturns "github.com/akarso/shopanda/internal/domain/returns"
 	"github.com/akarso/shopanda/internal/domain/shared"
+	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/logger"
 )
@@ -150,7 +151,6 @@ func (r *memOrderRepo) ListCreatedSince(context.Context, time.Time, string, int)
 	return nil, nil
 }
 
-
 type memStockRepo struct {
 	qty      map[string]int
 	setCalls int
@@ -264,48 +264,70 @@ func newService(t *testing.T, orders *memOrderRepo, returns *memReturnRepo, stoc
 }
 
 func TestService_RequestReturnAndWorkflow(t *testing.T) {
-	orders := &memOrderRepo{order: paidOrder(t)}
-	returns := newMemReturnRepo()
-	stock := &memStockRepo{qty: map[string]int{"v1": 5}}
-	pay, err := payment.NewPayment("pay1", "o1", payment.MethodStripe, shared.MustNewMoney(2000, "EUR"))
-	if err != nil {
-		t.Fatalf("NewPayment: %v", err)
-	}
-	_ = pay.Complete("pi_123")
-	payments := &memPaymentRepo{payment: &pay}
-	refunder := &stubRefunder{}
-	svc := newService(t, orders, returns, stock, payments, refunder)
+	for _, method := range []payment.PaymentMethod{payment.MethodStripe, "payu", "p24", "removed_provider"} {
+		t.Run(string(method), func(t *testing.T) {
+			orders := &memOrderRepo{order: paidOrder(t)}
+			returns := newMemReturnRepo()
+			stock := &memStockRepo{qty: map[string]int{"v1": 5}}
+			pay, err := payment.NewPayment("pay1", "o1", method, shared.MustNewMoney(2000, "EUR"))
+			if err != nil {
+				t.Fatalf("NewPayment: %v", err)
+			}
+			_ = pay.Complete("pi_123")
+			payments := &memPaymentRepo{payment: &pay}
+			stripeRefunds, payuRefunds := &stubRefunder{}, &stubRefunder{}
+			svc := newService(t, orders, returns, stock, payments, nil).WithRefunders(func(method payment.PaymentMethod) (payment.Refunder, bool) {
+				switch method {
+				case payment.MethodStripe:
+					return stripeRefunds, true
+				case "payu":
+					return payuRefunds, true
+				case "p24":
+					return nil, true
+				default:
+					return nil, false
+				}
+			})
 
-	ret, err := svc.RequestReturn(context.Background(), "o1", "c1", "damaged", []returnsApp.RequestLine{
-		{VariantID: "v1", Quantity: 1},
-	})
-	if err != nil {
-		t.Fatalf("RequestReturn: %v", err)
-	}
-	if ret.Status() != domainReturns.StatusRequested {
-		t.Fatalf("status = %q", ret.Status())
-	}
+			ret, err := svc.RequestReturn(context.Background(), "o1", "c1", "damaged", []returnsApp.RequestLine{
+				{VariantID: "v1", Quantity: 1},
+			})
+			if err != nil {
+				t.Fatalf("RequestReturn: %v", err)
+			}
+			if ret.Status() != domainReturns.StatusRequested {
+				t.Fatalf("status = %q", ret.Status())
+			}
 
-	ret, err = svc.Approve(context.Background(), ret.ID)
-	if err != nil {
-		t.Fatalf("Approve: %v", err)
-	}
-	ret, err = svc.Receive(context.Background(), ret.ID)
-	if err != nil {
-		t.Fatalf("Receive: %v", err)
-	}
-	if stock.qty["v1"] != 6 {
-		t.Fatalf("stock = %d, want 6", stock.qty["v1"])
-	}
-	ret, err = svc.Refund(context.Background(), ret.ID)
-	if err != nil {
-		t.Fatalf("Refund: %v", err)
-	}
-	if ret.Status() != domainReturns.StatusRefunded {
-		t.Fatalf("status = %q", ret.Status())
-	}
-	if !refunder.called {
-		t.Fatal("expected provider refund")
+			ret, err = svc.Approve(context.Background(), ret.ID)
+			if err != nil {
+				t.Fatalf("Approve: %v", err)
+			}
+			ret, err = svc.Receive(context.Background(), ret.ID)
+			if err != nil {
+				t.Fatalf("Receive: %v", err)
+			}
+			if stock.qty["v1"] != 6 {
+				t.Fatalf("stock = %d, want 6", stock.qty["v1"])
+			}
+			returnID := ret.ID
+			ret, err = svc.Refund(context.Background(), ret.ID)
+			if method == "removed_provider" {
+				if !apperror.Is(err, apperror.CodeUnavailable) || returns.byID[returnID].Status() != domainReturns.StatusReceived || stripeRefunds.called || payuRefunds.called {
+					t.Fatalf("unregistered payment must fail closed: return=%+v, error=%v", ret, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Refund: %v", err)
+			}
+			if ret.Status() != domainReturns.StatusRefunded {
+				t.Fatalf("status = %q", ret.Status())
+			}
+			if stripeRefunds.called != (method == payment.MethodStripe) || payuRefunds.called != (method == "payu") {
+				t.Fatalf("wrong refund for %s: Stripe=%v, PayU=%v", method, stripeRefunds.called, payuRefunds.called)
+			}
+		})
 	}
 }
 

@@ -744,6 +744,9 @@ func (s *Service) mergeIntoCustomerCart(ctx context.Context, guestCart, customer
 	if err != nil {
 		return nil, err
 	}
+	if err := s.dropExclusiveValueConflicts(ctx, guestCart, customerCart, dropped); err != nil {
+		return nil, err
+	}
 	for _, item := range guestCart.Items {
 		if _, skip := dropped[item.VariantID]; skip {
 			continue
@@ -863,6 +866,76 @@ func (s *Service) mergeIntoCustomerCart(ctx context.Context, guestCart, customer
 		"customer_id":      customerCart.CustomerID,
 	})
 	return customerCart, nil
+}
+
+// dropExclusiveValueConflicts adds to dropped every guest line whose
+// variant is also on the customer cart with a different non-empty value of
+// an ExclusiveString field (private fields included). The customer line is
+// kept as it is (D17). It only reads, so it runs before any write.
+func (s *Service) dropExclusiveValueConflicts(ctx context.Context, guestCart, customerCart *domainCart.Cart, dropped map[string]struct{}) error {
+	if s.extensions == nil {
+		return nil
+	}
+	exclusive, ok := s.extensions.(exclusiveStringChecker)
+	if !ok {
+		return nil
+	}
+	var overlap []string
+	for _, item := range guestCart.Items {
+		if _, skip := dropped[item.VariantID]; skip {
+			continue
+		}
+		if customerLineQty(customerCart, item.VariantID) > 0 {
+			overlap = append(overlap, item.VariantID)
+		}
+	}
+	if len(overlap) == 0 {
+		return nil
+	}
+	guestVals, err := s.extensions.ListByCartItems(ctx, guestCart.ID, overlap, true)
+	if err != nil {
+		return fmt.Errorf("cart service: claim guest cart: list guest extensions: %w", err)
+	}
+	customerVals, err := s.extensions.ListByCartItems(ctx, customerCart.ID, overlap, true)
+	if err != nil {
+		return fmt.Errorf("cart service: claim guest cart: list customer extensions: %w", err)
+	}
+	var conflicted []string
+	for _, variantID := range overlap {
+		if exclusiveValuesConflict(exclusive, guestVals[variantID], customerVals[variantID]) {
+			dropped[variantID] = struct{}{}
+			conflicted = append(conflicted, variantID)
+		}
+	}
+	if len(conflicted) > 0 {
+		s.log.Warn("cart.guest.claim.lines_dropped", map[string]interface{}{
+			"guest_cart_id": guestCart.ID,
+			"variant_ids":   conflicted,
+			"reason":        "exclusive_value",
+		})
+	}
+	return nil
+}
+
+// exclusiveValuesConflict reports whether an ExclusiveString field is
+// non-empty on both lines with different values.
+func exclusiveValuesConflict(exclusive exclusiveStringChecker, guest, customer []domainext.Value) bool {
+	kept := map[string]string{}
+	for _, v := range customer {
+		if exclusive.IsExclusiveString(v.FieldCode) && v.Payload.StringValue != nil {
+			kept[v.FieldCode] = strings.TrimSpace(*v.Payload.StringValue)
+		}
+	}
+	for _, v := range guest {
+		if !exclusive.IsExclusiveString(v.FieldCode) || v.Payload.StringValue == nil {
+			continue
+		}
+		incoming := strings.TrimSpace(*v.Payload.StringValue)
+		if prev := kept[v.FieldCode]; prev != "" && incoming != "" && prev != incoming {
+			return true
+		}
+	}
+	return false
 }
 
 // finishMergedGuestExtensionCopies used to re-copy every guest variant that
@@ -1446,7 +1519,7 @@ func (s *Service) recalculate(ctx context.Context, c *domainCart.Cart) error {
 	// leaf check cannot reuse a sibling line's parent.
 	priceCtx := catalog.WithIncludeNonActiveProducts(ctx)
 	priceCtx = catalog.WithPurchaseAssignments(priceCtx, purchaseAssignments(ctx, c))
-	if err := s.ensureTaxClasses(priceCtx, c, pctx.Meta); err != nil {
+	if err := s.ResolvePricingTaxClasses(priceCtx, c, pctx.Meta); err != nil {
 		return err
 	}
 	if err := s.pipeline.Execute(priceCtx, &pctx); err != nil {
@@ -1469,7 +1542,7 @@ func (s *Service) recalculate(ctx context.Context, c *domainCart.Cart) error {
 	return nil
 }
 
-// ensureTaxClasses fills Meta["tax_classes"] (variantID → class) from product
+// ResolvePricingTaxClasses fills Meta["tax_classes"] (variantID → class) from product
 // type via shared appPricing.EnsureTaxClasses. A bundle, including one that
 // order creation will split, uses the types of its required components.
 // Existing keys (hooks / explicit overrides) are left untouched;
@@ -1479,7 +1552,7 @@ func (s *Service) recalculate(ctx context.Context, c *domainCart.Cart) error {
 // catalog.LookupVariants / LookupProducts (FindByIDs / ListByIDs when the
 // repository implements them). BasePriceStep still resolves unit prices
 // through its own catalog reads.
-func (s *Service) ensureTaxClasses(ctx context.Context, c *domainCart.Cart, meta map[string]interface{}) error {
+func (s *Service) ResolvePricingTaxClasses(ctx context.Context, c *domainCart.Cart, meta map[string]interface{}) error {
 	overrides := appPricing.TaxClassesFromMeta(meta)
 	needVariant := make([]string, 0, len(c.Items))
 	seenVariant := make(map[string]struct{}, len(c.Items))
@@ -1594,7 +1667,7 @@ const conflictingLinkedParentAssignmentMessage = "cart item already has a differ
 
 const linkedParentUnitQuantityMessage = "a card binds one ticket. Remove the line and add each ticket on its own."
 
-const deferredQuantityMessage = "assign later binds one ticket. Remove the line and add each ticket on its own."
+const deferredQuantityMessage = "assign later binds one set. Remove the line and add each set on its own."
 
 func oneTicketQuantityMessage(existing, incoming catalog.AssignmentContext) string {
 	if assignmentNamesUnit(existing) || assignmentNamesUnit(incoming) {

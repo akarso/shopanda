@@ -67,9 +67,29 @@ Compare against the blocked ranges in ["Outbound webhooks (SSRF)"](#outbound-web
 
 **Symptom:** `POST /api/v1/payments/webhook/<provider>` returns 401 `webhook not configured for provider`; `POST /api/v1/payments/webhook/stripe` returns 404; or the API exits at startup with `payment.stripe.enabled requires SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET`.
 
-**Cause (PR-1924):** the generic webhook route refuses a provider without `SHOPANDA_WEBHOOKS_SECRET_<PROVIDER>` (it used to skip verification, so anyone who knew a payment id could mark it paid). `manual` is accepted unsigned only with `SHOPANDA_WEBHOOKS_ALLOW_UNSIGNED_MANUAL=true` (local demos). The generic route never handles `stripe`; the Stripe route is mounted only when Stripe is enabled with its signing secret.
+**Cause (PR-1924):** the generic webhook route refuses a provider without `SHOPANDA_WEBHOOKS_SECRET_<PROVIDER>` (it used to skip verification, so anyone who knew a payment id could mark it paid). `manual` is accepted unsigned only with `SHOPANDA_WEBHOOKS_ALLOW_UNSIGNED_MANUAL=true` (local demos). The generic route never handles `stripe`; the Stripe route is mounted whenever its signing secret is set, even if Stripe is disabled for new checkouts.
 
-**Fix:** set the provider secret (and sign with `X-Webhook-Signature`); for Stripe set `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` (`whsec_…` from the Stripe dashboard endpoint) or disable Stripe. A 404 on `/webhook/stripe` means Stripe is disabled on this instance.
+**Fix:** set the provider secret (and sign with `X-Webhook-Signature`); for Stripe set `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` (`whsec_…` from the Stripe dashboard endpoint) or disable Stripe for new checkouts. Keep the signing secret configured while existing Stripe payments may still settle. Keep the Stripe API secret configured for refunds, including automatic refunds of late payments. Startup logs whether the webhook route and Stripe refunder are available. Disabling Stripe checkout also prevents unfinished confirmation pages from loading Stripe Elements. Previously submitted payments can still settle through the signed webhook. A provider refund requires the original provider reference. If it is missing, investigate the payment record before retrying. A 404 on `/webhook/stripe` means the signing secret is absent on this instance.
+
+Check the effective Stripe publishable key after changing checkout settings. Use a `pk_test_` key with a test API key and a `pk_live_` key with a live API key. Both keys must belong to the same Stripe account. A missing or mismatched key hides Stripe from new checkouts and logs `checkout_method.publishable_key_unavailable`. If settings change after an order is placed, a mode mismatch on confirmation logs `storefront.checkout.stripe_key_mode_mismatch`. Disabling Stripe checkout prevents shoppers who have yet to submit card details from completing an existing Stripe payment. Coordinate a shutdown with shoppers who have open orders.
+
+### Plugin payment stuck pending
+
+- Symptom: an order with a plugin payment method stays unpaid after the shopper paid.
+- The plugin's provider callback route must call `MarkPaid`. Check that route's logs and the provider's delivery log first; a plugin payment initiate that timed out (`plugin_method.timeout`, with `payment_id`) can leave the provider holding a payment the core recorded as failed. Reconcile by hand against the provider, using the payment id as the idempotency key.
+- `plugin_payment.marked_failed` and `plugin_payment.settle_outcome` (late payment refunded or revived) record what the plugin port did.
+- A `MarkPaid` repeat with the same provider ref is safe. `MarkPaid` returns `ErrPaymentRefunded` / `ErrPaymentNeedsRefund` / a conflict when the money was refunded as a late payment or the payment is failed and could not be revived: do not confirm that to the provider. The log event `plugin_payment.needs_manual_refund` (error level) means the money is held and must be refunded by hand at the provider.
+- There is no automatic expiry or admin action for plugin payments that stay pending (the order and its stock stay held). Until one exists, settle with the provider by hand. **Warning:** if you cancel the order first and the provider later reports the payment as paid, `MarkPaid` completes the payment but the cancelled order cannot take it: the plugin gets `ErrPaymentNeedsRefund` and `plugin_payment.order_not_payable` is logged at error level; refund that payment at the provider. `ErrPaymentNeedsRefund` always means the core did **not** refund: it is also returned when the order is cancelled, failed or was already paid some other way (the provider charged twice is a different ref: a conflict). To list payments that hold money (completed on a cancelled or failed order; an order has one payment row, so there is no second payment to double-count):
+
+```sql
+SELECT p.id, p.order_id, p.method, p.amount, p.currency, p.provider_ref, o.status AS order_status
+FROM payments p JOIN orders o ON o.id = p.order_id
+WHERE p.status = 'completed' AND (
+  o.status IN ('cancelled', 'failed'))
+ORDER BY p.updated_at;
+```
+
+There is no flag on the payment: this query is the durable list (a payment you already refunded by hand stays in it until you mark it refunded). The first alert is an error log; provider retries of the same callback only log `plugin_payment.order_not_payable_repeat` at warn.
 
 ### Rate-limit / login lockouts
 
@@ -88,7 +108,7 @@ For general `429`/`rate_limited` (not login-specific): with `rate_limit.driver=m
 
 **Symptom:** the admin roles editor's list of *assignable permissions* (not a role's actual grants — see below), or the storefront nav, shows the OLD data on some requests but not others. The category-nav case never lasts longer than about 45 seconds (its TTL). The permission-catalog case is different — see its own bullet below, it can persist well past 30 seconds if the cause is a plugin upgrade.
 
-**Check:** this is PR-1040's L1 (in-process) cache, not a write failure — a write that actually failed would show the old data forever, not for a bounded window. This does **not** apply to granting/revoking a role's permissions: `UpdateRole`/`GetRole`/`ListRoles` read straight from the DB, uncached, so a grant/revoke is visible on the very next request everywhere — if that looks stale, it's a different bug, not this one. Confirm which L1 use site is actually involved:
+**Check:** this is PR-1040's L1 (in-process) cache, not a write failure — a write that actually failed would show the old data forever, not for a bounded window. This does **not** apply to granting/revoking a role's permissions: the roles editor (`GetRole`/`ListRoles`) reads straight from the DB, and enforcement on other replicas follows within 30 s — see ["A role's permission change isn't applied on some instances"](#a-roles-permission-change-isnt-applied-on-some-instances) below. Confirm which L1 use site is actually involved:
 - Permission catalog (`adminrole.Service.Catalog()`, the roles editor's "assignable permissions" list — the permission *definitions*, not any role's assignments) — 30s TTL, but that TTL is **not** the actual staleness bound here: `rbac.Registry` (what it caches) is frozen after plugin `Init()` and never mutates again, so a stale catalog means a **new plugin version** shipped a permission and the OLD process just hasn't restarted yet — every TTL expiry just recomputes the SAME stale, pre-upgrade catalog. The real fix is restarting/redeploying that instance, not waiting; check `plugin.init.summary` in that instance's own startup logs to confirm.
 - Category tree (`storefront.StorefrontHandler`'s nav) — 45s TTL, same as before PR-1040, and this one genuinely does bound the staleness (the underlying data actually changes at runtime). A category create/update/delete evicts this **immediately, but only in the process that handled that admin request** — see below for why.
 
@@ -96,6 +116,22 @@ For general `429`/`rate_limited` (not login-specific): with `rate_limit.driver=m
 - **Within the process that made the change**, the category tree cache evicts immediately (subscribed directly to the category create/update/delete events) — if you're still seeing stale nav from that SAME instance past the eviction, it's not L1; look elsewhere.
 - **On every OTHER instance/replica**, only the TTL above bounds the staleness unless you also POST `{"all": true}` to that replica — `internal/platform/event.Bus` is in-process only (no Redis pub/sub, no network I/O; every replica runs its own independent instance), so the eviction signal from one instance's write never reaches another instance's memory. Waiting out the TTL (worst case ~45s) is the usual remediation; a full-clear on one replica does not flush the others. See `docs/guides/DEVELOPER.md`'s "When it's safe to use the L1 (in-process) cache" for the full design reasoning.
 - The permission catalog case above is different: there is no write to wait out, so don't wait — restart/redeploy the stale instance.
+
+### A role's permission change isn't applied on some instances
+
+**Symptom:** after granting or revoking a permission in the roles editor, some requests still get the old answer (403 or allowed).
+
+**Check:** the API process that saved the change applies it at once. Every other `serve` replica reloads role permissions from the database every 30 s (PR-1936), so the old answer may last up to 30 s there. Past that, look for `adminrole.reload.failed` warnings in that replica's logs: a failed reload keeps the permissions it already had and tries again on the next tick. The worker checks no permissions and does not reload.
+
+**Fix:** wait 30 s; if `adminrole.reload.failed` repeats, fix database access for that replica (or restart it, which loads permissions at boot).
+
+### An extension field change isn't applied on some instances
+
+**Symptom:** after creating, changing (for example visibility → private) or deleting an extension field in the admin, some API responses or worker jobs still use the old definition.
+
+**Check:** the API process that saved the change applies it at once. Every other `serve` replica, and the worker when it loads order-line extensions (plugins with `CapOrders`), reloads field definitions from the database every 30 s (PR-1937), so the old definition may last up to 30 s there. Past that, look for `extension.field_reload.failed` warnings in that process's logs: a failed reload keeps the definitions it already had and tries again on the next tick. A field a plugin registers in code is never changed or removed by the reload; in a process that runs that plugin, the code definition wins, as at boot.
+
+**Fix:** wait 30 s; if `extension.field_reload.failed` repeats, fix database access for that process (or restart it, which loads definitions at boot).
 
 ### A shopper reports seeing someone else's data
 
@@ -247,6 +283,10 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 
 **Fix:** turn the flag off if the SKU should sell standalone. On the default theme, choose Assign later or an owned card before Add to cart. A custom theme posts `assignment_deferred` or `assignment_parent_unit_id` (and `assignment_parent_product_id` only when that client names a catalog parent). One required flagged bundle leaf uses that same choice on the default bundle page. Phase 12 PR-1096 is still open. When it lands, an exploded kit with two or more required flagged leaves asks for Assign later or one owned card on each ticket (`assignment_leaf_deferred_<product id>` or `assignment_leaf_unit_<product id>`). JSON `assignment_leaves` uses `defer` or a unit id. A kit that stays one order line stays Assign later only. One parent unit on the kit line is still refused when more than one ticket needs a card. An optional leaf does not ask for one. `import:bundle-components` attempts to purge that kit's full-page cache and product cache after the rows are written and exits non-zero if a kit page delete does not finish (Phase 12 PR-1097). `cache_status` is `purged`, `skipped`, `timed_out`, or `failed`. Search for that kit still waits for `search:reindex`. Complete eligibility rules and Assignments for card↔ticket ops. Specific RequiresLinkedParent case of ["Why can't I add this product to cart"](#why-cant-i-add-this-product-to-cart).
 
+## Changing a store currency with checkout method limits
+
+Checkout method order limits are stored in the store currency's minor units. Changing the store currency keeps the stored numbers and changes the currency they represent. Record the current shipping and payment limits before the currency change, then review and update them in the new currency before reopening checkout. A method with an order limit requires a subtotal in the store currency.
+
 ## Planning
 
 Product docs: [docs/README.md](docs/README.md). Phase roadmaps and PR specs stay on the `dev` branch under `docs/phase-*`.
@@ -310,7 +350,7 @@ app extension-field retire <code> --purge-values --confirm-idle
 
 - Audited as `extension_field.retire` (`cli:<os-user>`), including still-registered refusals (missing `--confirm-idle` is rejected before audit).
 - Soft-delete and purge are separate steps: `--purge-values` refuses an active definition (`field is active; soft-delete before purging values`) so a restore mid-purge is not undone by a purge re-run. Value deletes run in short batches (each batch locks the field row). A purge timeout keeps completed batches and returns `definition retired; value purge incomplete` with a re-run hint. If Save restores the row between batches, purge stops with `field definition is active again` (no re-run hint) and leaves the definition active. A hard-deleted definition row returns `field definition no longer exists` (leftover values may remain). The CLI refuses when any plugin fails `Init` / migration verify, or when plugin boot still registers the code (`plugin still registers`, any definition, not only plugin-only).
-- After a successful retire, restart `serve` / `worker` so their registries drop the code (`LoadPersisted` will not reload a soft-deleted row).
+- After a successful retire, processes that no longer register the code in plugin code drop it within 30 s (field reload, PR-1937). A process still running the owning plugin keeps it until it is restarted without that plugin.
 - Ordinary (non-plugin-only) fields keep using admin `DELETE`; `extension-field retire` refuses them.
 - Restoring a retired code is possible by creating/saving a new definition with the same code (Save clears `deleted_at`). While a purge batch holds `FOR UPDATE` on the field row, Save cannot clear `deleted_at`.
 
@@ -406,6 +446,24 @@ Stock/price events purge `fpc:listing` only while enforce is on — every order 
 
 Long-term: keyset `(created_at, id)` or SQL-level visibility predicates (post-1057). Offset-based cursors can drift when products are inserted or deleted between requests.
 
+## Admin role changes
+
+- A role change (Admin users, or any other role write) applies from the signed-in user's **next request**: the server takes the role from the stored account, not from the JWT `role` claim (PR-1930). Nobody is logged out by it. A JWT still carries a `role` claim for clients; the server ignores it.
+- To end a user's sessions as well, disable the account or use `POST /api/v1/admin/customers/{customerId}/revoke-sessions`.
+
+## Admin MFA at login
+
+- With `auth.mfa_enabled` on, an admin who enrolled TOTP always gets the code step after the password, whatever `security.admin_mfa_required` says (PR-1931). The admin panel shows a code field (TOTP or recovery code); **Back** returns to the password form. An expired or locked challenge sends the user back to the password with a message.
+- The storefront sign-in page (`/account/login`) has no code step: an account that needs a code gets "This account uses two-step sign-in. Sign in through the admin panel." (403), no session, and the guest cart is not moved.
+- `security.admin_mfa_required` on also challenges admins **without** TOTP, and they cannot pass it (F39, deferred: no forced enrollment yet). Before turning the flag on, enroll every admin: `POST /api/v1/admin/mfa/enroll`, then `POST /api/v1/admin/mfa/enroll/confirm` with a code. Check: `GET /api/v1/admin/mfa` as each admin (`enrolled: true`).
+- Locked out with the flag on: `UPDATE config SET value = 'false' WHERE key = 'security.admin_mfa_required';` (or `SHOPANDA_AUTH_MFA_ENABLED=false` and restart), enroll, then turn it back on. The flag is not in the admin settings screens.
+
+## Admin MFA login lockout
+
+- After 5 wrong MFA codes (`POST /api/v1/auth/login/mfa`) an admin account is refused for 5 minutes from the first wrong code, also with a new pending token from a fresh password login (PR-1932). The answer is the usual `invalid or expired login challenge`. A correct code clears the count.
+- Each code is counted before it is checked, so parallel requests cannot get more than 5 checks per window.
+- The count lives in each API process: with N replicas an attacker who already has the password gets up to N × 5 tries per window. The default rate limits have no `/login/mfa` rule; the example config adds one (burst 5, per IP). A restart clears the count.
+
 ## Admin product type
 
 - Product `type` is **mutable** via admin create/update (`simple` \| `virtual` \| `bundle` \| `grouped` \| `configurable` \| `downloadable`). Create may omit `type` (defaults to `simple`); update must omit the field to leave type unchanged — an explicit empty/whitespace `type` is rejected.
@@ -476,6 +534,13 @@ WHERE country = 'FR' AND class = 'digital' AND store_id = '' AND rate = 0;
 - Staff register: `GET /api/v1/admin/vouchers`, `…/lookup?code=`, redeem/unredeem (`vouchers.write`; unredeem requires a note). PDF downloads use authenticated `fetch` + blob (Bearer). GUI gates nav / order panel on `vouchers.read`.
 - Not a coupon and not store credit — codes are redeemed by staff, not at checkout.
 
+## Removing an admin account
+
+- An account with an admin role (`admin`, `manager`, `editor`, `support`) cannot be deleted as a customer: `DELETE /api/v1/admin/customers/{customerId}` and the account's own delete (`DELETE /api/v1/account`, storefront **Security → Delete account**) return **422** "account has an admin role and cannot be deleted; disable it under Admin users instead". The admin refusal is written to the audit log (`customer.delete`, result `error`). PR-1935.
+- To take an admin out of service: **Settings → Users & Roles** (`/admin/settings/users`) → set status **disabled** (sessions are revoked). This keeps the row; nothing else is needed.
+- The Users & Roles screen only assigns admin roles, so it cannot turn an admin back into a plain customer today; an admin-role row is therefore never deleted through the API.
+- The check is also in the delete statement (`role = 'customer'`), so a promotion racing a customer delete cannot remove the new admin.
+
 ## Admin store credit issuance
 
 - `POST /api/v1/admin/customers/{customerId}/store-credit/issue` mints store credit; gated by the dedicated `customers.store_credit.write` permission (`RoleAdmin` only by default), not `customers.write`.
@@ -486,13 +551,31 @@ WHERE country = 'FR' AND class = 'digital' AND store_id = '' AND rate = 0;
 ## Admin jobs (retry/cancel)
 
 - `GET /api/v1/admin/jobs` (list, filter by `type`/`status`, paginated) and `GET /api/v1/admin/jobs/{id}` (detail, incl. `payload` and `last_error`) are gated by `jobs.read`; `POST /api/v1/admin/jobs/{id}/retry` and `POST /api/v1/admin/jobs/{id}/cancel` are gated by `jobs.write`. Both are admin-only (`RoleAdmin`), same as `audit.read` — no other role has them by default.
-- **Retry** only works on a job currently `failed`: transitions its status from `failed` back to `pending`, and resets `attempts` to `0` and `run_at` to now so the worker picks it up again on its next poll. Any other status (`pending`, `processing`, `done`, `cancelled`) returns **409 conflict** naming the job's actual status — retry is never a silent no-op.
+- **Retry** only works on a job currently `failed`: transitions its status from `failed` back to `pending` and sets `run_at` to now so the worker picks it up again on its next poll, with the job's full number of tries. Since PR-1945 `attempts` is **not** reset: attempt numbers only grow, so a late result from a worker whose claim was taken back can never close the new run. The limit grows by the job's tries instead (`jobs.retry_base`): a `3/3` failed job shows `3/6` after Retry, and the invoice e-mail heal does the same. Any other status (`pending`, `processing`, `done`, `cancelled`) returns **409 conflict** naming the job's actual status — retry is never a silent no-op.
 - **Cancel** only works on a job currently `pending`: flips it to the terminal `cancelled` status so it is never dequeued. **There is no in-flight cancellation** — a `processing` job cannot be cancelled via HTTP cancel. For a **stuck** processing claim (worker dead, past min age), use CLI `jobs:requeue` (keeps attempts); otherwise wait for fail then `jobs:retry`.
 - **Postgres-only.** Both the read endpoints and retry/cancel require the configured job queue driver to satisfy the `jobs.Reader`/`jobs.Admin` ports — true for the built-in Postgres queue, not for a broker-backed driver (Redis, RabbitMQ, Kafka, SQS). If a non-Postgres driver is configured, `serve` fails at startup with a clear error rather than silently omitting these routes.
 - Every list/get/retry/cancel call is written to the admin audit log (`job.list`, `job.read`, `job.retry`, `job.cancel`; `ResourceType: "job"`), same as payments/returns/store credit. CLI `jobs:requeue` writes `job.requeue`.
 - No bulk operations yet (e.g. "retry all failed of type X") — single-job actions only.
 - **CLI equivalents** (PR-1032 / PR-1565b / PR-1576, for deploy scripts/CI that shouldn't need HTTP + auth): `app jobs:list […]`, `app jobs:show <id>`, `app jobs:retry <id>`, `app jobs:requeue <id> [--min-age=5m|--terminal [--force]]`, `app jobs:cancel <id>`. List/show use cheap postgres introspection (no plugin init). Retry/cancel/requeue boot plugins and use the **bound** queue (OnQueueBound fence). Audit `AdminID` is `cli:<os-user>`; requeue audit always records `terminal`, `force_flag`, `force_required`, and `snapshot` (`pre_get` before status is known, `pre_lock_get` after Get).
-- **`jobs:requeue` vs `jobs:retry`:** retry is failed→pending with `attempts=0` and **no** OnRequeued. Default requeue is processing→pending **keeping attempts**, only when the claim matches `attempt` and is older than `--min-age` (default **`DefaultRequeueMinAge` = 5m**; CLI rejects ages under 1s). **Production `failed` rows are exhausted by construction** (`Fail` only marks failed when `attempts >= max_retries`, including `max_retries=0`) — use **`jobs:retry`** (reset attempts) or **`jobs:requeue --terminal --force`** (keep attempts + OnRequeued). Bare `--terminal` without `--force` is only for anomalous non-exhausted failed. CLI `--force` is also required for **`done` / `cancelled`**; it is a **no-op** when not required (scripts may always pass `--force`). **`Queue.Requeue` + `WithRequeueTerminal()` does not enforce `--force`** — CLI-only; API callers are ungated. Do not combine `--terminal` with `--min-age`. Age is evaluated on the **database clock** (Postgres) for processing reclaim only. OnRequeued fence hooks run under reclaim lock **before** the job is dequeueable again; hook error/panic fails the reclaim (row stays in prior status; no success audit). Hooks must not `UPDATE jobs` for the same id on another connection. Distinct errors: too-fresh / wrong-attempt / not-found / not-processing / not-terminal / conflict. Non-UUID ids are treated as not-found on Get / Requeue / Retry / Cancel (Postgres `jobs.id` is uuid) so `jobs:requeue|show|retry|cancel <not-a-uuid>` and admin get do not surface SQLSTATE `22P02`. Age alone does not prove the worker is dead. Same OS-user trust boundary as `jobs:retry`. Postgres-queue-only for CLI (`--terminal` unsupported on Redis/brokers).
+- **`jobs:requeue` vs `jobs:retry`:** retry is failed→pending with a fresh try budget (`attempts` kept, limit raised; PR-1945) and **no** OnRequeued. Default requeue is processing→pending **keeping attempts**, only when the claim matches `attempt` and is older than `--min-age` (default **`DefaultRequeueMinAge` = 5m**; CLI rejects ages under 1s). **Production `failed` rows are exhausted by construction** (`Fail` only marks failed when `attempts >= max_retries`, including `max_retries=0`) — use **`jobs:retry`** (fresh try budget) or **`jobs:requeue --terminal --force`** (keep attempts + OnRequeued). Bare `--terminal` without `--force` is only for anomalous non-exhausted failed. CLI `--force` is also required for **`done` / `cancelled`**; it is a **no-op** when not required (scripts may always pass `--force`). **`Queue.Requeue` + `WithRequeueTerminal()` does not enforce `--force`** — CLI-only; API callers are ungated. Do not combine `--terminal` with `--min-age`. Age is evaluated on the **database clock** (Postgres) for processing reclaim only. OnRequeued fence hooks run under reclaim lock **before** the job is dequeueable again; hook error/panic fails the reclaim (row stays in prior status; no success audit). Hooks must not `UPDATE jobs` for the same id on another connection. Distinct errors: too-fresh / wrong-attempt / not-found / not-processing / not-terminal / conflict. Non-UUID ids are treated as not-found on Get / Requeue / Retry / Cancel (Postgres `jobs.id` is uuid) so `jobs:requeue|show|retry|cancel <not-a-uuid>` and admin get do not surface SQLSTATE `22P02`. Age alone does not prove the worker is dead. Same OS-user trust boundary as `jobs:retry`. Postgres-queue-only for CLI (`--terminal` unsupported on Redis/brokers).
+
+## Kafka job queue: delayed jobs (PR-1941)
+
+With `queue.driver=kafka`, retries and jobs with a future run time wait in the delay topic (`<prefix>.jobs.delay`).
+
+- A worker checks the delay topic at most once every 5 s. A due job can start up to 5 s late.
+- A job that is not due yet is written back to the delay topic and the old copy is committed. The delay topic therefore holds several copies of a waiting job (one per pass); only the newest is uncommitted. This is expected, not a duplicate job.
+- A crash between write-back and commit can leave two live copies, so the job may run twice (at-least-once, as everywhere in the queue). Handlers must be idempotent.
+- Before PR-1941 a not-due job fetched from the delay topic was never fetched again until restart, and a later due job's commit skipped it: the retry was lost.
+- Check: consumer group `<prefix>.delay` lag on `<prefix>.jobs.delay` should stay small; growing lag while workers run means passes fail — look for `worker.dequeue.failed` lines whose error starts with `job_queue: promote`.
+
+## RabbitMQ queue reconnect (PR-1943)
+
+- With `queue.driver=rabbitmq`, a closed connection or channel (broker restart, network break) is replaced before the next enqueue or dequeue. The queue dials again, opens a channel and declares its three queues again. No process restart is needed.
+- Redials are at least 1 s apart. During that second, queue calls return the last dial error (the worker logs its usual dequeue failure and keeps polling).
+- Logs: `job_queue.rabbitmq.reconnected` (info, with `dropped_inflight`) and `job_queue.rabbitmq.reconnect_failed` (warning, with `error`).
+- Jobs running when the channel closed: the broker puts their unacked messages back on the queue, so they run again (at-least-once). Their complete/fail returns "outcome not applied"; handlers must be idempotent.
+- While the broker is unreachable, one redial can block queue calls up to the 30 s connect timeout.
 
 ## Admin cache (stats / clear)
 
@@ -516,6 +599,7 @@ Cache occupancy/clear also has an admin GUI under **Operations → Cache** (PR-1
   - If you *do* see `409` with a different message — `"is registered but not part of this process's local scheduler"` — that means more than one process is embedding a scheduler with different task sets (e.g. two `serve --embed-scheduler` instances with different plugin configs). Running more than one embedded scheduler is unsupported: each one independently fires its own tick, so more than one active at a time double-fires every scheduled task. Fix by running exactly one embedded scheduler, or none (standalone `./app scheduler`, the recommended production setup).
 - A disabled task can still be triggered manually — disabling only stops the *automatic* tick from firing it, exactly like a paused-but-manually-runnable job.
 - Unknown task name: **404**, on any of the four endpoints.
+- **Missed minutes (PR-1944):** the scheduler evaluates each minute at most once. If the clock steps back, or two ticks land in one minute, the repeated minute does nothing. If ticks were missed (clock stepped forward, stalled process), the next tick catches up the **5 most recent** missed minutes; a task that matches several of them fires once. Older missed minutes are skipped and logged as warning `scheduler.minutes.skipped` (`count`, `from`, `to`) — run `schedule:trigger <name>` for any task you need from that window. Minutes missed while the process was down are not caught up after a restart.
 - Every list/trigger/enable/disable call is written to the admin audit log (`schedule.list`, `schedule.trigger`, `schedule.enable`, `schedule.disable`; `ResourceType: "schedule"`).
 - **CLI equivalents** (PR-1032): `app schedule:list [--json]`, `app schedule:enable <name>`, `app schedule:disable <name>` call the exact same `schedulerApp.Service` methods as the HTTP routes above (Postgres-backed, always work regardless of process), and write to the same admin audit log the HTTP routes do (`schedule.enable`/`schedule.disable`/`schedule.trigger`), with `AdminID` set to `cli:<os-user>` instead of a real admin user ID (there's no authenticated admin session in a CLI invocation).
 - **`app schedule:trigger <name>` does not call the same method the HTTP route does** — the CLI process has no embedded scheduler to reuse either, so instead of hitting the same 409 a `serve`-without-embedding process would, it registers every task itself (mirroring `./app scheduler`'s own registration, including plugin-registered cron jobs) and fires the requested one directly, then exits once it's done. This means CLI trigger always works where HTTP trigger against production `serve` doesn't — that's by design (see the source comment on `runScheduleTrigger`), not a bug in either.
@@ -657,6 +741,10 @@ The `sha-<commit>` tag is never overwritten: the Release workflow refuses to re-
 - Admin media uploads (`POST /api/v1/admin/media`, `.../upload`) use **10 MiB** by default (`http.media_max_body_bytes`). The media cap is independent of the JSON default (raising `max_body_bytes` does not raise media).
 - Every response sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`. HSTS is added only on TLS or trusted-proxy HTTPS.
 
+## No shipping methods at checkout
+
+Check the delivery country against active shipping zones and any method-specific country restrictions. Check that the provider is registered and the effective global or store setting enables it. For store-specific order limits, compare the discounted item subtotal in the store currency against both bounds. The rates API defers the total check because it does not receive a subtotal. It rejects a currency different from the current store currency. Stored rate overrides apply only in their store currency. Inspect `checkout_method.quote_failed` for methods that could not quote. `checkout_method.global_money_ignored` identifies global shipping settings with amounts that need a store-specific override. A settings or zone lookup failure returns a server error, and an invalid stored order limit is logged as `checkout_method.invalid_order_limits`.
+
 ## Checkout cancel and timeouts
 
 Checkout uses the HTTP request context. Client disconnects and the server **WriteTimeout** (30s, not configurable — see [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md#http-boundary)) cancel in-flight catalog, pricing, reserve, and PSP **initiate** calls. Logs: `checkout.step.failed` with a context cancel/deadline error.
@@ -691,6 +779,15 @@ Stock is subtracted when checkout reserves it. What happens next:
 - A payment that succeeds after its order failed (declined card, then a retry) holds the stock again as new `confirmed` reservations, or is refunded when the stock is gone — see "Late payment on a failed order (PR-1920)".
 - Logs: `inventory.order_reservations.confirmed` / `inventory.order_reservations.released` with `order_id` and a count.
 - Check a hold: `SELECT status, order_id, expires_at FROM reservations WHERE order_id = '<order id>';`
+
+### Setting stock while units are reserved (PR-1950)
+
+`stock.quantity` is the sellable quantity: a hold lowers it, a release adds it back. A number set in the admin inventory screen or by a warehouse stock sync means **units not yet sold** (the shelf count, reserved units included). The store subtracts the units held at that moment (all `active` reservations, expired or not) and stores the rest, never below 0.
+
+- Admin inventory columns: **On hand** = sellable + held (the number to enter), **Reserved** = held, **Available** = sellable. Low stock and "in stock" follow Available.
+- Audit `stock.update`: `quantity_before` / `quantity_after` are On hand numbers; `held` is the held units; `quantity_entered` appears when the entered number was below the held units.
+- Log `inventory.set_below_held` (warn; `variant_id`, `sku`, `entered`, `held`, `source` = `admin` or `stock_sync`): fewer units were entered than are held, so 0 was stored. The holds stay; when they are released, stock goes up by their units. If the shelf really has fewer units, those orders cannot all ship: check the open orders for that SKU.
+- CSV `import:stock` and seeding still write the number as is (not changed by PR-1950).
 
 ### Coupon usage limits (PR-1912)
 
@@ -734,6 +831,15 @@ A full refund from admin (`POST /api/v1/admin/orders/{id}/refund`) or from the S
 - The order status does not change (there is no refunded order status). The grant and voucher issuers refuse an order whose payment is `refunded`, so a later `order.paid` or a return reject/cancel retry does not issue again.
 - A handler error is logged by the bus as `event.async_handler.failed` (`event_name` `payment.refunded`); there is no retry queue, and a re-delivered webhook answers `already_processed` without publishing again. Revoke by hand then (admin download grants / vouchers).
 - Check: `SELECT status FROM payments WHERE order_id = '<order id>';`, `SELECT id, expires_at FROM download_grants WHERE order_item_id LIKE '<order id>/%';`, `SELECT code, redeemed_count, max_redemptions, voided_at FROM vouchers WHERE order_id = '<order id>';`
+
+### Who can file, read or cancel a return (PR-1933)
+
+Only the signed-in customer who owns the order sees its returnable lines, files a return, lists its returns, and reads or cancels a return (API and account pages). Before PR-1933 a guest order (no customer) passed that check for any signed-in customer.
+
+- **Guest order:** refused like another customer's order (request: 422 `order does not belong to customer`; returnable lines and order returns: 403 `order not found`). The buyer first claims the order into an account (claim email → register; this sets the order's customer), then files the return from that account.
+- **Return with no customer** (filed on a guest order before PR-1933): account `GET` and cancel answer 403 `return not found`; the account page cancel answers 404. Admin returns (approve, reject, receive, refund) are unchanged and still handle it.
+- Claiming always registers a new account; a buyer who already has an account cannot claim a guest order into it, and admin has no route to file a return for them. Settle by hand (the admin full refund covers a whole order only).
+- Check: `SELECT id, customer_id FROM orders WHERE id = '<order id>';` and `SELECT id, customer_id, status FROM order_returns WHERE order_id = '<order id>';` (`customer_id = ''` = no customer).
 
 ### Return refund failed or retried (PR-1921)
 
@@ -821,6 +927,21 @@ Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forw
 - A fixed amount and a `min_cart_total` carry a currency and apply only to carts in that currency.
 - **After upgrade:** fixed-amount and minimum-cart-total promotions saved before PR-1914 have no currency and **do not apply** until an admin sets one (Marketing → Promotions → edit → Currency). Renaming or deactivating them still works without a currency.
 - Find them: `SELECT id, name, type FROM promotions WHERE (actions->>'type' = 'fixed' AND actions->>'currency' IS NULL) OR (conditions->>'type' = 'min_cart_total' AND conditions->>'currency' IS NULL);`
+
+## Async event handler panics
+
+- A panic in an `OnAsync` handler (core or plugin, including a plugin `WithEventJobID` callback) is recovered and logged as `event.async_handler.panicked` (error, with `event_id`, `event_name` and the panic value); the process keeps running and the event's other async handlers still run (PR-1940).
+- Whatever that handler was doing is not done: for `RegisterOnEvent` the sync job is **not enqueued** for that event. Fix the plugin, then trigger the sync again (admin or the plugin's own CLI).
+- Sync (`On`) handler panics are not caught by the bus; they reach the publisher (HTTP recovery middleware, job worker recovery).
+
+## SQS job queue (PR-1942)
+
+With `queue.driver=sqs`:
+
+- **Visibility heartbeat.** While a job runs, the worker extends its message's visibility to 300 s every 60 s, so a long job is not handed to a second worker. The heartbeat stops when the job completes or fails. A failed extension logs `job_queue.sqs.visibility_extend_failed` (with `job_id`) and is retried on the next beat; several in a row mean the job may become visible again and run twice — check SQS reachability and IAM (`sqs:ChangeMessageVisibility`).
+- **Attempts count crashes.** A claim's attempt is the stored attempt count (earlier failures) plus SQS's `ApproximateReceiveCount`. A job that kills the worker (OOM, kill) therefore uses up its tries. When a received job is already past `max_retries`, it is moved to the failed queue without running (dropped if no failed queue is configured) and `job_queue.sqs.attempts_exhausted` is logged.
+- **Not-ready jobs.** A job received before its `run_at` is sent again with a delay (at most 900 s) and the received copy is deleted; a second message for a job already running here is sent again with a 60 s delay. Expect more `SendMessage`/`DeleteMessage` calls than before for delayed retries longer than 15 minutes.
+- Not verified against a real SQS queue; tested with a fake client only.
 
 ## Event bus drain (SIGTERM)
 

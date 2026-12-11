@@ -264,7 +264,7 @@ For a complete operator-focused setup, including Docker, health checks, and envi
 | `export:oss <file.csv>` | Export OSS/IOSS tax report (`--summary`, `--from=YYYY-MM-DD`, `--to=YYYY-MM-DD`) |
 | `jobs:list` | List background jobs (`--type=X`, `--status=Y`, `--limit=N`, `--offset=N`, `--json`) |
 | `jobs:show <id>` | Show a job's full detail (`--json`) |
-| `jobs:retry <id>` | Retry a failed job (`attempts` reset to 0) |
+| `jobs:retry <id>` | Retry a failed job (full try budget again; `attempts` keep counting) |
 | `jobs:requeue <id> [--min-age=5m` / `--terminal --force]` | Requeue processing (min-age), or keep-attempts terminal re-pend (`--terminal --force` for exhausted failed / done / cancelled; bare `--terminal` rare); OnRequeued; postgres; API ungated |
 | `jobs:cancel <id>` | Cancel a pending job |
 | `cache:stats` | Show cache occupancy (`--json`) |

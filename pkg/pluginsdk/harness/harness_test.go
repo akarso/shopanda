@@ -41,7 +41,7 @@ func (r *recordingCart) UpsertLineExtension(context.Context, string, string, str
 
 func TestAdaptInit_ExtRef(t *testing.T) {
 	res, err := harness.AdaptInit(extref.New(), harness.Options{
-		Satisfy: []pluginsdk.Capability{pluginsdk.CapCart},
+		Satisfy: []pluginsdk.Capability{pluginsdk.CapCart, pluginsdk.CapPayments},
 	})
 	if err != nil {
 		t.Fatalf("AdaptInit: %v", err)
@@ -55,7 +55,7 @@ func TestAdaptInit_CartPortMarkSatisfied(t *testing.T) {
 	// MarkCapabilitySatisfied (no *cartPort) lets Needs(CapCart) pass Init.
 	// Attributed Host.Cart() stays closed — owner scoping requires NewCartPort.
 	res, err := harness.AdaptInit(extref.New(), harness.Options{
-		Satisfy: []pluginsdk.Capability{pluginsdk.CapCart},
+		Satisfy: []pluginsdk.Capability{pluginsdk.CapCart, pluginsdk.CapPayments},
 	})
 	if err != nil {
 		t.Fatalf("AdaptInit: %v", err)
@@ -72,7 +72,7 @@ func TestAdaptInit_RecordingCartBound(t *testing.T) {
 	rec := &recordingCart{}
 	_, err := harness.AdaptInit(extref.New(), harness.Options{
 		CartPort: rec,
-		Satisfy:  []pluginsdk.Capability{pluginsdk.CapCart},
+		Satisfy:  []pluginsdk.Capability{pluginsdk.CapCart, pluginsdk.CapPayments},
 	})
 	if err != nil {
 		t.Fatalf("AdaptInit: %v", err)

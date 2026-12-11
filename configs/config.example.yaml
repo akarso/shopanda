@@ -319,10 +319,10 @@ queue:
 #   graphql:
 #     enabled: false
 
-# --- Frontend (optional SSR storefront) ---------------------------------------
+# --- Frontend (SSR storefront) ------------------------------------------------
 frontend:
-  # Set to true to enable the built-in server-rendered storefront.
-  enabled: false
+  # The storefront is on unless this is false. mode headless also skips HTML.
+  enabled: true
   # ssr mounts HTML when enabled. headless skips HTML even if enabled is true.
   mode: "ssr"
   # Fallback theme when the default store has no activation.
@@ -357,7 +357,8 @@ cdn:
 #     # secret_key: ""
 #     # Env: SHOPANDA_PAYMENT_STRIPE_PUBLISHABLE_KEY (SSR confirm / Stripe.js)
 #     # publishable_key: "pk_test_..."
-#     # Env: SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET (required when enabled)
+#     # Env: SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET (required when enabled).
+#     # Keep it set to receive events for existing payments while checkout is disabled.
 #     # webhook_secret: ""
 
 # --- Webhooks -----------------------------------------------------------------

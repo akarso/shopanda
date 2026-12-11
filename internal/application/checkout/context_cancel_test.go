@@ -11,6 +11,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/checkout"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/inventory"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/payment"
@@ -228,7 +229,7 @@ type cancelAfterInitiateProvider struct {
 }
 
 func (p *cancelAfterInitiateProvider) Method() payment.PaymentMethod { return p.method }
-func (p *cancelAfterInitiateProvider) Initiate(_ context.Context, _ *payment.Payment) (payment.ProviderResult, error) {
+func (p *cancelAfterInitiateProvider) Initiate(_ context.Context, _ *payment.Payment, _ map[string]any) (payment.ProviderResult, error) {
 	p.cancel()
 	return payment.ProviderResult{ProviderRef: "manual:ok", Success: true}, nil
 }
@@ -262,7 +263,9 @@ func TestInitiatePaymentStep_PersistIgnoresCanceledRequestContext(t *testing.T) 
 	provider := &cancelAfterInitiateProvider{cancel: cancel, method: payment.MethodManual}
 	repo := &trackingPaymentRepo{}
 	reg := payment.NewProviderRegistry()
-	reg.Register(provider)
+	if err := reg.Register(provider, checkoutmethod.Schema{DefaultEnabled: true}); err != nil {
+		t.Fatal(err)
+	}
 	step := checkout.NewInitiatePaymentStep(reg, repo)
 
 	cctx := checkout.NewContext("cart-1", "cust-1", "EUR")

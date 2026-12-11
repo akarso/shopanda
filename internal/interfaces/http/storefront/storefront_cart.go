@@ -140,6 +140,7 @@ type StorefrontCartSummary struct {
 	ItemCount     int
 	TotalQuantity int
 	SubtotalText  string
+	subtotal      shared.Money
 }
 
 type StorefrontCartPageData struct {
@@ -415,6 +416,7 @@ func (h *StorefrontHandler) buildCartPageData(r *http.Request, layout Storefront
 		ItemCount:     len(currentCart.Items),
 		TotalQuantity: currentCart.TotalQuantity(),
 		SubtotalText:  formatStorefrontMoney(subtotal.Amount(), subtotal.Currency()),
+		subtotal:      subtotal,
 	}
 	return page, nil
 }

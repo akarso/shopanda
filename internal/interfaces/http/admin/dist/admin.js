@@ -5267,42 +5267,97 @@
         if (initialMessage) {
             errBox.textContent = initialMessage;
         }
+        function completeLogin(token) {
+            setToken(token);
+            loadCurrentUser().then(function (user) {
+                if (!user || !hasAdminPanelAccess(user.role)) {
+                    clearToken();
+                    errBox.textContent = "This account has no admin permissions.";
+                    return;
+                }
+                loadContextSwitcherData().then(function () {
+                    refreshJobsNavVisibility();
+                    refreshSearchNavVisibility();
+                    refreshCacheNavVisibility();
+                    refreshAssignmentsNavVisibility();
+                    refreshVouchersNavVisibility();
+                    navigateTo("/admin/dashboard");
+                });
+            }).catch(function () {
+                clearToken();
+                errBox.textContent = "Failed to verify admin permissions";
+            });
+        }
+
+        // MFA code step (PR-1931): shown when the password login answers
+        // mfa_required. An expired or locked challenge goes back to the
+        // password form.
+        function showCodeStep(pendingToken) {
+            var codeForm = document.createElement("form");
+            codeForm.id = "login-mfa-form";
+            codeForm.setAttribute("autocomplete", "off");
+            codeForm.innerHTML =
+                '<p class="login-note">Enter the 6-digit code from your authenticator app, or a recovery code.</p>' +
+                '<label>Authentication code<input type="text" name="code" required inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" spellcheck="false"></label>' +
+                "<button type=\"submit\">Verify</button>" +
+                '<button type="button" class="secondary" id="login-mfa-back">Back</button>';
+            form.parentNode.insertBefore(codeForm, form.nextSibling);
+            codeForm.appendChild(errBox);
+            form.hidden = true;
+            codeForm.elements.code.focus();
+
+            function backToPassword(message) {
+                form.appendChild(errBox);
+                errBox.textContent = message || "";
+                codeForm.parentNode.removeChild(codeForm);
+                form.hidden = false;
+                form.elements.password.value = "";
+                form.elements.password.focus();
+            }
+
+            document.getElementById("login-mfa-back").addEventListener("click", function () {
+                backToPassword("");
+            });
+            codeForm.addEventListener("submit", function (e) {
+                e.preventDefault();
+                errBox.textContent = "";
+                ShopandaAdminLogin.verifyCode(fetch, API_BASE, pendingToken, codeForm.elements.code.value)
+                    .then(function (out) {
+                        if (out.token) {
+                            completeLogin(out.token);
+                            return;
+                        }
+                        if (out.expired) {
+                            backToPassword("The sign-in challenge expired or was locked. Sign in again.");
+                            return;
+                        }
+                        errBox.textContent = out.error;
+                        codeForm.elements.code.value = "";
+                        codeForm.elements.code.focus();
+                    })
+                    .catch(function () {
+                        errBox.textContent = "Network error";
+                    });
+            });
+        }
+
         form.addEventListener("submit", function (e) {
             e.preventDefault();
             var email = form.elements.email.value;
             var password = form.elements.password.value;
             errBox.textContent = "";
 
-            fetch(API_BASE + "/auth/login", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email: email, password: password })
-            })
-                .then(function (res) { return res.json().then(function (body) { return { status: res.status, body: body }; }); })
-                .then(function (result) {
-                    if (result.status !== 200 || !result.body.data || !result.body.data.token) {
-                        errBox.textContent = (result.body.error && result.body.error.message) || "Login failed";
+            ShopandaAdminLogin.signIn(fetch, API_BASE, email, password)
+                .then(function (out) {
+                    if (out.token) {
+                        completeLogin(out.token);
                         return;
                     }
-                    setToken(result.body.data.token);
-                    loadCurrentUser().then(function (user) {
-                        if (!user || !hasAdminPanelAccess(user.role)) {
-                            clearToken();
-                            errBox.textContent = "This account has no admin permissions.";
-                            return;
-                        }
-                        loadContextSwitcherData().then(function () {
-                            refreshJobsNavVisibility();
-                            refreshSearchNavVisibility();
-                            refreshCacheNavVisibility();
-                            refreshAssignmentsNavVisibility();
-                            refreshVouchersNavVisibility();
-                            navigateTo("/admin/dashboard");
-                        });
-                    }).catch(function () {
-                        clearToken();
-                        errBox.textContent = "Failed to verify admin permissions";
-                    });
+                    if (out.pendingToken) {
+                        showCodeStep(out.pendingToken);
+                        return;
+                    }
+                    errBox.textContent = out.error;
                 })
                 .catch(function () {
                     errBox.textContent = "Network error";
@@ -7714,7 +7769,7 @@
                         var item = items[i];
                         var status = item.low_stock
                             ? statusBadge("low-stock", "low stock")
-                            : (item.quantity > 0 ? statusBadge("in-stock", "in stock") : statusBadge("out-of-stock", "out of stock"));
+                            : (item.available > 0 ? statusBadge("in-stock", "in stock") : statusBadge("out-of-stock", "out of stock"));
                         html += '<tr data-variant-id="' + esc(item.variant_id || '') + '">' +
                             '<td>' + esc(item.sku || '') + '</td>' +
                             '<td>' + esc(item.product_name || '') + '</td>' +
@@ -7729,8 +7784,9 @@
                     }
                 }
                 html += '</tbody></table>';
+                html += '<p class="hint">On hand is every unit not yet sold, including reserved ones. Enter that number; the store subtracts units reserved in open checkouts and unpaid orders, and Available is what customers can buy.</p>';
                 if (typeof threshold === "number") {
-                    html += '<p class="hint">Low stock badge applies when on-hand quantity is below ' + esc(String(threshold)) + '.</p>';
+                    html += '<p class="hint">Low stock badge applies when available quantity is below ' + esc(String(threshold)) + '.</p>';
                 }
                 grid.innerHTML = html;
 
@@ -9755,11 +9811,152 @@
         });
     }
 
+    var checkoutMethodsUI = (typeof ShopandaCheckoutMethodsAdminUI !== "undefined") ? ShopandaCheckoutMethodsAdminUI : null;
+
+    // loadCheckoutMethodsPanel mounts the method table and inline editor for kind
+    // "shipping" or "payment" at the active settings scope (scope.storeID). The
+    // flow lives in ShopandaCheckoutMethodsAdminUI.createController; this only binds the DOM.
+    function loadCheckoutMethodsPanel(kind, panelID, msgID, scope, emptyText) {
+        var panel = document.getElementById(panelID);
+        var msg = document.getElementById(msgID);
+        if (!panel) {
+            return;
+        }
+        if (!checkoutMethodsUI) {
+            panel.innerHTML = '<p role="alert">Method settings could not load because a page script is missing. Reload the page.</p>';
+            return;
+        }
+        if (checkoutMethodsUI.apiVersion !== 3) {
+            panel.innerHTML = '<p role="alert">Method settings could not load because a page script is out of date. Reload the page (Ctrl+F5 if it persists).</p>';
+            return;
+        }
+        panel.innerHTML = '<div data-method-table><p>Loading methods…</p></div><div data-method-editor></div>';
+        var tableEl = panel.querySelector('[data-method-table]');
+        var editorEl = panel.querySelector('[data-method-editor]');
+        var ctrl = null;
+
+        function bindTable() {
+            Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-switch]'), function (box) {
+                // Never trust the browser's checkbox state after a repaint: the markup is the truth.
+                box.checked = box.hasAttribute('checked');
+                box.addEventListener('change', function () { ctrl.toggle(box.getAttribute('data-method-switch'), box.checked); });
+            });
+            Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-scope]'), function (btn) {
+                btn.addEventListener('click', function () { ctrl.setDefaultScope(btn.getAttribute('data-method-scope') === 'default'); });
+            });
+            Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-edit]'), function (btn) {
+                btn.addEventListener('click', function () { ctrl.edit(btn.getAttribute('data-method-edit')); });
+            });
+        }
+
+        function bindEditor() {
+            var form = editorEl.querySelector('form');
+            if (!form) {
+                return;
+            }
+            var escapeKey = function (key) {
+                return (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(key) : String(key).replace(/["\\]/g, '\\$&');
+            };
+            var syncInherit = function (toggle) {
+                // Only toggles marked data-method-lock ("Use default") disable their field.
+                if (!toggle.hasAttribute('data-method-lock')) {
+                    return;
+                }
+                var field = form.querySelector('[data-method-field="' + escapeKey(toggle.getAttribute('data-method-inherit')) + '"]');
+                if (field) {
+                    field.disabled = toggle.checked;
+                }
+            };
+            Array.prototype.forEach.call(form.querySelectorAll('[data-method-inherit]'), function (toggle) {
+                syncInherit(toggle);
+                toggle.addEventListener('change', function () { syncInherit(toggle); });
+            });
+            form.querySelector('[data-method-cancel]').addEventListener('click', function () { ctrl.cancel(); });
+            var submit = function (force) {
+                var state = { values: {}, inherit: {} };
+                Array.prototype.forEach.call(form.querySelectorAll('[data-method-field]'), function (input) {
+                    state.values[input.getAttribute('data-method-field')] = input.type === 'checkbox' ? input.checked : input.value;
+                });
+                Array.prototype.forEach.call(form.querySelectorAll('[data-method-inherit]'), function (toggle) {
+                    state.inherit[toggle.getAttribute('data-method-inherit')] = toggle.checked;
+                });
+                ctrl.save(form.getAttribute('data-method-form'), state, force === true);
+            };
+            form.addEventListener('submit', function (ev) { ev.preventDefault(); submit(false); });
+            var forceBtn = form.querySelector('[data-method-force]');
+            forceBtn.style.display = 'none';
+            forceBtn.addEventListener('click', function () { submit(true); });
+            // Any edit after a warning withdraws the offer; the next Save warns again if needed.
+            form.addEventListener('input', function () { forceBtn.hidden = true; forceBtn.style.display = 'none'; });
+            form.addEventListener('change', function () { forceBtn.hidden = true; forceBtn.style.display = 'none'; });
+        }
+
+        ctrl = checkoutMethodsUI.createController({
+            api: api,
+            kind: kind,
+            scope: scope,
+            emptyText: emptyText,
+            zonesURL: kind === 'shipping' ? '/admin/shipping/zones' : '',
+            zoneHint: 'Countries could not be checked against your shipping zones here, so they are saved as entered.',
+            confirm: function (text) { return confirmAdmin(text); },
+            view: {
+                renderTable: function (html) { tableEl.innerHTML = html; bindTable(); },
+                // Reset the checkboxes in place so keyboard focus stays on the switch.
+                restoreSwitches: function () {
+                    Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-switch]'), function (box) {
+                        box.checked = box.hasAttribute('checked');
+                    });
+                },
+                renderEditor: function (html) { editorEl.innerHTML = html || ''; bindEditor(); },
+                setMessage: function (text, isError) {
+                    // While an editor is open its messages appear next to the form, not above the table.
+                    var inner = editorEl.querySelector('[data-method-form-msg]');
+                    if (inner && text) {
+                        setShippingZonesMessage(msg, '', false);
+                        setShippingZonesMessage(inner, text, isError);
+                    } else {
+                        if (inner) { setShippingZonesMessage(inner, '', false); }
+                        setShippingZonesMessage(msg, text, isError);
+                    }
+                },
+                offerForce: function (on) {
+                    var btn = editorEl.querySelector('[data-method-force]');
+                    if (btn) { btn.hidden = !on; btn.style.display = on ? '' : 'none'; }
+                },
+                setBusy: function (busy) {
+                    panel.setAttribute('aria-busy', busy ? 'true' : 'false');
+                    // The fieldset keeps each field's own locked state while the whole form is frozen.
+                    var fields = editorEl.querySelector('[data-method-fields]');
+                    if (fields) {
+                        fields.disabled = busy;
+                    }
+                    Array.prototype.forEach.call(panel.querySelectorAll('[data-method-save], [data-method-force], [data-method-switch], [data-method-edit], [data-method-scope]'), function (el) {
+                        if (el.hasAttribute('data-method-edit') || el.hasAttribute('data-method-scope') || el.hasAttribute('data-method-force')) {
+                            el.disabled = busy;
+                            return;
+                        }
+                        el.disabled = busy || el.hasAttribute('data-method-fixed') ||
+                            (el.hasAttribute('data-method-switch') && editorEl.querySelector('form') !== null);
+                    });
+                },
+                showLoadError: function (text, retryable) {
+                    var canRetry = retryable !== false;
+                    tableEl.innerHTML = '<p role="alert">' + esc(text) + (canRetry ? ' <button type="button" data-method-retry>Retry</button>' : '') + '</p>';
+                    if (canRetry) {
+                        tableEl.querySelector('[data-method-retry]').addEventListener('click', function () { ctrl.load(); });
+                    }
+                }
+            }
+        });
+        ctrl.load();
+    }
+
     function renderShippingSettingsPage(container) {
         container.innerHTML =
             '<h2>Shipping</h2>' +
             '<div id="shipping-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
+            '<section><h3>Shipping methods</h3><div id="shipping-methods-msg"></div><div id="shipping-methods-panel"></div></section>' +
             '<section><h3>Tax Rules</h3><div id="settings-tax-msg"></div><form id="settings-tax-form"></form></section>' +
             '<section><h3>EU Price Indication (Omnibus)</h3><div id="settings-legal-msg"></div><form id="settings-legal-form"></form></section>' +
             '<section><h3>Shipping Zones</h3><div id="shipping-zones-msg"></div><div id="shipping-zones-panel"></div></section>' +
@@ -9778,6 +9975,7 @@
             renderSettingsScopeBanner(stores, activeScope, 'shipping-scope-banner');
             renderTaxSettingsForm(container, taxPayload.entries, taxPayload.fieldScopes, activeScope.storeID);
             renderLegalSettingsForm(container, legalPayload.entries, legalPayload.fieldScopes, activeScope.storeID);
+            loadCheckoutMethodsPanel('shipping', 'shipping-methods-panel', 'shipping-methods-msg', activeScope, 'No shipping methods.');
             loadShippingZonesPanel();
         }).catch(function () {
             container.innerHTML = '<h2>Shipping</h2><p role="alert">Failed to load shipping settings.</p>';
@@ -9789,21 +9987,59 @@
             '<h2>Payments</h2>' +
             '<div id="payments-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
+            '<section><h3>Payment methods</h3><div id="payment-methods-msg"></div><div id="payment-methods-panel"></div></section>' +
             '<section><h3>Currency & Display</h3><div id="settings-currency-msg"></div><form id="settings-currency-form"></form></section>' +
             '</div>';
 
+        // The methods panel must not depend on the currency settings call: a failure there
+        // only affects the currency form, and the scope falls back to the header selection.
         Promise.all([
-            api('/admin/stores'),
-            api('/admin/config?group=currency')
+            api('/admin/stores').catch(function (err) { console.error('payments page: stores failed', err); return null; }),
+            api('/admin/config?group=currency').catch(function (err) { console.error('payments page: currency failed', err); return null; })
         ]).then(function (results) {
             var stores = normalizeStores(results[0] && results[0].data && results[0].data.stores ? results[0].data.stores : []);
-            var currencyPayload = settingsPayloadFromResult(results[1]);
+            var currencyPayload = null;
+            if (results[1]) {
+                try {
+                    currencyPayload = settingsPayloadFromResult(results[1]);
+                } catch (err) {
+                    console.error('payments page: currency payload unreadable', err);
+                }
+            }
             var activeScope = resolveSettingsScope([currencyPayload]);
 
-            renderSettingsScopeBanner(stores, activeScope, 'payments-scope-banner');
-            renderCurrencySettingsForm(container, currencyPayload.entries, currencyPayload.fieldScopes, activeScope.storeID);
-        }).catch(function () {
-            container.innerHTML = '<h2>Payments</h2><p role="alert">Failed to load payment settings.</p>';
+            if (results[0]) {
+                renderSettingsScopeBanner(stores, activeScope, 'payments-scope-banner');
+            } else {
+                var banner = document.getElementById('payments-scope-banner');
+                if (banner) {
+                    banner.innerHTML = '<p role="alert">The store list could not be loaded, so the scope below may not be the one you expect. Reload the page.</p>';
+                }
+            }
+            loadCheckoutMethodsPanel('payment', 'payment-methods-panel', 'payment-methods-msg', activeScope, 'No payment methods.');
+            if (currencyPayload) {
+                renderCurrencySettingsForm(container, currencyPayload.entries, currencyPayload.fieldScopes, activeScope.storeID);
+            } else {
+                var currencyMsg = document.getElementById('settings-currency-msg');
+                if (currencyMsg) {
+                    // One function renders the error and wires its Retry, so every failure gets a working button.
+                    var showCurrencyError = function (text) {
+                        currencyMsg.innerHTML = '<p role="alert">' + esc(text) + ' <button type="button" id="settings-currency-retry">Retry</button></p>';
+                        document.getElementById('settings-currency-retry').addEventListener('click', retryCurrency);
+                    };
+                    var retryCurrency = function () {
+                        api('/admin/config?group=currency').then(function (res) {
+                            var payload = settingsPayloadFromResult(res);
+                            currencyMsg.innerHTML = '';
+                            renderCurrencySettingsForm(container, payload.entries, payload.fieldScopes, activeScope.storeID);
+                        }).catch(function (err) {
+                            console.error('payments page: currency retry failed', err);
+                            showCurrencyError('Still could not load currency settings.');
+                        });
+                    };
+                    showCurrencyError('Failed to load currency settings.');
+                }
+            }
         });
     }
 
@@ -14368,7 +14604,7 @@
         if (!refundRouteAvailable) {
             return {
                 eligible: false,
-                reason: "Refund API is not available. Enable the Stripe payment provider with refund support in Operations → Payments."
+                reason: "Refund API is not available. Stripe must be installed and keyed in the server environment; ask your technical operator."
             };
         }
         if (!userHasPermission("orders.write")) {

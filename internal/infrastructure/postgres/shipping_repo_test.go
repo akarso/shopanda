@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/akarso/shopanda/internal/infrastructure/postgres"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/id"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func mustNewShipment(t *testing.T, orderID string) shipping.Shipment {
@@ -212,5 +214,36 @@ func TestShippingRepo_UpdateStatus_OptimisticLock(t *testing.T) {
 	err = repo.UpdateStatus(ctx, &s, stale)
 	if !apperror.Is(err, apperror.CodeConflict) {
 		t.Fatalf("expected conflict error for stale timestamp, got %v", err)
+	}
+}
+
+func TestShippingRepo_OpenMethodCode(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	ctx := context.Background()
+	orderID := id.New()
+	record, err := shipping.NewShipment(id.New(), orderID, "inpost_locker", shared.MustNewMoney(500, "EUR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		mustExec(t, db, "DELETE FROM shipments WHERE order_id = $1", orderID)
+
+	})
+	repo, err := postgres.NewShippingRepo(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Create(ctx, &record); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.FindByID(ctx, record.ID)
+	if err != nil || got == nil || got.Method != "inpost_locker" {
+		t.Fatalf("plugin method round trip: %+v, %v", got, err)
+	}
+	_, err = db.Exec("UPDATE shipments SET method = 'Bad-Code' WHERE id = $1", record.ID)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "shipments_method_check" {
+		t.Fatalf("expected method CHECK violation, got %v", err)
 	}
 }

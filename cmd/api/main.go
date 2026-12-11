@@ -13,6 +13,7 @@ import (
 	"time"
 
 	adminApp "github.com/akarso/shopanda/internal/application/admin"
+	adminroleApp "github.com/akarso/shopanda/internal/application/adminrole"
 	adminuserApp "github.com/akarso/shopanda/internal/application/adminuser"
 	cacheApp "github.com/akarso/shopanda/internal/application/cache"
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
@@ -361,6 +362,24 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		close(workerDone)
 	}()
 
+	// Reload role permissions so changes made on another replica apply
+	// here within adminroleApp.ReloadInterval (PR-1936, D13).
+	roleReloadCtx, roleReloadCancel := context.WithCancel(serveCtx)
+	roleReloadDone := make(chan struct{})
+	go func() {
+		defer close(roleReloadDone)
+		rt.adminRoleService.RunReload(roleReloadCtx, adminroleApp.ReloadInterval, log)
+	}()
+
+	// Reload extension field definitions so changes made by another
+	// process apply here within extensionApp.FieldReloadInterval (PR-1937, D13).
+	fieldReloadCtx, fieldReloadCancel := context.WithCancel(serveCtx)
+	fieldReloadDone := make(chan struct{})
+	go func() {
+		defer close(fieldReloadDone)
+		rt.extensionFieldService.RunReload(fieldReloadCtx, extensionApp.FieldReloadInterval, log)
+	}()
+
 	// Metrics: dedicated listener, only started when metrics.enabled (see
 	// configs/config.example.yaml). Scrapes are stateless, so an abrupt
 	// Close() on shutdown is sufficient — no drain grace needed.
@@ -369,8 +388,8 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		// Scheduler/worker are already running goroutines at this point —
 		// cancel and wait for them (bounded) instead of leaking them into a
 		// process that returns an error but doesn't necessarily exit.
-		earlyCancels := []func(){workerCancel}
-		earlyDones := []<-chan struct{}{workerDone}
+		earlyCancels := []func(){workerCancel, roleReloadCancel, fieldReloadCancel}
+		earlyDones := []<-chan struct{}{workerDone, roleReloadDone, fieldReloadDone}
 		if schedulerCancel != nil {
 			earlyCancels = append(earlyCancels, schedulerCancel)
 			earlyDones = append(earlyDones, schedulerDone)
@@ -390,8 +409,8 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		cancels = append(cancels, schedulerCancel)
 		dones = append(dones, schedulerDone)
 	}
-	cancels = append(cancels, workerCancel)
-	dones = append(dones, workerDone)
+	cancels = append(cancels, workerCancel, roleReloadCancel, fieldReloadCancel)
+	dones = append(dones, workerDone, roleReloadDone, fieldReloadDone)
 	if metricsSrv != nil {
 		cancels = append(cancels, func() { metricsSrv.Close() })
 		dones = append(dones, metricsDone)
@@ -1245,7 +1264,8 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 	// CapOrders sync handlers need order_item extension values — same Attach
 	// as wireServeRuntime. Without this, Lines returns empty Extensions on
 	// the dedicated worker while serve's embedded worker sees real values.
-	if err := attachOrderLineExtensions(context.Background(), conn, pluginApp, log); err != nil {
+	fieldService, err := attachOrderLineExtensions(context.Background(), conn, pluginApp, log)
+	if err != nil {
 		return err
 	}
 
@@ -1352,6 +1372,22 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 		cancel()
 	}()
 
+	// Reload the extension field definitions loaded above so changes made
+	// by an API process apply here within extensionApp.FieldReloadInterval
+	// (PR-1937, D13). Nothing is loaded without a bound OrdersPort.
+	var shutdownCancels []func()
+	var shutdownDones []<-chan struct{}
+	if fieldService != nil {
+		fieldReloadCtx, fieldReloadCancel := context.WithCancel(ctx)
+		fieldReloadDone := make(chan struct{})
+		go func() {
+			defer close(fieldReloadDone)
+			fieldService.RunReload(fieldReloadCtx, extensionApp.FieldReloadInterval, log)
+		}()
+		shutdownCancels = append(shutdownCancels, fieldReloadCancel)
+		shutdownDones = append(shutdownDones, fieldReloadDone)
+	}
+
 	jobWorker.Start(ctx)
 
 	// IndexUpdateSubscriber (and any other OnAsync handlers on this bus)
@@ -1365,7 +1401,11 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 		// Mirrors runServe's drain: wait (bounded) for the metrics server's
 		// own Serve goroutine to actually return after Close(), instead of
 		// closing and immediately exiting the process out from under it.
-		runtime.ShutdownBackground(log, backgroundTimeout, nil, []func(){func() { metricsSrv.Close() }}, []<-chan struct{}{metricsDone})
+		shutdownCancels = append(shutdownCancels, func() { metricsSrv.Close() })
+		shutdownDones = append(shutdownDones, metricsDone)
+	}
+	if len(shutdownDones) > 0 {
+		runtime.ShutdownBackground(log, backgroundTimeout, nil, shutdownCancels, shutdownDones)
 	}
 
 	shutdownTracing()

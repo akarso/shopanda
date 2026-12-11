@@ -23,6 +23,7 @@ import (
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	catalogapp "github.com/akarso/shopanda/internal/application/catalog"
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
+	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	cmsApp "github.com/akarso/shopanda/internal/application/cms"
 	"github.com/akarso/shopanda/internal/application/composition"
 	extensionApp "github.com/akarso/shopanda/internal/application/extension"
@@ -79,7 +80,9 @@ type StorefrontHandler struct {
 	addresses            customer.AddressRepository
 	consents             legal.ConsentRepository
 	security             *storefrontAccountSecurityVerifier
-	shipping             []shipping.Provider
+	shippingAvailability *checkoutmethod.Availability
+	paymentAvailability  *checkoutmethod.Availability
+	shippingPreviewWarn  sync.Once
 	shippingZones        shipping.ZoneRepository
 	payments             *payment.ProviderRegistry
 	stripePublishableKey string
@@ -661,8 +664,8 @@ func (h *StorefrontHandler) WithLog(log logger.Logger) *StorefrontHandler {
 
 // WithCheckout enables storefront checkout rendering and order placement using
 // the provided shipping providers, payment registry, and checkout service.
-func (h *StorefrontHandler) WithCheckout(shippingProviders []shipping.Provider, payments *payment.ProviderRegistry, checkout *checkoutApp.Service) *StorefrontHandler {
-	h.shipping = append([]shipping.Provider(nil), shippingProviders...)
+func (h *StorefrontHandler) WithCheckout(shippingAvailability *checkoutmethod.Availability, payments *payment.ProviderRegistry, checkout *checkoutApp.Service) *StorefrontHandler {
+	h.shippingAvailability = shippingAvailability
 	h.payments = payments
 	h.checkout = checkout
 	return h
@@ -675,8 +678,14 @@ func (h *StorefrontHandler) WithShippingZones(zones shipping.ZoneRepository) *St
 	return h
 }
 
-// WithStripePublishableKey sets the Stripe.js publishable key for SSR checkout
-// confirmation (payment.stripe.publishable_key / SHOPANDA_PAYMENT_STRIPE_PUBLISHABLE_KEY).
+// WithPaymentAvailability resolves payment settings for each checkout request.
+func (h *StorefrontHandler) WithPaymentAvailability(availability *checkoutmethod.Availability) *StorefrontHandler {
+	h.paymentAvailability = availability
+	return h
+}
+
+// WithStripePublishableKey sets the fallback Stripe.js key for standalone SSR checkout
+// confirmation without a payment availability service.
 func (h *StorefrontHandler) WithStripePublishableKey(key string) *StorefrontHandler {
 	h.stripePublishableKey = strings.TrimSpace(key)
 	return h

@@ -114,16 +114,25 @@ func NewLatePayment(
 // error means nothing final happened (load/persist/provider error); the
 // webhook answers 500 so the provider retries.
 func (l *LatePayment) ReviveFailed(ctx context.Context, source string, p *payment.Payment, providerRef string) (LatePaymentOutcome, error) {
+	outcome, _, err := l.ReviveFailedSettled(ctx, source, p, providerRef)
+	return outcome, err
+}
+
+// ReviveFailedSettled is ReviveFailed that also returns the settle result when the
+// payment was completed without a revive (nil otherwise), so the caller can tell an
+// order that could not take the money from a paid one without reading it again.
+// Webhook behaviour must not depend on the extra result.
+func (l *LatePayment) ReviveFailedSettled(ctx context.Context, source string, p *payment.Payment, providerRef string) (LatePaymentOutcome, *orderapp.SettleResult, error) {
 	if p == nil || p.Status() != payment.StatusFailed {
-		return LatePaymentAlreadyProcessed, nil
+		return LatePaymentAlreadyProcessed, nil, nil
 	}
 	o, err := l.orders.FindByID(ctx, p.OrderID)
 	if err != nil {
-		return "", fmt.Errorf("checkout: late payment: load order: %w", err)
+		return "", nil, fmt.Errorf("checkout: late payment: load order: %w", err)
 	}
 	if o == nil {
 		l.log.Error("checkout.late_payment.order_missing", nil, l.fields(source, p.OrderID, p.ID))
-		return LatePaymentAlreadyProcessed, nil
+		return LatePaymentAlreadyProcessed, nil, nil
 	}
 	if o.Status() != order.OrderStatusFailed {
 		return l.completeWithoutRevive(ctx, source, p, providerRef)
@@ -131,11 +140,11 @@ func (l *LatePayment) ReviveFailed(ctx context.Context, source string, p *paymen
 
 	completed := *p
 	if err := completed.CompleteAfterFailure(providerRef); err != nil {
-		return "", fmt.Errorf("checkout: late payment: %w", err)
+		return "", nil, fmt.Errorf("checkout: late payment: %w", err)
 	}
 	reopened := *o
 	if err := reopened.ReopenForLatePayment(); err != nil {
-		return "", fmt.Errorf("checkout: late payment: %w", err)
+		return "", nil, fmt.Errorf("checkout: late payment: %w", err)
 	}
 	result, err := l.reviver.ReviveForLatePayment(ctx, order.LatePaymentRevival{
 		Order:              &reopened,
@@ -157,11 +166,12 @@ func (l *LatePayment) ReviveFailed(ctx context.Context, source string, p *paymen
 	switch {
 	case err == nil:
 	case errors.Is(err, order.ErrLatePaymentResolved):
-		return LatePaymentAlreadyProcessed, nil
+		return LatePaymentAlreadyProcessed, nil, nil
 	case errors.As(err, &refused):
-		return l.refund(ctx, source, p, refused.Error())
+		out, err := l.refund(ctx, source, p, refused.Error())
+		return out, nil, err
 	default:
-		return "", fmt.Errorf("checkout: late payment: revive: %w", err)
+		return "", nil, fmt.Errorf("checkout: late payment: revive: %w", err)
 	}
 
 	fields := l.fields(source, o.ID, p.ID)
@@ -177,9 +187,9 @@ func (l *LatePayment) ReviveFailed(ctx context.Context, source string, p *paymen
 	// pending → paid and order.paid. An error answers 500; the retry finds
 	// the payment completed and the webhook settles the order again.
 	if _, err := l.settler.Settle(ctx, source, o.ID, p.ID); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return LatePaymentRevived, nil
+	return LatePaymentRevived, nil, nil
 }
 
 // RefundIfOrderFailed refunds a completed payment whose order is failed
@@ -194,27 +204,28 @@ func (l *LatePayment) RefundIfOrderFailed(ctx context.Context, source string, p 
 // completeWithoutRevive completes a failed payment whose order is not
 // failed (the failed-payment compensation did not fail it) and settles the
 // order as a normal success.
-func (l *LatePayment) completeWithoutRevive(ctx context.Context, source string, p *payment.Payment, providerRef string) (LatePaymentOutcome, error) {
+func (l *LatePayment) completeWithoutRevive(ctx context.Context, source string, p *payment.Payment, providerRef string) (LatePaymentOutcome, *orderapp.SettleResult, error) {
 	completed := *p
 	if err := completed.CompleteAfterFailure(providerRef); err != nil {
-		return "", fmt.Errorf("checkout: late payment: %w", err)
+		return "", nil, fmt.Errorf("checkout: late payment: %w", err)
 	}
 	if err := l.payments.UpdateStatus(ctx, &completed, p.UpdatedAt); err != nil {
 		if apperror.Is(err, apperror.CodeConflict) {
-			return LatePaymentAlreadyProcessed, nil
+			return LatePaymentAlreadyProcessed, nil, nil
 		}
-		return "", fmt.Errorf("checkout: late payment: complete payment: %w", err)
+		return "", nil, fmt.Errorf("checkout: late payment: complete payment: %w", err)
 	}
 	l.publishPayment(ctx, payment.EventPaymentCompleted, source, &completed, payment.StatusFailed, completed.ProviderRef)
-	o, err := l.settler.Settle(ctx, source, completed.OrderID, completed.ID)
+	res, err := l.settler.SettleDetailed(ctx, source, completed.OrderID, completed.ID)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if o != nil && o.Status() == order.OrderStatusFailed {
+	if res.Order != nil && res.Order.Status() == order.OrderStatusFailed {
 		// Failed between the read and the settle.
-		return l.refund(ctx, source, &completed, "order_failed")
+		out, err := l.refund(ctx, source, &completed, "order_failed")
+		return out, nil, err
 	}
-	return LatePaymentCompleted, nil
+	return LatePaymentCompleted, &res, nil
 }
 
 // refund claims the payment for a refund (failed → completed), refunds the

@@ -16,10 +16,13 @@ var (
 	ErrIntegrationStockUnknownSKU = errors.New("integration stock unknown sku")
 )
 
-// StockLevelUpdate is one absolute stock quantity keyed by variant SKU.
+// StockLevelUpdate is one stock level keyed by variant SKU.
 type StockLevelUpdate struct {
-	SKU      string `json:"sku"`
-	Quantity int    `json:"quantity"`
+	SKU string `json:"sku"`
+	// Quantity is the units not yet sold (the warehouse count). The store
+	// subtracts the units it holds for open checkouts and unpaid orders, not
+	// below 0.
+	Quantity int `json:"quantity"`
 }
 
 // StockSyncResult summarizes a warehouse stock pull upsert run.
@@ -33,7 +36,8 @@ type StockSyncResult struct {
 	RejectedSKUs []string `json:"rejected_skus,omitempty"`
 }
 
-// IntegrationStockSyncer upserts absolute stock levels by SKU for outbound warehouse sync.
+// IntegrationStockSyncer sets stock levels by SKU from a warehouse sync.
+// Each Quantity is units not yet sold; see StockLevelUpdate.
 type IntegrationStockSyncer interface {
 	UpsertBySKU(ctx context.Context, updates []StockLevelUpdate) (StockSyncResult, error)
 }

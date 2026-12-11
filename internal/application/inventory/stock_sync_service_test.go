@@ -195,6 +195,23 @@ func (r *stockSyncStockRepo) SetStocks(_ context.Context, entries []inventory.St
 	}
 	return nil
 }
+
+// SetStocksNetOfHolds holds nothing, so it stores the entered quantities
+// through SetStocks (keeping failOnSetStocksCall and setStocksCalls).
+func (r *stockSyncStockRepo) SetStocksNetOfHolds(ctx context.Context, entries []inventory.StockEntry) ([]inventory.HeldStockSet, error) {
+	before := make(map[string]int, len(entries))
+	for _, e := range entries {
+		before[e.VariantID] = r.entries[e.VariantID].Quantity
+	}
+	if err := r.SetStocks(ctx, entries); err != nil {
+		return nil, err
+	}
+	out := make([]inventory.HeldStockSet, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, inventory.HeldStockSet{VariantID: e.VariantID, Entered: e.Quantity, Before: before[e.VariantID], Quantity: e.Quantity})
+	}
+	return out, nil
+}
 func (r *stockSyncStockRepo) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }

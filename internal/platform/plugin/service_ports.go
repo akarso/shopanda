@@ -19,6 +19,7 @@ const (
 	CapDB                  Capability = "db"
 	CapJobs                Capability = "jobs"
 	CapMedia               Capability = "media"
+	CapPayments            Capability = "payments"
 	CapIntegrationOrder    Capability = "integration.order_status"
 	CapIntegrationShipment Capability = "integration.shipment_status"
 	CapIntegrationStock    Capability = "integration.stock"
@@ -38,6 +39,7 @@ type servicePorts struct {
 	cart        any
 	customers   any
 	jobs        any
+	payments    any
 
 	required    map[Capability]struct{}
 	satisfied   map[Capability]struct{}
@@ -255,6 +257,42 @@ func (a *App) BindJobsPort(port any) error {
 	st.jobs = port
 	st.satisfied[CapJobs] = struct{}{}
 	return nil
+}
+
+// BindPaymentsPort wires the plugin payments backend (settle a plugin-owned
+// payment). Satisfies CapPayments. Serve binds it after the payment settle
+// service exists; worker and plugin CLIs do not. takes any for the same
+// reason as BindJobsPort: Host.Payments() type-asserts to the pluginsdk type.
+func (a *App) BindPaymentsPort(port any) error {
+	if a == nil {
+		return fmt.Errorf("plugin: BindPaymentsPort: app is nil")
+	}
+	if port == nil {
+		return fmt.Errorf("plugin: BindPaymentsPort: port must not be nil")
+	}
+	st := a.portsState()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.payments != nil {
+		return fmt.Errorf("plugin: BindPaymentsPort: already bound")
+	}
+	st.payments = port
+	st.satisfied[CapPayments] = struct{}{}
+	return nil
+}
+
+// PaymentsPort returns the bound payments backend, if any.
+func (a *App) PaymentsPort() (any, bool) {
+	if a == nil {
+		return nil, false
+	}
+	st := a.portsState()
+	st.mu.RLock()
+	defer st.mu.RUnlock()
+	if st.payments == nil {
+		return nil, false
+	}
+	return st.payments, true
 }
 
 // CustomerPort returns the bound customer port, if any.

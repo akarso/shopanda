@@ -884,7 +884,10 @@ paths:
       operationId: startCheckout
       tags: [Checkout]
       summary: Run checkout workflow (cart to order)
-      description: Guest checkout is supported without authentication when the cart has no customer and contact_email is provided.
+      description: >
+        Guest checkout is supported without authentication when the cart has no customer and contact_email is provided.
+        If the selected shipping method is unavailable or the current subtotal falls outside its limits,
+        checkout returns a 422 validation error. Refresh rates and ask the shopper to choose a method again.
       security:
         - bearerAuth: []
         - {}
@@ -902,6 +905,12 @@ paths:
                   type: string
                   format: email
                   description: Required for guest checkout when the caller is unauthenticated.
+                payment_method:
+                  type: string
+                  description: Optional payment method code. Omitting it selects the first eligible method by configured sort order and then code. An unavailable explicit code returns 422.
+                shipping_method:
+                  type: string
+                  description: Optional shipping method code. For physical orders, omitting it selects the first available method that can quote, ordered by configured sort order and then code. Specify the code to keep the selection stable when methods are reordered.
                 address:
                   type: object
                   required: [first_name, last_name, street, city, postcode, country]
@@ -1322,6 +1331,10 @@ paths:
       operationId: deleteAccount
       tags: [Account]
       summary: Delete account (GDPR right to be forgotten)
+      description: >-
+        Accounts with an admin role (admin, manager, editor, support) are
+        refused with 422; such an account can only be disabled under Admin
+        users.
       security:
         - bearerAuth: []
       responses:
@@ -1337,6 +1350,8 @@ paths:
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/Validation"
 
   /api/v1/account/addresses:
     get:
@@ -1474,12 +1489,67 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/checkout/payment-methods:
+    get:
+      operationId: listCheckoutPaymentMethods
+      tags: [Checkout]
+      summary: List available payment methods
+      description: Previews enabled methods for the current store in configured order. The preview uses the supplied destination country or the store country. If an owned cart is supplied or the shopper has an active cart, amount limits apply to its repriced goods subtotal after discounts. Guest checkout has no separate payment methods preview. Checkout revalidates the payment selection.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: country
+          description: ISO 3166-1 alpha-2 destination country.
+          schema:
+            type: string
+        - in: query
+          name: cart_id
+          description: ID of an active cart owned by the authenticated shopper. Defaults to their active cart.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Available methods
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [code, title]
+                      properties:
+                        code:
+                          type: string
+                        title:
+                          type: string
+                        instructions:
+                          type: array
+                          items:
+                            type: string
+                          description: Optional manual payment instructions, split into paragraphs.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Validation"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   # ── Shipping ───────────────────────────────────────────
   /api/v1/shipping/rates:
     get:
       operationId: listShippingRates
       tags: [Shipping]
       summary: Get shipping rate quotes
+      description: Returns enabled shipping methods for the current store. Without a country or subtotal, destination restrictions and order limits are checked when checkout has that information. A settings or zone lookup failure returns 500.
       security:
         - bearerAuth: []
       parameters:
@@ -1491,6 +1561,7 @@ paths:
         - name: currency
           in: query
           required: true
+          description: The quote currency. Must match the current store currency when a store is resolved.
           schema:
             type: string
         - name: item_count
@@ -1498,6 +1569,12 @@ paths:
           required: true
           schema:
             type: integer
+        - name: country
+          in: query
+          description: Optional destination country using a two-letter ISO code.
+          schema:
+            type: string
+            pattern: '^[A-Za-z]{2}$'
       responses:
         "200":
           description: OK
@@ -1512,10 +1589,14 @@ paths:
                       provider_ref: "flat"
                       cost: 500
                       currency: USD
-                      label: Standard Shipping
+                      label: Flat Rate Shipping
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/Validation"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   # ── Payment Webhook ────────────────────────────────────
   /api/v1/payments/webhook/{provider}:
@@ -3287,6 +3368,148 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  # ── Admin: Checkout methods ───────────────────────────────────────────
+  /api/v1/admin/checkout-methods:
+    get:
+      operationId: adminCheckoutMethodsList
+      tags: ["Admin: Checkout methods"]
+      summary: List shipping or payment methods with settings (admin)
+      description: >-
+        Registered methods come first by effective sort order, then code;
+        rows of methods that are no longer installed follow
+        (`registered: false`, common settings only). Each method carries its
+        schema, the default-scope row (`global`), the row of `store_id`
+        (`store`), the resolved `effective` values and `secrets` status
+        (environment variable name and whether it is set, never a value).
+        Layer `revision` is what `PUT` expects back. Requires
+        `shipping.read` for `kind=shipping`; any other kind needs
+        `settings.read`, and `kind=payment` is the valid one. An invalid kind
+        returns 422.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema: { type: string, enum: [shipping, payment] }
+        - name: store_id
+          in: query
+          required: false
+          description: Store whose override row is returned as `store` and resolved into `effective`.
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { $ref: "#/components/schemas/ErrorBody" }
+                  data:
+                    type: object
+                    properties:
+                      methods:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            code: { type: string }
+                            kind: { type: string, enum: [shipping, payment] }
+                            registered: { type: boolean }
+                            title_default: { type: string }
+                            schema:
+                              type: object
+                              properties:
+                                fields: { type: array, items: { type: object } }
+                            global: { type: object, nullable: true, description: "Default-scope row with revision." }
+                            store: { type: object, nullable: true, description: "Row of store_id with revision." }
+                            effective: { type: object }
+                            secrets:
+                              type: object
+                              additionalProperties:
+                                type: object
+                                properties:
+                                  env_var: { type: string }
+                                  set: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Validation" }
+  /api/v1/admin/checkout-methods/{kind}/{code}:
+    put:
+      operationId: adminCheckoutMethodsUpdate
+      tags: ["Admin: Checkout methods"]
+      summary: Change one scope row of a method (admin)
+      description: >-
+        Edits the default row, or the row of `store_id`. `revision` is the row
+        revision the client read, or `0` when no row exists; the write is
+        conditional and a stale or concurrent request returns 412
+        (`precondition_failed`). `values` sets keys (`enabled`, `title`,
+        `sort_order`, `allowed_countries`, `min_order_total`,
+        `max_order_total` and schema fields); `inherit` removes the override
+        at that scope. A row left empty is deleted (`deleted: true`), also
+        when its only stored values are ones the schema hides (for example
+        fields of an uninstalled method). A change that leaves the row equal
+        after normalization (trimmed title, upper-case countries, same
+        numbers) returns `unchanged: true`. Amounts and limits are minor units
+        in the store currency; the API does not carry a currency. Secrets,
+        global fields in a store scope, monetary fields and order total limits
+        in the default scope, unknown keys and an empty change return 422.
+        Unknown kind and uninstalled codes return 404, except `inherit` on an
+        uninstalled method. Unknown JSON keys are rejected. Requires `shipping.write` for shipping and
+        `settings.write` otherwise. Writes a `settings.change` audit entry
+        listing the keys whose value changed (not the values), plus
+        `row_deleted` when the row was removed. `inherit` keys must be
+        known for the method; on an uninstalled method only the common keys are
+        accepted and each removes just that override.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [shipping, payment] } }
+        - { name: code, in: path, required: true, schema: { type: string } }
+        - { name: store_id, in: query, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              additionalProperties: false
+              properties:
+                revision: { type: integer, format: int64, minimum: 0 }
+                values: { type: object, additionalProperties: true }
+                inherit: { type: array, items: { type: string } }
+            example:
+              revision: 0
+              values: { title: "Kurier", amount: 1500 }
+              inherit: []
+      responses:
+        "200":
+          description: Saved (`revision`), deleted (`deleted`) or unchanged (`unchanged`).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { $ref: "#/components/schemas/ErrorBody" }
+                  data:
+                    type: object
+                    properties:
+                      revision: { type: integer, format: int64 }
+                      deleted: { type: boolean }
+                      unchanged: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "412":
+          description: The row changed since `revision` was read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "422": { $ref: "#/components/responses/Validation" }
   # ── Admin: Cache ───────────────────────────────────────
   /api/v1/admin/cache/stats:
     get:
@@ -4005,7 +4228,9 @@ components:
             - validation
             - unauthorized
             - forbidden
+            - precondition_failed
             - rate_limited
+            - unavailable
             - internal
         message:
           type: string

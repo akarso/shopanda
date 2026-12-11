@@ -41,9 +41,7 @@ func Register(registry *plugin.Registry, cfg *config.Config) {
 		registry.Register(csqsqueue.NewQueuePlugin())
 	}
 	registry.Register(cmanualpay.NewPaymentPlugin())
-	if cfg.Payment.Stripe.Enabled {
-		registry.Register(corestripe.NewPaymentPlugin())
-	}
+	registry.Register(corestripe.NewPaymentPlugin())
 	if cfg.CoreLocalStorageEnabled() {
 		registry.Register(cstoragelocal.NewStoragePlugin())
 	} else if cfg.CoreS3StorageEnabled() {

@@ -237,12 +237,14 @@ modules and their own sibling packages) — never `internal/*`. `plugins/plugin_
 - `Logger()`, `Context()`
 - `RegisterPricingStep`, `RegisterCheckoutStep`, `RegisterCompositionStep` (accept `extapi.*Step`
   implementations)
+- `RegisterShippingMethod`, `RegisterPaymentMethod` — add a checkout method with admin-editable settings (`extapi.MethodSchema`); the quote/initiate callback receives resolved settings in `Fields`; money is minor units; payment `Approved` and `Pending` are exclusive; async settling arrives in PR-2009. See `plugins/extref`
 - `RegisterTaxCalculator`, `RegisterMailSender` — replace the matching core port
 - `RegisterTaxIdentifierType` — extend the store tax/company ID catalog (PR-1201; duplicate codes fail closed; registry freezes after `InitAll`). For every EU store pass `Countries: extapi.EUMemberCountries()` (`Region` is grouping only)
 - `RegisterPublicRoute`, `RegisterAdminRoute`, `RegisterPermission`
 - `RegisterConfig` — admin-editable settings (string/int/bool) for this plugin
 - `Slots(registrant)`, `Hooks(registrant)` — storefront slots and hook registration
 - `RegisterField` / `RegisterFieldFor` — extension fields
+- `Payments()` — settle payments of the methods this plugin registered (`MarkPaid` / `MarkFailed` / `Get`; serve only, needs `CapPayments`; see PLUGINS.md)
 - `Cart()`, `Catalog()`, `CatalogSeed()`, `Orders()`, `Customers()`, `Jobs()`, `Media()`,
   `BootstrapDB()` — ports bound by the composition root (`(port, bool)`; declare with
   `Require(cap)`). **Bind then assert:** serve binds CapCart (and CapJobs/CapMedia via
@@ -454,6 +456,8 @@ type Provider interface {
 ```
 
 The built-in flat-rate provider is the simplest reference implementation.
+
+The core checkout workflow runs `check_payment_method` after `recalculate_pricing` and before `quote_shipping` and `reserve_inventory`. The alias `payment_method` is available for plugin step positions. Pricing steps that affect eligibility must run before the payment check.
 
 Since PR-1913 checkout quotes the rate in `quote_shipping`, before the order exists, so `orderID` is the **cart id** at checkout (the storefront shipping page already quoted with the cart id). `Cost` is the net shipping charge in the checkout currency. Checkout adds VAT at the order's main rate (the rate of the lines with the highest net value, ties → higher rate), charges both on the order, and records the shipment at the same cost after the order is created. A negative cost or a currency mismatch fails checkout.
 
@@ -684,6 +688,8 @@ If neither happens, changes won't reach the search index until the next manual/s
 
 `inventory.StockUpdatedData` carries optional `OnHand` (resulting absolute) and `Delta` (signed change); producers set whichever they already have, and must not stuff a delta into `OnHand` or an absolute into `Delta`. The search subscriber reads `ProductID` (and parent bundle IDs when fan-out is wired).
 
+**Stock meaning (PR-1950, D4):** `stock.quantity` is the sellable quantity; a reservation lowers it and a release adds it back. A number set by the admin or by `StockSyncService.UpsertBySKU` (warehouse sync, `extapi.StockLevelUpdate.Quantity`) is **units not yet sold**: the Postgres `StockRepo.SetStocksNetOfHolds` (`inventory.HeldStockWriter`, on a repo bound to the caller's transaction) locks the stock rows, reads the active holds (expired or not) and stores `max(0, entered − held)`. Admin `OnHand` in `inventory.stock.updated` is the stored sellable quantity.
+
 ### Example listener
 
 ```go
@@ -779,7 +785,7 @@ Practical rules:
 
 `POST /api/v1/admin/jobs/{id}/retry` and `POST /api/v1/admin/jobs/{id}/cancel` — gated by `jobs.write` — apply the one correction each state supports:
 
-- **Retry** only works on a `failed` job: resets `attempts` to 0 and `run_at` to now so the worker picks it up again. Any other status returns `409 conflict`.
+- **Retry** only works on a `failed` job: sets `run_at` to now so the worker picks it up again, with the job's full number of tries. `attempts` keeps counting (it never goes down), and the shown limit grows by the job's tries (e.g. `3/3` → `3/6`). Any other status returns `409 conflict`.
 - **Cancel** only works on a `pending` job: flips it to the terminal `cancelled` status so it's never dequeued. There is no in-flight cancellation — a `processing` job cannot be cancelled, and the `409` response explains this explicitly rather than returning a generic conflict message.
 
 Both endpoints are Postgres-queue-only, the same limitation as the read endpoints above: a broker-backed queue driver (Redis, RabbitMQ, etc.) has no queryable/updatable job table, so `serve` fails startup with a clear error if the configured queue driver doesn't support this rather than silently omitting the routes.

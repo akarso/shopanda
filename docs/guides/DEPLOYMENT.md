@@ -29,6 +29,8 @@ If you want an interactive setup flow that writes `.env` for you, run:
 ./install.sh
 ```
 
+The script asks whether this is a development machine or a server, and on a server whether shoppers arrive through a reverse proxy. It writes `sslmode=require` for a server and `sslmode=disable` for local development, turns the storefront on, and generates the media sign secret. It does not install PostgreSQL, build the binary, or start a service.
+
 If you prefer manual configuration, copy the example file instead:
 
 ```bash
@@ -191,6 +193,7 @@ Responses always include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DE
 | --- | --- | --- | --- |
 | `SHOPANDA_AUTH_JWT_SECRET` | Yes | none | JWT HMAC secret: ≥32 bytes after trim (installer `openssl rand -hex 32` / 64 hex chars accepted as-is). Required; weak/empty values refuse startup |
 | `SHOPANDA_AUTH_JWT_TTL` | No | `24h` | Token lifetime |
+| `SHOPANDA_AUTH_MFA_ENABLED` | No | `false` | Deploys admin TOTP MFA. When on, an admin who enrolled TOTP always enters a code at login (admin panel code step, `POST /api/v1/auth/login/mfa`). The database flag `security.admin_mfa_required` additionally challenges admins without TOTP, who then cannot log in (enroll every admin first). Off: nobody is challenged. |
 
 ### Mail
 
@@ -226,7 +229,7 @@ Responses always include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DE
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `SHOPANDA_FRONTEND_ENABLED` | No | `false` | Enable the built-in SSR storefront |
+| `SHOPANDA_FRONTEND_ENABLED` | No | `true` | Built-in SSR storefront. Set `false` for a headless API |
 | `SHOPANDA_FRONTEND_MODE` | No | `ssr` | `ssr` mounts HTML when enabled; `headless` skips HTML even if enabled |
 | `SHOPANDA_FRONTEND_THEME_PATH` | No | `themes/default` | Fallback theme path when the default store has no activation |
 | `SHOPANDA_FRONTEND_THEMES_DIR` | No | `themes` | Catalog root scanned for `*/theme.yaml` (admin activate) |
@@ -246,10 +249,10 @@ Admin `PUT /api/v1/admin/themes/active` persists a store-scoped code. This proce
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `SHOPANDA_PAYMENT_STRIPE_ENABLED` | No | `false` | Enable the Stripe core plugin |
+| `SHOPANDA_PAYMENT_STRIPE_ENABLED` | No | `false` | Enable the Stripe core plugin (merchants switch it on or off for checkout in Operations → Payments) |
 | `SHOPANDA_PAYMENT_STRIPE_SECRET_KEY` | When enabled | empty | Stripe secret key (`sk_…`) |
 | `SHOPANDA_PAYMENT_STRIPE_PUBLISHABLE_KEY` | For SSR card confirm | empty | Stripe publishable key (`pk_…`) for Stripe.js on `/checkout/confirm` |
-| `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` | When enabled | empty | Stripe webhook signing secret (`whsec_…`). Stripe enabled without it: the API refuses to start |
+| `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` | When enabled | empty | Stripe webhook signing secret (`whsec_…`). The Stripe webhook route is mounted whenever the secret is configured, independently of checkout availability. Retain the Stripe API secret for refunds while checkout is disabled. Stripe enabled without the signing secret: the API refuses to start |
 
 ### Webhooks
 
@@ -494,6 +497,10 @@ Scale `app` horizontally for HTTP capacity; each replica also runs an embedded w
 **Emails require a queue consumer and SMTP.** Orders complete in `app`, but confirmation and password-reset emails are queued jobs. `serve`’s embedded consumer or the `worker` service sends them. A test from `/admin/settings` only proves SMTP from the web process.
 
 For bare-metal or custom orchestration without Compose, run the same three commands as separate processes — see [Example systemd units](#example-systemd-units).
+
+### Kafka job queue
+
+With `queue.driver=kafka` (`SHOPANDA_QUEUE_KAFKA_BROKERS`, `SHOPANDA_QUEUE_KAFKA_TOPIC_PREFIX`), retries and future-dated jobs wait in the delay topic `<prefix>.jobs.delay`. Set that topic's retention longer than the longest retry delay (backoff caps at 5 minutes plus jitter) and longer than any planned worker downtime; the Kafka default of 7 days is enough. A waiting job is rewritten to the delay topic every few seconds, so the topic grows with the number of waiting jobs until retention removes old copies. See RUNBOOK "Kafka job queue: delayed jobs".
 
 ## Deploy To Cloud Platforms
 
@@ -828,7 +835,7 @@ Pair Nginx with Let's Encrypt or your normal certificate automation.
 
 Requirements:
 
-- PostgreSQL
+- PostgreSQL 15 or newer for migration 138 and later. Upgrade older database servers before running migrations. The deployment examples use PostgreSQL 17.
 - a dedicated application database
 - a dedicated application user
 - network access from the Shopanda processes to PostgreSQL

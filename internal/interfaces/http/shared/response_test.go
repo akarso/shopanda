@@ -117,6 +117,7 @@ func TestStatusFromCode(t *testing.T) {
 	}{
 		{apperror.CodeNotFound, http.StatusNotFound},
 		{apperror.CodeConflict, http.StatusConflict},
+		{apperror.CodePreconditionFailed, http.StatusPreconditionFailed},
 		{apperror.CodeValidation, http.StatusUnprocessableEntity},
 		{apperror.CodeUnauthorized, http.StatusUnauthorized},
 		{apperror.CodeForbidden, http.StatusForbidden},

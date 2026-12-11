@@ -244,6 +244,24 @@ Online checkout payments (manual payment, Stripe, and free orders) move the orde
 
 A declined card fails the order (stock, store credit and the coupon use are given back). If the shopper then retries and the payment succeeds, the order comes back: it takes its stock and store credit again and becomes `paid` as usual. If the stock or the store credit is no longer there, the payment is refunded in full automatically and the order stays `failed`; the server logs `checkout.late_payment.refunded`. Orders with ticket/unit assignment lines are always refunded in this case. If the coupon has been used up meanwhile, the order is still revived at the price the shopper paid.
 
+### Payment methods at checkout
+
+Shoppers see enabled payment methods for their store and destination. Payment minimums and maximums use the goods subtotal after discounts, before shipping, fees, tax, and store credit. Manual payment instructions appear when shoppers choose the method and on the confirmation page. Turning off Stripe for checkout leaves refunds and webhook settlement available for existing payments.
+
+### Shipping methods at checkout
+
+Checkout displays enabled shipping methods for the current store and delivery country in their configured order. Store overrides can change the name or rate and can set minimum or maximum order subtotals in the store currency. Checkout checks the subtotal after discounts before reserving inventory. Existing orders keep their stored shipping charge.
+
+The shipping page uses checkout pricing, including discounts, to estimate eligibility. If pricing or a promotion changes before confirmation, checkout refreshes the available methods. Stored shipping rate overrides apply in the store currency. 
+**Managing shipping methods.** Open **Operations → Shipping**. The first section, *Shipping methods*, lists every method with a switch, its title, code and sort order. Methods whose plugin is no longer installed show a *not installed* badge and cannot be changed.
+
+- The switch saves immediately. With a store selected in the header, it changes that store only and the row shows *store override*; without a store it changes the default for all stores. Close the editor first: switches are locked while it is open.
+- **Edit** opens the settings: enabled, title, sort order, *Only these countries* (two-letter codes; empty means all countries you sell to; a code outside your shipping zones only triggers a warning), and the settings of that method.
+- Minimum and maximum order total appear only with a store selected and are entered in that store's currency, for example `7,00`. Amounts are checked against the subtotal after discounts.
+- With a store selected, *Use default* next to a setting keeps the default scope's value; unchecking it saves the current value for this store, and it then no longer follows later changes to the default. Settings that exist only in the default scope are read-only in a store; use *Edit default settings for all stores* above the table to change them (*Back to this store* returns). In that mode a banner reminds you the change applies to every store without its own setting, and the on/off switch asks for confirmation. A country outside your shipping zones only triggers a warning; use *Save anyway* to keep it.
+- Secrets such as API keys are never edited here. The page shows whether the environment variable is set.
+- If someone else changed the same method meanwhile, your save is refused, the list reloads, and you can apply the change again. Other errors keep the form open with what you typed.
+
 ### Update shipment / tracking
 
 On the order detail **Shipping** panel (when checkout created a shipment):
@@ -301,7 +319,7 @@ Open **Customers → Customers** at `/admin/customers` to browse accounts and op
 
 On a customer detail page, use the **Store Credit** panel to view balance and issue credit in the selected currency (PR-611).
 
-Select a currency in the header switcher if the panel asks for one.
+Select a currency in the header switcher if the panel asks for one. Store credit covers goods, shipping, and fees. A checkout with VAT still needs a payment method for the tax.
 
 ### Customer groups (B2B)
 
@@ -369,9 +387,17 @@ Open **Operations → Shipping** at `/admin/operations/shipping` to configure:
 
 The shipping rate the shopper picks is charged on the order, net, plus VAT at the order's main rate: the VAT rate of the products with the highest value in the cart (a tie takes the higher rate). The order total, the charge, the invoice (a "Shipping" line) and the confirmation email all include shipping and its VAT. Store credit can pay for shipping. Orders that contain only virtual or downloadable products have no shipping charge.
 
-### Payments display
+### Payment methods and display
 
-Open **Operations → Payments** at `/admin/operations/payments` for currency display format. Payment **provider credentials** (Stripe keys, etc.) remain deployment-level configuration—coordinate with your technical operator.
+Open **Operations → Payments** at `/admin/operations/payments`. The first section, *Payment methods*, works like *Shipping methods* (see *Managing shipping methods* above): a switch per method, *Edit* for title, sort order, countries, minimum and maximum order total (with a store selected), and the method's own settings, with *Use default* per store and *Edit default settings for all stores*.
+
+- **Bank transfer / manual payment:** the *Instructions* text shoppers see at checkout and on the confirmation page is a multi-line field here.
+- **Card payments (Stripe):** the switch controls whether shoppers can choose Stripe at checkout. The page shows whether the secret key and webhook secret are set in the server environment (and which variable) but never lets you type them. Stripe must still be installed and keyed by your technical operator; turning it off here keeps refunds and webhook settlement working for existing payments.
+- A method that is not installed shows *not installed* and cannot be changed. A secret that is not set is flagged in the form; fix it in the server environment before turning the method on.
+- If you switch off every payment method for a store, shoppers see "No payment method is available for this cart right now" at checkout and cannot order. Keep at least one on.
+- Online refunds from the order page depend on Stripe being installed and keyed in the server environment, not on the checkout switch.
+
+Below that, *Currency & Display* sets the currency display format. Payment **provider credentials** (Stripe keys, etc.) remain deployment-level configuration—coordinate with your technical operator.
 
 ### Jobs
 
@@ -534,7 +560,7 @@ Phases 4–6 delivered merchant-complete admin coverage for catalog, sales, mark
 | Customer groups | B2B plugin + license — PR-610 |
 | Store credit | Customer detail panel — PR-611 |
 | Webhooks | Integrations → Webhooks — PR-620 |
-| Payment provider setup | Deployment-level (Stripe keys, etc.) |
+| Payment provider keys | Deployment-level (Stripe keys, etc.); on/off and texts in Operations → Payments |
 | Non-English admin UI | Not available |
 
 EU directive overview: [Compliance Reference](COMPLIANCE_EU.md).

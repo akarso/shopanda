@@ -10,14 +10,15 @@ import (
 type Code string
 
 const (
-	CodeNotFound     Code = "not_found"
-	CodeConflict     Code = "conflict"
-	CodeValidation   Code = "validation"
-	CodeUnauthorized Code = "unauthorized"
-	CodeForbidden    Code = "forbidden"
-	CodeRateLimited  Code = "rate_limited"
-	CodeUnavailable  Code = "unavailable"
-	CodeInternal     Code = "internal"
+	CodeNotFound           Code = "not_found"
+	CodeConflict           Code = "conflict"
+	CodePreconditionFailed Code = "precondition_failed"
+	CodeValidation         Code = "validation"
+	CodeUnauthorized       Code = "unauthorized"
+	CodeForbidden          Code = "forbidden"
+	CodeRateLimited        Code = "rate_limited"
+	CodeUnavailable        Code = "unavailable"
+	CodeInternal           Code = "internal"
 
 	CodeForbiddenPrivateField    Code = "forbidden_private_field"
 	CodeForbiddenPluginOnlyField Code = "forbidden_plugin_only_field"
@@ -119,6 +120,11 @@ func FieldValidationFailed(message string) *Error {
 // RateLimited creates a rate_limited error.
 func RateLimited(message string) *Error {
 	return New(CodeRateLimited, message)
+}
+
+// PreconditionFailed reports a stale conditional write (HTTP 412).
+func PreconditionFailed(message string) *Error {
+	return New(CodePreconditionFailed, message)
 }
 
 // Unavailable creates an unavailable error (HTTP 503).

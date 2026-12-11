@@ -35,6 +35,15 @@ type Host interface {
 	// RegisterTaxIdentifierType adds a tax/company ID type to the in-process
 	// catalog (PR-1201). Duplicate codes fail closed.
 	RegisterTaxIdentifierType(t extapi.TaxIdentifierType) error
+	// RegisterShippingMethod adds a shipping method with its admin-editable settings
+	// (Phase 20). The code must match [a-z][a-z0-9_]{1,31} and be unused, including by
+	// core methods. Register during Init and return the error. quote runs for each
+	// checkout quote; see extapi.ShippingQuoteFunc.
+	RegisterShippingMethod(code string, schema extapi.MethodSchema, quote extapi.ShippingQuoteFunc) error
+	// RegisterPaymentMethod adds a payment method with its admin-editable settings.
+	// Same code rules as RegisterShippingMethod. initiate starts a payment; the result
+	// approves, stays pending or declines (see extapi.PaymentResult).
+	RegisterPaymentMethod(code string, schema extapi.MethodSchema, initiate extapi.PaymentInitiateFunc) error
 	// RegisterMailSender replaces the core mail delivery port.
 	RegisterMailSender(sender extapi.MailSender)
 
@@ -78,6 +87,10 @@ type Host interface {
 	// Jobs returns the jobs read/requeue port when CapJobs is declared and
 	// bound (Postgres Reader+Queue). Broker queues leave CapJobs unbound.
 	Jobs() (JobsPort, bool)
+	// Payments returns the port to settle payments of the payment methods this plugin
+	// registered, when CapPayments is declared and bound. Serve binds it; worker and
+	// plugin CLIs do not (Host.Payments is then (nil, false)).
+	Payments() (PaymentsPort, bool)
 	// Media returns the bound media storage port when CapMedia is declared
 	// and BindMediaStorage has run (serve/worker/scheduler/…).
 	Media() (MediaPort, bool)

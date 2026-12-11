@@ -11,7 +11,9 @@ import (
 
 	"github.com/akarso/shopanda/internal/domain/identity"
 	"github.com/akarso/shopanda/internal/domain/jobs"
+	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/rbac"
+	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/platform/config"
 	"github.com/akarso/shopanda/internal/platform/plugin"
@@ -150,6 +152,30 @@ func (h *appHost) RegisterTaxIdentifierType(t extapi.TaxIdentifierType) error {
 		Region:     t.Region,
 		FormatHint: t.FormatHint,
 	})
+}
+
+func (h *appHost) RegisterShippingMethod(code string, schema extapi.MethodSchema, quote extapi.ShippingQuoteFunc) error {
+	if err := validMethodCode("shipping", code); err != nil {
+		return err
+	}
+	if quote == nil {
+		return fmt.Errorf("pluginsdk: shipping method %q needs a quote function", code)
+	}
+	return h.app.RegisterShippingMethod(&shippingMethodBridge{method: shipping.ShippingMethod(code), quote: quote, guard: newMethodGuard(h.app.Logger)}, adaptMethodSchema(schema))
+}
+
+func (h *appHost) RegisterPaymentMethod(code string, schema extapi.MethodSchema, initiate extapi.PaymentInitiateFunc) error {
+	if err := validMethodCode("payment", code); err != nil {
+		return err
+	}
+	if initiate == nil {
+		return fmt.Errorf("pluginsdk: payment method %q needs an initiate function", code)
+	}
+	if err := h.app.RegisterPaymentMethod(&paymentMethodBridge{method: payment.PaymentMethod(code), initiate: initiate, guard: newMethodGuard(h.app.Logger)}, adaptMethodSchema(schema)); err != nil {
+		return err
+	}
+	h.app.SetPaymentMethodOwner(code, h.pluginName)
+	return nil
 }
 
 func (h *appHost) RegisterMailSender(sender extapi.MailSender) {
@@ -333,6 +359,21 @@ func (h *appHost) Jobs() (JobsPort, bool) {
 	}
 	jp, ok := p.(JobsPort)
 	return jp, ok
+}
+
+func (h *appHost) Payments() (PaymentsPort, bool) {
+	if !h.declaredOrUnscoped(plugin.CapPayments) {
+		return nil, false
+	}
+	raw, ok := h.app.PaymentsPort()
+	if !ok {
+		return nil, false
+	}
+	backend, ok := raw.(PaymentsBackend)
+	if !ok {
+		return nil, false
+	}
+	return newPaymentsPort(backend, h.pluginName, h.app.PaymentMethodOwner), true
 }
 
 func (h *appHost) Media() (MediaPort, bool) {

@@ -1,6 +1,7 @@
 package storefront_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -20,12 +21,13 @@ import (
 	appAuth "github.com/akarso/shopanda/internal/application/auth"
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
+	checkoutMethodApp "github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/application/composition"
 	extensionapp "github.com/akarso/shopanda/internal/application/extension"
 	"github.com/akarso/shopanda/internal/application/hooks"
 	appPricing "github.com/akarso/shopanda/internal/application/pricing"
-	"github.com/akarso/shopanda/pkg/extapi"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/customer"
 	domainext "github.com/akarso/shopanda/internal/domain/extension"
 	"github.com/akarso/shopanda/internal/domain/identity"
@@ -35,13 +37,16 @@ import (
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
+	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
 	"github.com/akarso/shopanda/internal/infrastructure/manualpay"
+	"github.com/akarso/shopanda/internal/infrastructure/stripepay"
 	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	platformAuth "github.com/akarso/shopanda/internal/platform/auth"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/logger"
+	"github.com/akarso/shopanda/pkg/extapi"
 )
 
 type failingCheckoutStep struct {
@@ -124,7 +129,6 @@ func (r *storefrontCheckoutOrderRepoStub) ListPaidTaxSnapshots(context.Context, 
 func (r *storefrontCheckoutOrderRepoStub) ListCreatedSince(context.Context, time.Time, string, int) ([]order.Order, error) {
 	return nil, nil
 }
-
 
 type storefrontCheckoutShipmentRepoStub struct {
 	created *shipping.Shipment
@@ -223,7 +227,9 @@ func storefrontLatestCheckoutEmailRedirect(t *testing.T, published []customer.Em
 func testPaymentRegistry(providers ...payment.Provider) *payment.ProviderRegistry {
 	reg := payment.NewProviderRegistry()
 	for _, p := range providers {
-		reg.Register(p)
+		if err := reg.Register(p, checkoutmethod.Schema{DefaultEnabled: true}); err != nil {
+			panic(err)
+		}
 	}
 	return reg
 }
@@ -279,7 +285,7 @@ type pendingStripeProviderStub struct{}
 
 func (pendingStripeProviderStub) Method() payment.PaymentMethod { return payment.MethodStripe }
 
-func (pendingStripeProviderStub) Initiate(_ context.Context, _ *payment.Payment) (payment.ProviderResult, error) {
+func (pendingStripeProviderStub) Initiate(_ context.Context, _ *payment.Payment, _ map[string]any) (payment.ProviderResult, error) {
 	return payment.ProviderResult{
 		ProviderRef:  "pi_test_ssr_abc",
 		Pending:      true,
@@ -287,20 +293,27 @@ func (pendingStripeProviderStub) Initiate(_ context.Context, _ *payment.Payment)
 	}, nil
 }
 
-func newStorefrontCheckoutService(carts *storefrontCartRepoStub, prices *storefrontPriceRepoStub, products catalog.ProductRepository, variants catalog.VariantRepository) (*checkoutApp.Service, shipping.Provider, *payment.ProviderRegistry, *storefrontCheckoutOrderRepoStub, *storefrontCheckoutShipmentRepoStub) {
+func testStorefrontShippingRegistry() *shipping.ProviderRegistry {
+	registry := shipping.NewProviderRegistry()
+	if err := registry.Register(flatrate.NewProvider(), flatrate.Schema(true)); err != nil {
+		panic(err)
+	}
+	return registry
+}
+
+func newStorefrontCheckoutService(carts *storefrontCartRepoStub, prices *storefrontPriceRepoStub, products catalog.ProductRepository, variants catalog.VariantRepository) (*checkoutApp.Service, *checkoutMethodApp.Availability, *payment.ProviderRegistry, *storefrontCheckoutOrderRepoStub, *storefrontCheckoutShipmentRepoStub) {
 	return newStorefrontCheckoutServiceWithProviders(carts, prices, products, variants, manualpay.NewProvider())
 }
 
-func newStorefrontCheckoutServiceWithProviders(carts *storefrontCartRepoStub, prices *storefrontPriceRepoStub, products catalog.ProductRepository, variants catalog.VariantRepository, providers ...payment.Provider) (*checkoutApp.Service, shipping.Provider, *payment.ProviderRegistry, *storefrontCheckoutOrderRepoStub, *storefrontCheckoutShipmentRepoStub) {
+func newStorefrontCheckoutServiceWithProviders(carts *storefrontCartRepoStub, prices *storefrontPriceRepoStub, products catalog.ProductRepository, variants catalog.VariantRepository, providers ...payment.Provider) (*checkoutApp.Service, *checkoutMethodApp.Availability, *payment.ProviderRegistry, *storefrontCheckoutOrderRepoStub, *storefrontCheckoutShipmentRepoStub) {
 	log := logger.NewWithWriter(io.Discard, "error")
 	bus := event.NewBus(log)
 	pipeline := pricing.NewPipeline(appPricing.NewBasePriceStepLegacy(prices), pricing.NewFinalizeStep())
 	orders := &storefrontCheckoutOrderRepoStub{}
 	shipments := &storefrontCheckoutShipmentRepoStub{}
 	payments := &storefrontCheckoutPaymentRepoStub{}
-	shippingProvider := flatrate.NewProvider(shared.MustNewMoney(500, "EUR"))
-	shippingReg := shipping.NewProviderRegistry()
-	shippingReg.Register(shippingProvider)
+	shippingReg := testStorefrontShippingRegistry()
+	shippingAvailability := checkoutMethodApp.NewAvailability(shippingReg, nil, nil)
 	payRegistry := testPaymentRegistry(providers...)
 	if products == nil {
 		products = &mockStorefrontRepo{}
@@ -308,13 +321,13 @@ func newStorefrontCheckoutServiceWithProviders(carts *storefrontCartRepoStub, pr
 	workflow := checkoutApp.NewWorkflow([]checkoutApp.Step{
 		checkoutApp.NewValidateCartStep(variants, products, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock()),
 		checkoutApp.NewRecalculatePricingStep(pipeline),
-		checkoutApp.NewQuoteShippingStep(shippingReg),
+		checkoutApp.NewQuoteShippingStep(shippingAvailability),
 		checkoutApp.NewReserveInventoryStep(&storefrontCheckoutReservationRepoStub{}, products, variants, cartApp.EmptyBundleComponents()),
 		checkoutApp.NewCreateOrderStep(orders, variants, nil, nil, products, cartApp.EmptyBundleComponents(), prices),
 		checkoutApp.NewSelectShippingStep(shippingReg, shipments),
 		checkoutApp.NewInitiatePaymentStep(payRegistry, payments),
 	}, bus, log)
-	return checkoutApp.NewService(carts, carts, workflow, log), shippingProvider, payRegistry, orders, shipments
+	return checkoutApp.NewService(carts, carts, workflow, log), shippingAvailability, payRegistry, orders, shipments
 }
 
 func TestStorefrontHandler_CheckoutAddress_GuestCanAccessAddressForm(t *testing.T) {
@@ -335,7 +348,7 @@ func TestStorefrontHandler_CheckoutAddress_GuestCanAccessAddressForm(t *testing.
 	}}
 	products := &mockStorefrontRepo{}
 	checkoutSvc, shippingProvider, payRegistry, _, _ := newStorefrontCheckoutService(carts, prices, products, variants)
-	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc)
+	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc)
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/checkout/address", nil)
@@ -368,7 +381,7 @@ func TestStorefrontHandler_CheckoutShipping_GuestRequiresContactEmail(t *testing
 	}}
 	products := &mockStorefrontRepo{}
 	checkoutSvc, shippingProvider, payRegistry, _, _ := newStorefrontCheckoutService(carts, prices, products, variants)
-	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc)
+	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc)
 	router := newStorefrontRouter(h)
 
 	addressRec := httptest.NewRecorder()
@@ -424,8 +437,18 @@ func TestStorefrontHandler_CheckoutFlow_Manual_GuestOK(t *testing.T) {
 	plp := composition.NewPipeline[composition.ListingContext]()
 	cartSvc, carts, prices := newStorefrontCartService()
 	prices.set("var-1", "EUR", 1500)
-	checkoutSvc, shippingProvider, payRegistry, orders, _ := newStorefrontCheckoutService(carts, prices, products, variants)
-	h := withCheckoutFlash(storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc))
+	checkoutSvc, shippingProvider, _, orders, _ := newStorefrontCheckoutService(carts, prices, products, variants)
+	title := "Bank transfer"
+	payRegistry := payment.NewProviderRegistry()
+	if err := payRegistry.Register(manualpay.NewProvider(), manualpay.Schema()); err != nil {
+		t.Fatal(err)
+	}
+	scope := store.WithStore(context.Background(), &store.Store{ID: "de", Currency: "EUR", Country: "DE"})
+	settings := &liveCheckoutShippingSettings{rows: []checkoutmethod.Settings{
+		{Code: "manual", StoreID: "de", Title: &title, Fields: map[string]any{"instructions": "Reference the <order> number.\n\nKeep the receipt."}},
+	}}
+	paymentAvailability := checkoutMethodApp.NewAvailability(testStorefrontShippingRegistry(), settings, nil).WithPayments(payRegistry)
+	h := withCheckoutFlash(storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc).WithPaymentAvailability(paymentAvailability))
 	router := newStorefrontRouter(h)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), "", "EUR")
@@ -496,11 +519,11 @@ func TestStorefrontHandler_CheckoutFlow_Manual_GuestOK(t *testing.T) {
 	paymentReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	paymentReq.AddCookie(csrfCookie)
 	paymentReq.AddCookie(&http.Cookie{Name: "shopanda_storefront_cart", Value: currentCart.ID})
-	router.ServeHTTP(paymentRec, paymentReq)
+	router.ServeHTTP(paymentRec, paymentReq.WithContext(scope))
 	if paymentRec.Code != http.StatusOK {
 		t.Fatalf("payment status = %d, want %d; body: %s", paymentRec.Code, http.StatusOK, paymentRec.Body.String())
 	}
-	if !strings.Contains(paymentRec.Body.String(), "Manual payment") {
+	if !strings.Contains(paymentRec.Body.String(), title) || !strings.Contains(paymentRec.Body.String(), "Keep the receipt.") {
 		t.Fatalf("payment page missing manual payment label: %s", paymentRec.Body.String())
 	}
 
@@ -521,7 +544,7 @@ func TestStorefrontHandler_CheckoutFlow_Manual_GuestOK(t *testing.T) {
 	confirmReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	confirmReq.AddCookie(csrfCookie)
 	confirmReq.AddCookie(&http.Cookie{Name: "shopanda_storefront_cart", Value: currentCart.ID})
-	router.ServeHTTP(confirmPost, confirmReq)
+	router.ServeHTTP(confirmPost, confirmReq.WithContext(scope))
 	confirmRec := followCheckoutConfirmPRG(t, router, confirmPost, currentCart.ID)
 	if confirmRec.Code != http.StatusOK {
 		t.Fatalf("confirm GET status = %d, want %d; body: %s", confirmRec.Code, http.StatusOK, confirmRec.Body.String())
@@ -536,6 +559,9 @@ func TestStorefrontHandler_CheckoutFlow_Manual_GuestOK(t *testing.T) {
 		t.Fatalf("saved guest contact email = %q, want %q", orders.saved.ContactEmail, "guest@example.com")
 	}
 	confirmBody := confirmRec.Body.String()
+	if !strings.Contains(confirmBody, "Reference the &lt;order&gt; number.") || !strings.Contains(confirmBody, "Keep the receipt.") {
+		t.Fatalf("confirmation missing escaped store instructions: %s", confirmBody)
+	}
 	if !strings.Contains(confirmBody, "guest-confirmation-email") || !strings.Contains(confirmBody, "guest@example.com") {
 		t.Fatalf("guest confirmation missing contact email notice: %s", confirmBody)
 	}
@@ -582,11 +608,20 @@ func TestStorefrontHandler_CheckoutConfirm_GuestStripeRendersStripeJS(t *testing
 	plp := composition.NewPipeline[composition.ListingContext]()
 	cartSvc, carts, prices := newStorefrontCartService()
 	prices.set("var-1", "EUR", 1500)
-	checkoutSvc, shippingProvider, payRegistry, orders, _ := newStorefrontCheckoutServiceWithProviders(carts, prices, products, variants, pendingStripeProviderStub{})
+	checkoutSvc, shippingProvider, _, orders, _ := newStorefrontCheckoutServiceWithProviders(carts, prices, products, variants, pendingStripeProviderStub{})
+	payRegistry := payment.NewProviderRegistry()
+	if err := payRegistry.Register(pendingStripeProviderStub{}, stripepay.Schema(false, "pk_default")); err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	settings := &liveCheckoutShippingSettings{rows: []checkoutmethod.Settings{
+		{Code: "stripe", Enabled: &enabled, Fields: map[string]any{"publishable_key": "pk_test_ssr_confirm"}},
+	}}
+	paymentAvailability := checkoutMethodApp.NewAvailability(testStorefrontShippingRegistry(), settings, nil).WithPayments(payRegistry)
 	h := withCheckoutFlash(storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
 		WithCart(variants, cartSvc).
-		WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc).
-		WithStripePublishableKey("pk_test_ssr_confirm").
+		WithCheckout(shippingProvider, payRegistry, checkoutSvc).
+		WithPaymentAvailability(paymentAvailability).
 		WithCSPEnabled(true))
 	router := newStorefrontRouter(h)
 
@@ -684,6 +719,21 @@ func TestStorefrontHandler_CheckoutConfirm_GuestStripeRendersStripeJS(t *testing
 	if !strings.Contains(csp, "frame-src") {
 		t.Fatalf("CSP missing frame-src for Stripe Elements: %q", csp)
 	}
+	enabled = false
+	var logs bytes.Buffer
+	h.WithLog(logger.NewWithWriter(&logs, "warn"))
+	resumed := followCheckoutConfirmPRG(t, router, confirmPost, currentCart.ID)
+	if resumed.Code != http.StatusOK || strings.Contains(resumed.Body.String(), "js.stripe.com") || strings.Contains(resumed.Body.String(), "pi_test_ssr_abc_secret_xyz") {
+		t.Fatalf("disabled Stripe resumed Elements: %d %s", resumed.Code, resumed.Body.String())
+	}
+
+	if body := resumed.Body.String(); !strings.Contains(body, "Contact the shop for help completing your order.") || strings.Contains(body, "try again later") {
+		t.Fatalf("unexpected disabled Stripe copy: %s", body)
+	}
+	if report := logs.String(); !strings.Contains(report, "storefront.checkout.stripe_checkout_disabled") || !strings.Contains(report, orders.saved.ID) || strings.Contains(report, "pi_test_ssr_abc_secret_xyz") {
+		t.Fatalf("unexpected disabled Stripe diagnostic: %s", report)
+	}
+
 }
 
 func TestStorefrontHandler_CheckoutConfirm_MissingPublishableKey_ShopperSafe(t *testing.T) {
@@ -701,7 +751,7 @@ func TestStorefrontHandler_CheckoutConfirm_MissingPublishableKey_ShopperSafe(t *
 	checkoutSvc, shippingProvider, payRegistry, _, _ := newStorefrontCheckoutServiceWithProviders(carts, prices, products, variants, pendingStripeProviderStub{})
 	h := withCheckoutFlash(storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
 		WithCart(variants, cartSvc).
-		WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc))
+		WithCheckout(shippingProvider, payRegistry, checkoutSvc))
 	router := newStorefrontRouter(h)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), "", "EUR")
@@ -780,7 +830,7 @@ func TestStorefrontHandler_CheckoutConfirm_MissingPublicBaseURL_Misconfig(t *tes
 	checkoutSvc, shippingProvider, payRegistry, _, _ := newStorefrontCheckoutServiceWithProviders(carts, prices, products, variants, pendingStripeProviderStub{})
 	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
 		WithCart(variants, cartSvc).
-		WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc).
+		WithCheckout(shippingProvider, payRegistry, checkoutSvc).
 		WithCheckoutFlashSecret(storefrontCheckoutFlashTestSecret).
 		WithStripePublishableKey("pk_test_ssr_confirm")
 		// deliberately no WithPublicBaseURL
@@ -883,7 +933,7 @@ func TestStorefrontHandler_CheckoutConfirm_FlashSecureUnderTLS(t *testing.T) {
 	checkoutSvc, shippingProvider, payRegistry, _, _ := newStorefrontCheckoutService(carts, prices, products, variants)
 	h := withCheckoutFlash(storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
 		WithCart(variants, cartSvc).
-		WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc))
+		WithCheckout(shippingProvider, payRegistry, checkoutSvc))
 	router := newStorefrontRouter(h)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), "", "EUR")
@@ -956,11 +1006,11 @@ func TestStorefrontHandler_CheckoutConfirm_UnavailableReturns503(t *testing.T) {
 	log := logger.NewWithWriter(io.Discard, "error")
 	workflow := checkoutApp.NewWorkflow([]checkoutApp.Step{failingCheckoutStep{err: apperror.Unavailable("cart port down")}}, event.NewBus(log), log)
 	checkoutSvc := checkoutApp.NewService(carts, carts, workflow, log)
-	shippingProvider := flatrate.NewProvider(shared.MustNewMoney(500, "EUR"))
+	shippingProvider := checkoutMethodApp.NewAvailability(testStorefrontShippingRegistry(), nil, nil)
 	payRegistry := testPaymentRegistry(manualpay.NewProvider())
 	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
 		WithCart(variants, cartSvc).
-		WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc)
+		WithCheckout(shippingProvider, payRegistry, checkoutSvc)
 	router := newStorefrontRouter(h)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), "", "EUR")
@@ -1347,7 +1397,7 @@ func TestStorefrontHandler_CheckoutFlow_DigitalOnly_SkipsShipping(t *testing.T) 
 	cartSvc, carts, prices := newStorefrontCartService()
 	prices.set("var-1", "EUR", 1500)
 	checkoutSvc, shippingProvider, payRegistry, orders, shipments := newStorefrontCheckoutService(carts, prices, products, variants)
-	h := withCheckoutFlash(storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc))
+	h := withCheckoutFlash(storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc))
 	router := newStorefrontRouter(h)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), "", "EUR")
@@ -1448,7 +1498,7 @@ func TestStorefrontHandler_CheckoutAddress_AllowsAuthenticatedCustomerWithoutAcc
 	cartSvc, carts, prices := newStorefrontCartService()
 	prices.set("var-1", "EUR", 1500)
 	checkoutSvc, shippingProvider, payRegistry, _, _ := newStorefrontCheckoutService(carts, prices, products, variants)
-	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc)
+	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc)
 	router := newStorefrontRouter(h)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), "cust-1", "EUR")
@@ -1499,7 +1549,7 @@ func TestStorefrontHandler_CheckoutAddress_RedirectsToEmailVerification_WhenEmai
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc).WithAccount(authSvc, newStorefrontAccountOrderRepoStub(), &storefrontAccountDeleterStub{}).WithAccountSecurity("test-secret", time.Minute).WithAccountSecurityEmailLinks("https://shop.test", 45*time.Minute)
+	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc).WithAccount(authSvc, newStorefrontAccountOrderRepoStub(), &storefrontAccountDeleterStub{}).WithAccountSecurity("test-secret", time.Minute).WithAccountSecurityEmailLinks("https://shop.test", 45*time.Minute)
 	router := newStorefrontRouter(h)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), out.CustomerID, "EUR")
@@ -1542,7 +1592,7 @@ func TestStorefrontHandler_CheckoutFlow_Manual_OK(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 	storefrontMarkCustomerEmailVerified(t, repo, out.CustomerID)
-	h := withCheckoutFlash(storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc).WithAccount(authSvc, newStorefrontAccountOrderRepoStub(), &storefrontAccountDeleterStub{}).WithAccountSecurity("test-secret", time.Minute).WithAccountSecurityEmailLinks("https://shop.test", 45*time.Minute))
+	h := withCheckoutFlash(storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc).WithAccount(authSvc, newStorefrontAccountOrderRepoStub(), &storefrontAccountDeleterStub{}).WithAccountSecurity("test-secret", time.Minute).WithAccountSecurityEmailLinks("https://shop.test", 45*time.Minute))
 	router := newStorefrontRouter(h)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), out.CustomerID, "EUR")
@@ -1703,7 +1753,7 @@ func TestStorefrontHandler_CheckoutConfirm_RedirectsToEmailVerification_WhenEmai
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc).WithAccount(authSvc, newStorefrontAccountOrderRepoStub(), &storefrontAccountDeleterStub{}).WithAccountSecurity("test-secret", time.Minute).WithAccountSecurityEmailLinks("https://shop.test", 45*time.Minute)
+	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc).WithAccount(authSvc, newStorefrontAccountOrderRepoStub(), &storefrontAccountDeleterStub{}).WithAccountSecurity("test-secret", time.Minute).WithAccountSecurityEmailLinks("https://shop.test", 45*time.Minute)
 	router := newStorefrontRouter(h)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), out.CustomerID, "EUR")
@@ -1785,7 +1835,7 @@ func TestStorefrontHandler_CheckoutConfirm_ResumesPaymentAfterEmailVerification(
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc).WithAccount(authSvc, newStorefrontAccountOrderRepoStub(), &storefrontAccountDeleterStub{}).WithAccountSecurity("test-secret", time.Minute).WithAccountSecurityEmailLinks("https://shop.test", 45*time.Minute)
+	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc).WithAccount(authSvc, newStorefrontAccountOrderRepoStub(), &storefrontAccountDeleterStub{}).WithAccountSecurity("test-secret", time.Minute).WithAccountSecurityEmailLinks("https://shop.test", 45*time.Minute)
 	router := newStorefrontRouter(h)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), out.CustomerID, "EUR")
@@ -1877,7 +1927,7 @@ func TestStorefrontHandler_CheckoutAddress_FallsBackToAddressFormOnInvalidResume
 		t.Fatalf("Register: %v", err)
 	}
 	storefrontMarkCustomerEmailVerified(t, repo, out.CustomerID)
-	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc).WithAccount(authSvc, newStorefrontAccountOrderRepoStub(), &storefrontAccountDeleterStub{}).WithAccountSecurity("test-secret", time.Minute).WithAccountSecurityEmailLinks("https://shop.test", 45*time.Minute)
+	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc).WithAccount(authSvc, newStorefrontAccountOrderRepoStub(), &storefrontAccountDeleterStub{}).WithAccountSecurity("test-secret", time.Minute).WithAccountSecurityEmailLinks("https://shop.test", 45*time.Minute)
 	router := newStorefrontRouter(h)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), out.CustomerID, "EUR")
@@ -1931,7 +1981,7 @@ func TestStorefrontHandler_CheckoutConfirm_SanitizesServerErrors(t *testing.T) {
 	log := logger.NewWithWriter(io.Discard, "error")
 	workflow := checkoutApp.NewWorkflow([]checkoutApp.Step{failingCheckoutStep{err: errors.New("db credentials leaked")}}, event.NewBus(log), log)
 	checkoutSvc := checkoutApp.NewService(carts, carts, workflow, log)
-	shippingProvider := flatrate.NewProvider(shared.MustNewMoney(500, "EUR"))
+	shippingProvider := checkoutMethodApp.NewAvailability(testStorefrontShippingRegistry(), nil, nil)
 	payRegistry := testPaymentRegistry(manualpay.NewProvider())
 	authSvc, repo := newStorefrontAuthService(t)
 	out, err := authSvc.Register(context.Background(), appAuth.RegisterInput{Email: "ada@example.com", Password: "password123", FirstName: "Ada", LastName: "Lovelace"})
@@ -1939,7 +1989,7 @@ func TestStorefrontHandler_CheckoutConfirm_SanitizesServerErrors(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 	storefrontMarkCustomerEmailVerified(t, repo, out.CustomerID)
-	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc).WithAccount(authSvc, newStorefrontAccountOrderRepoStub(), &storefrontAccountDeleterStub{}).WithAccountSecurity("test-secret", time.Minute).WithAccountSecurityEmailLinks("https://shop.test", 45*time.Minute)
+	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc).WithAccount(authSvc, newStorefrontAccountOrderRepoStub(), &storefrontAccountDeleterStub{}).WithAccountSecurity("test-secret", time.Minute).WithAccountSecurityEmailLinks("https://shop.test", 45*time.Minute)
 	router := newStorefrontRouter(h)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), out.CustomerID, "EUR")
@@ -1990,7 +2040,7 @@ func TestStorefrontHandler_CheckoutShipping_RejectsMissingCSRF(t *testing.T) {
 	}}
 	products := &mockStorefrontRepo{}
 	checkoutSvc, shippingProvider, payRegistry, _, _ := newStorefrontCheckoutService(carts, prices, products, variants)
-	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc)
+	h := storefront.NewStorefrontHandler(engine, products, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).WithCart(variants, cartSvc).WithCheckout(shippingProvider, payRegistry, checkoutSvc)
 
 	currentCart, err := cartSvc.CreateCart(context.Background(), "cust-1", "EUR")
 	if err != nil {
@@ -2015,5 +2065,25 @@ func TestStorefrontHandler_CheckoutShipping_RejectsMissingCSRF(t *testing.T) {
 
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusForbidden, rec.Body.String())
+	}
+}
+
+func TestStorefrontHandler_CheckoutConfirm_SkippedPaymentHidesInstructions(t *testing.T) {
+	reg := payment.NewProviderRegistry()
+	if err := reg.Register(manualpay.NewProvider(), manualpay.Schema()); err != nil {
+		t.Fatal(err)
+	}
+	availability := checkoutMethodApp.NewAvailability(testStorefrontShippingRegistry(), nil, nil).WithPayments(reg)
+	h := withCheckoutFlash(storefront.NewStorefrontHandler(createTestTheme(t), &mockStorefrontRepo{}, newStorefrontCategoryMock(),
+		composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), newStorefrontSearchMock()).
+		WithPaymentAvailability(availability))
+	req := httptest.NewRequest(http.MethodGet, "/checkout/confirm", nil)
+	req.AddCookie(&http.Cookie{Name: "shopanda_checkout_placed", Value: signCheckoutFlashCookie(t, map[string]interface{}{
+		"order_id": "free-order", "payment_method": "manual", "payment_skipped": true, "exp": time.Now().Add(time.Minute).Unix(),
+	})})
+	rec := httptest.NewRecorder()
+	newStorefrontRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "free-order") || strings.Contains(rec.Body.String(), "You will receive payment details") {
+		t.Fatalf("free order confirmation: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

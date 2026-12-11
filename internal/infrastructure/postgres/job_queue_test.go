@@ -1032,8 +1032,10 @@ func TestJobQueue_Retry_ResetsFailedJobToPending(t *testing.T) {
 	if status != "pending" {
 		t.Errorf("status = %q, want pending", status)
 	}
-	if attempts != 0 {
-		t.Errorf("attempts = %d, want 0", attempts)
+	// PR-1945: attempts are kept so a stale worker's attempt never matches
+	// a new claim; the try budget restarts from retry_base.
+	if attempts != 1 {
+		t.Errorf("attempts = %d, want 1 (kept)", attempts)
 	}
 
 	// Retried job is dequeue-able again.

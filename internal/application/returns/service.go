@@ -16,13 +16,13 @@ import (
 	domainAssignment "github.com/akarso/shopanda/internal/domain/assignment"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	domainDownload "github.com/akarso/shopanda/internal/domain/download"
-	domainVoucher "github.com/akarso/shopanda/internal/domain/voucher"
 	"github.com/akarso/shopanda/internal/domain/inventory"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	domainReturns "github.com/akarso/shopanda/internal/domain/returns"
 	"github.com/akarso/shopanda/internal/domain/shared"
+	domainVoucher "github.com/akarso/shopanda/internal/domain/voucher"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/id"
@@ -103,18 +103,18 @@ type voucherIssuer interface {
 
 // Service orchestrates the return (RMA) workflow.
 type Service struct {
-	returns        domainReturns.Repository
-	orders         order.OrderRepository
-	stock          inventory.StockRepository
-	variants       catalog.VariantRepository
-	payments       payment.PaymentRepository
-	refunder       payment.Refunder
-	bus            *event.Bus
-	log            logger.Logger
-	txStarter      TxStarter
-	assignments    assignmentHooks
-	grants         grantHooks
-	issuer         grantIssuer
+	returns         domainReturns.Repository
+	orders          order.OrderRepository
+	stock           inventory.StockRepository
+	variants        catalog.VariantRepository
+	payments        payment.PaymentRepository
+	refunders       func(payment.PaymentMethod) (payment.Refunder, bool)
+	bus             *event.Bus
+	log             logger.Logger
+	txStarter       TxStarter
+	assignments     assignmentHooks
+	grants          grantHooks
+	issuer          grantIssuer
 	vouchers        voucherHooks
 	voucherIssuer   voucherIssuer
 	voucherSettings voucherSettingsFinder
@@ -382,10 +382,25 @@ func NewService(
 		stock:    stock,
 		variants: variants,
 		payments: payments,
-		refunder: refunder,
-		bus:      bus,
-		log:      log,
+		refunders: func(method payment.PaymentMethod) (payment.Refunder, bool) {
+			if method == payment.MethodStripe {
+				return refunder, refunder != nil
+			}
+			return nil, method == payment.MethodManual
+		},
+		bus: bus,
+		log: log,
 	}
+}
+
+// WithRefunders resolves refund capability. The flag indicates registration,
+// and a registered method may return a nil refunder for offline settlement.
+func (s *Service) WithRefunders(lookup func(payment.PaymentMethod) (payment.Refunder, bool)) *Service {
+	if lookup == nil {
+		panic("returns.WithRefunders: nil provider lookup")
+	}
+	s.refunders = lookup
+	return s
 }
 
 // RequestLine identifies a quantity to return for an order variant.
@@ -416,7 +431,7 @@ func (s *Service) RequestReturn(ctx context.Context, orderID, customerID, reason
 	if ord.Status() != order.OrderStatusPaid {
 		return nil, apperror.Validation("returns are only allowed for paid orders")
 	}
-	if customerID != "" && ord.CustomerID != "" && ord.CustomerID != customerID {
+	if !ownsOrder(ord, customerID) {
 		return nil, apperror.Validation("order does not belong to customer")
 	}
 
@@ -680,8 +695,8 @@ func (s *Service) Receive(ctx context.Context, returnID string) (*domainReturns.
 // fails, a retry calls the provider again with the same reference (the
 // provider replays the earlier refund) and then commits.
 //
-// Manual payments (and stores without a refunder) send nothing: the return
-// is marked refunded and the money is handled offline.
+// Registered methods without a refunder settle offline. A removed provider
+// leaves the return received so an operator can restore the provider and retry.
 //
 // PR-1929 (F38, D10): the refund is split like the payment. The card part
 // goes to the provider (skipped when zero); the store credit part is given
@@ -701,6 +716,10 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 	if ret.Status() == domainReturns.StatusRefunded {
 		return ret, nil
 	}
+
+	// Stage refund changes independently of the repository's returned record.
+	staged := ret.Clone()
+	ret = &staged
 
 	ord, err := s.orders.FindByID(ctx, ret.OrderID)
 	if err != nil {
@@ -773,11 +792,24 @@ func (s *Service) Refund(ctx context.Context, returnID string) (*domainReturns.R
 		return nil, fmt.Errorf("returns: refund split: %w", err)
 	}
 
-	sentToProvider := split.Card > 0 && p != nil && s.sendsProviderRefund(p)
+	var refunder payment.Refunder
+	if split.Card > 0 && p != nil && s.refunders != nil {
+		provider, registered := s.refunders(p.Method)
+		if !registered {
+			return nil, apperror.Unavailable("payment provider is unavailable for this return")
+		}
+		if provider != nil {
+			if p.ProviderRef == "" {
+				return nil, apperror.Validation("payment has no provider reference")
+			}
+			refunder = provider
+		}
+	}
+	sentToProvider := refunder != nil
 	if sentToProvider {
 		// The return id names the refund: a retry keeps the provider
 		// idempotency key, another return of the same value gets its own.
-		if _, err := s.refunder.Refund(ctx, p.ProviderRef, split.Card, total.Currency(), ret.ID); err != nil {
+		if _, err := refunder.Refund(ctx, p.ProviderRef, split.Card, total.Currency(), ret.ID); err != nil {
 			return nil, fmt.Errorf("returns: provider refund: %w", err)
 		}
 	}
@@ -821,13 +853,6 @@ func returnRefundCreditKey(returnID string) string {
 
 func returnRefundCreditNote(ret *domainReturns.Return) string {
 	return fmt.Sprintf("return refund %s (order %s)", ret.ID, ret.OrderID)
-}
-
-// sendsProviderRefund reports whether the refund goes through the payment
-// provider. Manual payments are settled offline; without a refunder (or a
-// provider reference) nothing can be sent.
-func (s *Service) sendsProviderRefund(p *payment.Payment) bool {
-	return s.refunder != nil && p.ProviderRef != "" && p.Method != payment.MethodManual
 }
 
 // orderPaidSplit is how the order was paid (D10): grand total and the part
@@ -1060,10 +1085,17 @@ func (s *Service) assertOrderCustomer(ctx context.Context, orderID, customerID s
 	if ord == nil {
 		return apperror.NotFound("order not found")
 	}
-	if customerID != "" && ord.CustomerID != "" && ord.CustomerID != customerID {
+	if !ownsOrder(ord, customerID) {
 		return apperror.Forbidden("order not found")
 	}
 	return nil
+}
+
+// ownsOrder reports whether customerID is the order's customer. A guest order
+// (no customer) or an empty caller id never matches (PR-1933, F17): the guest
+// claims the order into an account first.
+func ownsOrder(ord *order.Order, customerID string) bool {
+	return customerID != "" && ord.CustomerID == customerID
 }
 
 // assertParentsReturnable blocks returning a unit that still has live

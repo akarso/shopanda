@@ -41,7 +41,10 @@ func TestPaymentMethod_IsValid(t *testing.T) {
 	}{
 		{MethodManual, true},
 		{MethodStripe, true},
-		{"unknown", false},
+		{"payu", true},
+		{"p24", true},
+		{"Flat", false},
+		{"a-b", false},
 		{"", false},
 	}
 	for _, tc := range cases {
@@ -96,7 +99,7 @@ func TestNewPayment_EmptyOrderID(t *testing.T) {
 }
 
 func TestNewPayment_InvalidMethod(t *testing.T) {
-	_, err := NewPayment("pay-1", "ord-1", "bogus", validAmount())
+	_, err := NewPayment("pay-1", "ord-1", "Bad-Code", validAmount())
 	if err == nil {
 		t.Fatal("expected error for invalid method")
 	}
@@ -219,7 +222,7 @@ func TestNewPaymentFromDB_OK(t *testing.T) {
 
 func TestNewPaymentFromDB_InvalidStatus(t *testing.T) {
 	now := time.Now().UTC()
-	_, err := NewPaymentFromDB("pay-1", "ord-1", MethodManual, "bogus", validAmount(), "", now, now)
+	_, err := NewPaymentFromDB("pay-1", "ord-1", MethodManual, "Bad-Code", validAmount(), "", now, now)
 	if err == nil {
 		t.Fatal("expected error for invalid status")
 	}
@@ -227,7 +230,7 @@ func TestNewPaymentFromDB_InvalidStatus(t *testing.T) {
 
 func TestNewPaymentFromDB_InvalidMethod(t *testing.T) {
 	now := time.Now().UTC()
-	_, err := NewPaymentFromDB("pay-1", "ord-1", "bogus", "pending", validAmount(), "", now, now)
+	_, err := NewPaymentFromDB("pay-1", "ord-1", "Bad-Code", "pending", validAmount(), "", now, now)
 	if err == nil {
 		t.Fatal("expected error for invalid method")
 	}
