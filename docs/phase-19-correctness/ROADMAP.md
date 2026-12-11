@@ -17,7 +17,7 @@ Fix the defects in [`AUDIT.md`](AUDIT.md). Money and stock first, then payments/
 | D1 | When does a stock reservation become final? | **Decided.** At order creation the reservation is linked to the order and held for a payment window (24 h). It is confirmed when the order is paid and released when the order fails or is cancelled. An unpaid order returns its stock after the window. |
 | D2 | What happens to the cart when checkout fails? | **Decided (PR-1903).** The cart is closed at the start of checkout (optimistic lock, so a parallel checkout loses). It is reopened only when no order was persisted. Once an order exists the cart stays closed; a shopper retry is a new cart (matches "shopper retry = new order"). |
 | D3 | Does an enrolled admin always get an MFA challenge? | **Decided (PR-1939).** Yes, whenever MFA is deployed (`auth.mfa_enabled`); the policy flag `security.admin_mfa_required` only decides whether an admin without TOTP may log in. The admin login screen gets a code step (it had none: MFA worked only through the API). An admin without TOTP while the flag is on stays refused (F39, deferred). |
-| D4 | What does `stock.quantity` mean? | **Open.** Today it is "sellable" (holds already subtracted) for checkout and "on hand" for the admin view and search. Needed before PR-1950/1951. |
+| D4 | What does `stock.quantity` mean? | **Decided (PR-1959).** The sellable quantity: a reservation lowers it, a release adds it back (checkout unchanged). Reads do not subtract holds again. A number set by an admin or a stock sync means "units not yet sold"; the store subtracts the units held at that moment (not below 0). The admin view shows that number, the held units and the sellable quantity. |
 | D5 | Does a full refund outside returns revoke download grants and vouchers? | **Decided.** Yes. A full refund (admin or provider dashboard) revokes the order's download grants and voids its unredeemed vouchers; vouchers already redeemed stay redeemed and are logged for staff. |
 | D6 | How are discounts stored on the order? | **Decided.** Per line. Catalog discounts stay on their line; cart-level discounts are split across lines in proportion to line value (largest remainder, so the split sums exactly). VAT is computed on each line after its discount. The order line stores its discount; the order keeps subtotal, discount total, tax and total. A returned line refunds its net amount. |
 | D7 | Is VAT charged on shipping? | **Decided.** Yes, at the order's main rate: the rate of the lines with the highest net value (EU: shipping follows the principal supply). The order stores the shipping amount and its tax; the shipping tax is part of the order tax total. |
@@ -30,6 +30,7 @@ Fix the defects in [`AUDIT.md`](AUDIT.md). Money and stock first, then payments/
 | D14 | How is a stale job outcome kept from matching a new run after Retry? | **Decided (PR-1949).** Attempt numbers never go down. `Retry` and `ReplaceFailed` keep `attempts` and set a new column `jobs.retry_base` to it; the limit counts from there (`retry_base + max_retries`), so a Retry still gives the job its own number of tries. No change to the queue interface or the plugin SDK. |
 | D15 | What does cron do with minutes it did not evaluate (clock step forward, stalled process)? | **Decided (PR-1949).** Catches up at most the 5 most recent missed minutes; each matching task fires once per catch-up; older minutes are skipped with a warning. A minute is never evaluated twice (clock step back). |
 | D16 | Which broker drivers keep the attempt count when a worker dies mid-job? | **Decided (PR-1949).** SQS in Track E (broker receive count). Kafka and RabbitMQ deferred as F40: RabbitMQ needs quorum queues (`x-delivery-count`), a change for existing deployments; Kafka needs its own design. |
+| D17 | On sign-in, the guest cart and the account cart have the same product with different exclusive values (e.g. a design id). Which line stays? | **Decided (PR-1959).** The account's line; the guest line is dropped and shown to the shopper in the usual "not moved" message, as for other claim conflicts. |
 
 ## Track A — Order close-out (critical, first slice)
 
@@ -147,10 +148,22 @@ Migrations: one, in PR-1945 (`140_add_jobs_retry_base.sql`, `jobs.retry_base`); 
 
 | PR | Finding | Responsibility | Status |
 | --- | --- | --- | --- |
-| PR-1950 | F22 | Absolute stock set with held reservations (needs D4) | planned |
-| PR-1951 | F29 | Do not subtract reservations twice (needs D4) | planned |
-| PR-1952 | F25 | Guest-cart merge respects ExclusiveString | planned |
-| PR-1953 | F32 | Discard only a cart Ensure created | planned |
+| [PR-1959](prs/PR-1959.md) | — | Track F plan: decisions D4, D17; specs | done |
+| [PR-1950](prs/PR-1950.md) | F22 | Setting stock counts the held units; admin view shows them (D4) | planned |
+| [PR-1951](prs/PR-1951.md) | F29 | Search does not subtract holds twice (D4) | planned |
+| [PR-1952](prs/PR-1952.md) | F25 | Guest-cart claim respects exclusive values (D17) | planned |
+| [PR-1953](prs/PR-1953.md) | F32 | Discard only a cart Ensure created | done |
+
+All four findings were re-checked against `dev` at `ee116418` (Track E merged).
+
+PR-1959 takes the last slot of Track F's range, as PR-1939 and PR-1949 did. PR-1953 needs no SDK change: the port keeps a cart named by the request's own cookie.
+
+Waves:
+
+1. PR-1950, PR-1952, PR-1953 — independent.
+2. PR-1951 after PR-1950 (same stock meaning; PR-1950 fixes the admin reads).
+
+Migrations: none planned.
 
 ## Track G — Pain points
 
@@ -194,7 +207,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 1. Track A (PR-1901–1904), in parallel.
 2. Track B, then Track C (returns and refunds need paid orders from PR-1902).
 3. Track D (done) and Track E (B and C are done); PR-1940 is a small crash fix and can go any time.
-4. Track F after D4.
+4. Track F (D4 decided in PR-1959).
 5. Track G when a batch of pain points is ready to fix. Recording a row does not start the code.
 
 ## Outside the audit
