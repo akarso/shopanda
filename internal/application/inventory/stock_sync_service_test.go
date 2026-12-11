@@ -163,7 +163,7 @@ func (r *stockSyncVariantRepo) Update(context.Context, *catalog.Variant) error {
 type stockSyncStockRepo struct {
 	entries map[string]inventory.StockEntry
 
-	// failOnSetStocksCall, when > 0, makes the Nth call to SetStocks
+	// failOnSetStocksCall, when > 0, makes the Nth stock write
 	// (1-indexed) return an error instead of writing — simulates a later
 	// chunk failing after earlier chunks already committed.
 	failOnSetStocksCall int
@@ -183,7 +183,7 @@ func (r *stockSyncStockRepo) SetStock(_ context.Context, entry *inventory.StockE
 	r.entries[entry.VariantID] = *entry
 	return nil
 }
-func (r *stockSyncStockRepo) SetStocks(_ context.Context, entries []inventory.StockEntry) error {
+func (r *stockSyncStockRepo) setStocks(_ context.Context, entries []inventory.StockEntry) error {
 	r.setStocksCalls++
 	if r.failOnSetStocksCall > 0 && r.setStocksCalls == r.failOnSetStocksCall {
 		return errors.New("stockSyncStockRepo: simulated batch failure")
@@ -197,13 +197,13 @@ func (r *stockSyncStockRepo) SetStocks(_ context.Context, entries []inventory.St
 }
 
 // SetStocksNetOfHolds holds nothing, so it stores the entered quantities
-// through SetStocks (keeping failOnSetStocksCall and setStocksCalls).
+// through setStocks (keeping failOnSetStocksCall and setStocksCalls).
 func (r *stockSyncStockRepo) SetStocksNetOfHolds(ctx context.Context, entries []inventory.StockEntry) ([]inventory.HeldStockSet, error) {
 	before := make(map[string]int, len(entries))
 	for _, e := range entries {
 		before[e.VariantID] = r.entries[e.VariantID].Quantity
 	}
-	if err := r.SetStocks(ctx, entries); err != nil {
+	if err := r.setStocks(ctx, entries); err != nil {
 		return nil, err
 	}
 	out := make([]inventory.HeldStockSet, 0, len(entries))
@@ -394,7 +394,7 @@ func TestStockSyncService_UpsertBySKU_NilReindexServiceIsNoop(t *testing.T) {
 }
 
 // TestStockSyncService_UpsertBySKU_ReindexesProductsCommittedBeforeALaterChunkFails
-// pins the code review fix: SetStocks writes in chunks of
+// pins the code review fix: the stock sync writes in chunks of
 // stockSyncChunkSize (100) rows, so a run with more than one chunk whose
 // second chunk fails must still trigger a reindex covering whatever the
 // first chunk already committed — the whole point of this PR is closing
@@ -402,7 +402,7 @@ func TestStockSyncService_UpsertBySKU_NilReindexServiceIsNoop(t *testing.T) {
 // original implementation (reindex only on the success path) silently
 // reintroduced it for any multi-chunk run with a late failure.
 func TestStockSyncService_UpsertBySKU_ReindexesProductsCommittedBeforeALaterChunkFails(t *testing.T) {
-	const total = stockSyncChunkSize + 50 // forces a second SetStocks chunk
+	const total = stockSyncChunkSize + 50 // forces a second write chunk
 	p1, p2 := id.New(), id.New()
 	bySKU := make(map[string]*catalog.Variant, total)
 	updates := make([]extapi.StockLevelUpdate, 0, total)
@@ -423,7 +423,7 @@ func TestStockSyncService_UpsertBySKU_ReindexesProductsCommittedBeforeALaterChun
 
 	result, err := svc.UpsertBySKU(context.Background(), updates)
 	if err == nil {
-		t.Fatal("expected an error from the second (simulated-failure) SetStocks chunk")
+		t.Fatal("expected an error from the second (simulated-failure) write chunk")
 	}
 	if result.Updated != stockSyncChunkSize {
 		t.Fatalf("Updated = %d, want %d (only the successful first chunk)", result.Updated, stockSyncChunkSize)

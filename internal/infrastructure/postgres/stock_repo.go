@@ -140,40 +140,6 @@ func (r *StockRepo) SetStock(ctx context.Context, entry *inventory.StockEntry) e
 	return nil
 }
 
-// SetStocks upserts stock quantities for multiple variants in one statement.
-func (r *StockRepo) SetStocks(ctx context.Context, entries []inventory.StockEntry) error {
-	if len(entries) == 0 {
-		return nil
-	}
-	byVariantID := make(map[string]inventory.StockEntry, len(entries))
-	for _, entry := range entries {
-		byVariantID[entry.VariantID] = entry
-	}
-
-	variantIDs := make([]string, 0, len(byVariantID))
-	quantities := make([]int, 0, len(byVariantID))
-	updatedAts := make([]time.Time, 0, len(byVariantID))
-	for _, entry := range byVariantID {
-		variantIDs = append(variantIDs, entry.VariantID)
-		quantities = append(quantities, entry.Quantity)
-		updatedAts = append(updatedAts, entry.UpdatedAt)
-	}
-
-	const q = `INSERT INTO stock (variant_id, quantity, updated_at)
-		SELECT variant_id, quantity, updated_at
-		FROM UNNEST($1::text[], $2::int[], $3::timestamptz[])
-			AS t(variant_id, quantity, updated_at)
-		ON CONFLICT (variant_id) DO UPDATE
-		SET quantity = EXCLUDED.quantity,
-		    updated_at = EXCLUDED.updated_at`
-
-	_, err := r.exec(ctx, q, variantIDs, quantities, updatedAts)
-	if err != nil {
-		return fmt.Errorf("stock_repo: set stocks: %w", err)
-	}
-	return nil
-}
-
 // SetStocksNetOfHolds stores each entered number of units not yet sold as
 // stock.quantity = max(0, entered - held), where held is the sum of the
 // variant's active reservations, expired or not (D4). The repo must be bound

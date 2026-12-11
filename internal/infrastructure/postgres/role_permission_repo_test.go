@@ -31,7 +31,7 @@ import (
 // unless an operator happened to add the matching row by hand.
 //
 // This test asserts a freshly migrated database's role_permissions table
-// (before any SyncPluginDefaults/EnsurePermissions call, i.e. core-only)
+// (before any SyncPluginDefaults/ApplyDefaultsOnce call, i.e. core-only)
 // grants each admin-level role exactly its compiled core defaults — no
 // more, no less. It both pins migration 075's backfill and guards against
 // the same class of gap recurring: a future permission added to

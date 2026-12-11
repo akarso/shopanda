@@ -45,8 +45,6 @@ func (m *mockStockRepo) SetStock(ctx context.Context, entry *inventory.StockEntr
 	return nil
 }
 
-func (m *mockStockRepo) SetStocks(context.Context, []inventory.StockEntry) error { return nil }
-
 // SetStocksNetOfHolds reads the current row through GetStock, holds nothing
 // (heldQty), and writes through SetStock so setStockFn/setStockCalls apply.
 func (m *mockStockRepo) SetStocksNetOfHolds(ctx context.Context, entries []inventory.StockEntry) ([]inventory.HeldStockSet, error) {

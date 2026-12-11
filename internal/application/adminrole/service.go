@@ -226,14 +226,15 @@ func (s *Service) RunReload(ctx context.Context, interval time.Duration, log log
 	}
 }
 
-// SyncPluginDefaults inserts plugin default grants that are not yet persisted.
+// SyncPluginDefaults grants plugin default permissions that were never
+// applied before (PR-1938): a default an admin revoked stays revoked.
 func (s *Service) SyncPluginDefaults(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	for _, entry := range s.permReg.PluginPermissions() {
 		for _, role := range entry.DefaultRoles {
-			if err := s.repo.EnsurePermissions(ctx, role, []rbac.Permission{entry.Permission}); err != nil {
+			if err := s.repo.ApplyDefaultsOnce(ctx, role, []rbac.Permission{entry.Permission}); err != nil {
 				return fmt.Errorf("adminrole: sync plugin defaults: %w", err)
 			}
 		}

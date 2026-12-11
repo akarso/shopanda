@@ -12,6 +12,8 @@ type Repository interface {
 	ListAll(ctx context.Context) (map[identity.Role][]Permission, error)
 	// ReplaceForRole replaces all permissions for a role.
 	ReplaceForRole(ctx context.Context, role identity.Role, perms []Permission) error
-	// EnsurePermissions inserts missing role/permission pairs without removing existing rows.
-	EnsurePermissions(ctx context.Context, role identity.Role, perms []Permission) error
+	// ApplyDefaultsOnce grants each role/permission pair the first time it is
+	// applied and records it. A pair applied before is skipped, even when an
+	// admin has revoked it since. Existing rows are never removed.
+	ApplyDefaultsOnce(ctx context.Context, role identity.Role, perms []Permission) error
 }

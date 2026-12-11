@@ -810,7 +810,7 @@ The storefront (when `frontend.enabled`) can store fully rendered HTML in `cache
 
 **Allowlist** (anything else is never stored): `/` (home), `/products`, `/products/{slug}`, `/categories`, `/categories/{slug}`, `/search`, `/pages/{slug}`. Defined in `internal/application/cache` (`Allowlisted`). Adding a new storefront route does **not** cache it until that template is added to the allowlist.
 
-**Denylist** (independent second check): `/cart`, `/checkout`, `/account`, `/admin`, `/fragments`, `/storefront`, `/api`, `/setup`. A template on the allowlist still will not cache if the request path matches a denylist prefix (`Cacheable` requires both).
+**Denylist** (independent second check): `/cart`, `/checkout`, `/account`, `/admin`, `/fragments`, `/storefront`, `/api`, `/setup`. A template on the allowlist still will not cache if the request path matches a denylist prefix (`Cacheable` requires both). Guest `GET /cart` is also `Cache-Control: no-store` (PR-1973). The full-page denylist alone left that response `public, max-age=300`, so the browser reused an earlier cart until a reload.
 
 **Reviewer checklist before allowlisting a route:**
 
