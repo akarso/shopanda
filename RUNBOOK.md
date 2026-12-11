@@ -458,6 +458,7 @@ Long-term: keyset `(created_at, id)` or SQL-level visibility predicates (post-10
 
 - A role change (Admin users, or any other role write) applies from the signed-in user's **next request**: the server takes the role from the stored account, not from the JWT `role` claim (PR-1930). Nobody is logged out by it. A JWT still carries a `role` claim for clients; the server ignores it.
 - To end a user's sessions as well, disable the account or use `POST /api/v1/admin/customers/{customerId}/revoke-sessions`.
+- Plugin default permissions (roles a plugin grants its permission to) are applied **once** per role and permission (PR-1938). Each `serve` start grants only pairs it has not applied before and records them in `role_permission_defaults_applied`. A default you revoke in the roles editor stays revoked after restarts. Upgrade: on the first start after migration `141`, a default that is missing at that moment is granted once (same as before), so re-revoke anything you had revoked earlier. To have a default granted again on the next start, delete its row from `role_permission_defaults_applied` (or just grant it in the roles editor).
 
 ## Admin MFA at login
 
