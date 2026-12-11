@@ -27,6 +27,14 @@ pg_isready -h <host> -p <port>                                    # or: psql "$D
 
 **Fix:** restore Postgres connectivity (network/credentials/DB itself). If the DB was down at process **start**, the process already exited and needs a manual/orchestrator restart once connectivity is confirmed. If it dropped **mid-run**, both `/readyz` and the worker self-heal on the next successful ping/dequeue — no restart needed. See ["Liveness vs readiness"](#liveness-vs-readiness) below for the full probe contract.
 
+### Homepage is a 404 (PR-1966)
+
+**Symptom:** `GET /` returns 404 JSON while `/admin` loads.
+
+**Check:** if the message is `storefront is switched off: set SHOPANDA_FRONTEND_ENABLED=true …`, the process runs with `frontend.enabled=false`. If it is the plain `page not found`, check `frontend.mode` / `SHOPANDA_FRONTEND_MODE`: `headless` skips HTML on purpose and gives no hint.
+
+**Fix:** set `SHOPANDA_FRONTEND_ENABLED=true` (and `SHOPANDA_FRONTEND_MODE=ssr` or unset) in the env file and restart `serve`.
+
 ### Bad migration
 
 **Symptom:** `./shopanda migrate` exits non-zero: `migrate <file>: exec: <pg error>` or `migrate <file>: record version: <pg error>`.

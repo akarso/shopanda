@@ -229,7 +229,7 @@ Responses always include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DE
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `SHOPANDA_FRONTEND_ENABLED` | No | `true` | Built-in SSR storefront. Set `false` for a headless API |
+| `SHOPANDA_FRONTEND_ENABLED` | No | `true` | Built-in SSR storefront. Set `false` for a headless API; then `GET /` is a 404 whose message says the storefront is switched off and names this variable (`mode: headless` keeps the plain 404) |
 | `SHOPANDA_FRONTEND_MODE` | No | `ssr` | `ssr` mounts HTML when enabled; `headless` skips HTML even if enabled |
 | `SHOPANDA_FRONTEND_THEME_PATH` | No | `themes/default` | Fallback theme path when the default store has no activation |
 | `SHOPANDA_FRONTEND_THEMES_DIR` | No | `themes` | Catalog root scanned for `*/theme.yaml` (admin activate) |
