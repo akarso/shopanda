@@ -485,7 +485,7 @@ Open **Settings → Localization** at `/admin/settings/localization` for currenc
 
 ### Admin users and audit
 
-- **Users & Roles** (`/admin/settings/users`): manage admin accounts and roles.
+- **Users & Roles** (`/admin/settings/users`): manage admin accounts and roles. Role **Customer** removes admin access and signs the person out (not for your own account or the last active admin).
 - **Audit Log** (`/admin/settings/audit`): review admin actions.
 - **Extension Fields** (`/admin/settings/extension-fields`): define custom field schemas for products, variants, cart lines, and other entities (PR-866). Product-scoped values are edited in the product **Extensions** panel; variant-scoped values are edited per row in the **Variants** panel on product edit (PR-867).
 

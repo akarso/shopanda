@@ -6257,7 +6257,7 @@
                     usersHtml += '<tr>' +
                         '<td>' + esc(fullName || user.email || user.id || '') + '</td>' +
                         '<td>' + esc(user.email || '') + '</td>' +
-                        '<td>' + esc(user.role || '') + '</td>' +
+                        '<td>' + (usersRolesUI ? usersRolesUI.roleCellHTML(user) : esc(user.role || '')) + '</td>' +
                         '<td>' + statusBadge(user.status || 'unknown') + '</td>' +
                         '<td>' + esc(user.email_verified_at ? 'Verified' : 'Pending') + '</td>' +
                         '</tr>';
@@ -6266,8 +6266,26 @@
 
             usersHtml += '</tbody></table>';
             usersGrid.innerHTML = usersHtml;
+            wireUsersRolesControls(container, usersGrid, adminUsers);
         }).catch(function (err) {
             usersGrid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load users and roles.')) + '</p>';
+        });
+    }
+
+    // Users & Roles: role change incl. demotion to customer (PR-1997).
+    var usersRolesUI = (typeof ShopandaAdminUsersUI !== "undefined") ? ShopandaAdminUsersUI : null;
+
+    function wireUsersRolesControls(container, usersGrid, adminUsers) {
+        if (!usersRolesUI) {
+            return;
+        }
+        usersRolesUI.wire(usersGrid, adminUsers, {
+            api: api,
+            confirm: function (text) { return confirmAdmin(text, { confirmLabel: 'Remove admin access' }); },
+            onDone: function () { renderUsersRolesPage(container); },
+            onError: function (msg) {
+                usersGrid.insertAdjacentHTML('afterbegin', '<p role="alert">' + esc(msg) + '</p>');
+            }
         });
     }
 

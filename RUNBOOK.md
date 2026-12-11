@@ -561,7 +561,7 @@ WHERE country = 'FR' AND class = 'digital' AND store_id = '' AND rate = 0;
 
 - An account with an admin role (`admin`, `manager`, `editor`, `support`) cannot be deleted as a customer: `DELETE /api/v1/admin/customers/{customerId}` and the account's own delete (`DELETE /api/v1/account`, storefront **Security → Delete account**) return **422** "account has an admin role and cannot be deleted; disable it under Admin users instead". The admin refusal is written to the audit log (`customer.delete`, result `error`). PR-1935.
 - To take an admin out of service: **Settings → Users & Roles** (`/admin/settings/users`) → set status **disabled** (sessions are revoked). This keeps the row; nothing else is needed.
-- The Users & Roles screen only assigns admin roles, so it cannot turn an admin back into a plain customer today; an admin-role row is therefore never deleted through the API.
+- To turn an admin back into a shopper (PR-1997): **Settings → Users & Roles** → role **Customer (no admin access)** → **Save role** → confirm. API: `PUT /api/v1/admin/users/{userId}` with `"role": "customer"`. The account's sessions end (token generation bumped) and it drops off the admin list. Same guards as any role change: not your own role (403), not the last active admin (422 "cannot remove the last active admin user"). After that the account is an ordinary customer and can be deleted like one. Creating an admin user with role `customer` is still refused.
 - The check is also in the delete statement (`role = 'customer'`), so a promotion racing a customer delete cannot remove the new admin.
 
 ## Admin store credit issuance
