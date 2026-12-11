@@ -28,9 +28,16 @@ func (m *mockCustomerRepoForExport) FindByEmail(_ context.Context, _ string) (*c
 func (m *mockCustomerRepoForExport) Create(_ context.Context, _ *customer.Customer) error {
 	return nil
 }
-func (m *mockCustomerRepoForExport) Update(_ context.Context, _ *customer.Customer) error {
+func (m *mockCustomerRepoForExport) UpdateProfile(_ context.Context, _, _, _ string) error {
 	return nil
 }
+func (m *mockCustomerRepoForExport) SetPendingEmailNonce(_ context.Context, _, _ string) error {
+	return nil
+}
+func (m *mockCustomerRepoForExport) ConfirmEmailChange(_ context.Context, _, _, _ string) error {
+	return nil
+}
+func (m *mockCustomerRepoForExport) MarkEmailVerified(_ context.Context, _ string) error { return nil }
 func (m *mockCustomerRepoForExport) ListCustomers(_ context.Context, offset, limit int) ([]customer.Customer, error) {
 	if m.listErr != nil {
 		return nil, m.listErr

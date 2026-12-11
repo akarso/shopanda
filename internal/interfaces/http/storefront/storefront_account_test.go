@@ -27,6 +27,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/store"
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
+	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/auth"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/jwt"
@@ -126,14 +127,44 @@ func (r *storefrontAccountCustomerRepoStub) Create(_ context.Context, c *custome
 	return nil
 }
 
-func (r *storefrontAccountCustomerRepoStub) Update(_ context.Context, c *customer.Customer) error {
+func (r *storefrontAccountCustomerRepoStub) UpdateProfile(_ context.Context, customerID, firstName, lastName string) error {
+	c := r.customers[customerID]
+	if c == nil {
+		return apperror.NotFound("customer not found")
+	}
+	c.FirstName = firstName
+	c.LastName = lastName
+	return nil
+}
+
+func (r *storefrontAccountCustomerRepoStub) SetPendingEmailNonce(_ context.Context, customerID, nonce string) error {
+	c := r.customers[customerID]
+	if c == nil {
+		return apperror.NotFound("customer not found")
+	}
+	c.SetPendingEmailNonce(nonce)
+	return nil
+}
+
+func (r *storefrontAccountCustomerRepoStub) ConfirmEmailChange(_ context.Context, customerID, nonce, newEmail string) error {
+	c := r.customers[customerID]
+	if c == nil || nonce == "" || c.PendingEmailNonce != nonce {
+		return apperror.NotFound("customer not found or email change link no longer valid")
+	}
 	for email, existing := range r.byEmail {
-		if existing.ID == c.ID && email != c.Email {
+		if existing.ID == c.ID {
 			delete(r.byEmail, email)
 		}
 	}
-	r.customers[c.ID] = c
+	c.ApplyEmailChange(newEmail)
 	r.byEmail[c.Email] = c
+	return nil
+}
+
+func (r *storefrontAccountCustomerRepoStub) MarkEmailVerified(_ context.Context, customerID string) error {
+	if c := r.customers[customerID]; c != nil {
+		c.MarkEmailVerified()
+	}
 	return nil
 }
 

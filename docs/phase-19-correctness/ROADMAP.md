@@ -16,7 +16,7 @@ Fix the defects in [`AUDIT.md`](AUDIT.md). Money and stock first, then payments/
 | --- | --- | --- |
 | D1 | When does a stock reservation become final? | **Decided.** At order creation the reservation is linked to the order and held for a payment window (24 h). It is confirmed when the order is paid and released when the order fails or is cancelled. An unpaid order returns its stock after the window. |
 | D2 | What happens to the cart when checkout fails? | **Decided (PR-1903).** The cart is closed at the start of checkout (optimistic lock, so a parallel checkout loses). It is reopened only when no order was persisted. Once an order exists the cart stays closed; a shopper retry is a new cart (matches "shopper retry = new order"). |
-| D3 | Does an enrolled admin always get an MFA challenge? | **Proposed:** yes; the policy flag only forces enrollment. Needed before PR-1931. |
+| D3 | Does an enrolled admin always get an MFA challenge? | **Decided (PR-1939).** Yes, whenever MFA is deployed (`auth.mfa_enabled`); the policy flag `security.admin_mfa_required` only decides whether an admin without TOTP may log in. The admin login screen gets a code step (it had none: MFA worked only through the API). An admin without TOTP while the flag is on stays refused (F39, deferred). |
 | D4 | What does `stock.quantity` mean? | **Open.** Today it is "sellable" (holds already subtracted) for checkout and "on hand" for the admin view and search. Needed before PR-1950/1951. |
 | D5 | Does a full refund outside returns revoke download grants and vouchers? | **Decided.** Yes. A full refund (admin or provider dashboard) revokes the order's download grants and voids its unredeemed vouchers; vouchers already redeemed stay redeemed and are logged for staff. |
 | D6 | How are discounts stored on the order? | **Decided.** Per line. Catalog discounts stay on their line; cart-level discounts are split across lines in proportion to line value (largest remainder, so the split sums exactly). VAT is computed on each line after its discount. The order line stores its discount; the order keeps subtotal, discount total, tax and total. A returned line refunds its net amount. |
@@ -24,6 +24,12 @@ Fix the defects in [`AUDIT.md`](AUDIT.md). Money and stock first, then payments/
 | D8 | A payment succeeds after its order was failed (declined card, then a retry on the same PaymentIntent). | **Decided.** Revive the order when possible: re-reserve its stock and re-take its store credit; if both succeed the order becomes paid as normal. If anything is missing, refund the payment automatically and log it; the order stays failed. |
 | D9 | Does a return refund include VAT and shipping? | **Decided.** Each returned line refunds its net amount plus its VAT. Shipping and its VAT are refunded only when the whole order is returned (EU withdrawal rule for standard delivery). |
 | D10 | How is a return refunded when store credit paid part of the order? | **Decided (PR-1929).** By the same split as the payment. With G = order grand total and C = store credit used, all refunds of the order so far give back round_half_up(refunded × C / G) as store credit (cumulative rounding), the card gets the rest; all returns together return exactly C to store credit and G − C to the card. A return refunded earlier counts as all card. Only a card part above what is left of the payment is refused. The admin full refund outside returns is unchanged. |
+| D11 | Where does a signed-in request take its role from? | **Decided (PR-1939).** From the stored account, not the token claim. The token parser already loads the account on every request; a role change applies from the next request and logs nobody out. |
+| D12 | Who can delete an account that has an admin role? | **Decided (PR-1939).** Nobody through a customer delete: neither `DELETE /api/v1/admin/customers/{id}` nor the account's own delete. Such an account is disabled under Admin users (Admin users assigns only admin roles, so there is no demotion to customer). |
+| D13 | How do other processes learn about a role-permission or extension-field change? | **Decided (PR-1939).** Every API process reloads role permissions, and every API and worker process reloads extension field definitions, from the database every 30 s (the worker checks no permissions). No migration, works behind pgbouncer; other processes may lag up to 30 s. The process that made the change applies it at once, as today. |
+| D14 | How is a stale job outcome kept from matching a new run after Retry? | **Decided (PR-1949).** Attempt numbers never go down. `Retry` and `ReplaceFailed` keep `attempts` and set a new column `jobs.retry_base` to it; the limit counts from there (`retry_base + max_retries`), so a Retry still gives the job its own number of tries. No change to the queue interface or the plugin SDK. |
+| D15 | What does cron do with minutes it did not evaluate (clock step forward, stalled process)? | **Decided (PR-1949).** Catches up at most the 5 most recent missed minutes; each matching task fires once per catch-up; older minutes are skipped with a warning. A minute is never evaluated twice (clock step back). |
+| D16 | Which broker drivers keep the attempt count when a worker dies mid-job? | **Decided (PR-1949).** SQS in Track E (broker receive count). Kafka and RabbitMQ deferred as F40: RabbitMQ needs quorum queues (`x-delivery-count`), a change for existing deployments; Kafka needs its own design. |
 
 ## Track A — Order close-out (critical, first slice)
 
@@ -86,24 +92,56 @@ PR-1929 came after PR-1921, PR-1925 and PR-1926 (same refund path).
 
 | PR | Finding | Responsibility | Status |
 | --- | --- | --- | --- |
-| PR-1930 | F12 | Revoke sessions on role change | planned |
-| PR-1931 | F13 | Challenge enrolled admins (needs D3) | planned |
-| PR-1932 | F14 | Synchronize the MFA attempt guard | planned |
-| PR-1933 | F17 | Guest-order returns require the order owner | planned |
-| PR-1934 | F18 | Targeted profile updates (no full-row write-back) | planned |
-| PR-1935 | F19 | Customer delete refuses admin accounts | planned |
-| PR-1936 | F20 | Reload role permissions and field registry across processes | planned |
+| [PR-1939](prs/PR-1939.md) | — | Track D plan: decisions D3, D11–D13; finding F39; specs | done |
+| [PR-1930](prs/PR-1930.md) | F12 | Role comes from the stored account, not the token (D11) | done |
+| [PR-1931](prs/PR-1931.md) | F13 | Enrolled admins always get the MFA challenge; admin login has a code step (D3) | done |
+| [PR-1932](prs/PR-1932.md) | F14 | MFA attempt guard: synchronized, per account, entries expire | done |
+| [PR-1933](prs/PR-1933.md) | F17 | Returns: only the order's owner files, reads or cancels | done |
+| [PR-1934](prs/PR-1934.md) | F18 | Targeted customer updates (no full-row write-back) | done |
+| [PR-1935](prs/PR-1935.md) | F19 | Accounts with an admin role cannot be deleted as customers (D12) | done |
+| [PR-1936](prs/PR-1936.md) | F20 | Reload role permissions in every process (D13) | done |
+| [PR-1937](prs/PR-1937.md) | F20 | Reload extension field definitions in every process (D13) | done |
+| — | F39 | Admin without TOTP cannot log in while MFA is required | deferred |
+
+All seven findings were re-checked against `dev` at `945cb6d4`; none was fixed by Phase 16 or Phase 20 work.
+
+PR-1939 is numbered after the fixes because PR-1929 (the slot before PR-1930) belongs to Track C; the fix PRs keep the numbers the audit gave them. F20 is split into PR-1936 and PR-1937: one root cause, but two stores with separate reload code and tests.
+
+F39 is deferred: letting an admin without TOTP in means a forced-enrollment flow and an enrollment screen in the admin panel, which is a new feature, not a fix. Until then: enroll every admin (API `POST /api/v1/admin/mfa/enroll`) before turning `security.admin_mfa_required` on (RUNBOOK, PR-1931).
+
+Waves:
+
+1. PR-1930, PR-1932, PR-1933, PR-1934, PR-1936 — independent.
+2. PR-1931 after PR-1932 (both change the MFA service). PR-1935 after PR-1934 (both change the customer repository). PR-1937 after PR-1936 (same reload loop and wiring).
+
+Migrations: none planned.
 
 ## Track E — Background work
 
 | PR | Finding | Responsibility | Status |
 | --- | --- | --- | --- |
-| PR-1940 | F15 | Recover panics in async bus handlers | planned |
-| PR-1941 | F16 | Kafka delayed retries | planned |
-| PR-1942 | F23 | SQS visibility extension and attempt persistence | planned |
-| PR-1943 | F24 | RabbitMQ reconnect | planned |
-| PR-1944 | F30 | Cron last-evaluated minute | planned |
-| PR-1945 | F31 | Claim token instead of attempt number for outcomes | planned |
+| [PR-1949](prs/PR-1949.md) | — | Track E plan: decisions D14–D16; finding F40; specs | done |
+| [PR-1940](prs/PR-1940.md) | F15 | Recover panics in async event handlers | done |
+| [PR-1941](prs/PR-1941.md) | F16 | Kafka: a not-due delayed job is written back, not stranded | done |
+| [PR-1942](prs/PR-1942.md) | F23 | SQS: visibility kept while a job runs; attempts from the receive count (D16) | done |
+| [PR-1943](prs/PR-1943.md) | F24 | RabbitMQ reconnects | done |
+| [PR-1944](prs/PR-1944.md) | F30 | Cron remembers the last evaluated minute; catches up 5 (D15) | done |
+| [PR-1945](prs/PR-1945.md) | F31 | Job attempt numbers never go down (D14) | done |
+| — | F40 | Kafka and RabbitMQ lose the attempt count when a worker dies mid-job | deferred |
+
+All six findings were re-checked against `dev` at `be699085` (Track D merged); none was fixed by Phase 20 work.
+
+PR-1949 takes the last slot of Track E's range, as PR-1939 did for Track D. PR-1945 was planned as a claim token; D14 keeps the interface and adds `jobs.retry_base` instead.
+
+F40 is deferred (D16): RabbitMQ classic queues have no delivery count, so the fix is a move to quorum queues; Kafka has no per-message receive count. Both need a design of their own. Until then a job that kills the worker on those drivers is retried forever; the worker's panic recovery covers handler panics, so this needs a process crash (OOM, kill).
+
+Waves:
+
+1. All six fix PRs are independent (bus, Kafka, SQS, RabbitMQ, cron, Postgres queue are separate files).
+
+Broker PRs (PR-1941–PR-1943) are tested with fake clients; no broker runs locally. Each PR says so.
+
+Migrations: one, in PR-1945 (`140_add_jobs_retry_base.sql`, `jobs.retry_base`); 140 was free on `dev` and every Phase 20 branch when written.
 
 ## Track F — Stock, cart, plugins
 
@@ -146,12 +184,16 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1991](prs/PR-1991.md) | Serve resized images with srcset; the admin can pick a size or auto | planned |
 | [PR-1992](prs/PR-1992.md) | "This item has weight": hard product field that shipping can price from | planned |
 | [PR-1993](prs/PR-1993.md) | A default attribute group in every new product | planned |
+| [PR-1996](prs/PR-1996.md) | A guest order cannot be claimed into an existing account | planned |
+| [PR-1997](prs/PR-1997.md) | An admin cannot be turned back into a customer | planned |
+| [PR-1998](prs/PR-1998.md) | Storefront account pages show technical error prefixes | planned |
+| [PR-1999](prs/PR-1999.md) | A return request reveals another customer's unpaid order | planned |
 
 ## Order
 
 1. Track A (PR-1901–1904), in parallel.
 2. Track B, then Track C (returns and refunds need paid orders from PR-1902).
-3. Track D and Track E in parallel with B/C; PR-1932 and PR-1940 are small crash fixes and can go any time.
+3. Track D (done) and Track E (B and C are done); PR-1940 is a small crash fix and can go any time.
 4. Track F after D4.
 5. Track G when a batch of pain points is ready to fix. Recording a row does not start the code.
 

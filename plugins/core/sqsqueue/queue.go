@@ -50,6 +50,7 @@ func (p *QueuePlugin) Init(app *plugin.App) error {
 		QueueURL:       queueURL,
 		FailedQueueURL: ResolveFailedQueueURL(app.Config.Queue.SQS),
 		Region:         ResolveRegion(app.Config.Queue.SQS),
+		Logger:         app.Logger,
 	})
 	if err != nil {
 		return fmt.Errorf("sqs queue: init client: %w", err)

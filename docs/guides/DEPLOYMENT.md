@@ -193,6 +193,7 @@ Responses always include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DE
 | --- | --- | --- | --- |
 | `SHOPANDA_AUTH_JWT_SECRET` | Yes | none | JWT HMAC secret: ≥32 bytes after trim (installer `openssl rand -hex 32` / 64 hex chars accepted as-is). Required; weak/empty values refuse startup |
 | `SHOPANDA_AUTH_JWT_TTL` | No | `24h` | Token lifetime |
+| `SHOPANDA_AUTH_MFA_ENABLED` | No | `false` | Deploys admin TOTP MFA. When on, an admin who enrolled TOTP always enters a code at login (admin panel code step, `POST /api/v1/auth/login/mfa`). The database flag `security.admin_mfa_required` additionally challenges admins without TOTP, who then cannot log in (enroll every admin first). Off: nobody is challenged. |
 
 ### Mail
 
@@ -496,6 +497,10 @@ Scale `app` horizontally for HTTP capacity; each replica also runs an embedded w
 **Emails require a queue consumer and SMTP.** Orders complete in `app`, but confirmation and password-reset emails are queued jobs. `serve`’s embedded consumer or the `worker` service sends them. A test from `/admin/settings` only proves SMTP from the web process.
 
 For bare-metal or custom orchestration without Compose, run the same three commands as separate processes — see [Example systemd units](#example-systemd-units).
+
+### Kafka job queue
+
+With `queue.driver=kafka` (`SHOPANDA_QUEUE_KAFKA_BROKERS`, `SHOPANDA_QUEUE_KAFKA_TOPIC_PREFIX`), retries and future-dated jobs wait in the delay topic `<prefix>.jobs.delay`. Set that topic's retention longer than the longest retry delay (backoff caps at 5 minutes plus jitter) and longer than any planned worker downtime; the Kafka default of 7 days is enough. A waiting job is rewritten to the delay topic every few seconds, so the topic grows with the number of waiting jobs until retention removes old copies. See RUNBOOK "Kafka job queue: delayed jobs".
 
 ## Deploy To Cloud Platforms
 

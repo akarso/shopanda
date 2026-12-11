@@ -27,6 +27,22 @@
 | [PR-1927](PR-1927.md) | done | Plugin fees reach the order |
 | [PR-1928](PR-1928.md) | done | Stripe payments (and all shipping methods) storable in the database |
 | [PR-1929](PR-1929.md) | done | Return refunds split between card and store credit |
+| [PR-1939](PR-1939.md) | done | Track D plan (D3, D11–D13; F39) |
+| [PR-1930](PR-1930.md) | done | Role from the stored account |
+| [PR-1931](PR-1931.md) | done | Enrolled admins always challenged; admin login code step |
+| [PR-1932](PR-1932.md) | done | MFA attempt guard synchronized, per account |
+| [PR-1933](PR-1933.md) | done | Returns only by the order's owner |
+| [PR-1934](PR-1934.md) | done | Targeted customer updates |
+| [PR-1935](PR-1935.md) | done | Admin-role accounts not deletable as customers |
+| [PR-1936](PR-1936.md) | done | Role permissions reloaded in every process |
+| [PR-1937](PR-1937.md) | done | Extension field definitions reloaded in every process |
+| [PR-1949](PR-1949.md) | done | Track E plan (D14–D16; F40) |
+| [PR-1940](PR-1940.md) | done | Panics in async event handlers recovered |
+| [PR-1941](PR-1941.md) | done | Kafka delayed jobs not stranded |
+| [PR-1942](PR-1942.md) | done | SQS visibility heartbeat; attempts survive a crash |
+| [PR-1943](PR-1943.md) | done | RabbitMQ reconnects |
+| [PR-1944](PR-1944.md) | done | Cron evaluates each minute once; catches up 5 |
+| [PR-1945](PR-1945.md) | done | Job attempt numbers never go down |
 | [PR-1960](PR-1960.md) | done | Public local uploads are served at their media URL |
 | [PR-1961](PR-1961.md) | done | Header menu is a picker of pages, categories, and custom links |
 | [PR-1962](PR-1962.md) | done | Media library accepts ICO favicons |
@@ -60,5 +76,9 @@
 | [PR-1991](PR-1991.md) | planned | Resized images, srcset, and an admin size choice |
 | [PR-1992](PR-1992.md) | planned | "This item has weight": hard product field for shipping |
 | [PR-1993](PR-1993.md) | planned | Default attribute group in every new product |
+| [PR-1996](PR-1996.md) | planned | Claim a guest order into an existing account |
+| [PR-1997](PR-1997.md) | planned | Demote an admin to customer |
+| [PR-1998](PR-1998.md) | planned | Plain error messages on account pages |
+| [PR-1999](PR-1999.md) | planned | Return request does not reveal foreign unpaid orders |
 
 Tracks D–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts. Track G specs are written when the observation is recorded.

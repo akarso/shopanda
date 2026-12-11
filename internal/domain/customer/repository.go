@@ -15,8 +15,23 @@ type CustomerRepository interface {
 	// Create persists a new customer.
 	Create(ctx context.Context, c *Customer) error
 
-	// Update persists changes to an existing customer.
-	Update(ctx context.Context, c *Customer) error
+	// UpdateProfile writes only first_name and last_name.
+	// Returns apperror.NotFound when the customer does not exist.
+	UpdateProfile(ctx context.Context, customerID, firstName, lastName string) error
+
+	// SetPendingEmailNonce writes only the pending email-change nonce.
+	// Returns apperror.NotFound when the customer does not exist.
+	SetPendingEmailNonce(ctx context.Context, customerID, nonce string) error
+
+	// ConfirmEmailChange sets email and email_verified_at and clears the
+	// pending nonce, only while the stored nonce equals nonce (compare-and-set).
+	// Returns apperror.NotFound when the customer is gone or the nonce no longer
+	// matches, apperror.Conflict when the email is taken.
+	ConfirmEmailChange(ctx context.Context, customerID, nonce, newEmail string) error
+
+	// MarkEmailVerified sets email_verified_at only while it is null.
+	// Already verified or missing customers are a no-op.
+	MarkEmailVerified(ctx context.Context, customerID string) error
 
 	// ListCustomers returns a paginated slice of customers ordered by email.
 	ListCustomers(ctx context.Context, offset, limit int) ([]Customer, error)
@@ -28,7 +43,8 @@ type CustomerRepository interface {
 	// and invalidates previously issued tokens by incrementing token generation.
 	ChangePasswordAndBumpTokenGeneration(ctx context.Context, customerID, passwordHash string) error
 
-	// Delete removes a customer by ID.
-	// Returns apperror.NotFound when the customer does not exist.
+	// Delete removes a customer by ID. Only accounts with role customer are
+	// removed: an admin-role account returns AdminRoleDeleteRefused (validation)
+	// and stays. Returns apperror.NotFound when the customer does not exist.
 	Delete(ctx context.Context, id string) error
 }
