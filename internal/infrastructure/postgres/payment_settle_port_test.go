@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"sync"
@@ -32,7 +33,9 @@ func portOnPostgres(t *testing.T, method string) (pluginsdk.PaymentsPort, *postg
 	if err != nil {
 		t.Fatal(err)
 	}
-	pay := mustNewPayment(t, mustInsertOrder(t, db))
+	orderID := mustInsertOrder(t, db)
+	cleanupPaymentOrders(t, db, orderID)
+	pay := mustNewPayment(t, orderID)
 	pay.Method = payment.PaymentMethod(method)
 	if err := repo.Create(context.Background(), &pay); err != nil {
 		t.Fatalf("create payment: %v", err)
@@ -135,6 +138,20 @@ func TestPaymentsPort_Postgres_ConcurrentMarkFailed(t *testing.T) {
 
 // The RUNBOOK query for payments that hold money must return a completed payment on
 // a cancelled order and on a failed one, and not a completed one on a normal order.
+// cleanupPaymentOrders deletes the order and its payments after the test, so
+// later tests in the package can clear orders (payments_order_id_fkey, PR-1994).
+func cleanupPaymentOrders(t *testing.T, db *sql.DB, orderID string) {
+	t.Helper()
+	t.Cleanup(func() {
+		if _, err := db.Exec(`DELETE FROM payments WHERE order_id = $1`, orderID); err != nil {
+			t.Errorf("cleanup payments: %v", err)
+		}
+		if _, err := db.Exec(`DELETE FROM orders WHERE id = $1`, orderID); err != nil {
+			t.Errorf("cleanup order: %v", err)
+		}
+	})
+}
+
 func TestPaymentsPort_Postgres_RunbookHeldMoneyQuery(t *testing.T) {
 	db := testDB(t)
 	if _, err := migrate.Run(db, "../../../migrations"); err != nil {
@@ -147,6 +164,7 @@ func TestPaymentsPort_Postgres_RunbookHeldMoneyQuery(t *testing.T) {
 	ids := map[string]string{}
 	for _, status := range []string{"cancelled", "failed", "paid"} {
 		orderID := mustInsertOrder(t, db)
+		cleanupPaymentOrders(t, db, orderID)
 		mustExec(t, db, `UPDATE orders SET status = $1 WHERE id = $2`, status, orderID)
 		p := mustNewPayment(t, orderID)
 		if err := repo.Create(context.Background(), &p); err != nil {

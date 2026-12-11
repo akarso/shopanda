@@ -91,7 +91,7 @@
 | [PR-1954](PR-1954.md) | planned | Stock import and seed count held units |
 | [PR-1955](PR-1955.md) | planned | Meilisearch index carries price and stock |
 | [PR-1956](PR-1956.md) | done | Broken bulk stock write removed |
-| [PR-1994](PR-1994.md) | planned | Payment test cleans up its rows |
+| [PR-1994](PR-1994.md) | done | Payment test cleans up its rows |
 | [PR-1995](PR-1995.md) | planned | Admin MFA code step guarded; lockout message |
 
 Tracks D–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts. Track G specs are written when the observation is recorded.
