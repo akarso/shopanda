@@ -47,8 +47,10 @@ type CartPort interface {
 	// was removed. Pass the id returned by EnsureStorefrontCart / CreateCart —
 	// not CartIDFromRequest alone (Ensure writes Set-Cookie on the response;
 	// the request cookie is unchanged). No-op when the cart is signed-in,
-	// missing, has lines, or another request won the race. Prefer calling
-	// only when the Ensure snapshot was empty (failed first add).
+	// missing, has lines, or another request won the race. Also a no-op when
+	// cartID is the request's cookie cart (Ensure reused it, did not create
+	// it). Prefer calling only when the Ensure snapshot was empty (failed
+	// first add).
 	DiscardEmptyGuestCart(ctx context.Context, w http.ResponseWriter, r *http.Request, cartID string) error
 	// DeleteLineExtension removes one stored value on a line. Plugin-only
 	// fields require WithPluginWrite on ctx; scoped Hosts may only delete
