@@ -170,6 +170,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/products/{id}", requireProductsRead(rt.productAdmin.Get()))
 	router.Handle("POST /api/v1/admin/products", requireProductsWrite(rt.productAdmin.Create()))
 	router.Handle("PUT /api/v1/admin/products/{id}", requireProductsWrite(rt.productAdmin.Update()))
+	router.Handle("GET /api/v1/admin/products/batch-attributes", requireProductsWrite(rt.productBatchAttributesAdmin.Attributes()))
+	router.Handle("POST /api/v1/admin/products/batch-attributes", requireProductsWrite(rt.productBatchAttributesAdmin.Apply()))
 	router.Handle("GET /api/v1/admin/categories", requireCategoriesRead(rt.categoryHandler.Tree()))
 	router.Handle("GET /api/v1/admin/categories/{id}", requireCategoriesRead(rt.categoryHandler.Get()))
 	router.Handle("GET /api/v1/admin/categories/{id}/products", requireCategoriesRead(rt.categoryHandler.Products()))
