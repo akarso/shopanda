@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	domainext "github.com/akarso/shopanda/internal/domain/extension"
@@ -46,9 +47,12 @@ type RetireResult struct {
 
 // FieldService coordinates extension field definitions between persistence and the in-process registry.
 type FieldService struct {
-	// mu serializes Create/Update/Delete/Retire with RunReload, so a reload
-	// that read the store before a local write cannot undo that write.
+	// mu serializes Create/Update/Delete/Retire with the reload's swap.
+	// The reload reads the store outside mu (PR-1946); gen tells it whether
+	// a local write ran since the read started, so a stale read cannot undo
+	// that write.
 	mu       sync.Mutex
+	gen      atomic.Uint64
 	registry *Registry
 	repo     domainext.FieldRepository
 }
@@ -89,6 +93,7 @@ func (s *FieldService) Get(code string, includePrivate bool) (domainext.Extensio
 func (s *FieldService) Create(ctx context.Context, def domainext.FieldDef) (domainext.ExtensionField, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.gen.Add(1) // runs before Unlock: see FieldService.gen
 	field, err := domainext.NewExtensionField(def)
 	if err != nil {
 		return domainext.ExtensionField{}, err
@@ -117,6 +122,7 @@ func (s *FieldService) Update(ctx context.Context, code string, def domainext.Fi
 	def.Code = code
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.gen.Add(1) // runs before Unlock: see FieldService.gen
 	if err := s.guardPluginOnly(ctx, code); err != nil {
 		return domainext.ExtensionField{}, err
 	}
@@ -166,6 +172,7 @@ func (s *FieldService) Delete(ctx context.Context, code string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.gen.Add(1) // runs before Unlock: see FieldService.gen
 	if err := s.guardPluginOnly(ctx, code); err != nil {
 		return err
 	}
@@ -193,6 +200,7 @@ func (s *FieldService) Retire(ctx context.Context, code string, opts RetireOptio
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.gen.Add(1) // runs before Unlock: see FieldService.gen
 
 	stored, err := s.repo.FindByCode(ctx, code)
 	if err != nil && !apperror.Is(err, apperror.CodeNotFound) {
@@ -259,8 +267,9 @@ const FieldReloadInterval = 30 * time.Second
 // RunReload re-reads persisted field definitions every interval until ctx is
 // done and reconciles the registry: new ones are registered, changed ones
 // replaced, deleted ones removed. Definitions registered in plugin code are
-// left as they are. A failed read logs a warning and keeps the registry.
-// Callers run it in its own goroutine.
+// left as they are. Each read has a deadline of one interval (PR-1946). A
+// failed or timed-out read logs a warning and keeps the registry. Callers
+// run it in its own goroutine.
 func (s *FieldService) RunReload(ctx context.Context, interval time.Duration, log logger.Logger) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -269,7 +278,7 @@ func (s *FieldService) RunReload(ctx context.Context, interval time.Duration, lo
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := s.reload(ctx); err != nil && ctx.Err() == nil && log != nil {
+			if err := s.reload(ctx, interval); err != nil && ctx.Err() == nil && log != nil {
 				log.Warn("extension.field_reload.failed", map[string]interface{}{
 					"error": err.Error(),
 				})
@@ -278,12 +287,22 @@ func (s *FieldService) RunReload(ctx context.Context, interval time.Duration, lo
 	}
 }
 
-func (s *FieldService) reload(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	fields, err := s.repo.ListActive(ctx, "")
+// reload reads the definitions with a deadline and outside s.mu, so a hung
+// read cannot block field writes. The result is applied only if no local
+// write ran since the read started; otherwise it is dropped and the next
+// tick reads again.
+func (s *FieldService) reload(ctx context.Context, timeout time.Duration) error {
+	gen := s.gen.Load()
+	readCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	fields, err := s.repo.ListActive(readCtx, "")
 	if err != nil {
 		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gen.Load() != gen {
+		return nil
 	}
 	s.registry.reconcilePersisted(fields)
 	return nil

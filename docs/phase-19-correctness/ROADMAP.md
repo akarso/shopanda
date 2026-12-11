@@ -202,7 +202,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1998](prs/PR-1998.md) | Storefront account pages show technical error prefixes | planned |
 | [PR-1999](prs/PR-1999.md) | A return request reveals another customer's unpaid order | planned |
 | [PR-1938](prs/PR-1938.md) | A revoked plugin default permission comes back on restart | done |
-| [PR-1946](prs/PR-1946.md) | The 30 s reloads have no time limit on the database read | planned |
+| [PR-1946](prs/PR-1946.md) | The 30 s reloads have no time limit on the database read | done |
 | [PR-1954](prs/PR-1954.md) | Stock import, seed and catalog seed ignore held units | planned |
 | [PR-1955](prs/PR-1955.md) | The Meilisearch index carries no price or stock | planned |
 | [PR-1956](prs/PR-1956.md) | Remove the broken bulk stock write | done |

@@ -129,7 +129,7 @@ For general `429`/`rate_limited` (not login-specific): with `rate_limit.driver=m
 
 **Symptom:** after granting or revoking a permission in the roles editor, some requests still get the old answer (403 or allowed).
 
-**Check:** the API process that saved the change applies it at once. Every other `serve` replica reloads role permissions from the database every 30 s (PR-1936), so the old answer may last up to 30 s there. Past that, look for `adminrole.reload.failed` warnings in that replica's logs: a failed reload keeps the permissions it already had and tries again on the next tick. The worker checks no permissions and does not reload.
+**Check:** the API process that saved the change applies it at once. Every other `serve` replica reloads role permissions from the database every 30 s (PR-1936), so the old answer may last up to 30 s there. Past that, look for `adminrole.reload.failed` warnings in that replica's logs: a failed reload keeps the permissions it already had and tries again on the next tick. A read that takes longer than 30 s is cut off and logged the same way (error `context deadline exceeded`, PR-1946); it does not hold up role changes on that replica. The worker checks no permissions and does not reload.
 
 **Fix:** wait 30 s; if `adminrole.reload.failed` repeats, fix database access for that replica (or restart it, which loads permissions at boot).
 
@@ -137,7 +137,7 @@ For general `429`/`rate_limited` (not login-specific): with `rate_limit.driver=m
 
 **Symptom:** after creating, changing (for example visibility → private) or deleting an extension field in the admin, some API responses or worker jobs still use the old definition.
 
-**Check:** the API process that saved the change applies it at once. Every other `serve` replica, and the worker when it loads order-line extensions (plugins with `CapOrders`), reloads field definitions from the database every 30 s (PR-1937), so the old definition may last up to 30 s there. Past that, look for `extension.field_reload.failed` warnings in that process's logs: a failed reload keeps the definitions it already had and tries again on the next tick. A field a plugin registers in code is never changed or removed by the reload; in a process that runs that plugin, the code definition wins, as at boot.
+**Check:** the API process that saved the change applies it at once. Every other `serve` replica, and the worker when it loads order-line extensions (plugins with `CapOrders`), reloads field definitions from the database every 30 s (PR-1937), so the old definition may last up to 30 s there. Past that, look for `extension.field_reload.failed` warnings in that process's logs: a failed reload keeps the definitions it already had and tries again on the next tick. A read that takes longer than 30 s is cut off and logged the same way (error `context deadline exceeded`, PR-1946); it does not hold up field changes in that process. A field a plugin registers in code is never changed or removed by the reload; in a process that runs that plugin, the code definition wins, as at boot.
 
 **Fix:** wait 30 s; if `extension.field_reload.failed` repeats, fix database access for that process (or restart it, which loads definitions at boot).
 
