@@ -1197,6 +1197,13 @@ dialog.admin-confirm button:focus-visible {
     aspect-ratio: 13 / 8;
 }
 
+/* PR-1991: which stored size the storefront shows. */
+.media-size-choice {
+    display: block;
+    max-width: 320px;
+    margin-top: 0.75rem;
+}
+
 /* PR-1990: extra product images for the storefront gallery. */
 .product-gallery-field__list {
     display: flex;

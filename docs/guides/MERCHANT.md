@@ -143,6 +143,14 @@ Use price export before large edits so you have a clean rollback file.
 
 The product page shows the featured image first, then the gallery images as thumbnails. Clicking the large image opens it full screen: click or tap to zoom 2x, drag to move, pinch on touch, arrows or swipe for the next picture, Esc to close. A product with only a featured image looks as before.
 
+**Size shown in the store** (under the featured image, the category image, and the hero block image) picks which stored size the storefront uses:
+
+- **Auto** (default): the browser picks the best stored size for the screen (small, medium, large, or the original).
+- **Small / Medium / Large**: always that size.
+- **Full size**: always the original file.
+
+The hero block's **Choose From Library** keeps the link to the media file so Auto can work; a typed Image URL is shown as it is. Gallery images always use Auto. The Site Identity logo and images inside page text are shown as uploaded.
+
 The media library shows a thumbnail, file name, file size, public URL, and delete action for each asset.
 
 You do not have to visit `/admin/media` first. The **Select Image** dialog (opened by **Choose From Library** on products and categories, and **Choose from media** on Site Identity) has **Upload new**: pick one file, and after the upload it is selected right away. It accepts the same file types as the Media screen and the server checks it the same way. Files uploaded there also appear in the media library.

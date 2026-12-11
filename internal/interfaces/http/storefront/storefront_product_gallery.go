@@ -31,6 +31,8 @@ func (h *StorefrontHandler) WithImageRenditions(lookup ImageRenditionLookup) *St
 // StorefrontGalleryImage is one picture of the product gallery.
 type StorefrontGalleryImage struct {
 	URL      string // shown in the main frame
+	SrcSet   string // main frame srcset (PR-1991); empty without stored sizes
+	Sizes    string
 	ThumbURL string // thumbnail strip; the small size when stored
 	ZoomURL  string // overlay; the large size when stored
 	Label    string // "Image 2 of 3"
@@ -39,6 +41,7 @@ type StorefrontGalleryImage struct {
 type productImageRef struct {
 	assetID string
 	url     string
+	size    string // size choice; only the featured image has one
 }
 
 // productImageRefs lists image_url first, then gallery_images, without
@@ -46,19 +49,19 @@ type productImageRef struct {
 func productImageRefs(attrs map[string]interface{}) []productImageRef {
 	var refs []productImageRef
 	seen := map[string]bool{}
-	add := func(assetID, url string) {
+	add := func(assetID, url, size string) {
 		url = strings.TrimSpace(url)
 		if url == "" || seen[url] || len(refs) >= maxProductGalleryImages {
 			return
 		}
 		seen[url] = true
-		refs = append(refs, productImageRef{assetID: strings.TrimSpace(assetID), url: url})
+		refs = append(refs, productImageRef{assetID: strings.TrimSpace(assetID), url: url, size: size})
 	}
 	if attrs == nil {
 		return nil
 	}
-	mainAsset, _ := attrs["image_asset_id"].(string)
-	add(mainAsset, imageURLFromAttrs(attrs))
+	main := attachmentFromMap(attrs, "image_url")
+	add(main.assetID, main.url, main.size)
 	list, _ := attrs[productGalleryAttr].([]interface{})
 	for _, item := range list {
 		entry, ok := item.(map[string]interface{})
@@ -67,38 +70,31 @@ func productImageRefs(attrs map[string]interface{}) []productImageRef {
 		}
 		assetID, _ := entry["asset_id"].(string)
 		url, _ := entry["url"].(string)
-		add(assetID, url)
+		add(assetID, url, "")
 	}
 	return refs
 }
 
 // storefrontProductGallery builds the gallery. A failed size lookup is logged
-// by the caller's logger and the original URLs are used.
+// and the original URLs are used. The main frame follows the featured
+// image's size choice; other images use auto (srcset).
 func (h *StorefrontHandler) storefrontProductGallery(ctx context.Context, attrs map[string]interface{}) []StorefrontGalleryImage {
 	refs := productImageRefs(attrs)
 	if len(refs) == 0 {
 		return nil
 	}
-	var sizes map[string]mediaApp.ImageRenditions
-	if h.imageRenditions != nil {
-		ids := make([]string, 0, len(refs))
-		for _, ref := range refs {
-			if ref.assetID != "" {
-				ids = append(ids, ref.assetID)
-			}
-		}
-		if len(ids) > 0 {
-			found, err := h.imageRenditions.ImageRenditions(ctx, ids)
-			if err != nil && h.log != nil {
-				h.log.Warn("storefront.gallery.renditions_failed", map[string]interface{}{"error": err.Error()})
-			}
-			sizes = found
-		}
+	attachments := make([]imageAttachment, len(refs))
+	for i, ref := range refs {
+		attachments[i] = imageAttachment{url: ref.url, assetID: ref.assetID, size: ref.size}
 	}
+	sizes := h.lookupRenditions(ctx, attachments)
 	out := make([]StorefrontGalleryImage, 0, len(refs))
 	for i, ref := range refs {
+		main := pickImageSource(attachments[i], renditionsFor(sizes, ref.assetID), sizesProductMain)
 		img := StorefrontGalleryImage{
-			URL:      ref.url,
+			URL:      main.Src,
+			SrcSet:   main.SrcSet,
+			Sizes:    main.Sizes,
 			ThumbURL: ref.url,
 			ZoomURL:  ref.url,
 			Label:    fmt.Sprintf("Image %d of %d", i+1, len(refs)),

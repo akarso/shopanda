@@ -113,6 +113,33 @@ func (r *AssetRepo) FindByID(ctx context.Context, id string) (*media.Asset, erro
 	return a, nil
 }
 
+// FindByIDs returns the assets with the given ids, in no fixed order.
+// Missing ids are left out; an empty list does not query (PR-1991).
+func (r *AssetRepo) FindByIDs(ctx context.Context, ids []string) ([]media.Asset, error) {
+	if len(ids) == 0 {
+		return []media.Asset{}, nil
+	}
+	const q = `SELECT id, path, filename, mime_type, size, meta, thumbnails, created_at
+		FROM assets WHERE id = ANY($1)`
+	rows, err := r.queryer().QueryContext(ctx, q, ids)
+	if err != nil {
+		return nil, fmt.Errorf("asset_repo: find by ids: %w", err)
+	}
+	defer rows.Close()
+	assets := make([]media.Asset, 0, len(ids))
+	for rows.Next() {
+		a, scanErr := r.scanAsset(rows)
+		if scanErr != nil {
+			return nil, fmt.Errorf("asset_repo: find by ids scan: %w", scanErr)
+		}
+		assets = append(assets, *a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("asset_repo: find by ids rows: %w", err)
+	}
+	return assets, nil
+}
+
 // List returns a page of assets ordered by created_at desc.
 func (r *AssetRepo) List(ctx context.Context, offset, limit int) ([]media.Asset, error) {
 	if limit <= 0 {

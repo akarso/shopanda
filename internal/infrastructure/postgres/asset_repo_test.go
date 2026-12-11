@@ -292,3 +292,41 @@ func TestAssetRepo_LockForUpdate(t *testing.T) {
 		t.Fatalf("LockForUpdate = %v, want lock timeout", err)
 	}
 }
+
+// PR-1991: storefront image sizes for a page of cards in one query.
+func TestAssetRepo_FindByIDs(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	mustExec(t, db, "DELETE FROM assets")
+	t.Cleanup(func() { mustExec(t, db, "DELETE FROM assets") })
+
+	repo, err := postgres.NewAssetRepo(db)
+	if err != nil {
+		t.Fatalf("NewAssetRepo: %v", err)
+	}
+	ctx := context.Background()
+	a := mustNewAsset(t, "a.png")
+	a.Thumbnails = map[string]string{"small": "/uploads/small/a.png"}
+	b := mustNewAsset(t, "b.png")
+	for _, asset := range []*media.Asset{a, b, mustNewAsset(t, "c.png")} {
+		if err := repo.Save(ctx, asset); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+	}
+
+	got, err := repo.FindByIDs(ctx, []string{a.ID, "missing", b.ID})
+	if err != nil {
+		t.Fatalf("FindByIDs: %v", err)
+	}
+	byID := map[string]media.Asset{}
+	for _, asset := range got {
+		byID[asset.ID] = asset
+	}
+	if len(got) != 2 || byID[a.ID].Thumbnails["small"] != "/uploads/small/a.png" || byID[b.ID].Filename != "b.png" {
+		t.Fatalf("FindByIDs = %+v", got)
+	}
+	empty, err := repo.FindByIDs(ctx, nil)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("FindByIDs(nil) = %v, %v", empty, err)
+	}
+}

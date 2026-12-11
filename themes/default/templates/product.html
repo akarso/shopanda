@@ -11,13 +11,13 @@
     <div class="pdp-gallery" data-pdp-gallery>
         <div class="product-detail-card__media">
             <a class="pdp-gallery__open" href="{{ if .ImageZoomURL }}{{ .ImageZoomURL }}{{ else }}{{ .ImageURL }}{{ end }}" data-pdp-gallery-open aria-label="View larger image of {{ .Product.Name }}">
-                <img src="{{ .ImageURL }}" alt="{{ .Product.Name }}" data-pdp-gallery-main>
+                <img src="{{ .ImageURL }}"{{ if .ImageSrcSet }} srcset="{{ .ImageSrcSet }}" sizes="{{ .ImageSizes }}"{{ end }} alt="{{ .Product.Name }}" data-pdp-gallery-main>
             </a>
         </div>
         {{ if gt (len .Gallery) 1 }}
         <ul class="pdp-gallery__thumbs" aria-label="Product images">
             {{ range $i, $img := .Gallery }}
-            <li><a class="pdp-gallery__thumb" href="{{ $img.ZoomURL }}" data-pdp-gallery-thumb data-src="{{ $img.URL }}" data-zoom-src="{{ $img.ZoomURL }}"{{ if eq $i 0 }} aria-current="true"{{ end }}><img src="{{ $img.ThumbURL }}" alt="{{ $.Product.Name }}, {{ $img.Label }}" loading="lazy" decoding="async"></a></li>
+            <li><a class="pdp-gallery__thumb" href="{{ $img.ZoomURL }}" data-pdp-gallery-thumb data-src="{{ $img.URL }}" data-srcset="{{ $img.SrcSet }}" data-sizes="{{ $img.Sizes }}" data-zoom-src="{{ $img.ZoomURL }}"{{ if eq $i 0 }} aria-current="true"{{ end }}><img src="{{ $img.ThumbURL }}" alt="{{ $.Product.Name }}, {{ $img.Label }}" loading="lazy" decoding="async"></a></li>
             {{ end }}
         </ul>
         {{ end }}

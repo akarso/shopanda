@@ -66,6 +66,7 @@ test("thumbnail click switches the main image and the overlay link", () => {
     const thumbs = [
         fakeNode({ href: "/a-l.jpg", "data-src": "/a.jpg", "data-zoom-src": "/a-l.jpg", "aria-current": "true" }),
         fakeNode({ href: "/b-l.jpg", "data-src": "/b.jpg", "data-zoom-src": "/b-l.jpg" }),
+        fakeNode({ href: "/c-l.jpg", "data-src": "/c.jpg", "data-srcset": "/c-s.jpg 150w, /c.jpg 1600w", "data-sizes": "100vw", "data-zoom-src": "/c-l.jpg" }),
     ];
     const root = fakeNode({});
     root.querySelector = (sel) => (sel === "[data-pdp-gallery-open]" ? opener : sel === "[data-pdp-gallery-main]" ? mainImg : null);
@@ -83,4 +84,23 @@ test("thumbnail click switches the main image and the overlay link", () => {
     assert.equal(thumbs[0].attrs["aria-current"], undefined);
     assert.equal(opener.listeners.click, undefined, "without <dialog> the main link opens the file");
     assert.equal(gallery.bind(root, doc, {}), null, "binding twice is a no-op");
+});
+
+test("thumbnail click swaps srcset with the image (PR-1991)", () => {
+    const mainImg = fakeNode({ src: "/a.jpg", srcset: "/a-s.jpg 150w, /a.jpg 1600w", sizes: "100vw" });
+    const opener = fakeNode({ href: "/a-l.jpg" });
+    const thumbs = [
+        fakeNode({ "data-src": "/a.jpg", "data-srcset": "/a-s.jpg 150w, /a.jpg 1600w", "data-sizes": "100vw", "data-zoom-src": "/a-l.jpg" }),
+        fakeNode({ "data-src": "/b.jpg", "data-srcset": "", "data-sizes": "", "data-zoom-src": "/b.jpg" }),
+    ];
+    const root = fakeNode({});
+    root.querySelector = (sel) => (sel === "[data-pdp-gallery-open]" ? opener : sel === "[data-pdp-gallery-main]" ? mainImg : null);
+    root.querySelectorAll = () => thumbs;
+    gallery.bind(root, { createElement: () => ({}) }, {});
+    thumbs[1].listeners.click({ preventDefault() {} });
+    assert.equal(mainImg.attrs.src, "/b.jpg");
+    assert.equal(mainImg.attrs.srcset, undefined, "an image without sizes drops the old srcset");
+    thumbs[0].listeners.click({ preventDefault() {} });
+    assert.equal(mainImg.attrs.srcset, "/a-s.jpg 150w, /a.jpg 1600w");
+    assert.equal(mainImg.attrs.sizes, "100vw");
 });

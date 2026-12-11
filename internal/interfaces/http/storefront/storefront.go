@@ -129,7 +129,11 @@ type StorefrontCategoryNavItem struct {
 	Label    string
 	URL      string
 	ImageURL string // category meta image_url; empty when unset
-	Children []StorefrontCategoryNavItem
+	// ImageSrcSet/ImageSizes are set on home tiles when sizes are stored (PR-1991).
+	ImageSrcSet string
+	ImageSizes  string
+	Children    []StorefrontCategoryNavItem
+	image       imageAttachment
 }
 
 type StorefrontBreadcrumb struct {
@@ -214,6 +218,8 @@ type StorefrontProductPageData struct {
 	Theme                     theme.Theme
 	CartForm                  *StorefrontCartFormData
 	ImageURL                  string
+	ImageSrcSet               string // stored sizes of ImageURL (PR-1991); empty without
+	ImageSizes                string
 	ImageZoomURL              string                   // overlay size of ImageURL; empty means ImageURL
 	Gallery                   []StorefrontGalleryImage // all images, main first; thumbnails show when len > 1
 	PriceText                 string
@@ -236,6 +242,8 @@ type StorefrontProductCard struct {
 	Name             string
 	Slug             string
 	ImageURL         string
+	ImageSrcSet      string // stored sizes for srcset (PR-1991); empty without
+	ImageSizes       string
 	PriceText        string
 	Availability     string // display label only
 	StockKnown       bool
@@ -244,6 +252,7 @@ type StorefrontProductCard struct {
 	OmnibusLowest30d string
 	OmnibusCurrency  string
 	ShowOmnibus      bool
+	image            imageAttachment
 }
 
 type StorefrontPaginationLink struct {
@@ -837,6 +846,9 @@ func (h *StorefrontHandler) Home() http.HandlerFunc {
 			page.Blocks = blocks
 			cacheapp.AddPageTags(r.Context(), tags...)
 		}
+		if len(page.Blocks) == 0 {
+			h.withCategoryTileImages(r.Context(), page.Layout.Categories)
+		}
 		h.renderPage(w, "home", page)
 	})
 }
@@ -922,9 +934,10 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
 		imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(product, form, ctx)
 		gallery := h.storefrontProductGallery(r.Context(), product.Attributes)
-		imageZoomURL := ""
+		imageZoomURL, imageSrcSet, imageSizes := "", "", ""
 		if len(gallery) > 0 {
 			imageURL, imageZoomURL = gallery[0].URL, gallery[0].ZoomURL
+			imageSrcSet, imageSizes = gallery[0].SrcSet, gallery[0].Sizes
 		}
 		layout := h.layoutForCacheablePage(w, r, nil)
 		var attrDefs []catalog.Attribute
@@ -939,6 +952,8 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			Theme:                     h.themeMeta(),
 			CartForm:                  form,
 			ImageURL:                  imageURL,
+			ImageSrcSet:               imageSrcSet,
+			ImageSizes:                imageSizes,
 			ImageZoomURL:              imageZoomURL,
 			Gallery:                   gallery,
 			PriceText:                 priceText,
@@ -1917,7 +1932,7 @@ func (h *StorefrontHandler) buildListingPageData(r *http.Request, layout Storefr
 		Query:         params.Query,
 		ResultSummary: resultSummary,
 		EmptyMessage:  emptyMessage,
-		Products:      storefrontCards(ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta)),
+		Products:      h.withCardImages(r.Context(), storefrontCards(ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta))),
 		Pagination:    storefrontPagination(r, params, result.Total),
 		SortOptions:   storefrontSortLinks(r, params),
 		Filters:       storefrontInteractiveFilters(r, params, result, allCategories, activeCategory, layeredNavAttrs, searchMode, advancedSearchAttrs, listingCurrency(r, ctx)),
@@ -2081,6 +2096,7 @@ func storefrontCards(products []*catalog.Product, indexed []search.Product, curr
 			Name:         product.Name,
 			Slug:         product.Slug,
 			ImageURL:     imageURLFromAttrs(product.Attributes),
+			image:        productImageAttachment(product),
 			PriceText:    priceText,
 			Availability: availability,
 			StockKnown:   hasIndexedProduct,
@@ -2367,6 +2383,7 @@ func storefrontCategoryTree(all []catalog.Category) []StorefrontCategoryNavItem 
 			Label:    category.Name,
 			URL:      "/categories/" + category.Slug,
 			ImageURL: storefrontCategoryImageURL(category.Meta),
+			image:    attachmentFromMap(category.Meta, "image_url"),
 		}}
 		if category.ParentID == nil {
 			roots = append(roots, category.ID)

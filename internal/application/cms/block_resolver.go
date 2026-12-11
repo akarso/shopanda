@@ -67,6 +67,8 @@ func (r *BlockResolver) resolveBlock(block *domaincms.ContentBlock, products map
 		data["cta_label"] = config["cta_label"]
 		data["cta_url"] = config["cta_url"]
 		data["image_url"] = config["image_url"]
+		data["image_asset_id"] = config["image_asset_id"]
+		data["image_size"] = config["image_size"]
 	case domaincms.BlockTypeRichText:
 		data["body"] = config["body"]
 	case domaincms.BlockTypeProductCarousel:
@@ -100,6 +102,9 @@ func (r *BlockResolver) carouselProducts(raw interface{}, products map[string]*c
 			"slug":        product.Slug,
 			"description": product.Description,
 			"image_url":   imageURLFromProduct(product),
+			// PR-1991: stored sizes of the product image for srcset.
+			"image_asset_id": productAttrString(product, "image_asset_id"),
+			"image_size":     productAttrString(product, "image_size"),
 		})
 	}
 	return out
@@ -157,6 +162,14 @@ func stringSliceFromAny(raw interface{}) []string {
 	default:
 		return nil
 	}
+}
+
+func productAttrString(product *catalog.Product, key string) string {
+	if product == nil || product.Attributes == nil {
+		return ""
+	}
+	s, _ := product.Attributes[key].(string)
+	return s
 }
 
 func imageURLFromProduct(product *catalog.Product) string {

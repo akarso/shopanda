@@ -335,6 +335,9 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (*UploadResult,
 		return nil, fmt.Errorf("media: create asset: %w", err)
 	}
 	asset.Thumbnails = thumbPaths
+	if thumbnailMime(detected) {
+		recordImageSize(&asset, fileBytes)
+	}
 
 	if err := s.assets.Save(ctx, &asset); err != nil {
 		if delErr := s.storage.Delete(path); delErr != nil {
