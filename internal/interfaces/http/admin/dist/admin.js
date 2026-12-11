@@ -9083,10 +9083,11 @@
             var stores = normalizeStores(storesRaw);
             var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Name</th><th>Code</th><th>Domain</th><th>Language</th><th>Currency</th><th>Default</th>' +
+                (canWrite ? '<th>Actions</th>' : '') +
                 '</tr></thead><tbody>';
 
             if (stores.length === 0) {
-                html += emptyStateCell(6, canWrite ? "No stores yet. Use Add store to create one." : "No stores found.");
+                html += emptyStateCell(canWrite ? 7 : 6, canWrite ? "No stores yet. Use Add store to create one." : "No stores found.");
             } else {
                 for (var i = 0; i < stores.length; i++) {
                     var store = stores[i];
@@ -9097,12 +9098,26 @@
                         '<td>' + esc(store.language || '') + '</td>' +
                         '<td>' + esc(store.currency || '') + '</td>' +
                         '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
+                        (canWrite ? '<td><button type="button" class="stores-edit-btn" data-store-id="' + esc(store.id || '') + '">Edit</button></td>' : '') +
                         '</tr>';
                 }
             }
 
             html += '</tbody></table>';
             grid.innerHTML = html;
+            if (!canWrite) {
+                return;
+            }
+            var editButtons = grid.querySelectorAll('.stores-edit-btn');
+            for (var b = 0; b < editButtons.length; b++) {
+                editButtons[b].addEventListener('click', function () {
+                    renderStoreEditorForm(container, findStoreByID(stores, this.getAttribute('data-store-id')));
+                });
+            }
+            var editID = adminQueryParam("edit");
+            if (editID && findStoreByID(stores, editID)) {
+                renderStoreEditorForm(container, findStoreByID(stores, editID));
+            }
         }).catch(function (err) {
             grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load stores.')) + '</p>';
         });
@@ -9135,6 +9150,7 @@
         }, store || {});
         form.elements.code.focus();
         document.getElementById("stores-editor-cancel").addEventListener("click", function () {
+            clearStoreEditQuery();
             host.hidden = true;
             host.innerHTML = '';
         });
@@ -9158,6 +9174,7 @@
                     setSettingsMessage('stores-msg', extractErrorMessage(response, 'Failed to save store.'), true);
                     return;
                 }
+                clearStoreEditQuery();
                 renderStoresGrid(container);
                 setSettingsMessage('stores-msg', 'Store saved.', false);
                 loadContextSwitcherData();
@@ -9168,8 +9185,26 @@
         });
     }
 
+    // clearStoreEditQuery drops ?edit= so a reload of the list after save or
+    // cancel does not reopen the editor.
+    function clearStoreEditQuery() {
+        if (adminQueryParam("edit")) {
+            history.replaceState(null, "", location.pathname);
+        }
+    }
+
+    // storeEditLinkCell links a Domains / Languages / Currencies row to the
+    // store editor on the Stores screen (PR-1971).
+    function storeEditLinkCell(store, canWrite) {
+        if (!canWrite) {
+            return '';
+        }
+        return '<td><a href="' + esc(storeInfoUI ? storeInfoUI.storeEditHref(store.id) : '/admin/store') + '" data-link>Edit</a></td>';
+    }
+
     function renderStoreDomainsPage(container) {
         container.innerHTML = '<h2>Domains</h2><div id="store-domains-grid"></div>';
+        var canWrite = userHasPermission("settings.write");
 
         var grid = document.getElementById('store-domains-grid');
         api('/admin/stores').then(function (body) {
@@ -9187,10 +9222,11 @@
             var stores = normalizeStores(storesRaw);
             var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Store</th><th>Domain</th><th>Language</th><th>Default</th>' +
+                (canWrite ? '<th>Actions</th>' : '') +
                 '</tr></thead><tbody>';
 
             if (stores.length === 0) {
-                html += emptyStateCell(4, "No store domains found.");
+                html += emptyStateCell(canWrite ? 5 : 4, "No store domains found.");
             } else {
                 for (var i = 0; i < stores.length; i++) {
                     var store = stores[i];
@@ -9199,6 +9235,7 @@
                         '<td>' + esc(store.domain || '') + '</td>' +
                         '<td>' + esc(store.language || '') + '</td>' +
                         '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
+                        storeEditLinkCell(store, canWrite) +
                         '</tr>';
                 }
             }
@@ -9212,6 +9249,7 @@
 
     function renderStoreLanguagesPage(container) {
         container.innerHTML = '<h2>Languages</h2><div id="store-languages-grid"></div>';
+        var canWrite = userHasPermission("settings.write");
 
         var grid = document.getElementById('store-languages-grid');
         api('/admin/stores').then(function (body) {
@@ -9229,10 +9267,11 @@
             var stores = normalizeStores(storesRaw);
             var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Store</th><th>Language</th><th>Domain</th><th>Default</th>' +
+                (canWrite ? '<th>Actions</th>' : '') +
                 '</tr></thead><tbody>';
 
             if (stores.length === 0) {
-                html += emptyStateCell(4, "No store languages found.");
+                html += emptyStateCell(canWrite ? 5 : 4, "No store languages found.");
             } else {
                 for (var i = 0; i < stores.length; i++) {
                     var store = stores[i];
@@ -9241,6 +9280,7 @@
                         '<td>' + esc(store.language || '') + '</td>' +
                         '<td>' + esc(store.domain || '') + '</td>' +
                         '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
+                        storeEditLinkCell(store, canWrite) +
                         '</tr>';
                 }
             }
@@ -9254,6 +9294,7 @@
 
     function renderStoreCurrenciesPage(container) {
         container.innerHTML = '<h2>Currencies</h2><div id="store-currencies-grid"></div>';
+        var canWrite = userHasPermission("settings.write");
 
         var grid = document.getElementById('store-currencies-grid');
         api('/admin/stores').then(function (body) {
@@ -9271,10 +9312,11 @@
             var stores = normalizeStores(storesRaw);
             var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Store</th><th>Currency</th><th>Language</th><th>Domain</th><th>Default</th>' +
+                (canWrite ? '<th>Actions</th>' : '') +
                 '</tr></thead><tbody>';
 
             if (stores.length === 0) {
-                html += emptyStateCell(5, "No store currencies found.");
+                html += emptyStateCell(canWrite ? 6 : 5, "No store currencies found.");
             } else {
                 for (var i = 0; i < stores.length; i++) {
                     var store = stores[i];
@@ -9284,6 +9326,7 @@
                         '<td>' + esc(store.language || '') + '</td>' +
                         '<td>' + esc(store.domain || '') + '</td>' +
                         '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
+                        storeEditLinkCell(store, canWrite) +
                         '</tr>';
                 }
             }

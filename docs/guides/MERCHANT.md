@@ -470,7 +470,7 @@ Open **Settings → Localization** at `/admin/settings/localization` for currenc
 
 Use **Store Management → Stores** at `/admin/store` for store entities, plus **Domains**, **Languages**, and **Currencies** sub-screens. Confirm which store is default before editing scope-sensitive catalog or settings.
 
-To add a store, click **Add store** on the Stores screen. The form has the same fields as **Settings → Store**: code, name, domain, country, language, currency, and default. A saved store appears in the list and in the header store switcher.
+To add a store, click **Add store** on the Stores screen. The form has the same fields as **Settings → Store**: code, name, domain, country, language, currency, and default. A saved store appears in the list and in the header store switcher. To change a store, click **Edit** on its row. Domains, Languages, and Currencies have the same **Edit** link; it opens the store on the Stores screen.
 
 ## Integrations
 

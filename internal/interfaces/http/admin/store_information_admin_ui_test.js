@@ -298,3 +298,22 @@ test("Stores screen offers Add store with the shared form", function () {
     assert.match(editor, /storeSaveRequest/);
     assert.match(editor, /buildGeneralStorePutBody/);
 });
+
+// PR-1971: each Stores row opens the same form for editing; Domains,
+// Languages and Currencies link to it.
+test("storeEditHref points at the Stores screen editor", function () {
+    assert.equal(ui.storeEditHref("a b/1"), "/admin/store?edit=a%20b%2F1");
+    assert.equal(ui.storeEditHref(""), "/admin/store");
+});
+
+test("Stores rows open the editor; sub-screens link to it", function () {
+    const adminSrc = fs.readFileSync(path.join(__dirname, "dist", "admin.js"), "utf8");
+    const grid = (adminSrc.match(/function renderStoresGrid[\s\S]*?\n    }\n/) || [""])[0];
+    assert.match(grid, /stores-edit-btn/);
+    assert.match(grid, /adminQueryParam\("edit"\)/);
+    assert.match(grid, /renderStoreEditorForm\(container, /);
+    ["renderStoreDomainsPage", "renderStoreLanguagesPage", "renderStoreCurrenciesPage"].forEach(function (name) {
+        const fn = (adminSrc.match(new RegExp("function " + name + "[\\s\\S]*?\\n    }\\n")) || [""])[0];
+        assert.match(fn, /storeEditLinkCell\(store, canWrite\)/, name + " must link rows to the Stores editor");
+    });
+});

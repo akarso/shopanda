@@ -175,6 +175,14 @@
         return { method: "PUT", path: "/admin/stores/" + encodeURIComponent(storeID) };
     }
 
+    // storeEditHref opens the store editor on the Stores screen (PR-1971).
+    function storeEditHref(storeID) {
+        if (!storeID) {
+            return "/admin/store";
+        }
+        return "/admin/store?edit=" + encodeURIComponent(storeID);
+    }
+
     function applyIdentityValues(targets, identity) {
         identity = identity || {};
         if (!targets) {
@@ -287,6 +295,7 @@
         buildGeneralStorePutBody: buildGeneralStorePutBody,
         generalStoreFieldsHTML: generalStoreFieldsHTML,
         storeSaveRequest: storeSaveRequest,
+        storeEditHref: storeEditHref,
         applyIdentityValues: applyIdentityValues,
         applyGeneralStoreValues: applyGeneralStoreValues,
         composeSuccessReloadMessage: composeSuccessReloadMessage,
