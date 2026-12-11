@@ -83,7 +83,7 @@
 | [PR-1992](PR-1992.md) | planned | "This item has weight": hard product field for shipping |
 | [PR-1993](PR-1993.md) | planned | Default attribute group in every new product |
 | [PR-1996](PR-1996.md) | done | Claim a guest order into an existing account |
-| [PR-1997](PR-1997.md) | planned | Demote an admin to customer |
+| [PR-1997](PR-1997.md) | done | Demote an admin to customer |
 | [PR-1998](PR-1998.md) | done | Plain error messages on account pages |
 | [PR-1999](PR-1999.md) | done | Return request does not reveal foreign unpaid orders |
 | [PR-1938](PR-1938.md) | done | Plugin default permission not re-granted after revoke |
