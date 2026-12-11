@@ -36,8 +36,10 @@
     }
 
     // verifyCode posts the TOTP or recovery code. Resolves to {token} or
-    // {error, expired}; expired means the challenge is gone (timed out or too
-    // many wrong codes) and the user must sign in with the password again.
+    // {error, expired}; expired means the challenge is gone (timed out) and
+    // the user must sign in with the password again. A locked account (too
+    // many wrong codes, HTTP 429) resolves to {error, expired: false,
+    // locked: true}: the user stays on the code step and waits (PR-1995).
     function verifyCode(fetchFn, apiBase, pendingToken, code) {
         return postJSON(fetchFn, apiBase + "/auth/login/mfa", {
             pending_token: pendingToken,
@@ -48,11 +50,53 @@
                 return { token: data.token };
             }
             var message = errorMessage(result.body, "Invalid authentication code");
+            if (result.status === 429) {
+                return { error: message, expired: false, locked: true };
+            }
             return { error: message, expired: message === EXPIRED_CHALLENGE };
         });
     }
 
-    var api = { signIn: signIn, verifyCode: verifyCode };
+    // busyGuard returns run(start) for a submit handler: start() runs only
+    // when no earlier run is still going, and the buttons stay disabled until
+    // its promise settles. run returns that promise, or null when skipped
+    // (PR-1995: no double submit).
+    function busyGuard(buttons) {
+        var busy = false;
+        function setDisabled(on) {
+            for (var i = 0; i < buttons.length; i++) {
+                if (buttons[i]) {
+                    buttons[i].disabled = on;
+                }
+            }
+        }
+        return function run(start) {
+            if (busy) {
+                return null;
+            }
+            busy = true;
+            setDisabled(true);
+            function done() {
+                busy = false;
+                setDisabled(false);
+            }
+            var pending;
+            try {
+                pending = Promise.resolve(start());
+            } catch (err) {
+                pending = Promise.reject(err);
+            }
+            return pending.then(function (value) {
+                done();
+                return value;
+            }, function (err) {
+                done();
+                throw err;
+            });
+        };
+    }
+
+    var api = { signIn: signIn, verifyCode: verifyCode, busyGuard: busyGuard };
     root.ShopandaAdminLogin = api;
     if (typeof module !== "undefined" && module.exports) {
         module.exports = api;

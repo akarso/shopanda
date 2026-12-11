@@ -207,7 +207,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1955](prs/PR-1955.md) | The Meilisearch index carries no price or stock | planned |
 | [PR-1956](prs/PR-1956.md) | Remove the broken bulk stock write | done |
 | [PR-1994](prs/PR-1994.md) | A payment test leaves rows that break the return tests | done |
-| [PR-1995](prs/PR-1995.md) | Admin MFA code step: double submit and lockout message | planned |
+| [PR-1995](prs/PR-1995.md) | Admin MFA code step: double submit and lockout message | done |
 
 PR-1938, PR-1946, PR-1954–PR-1956, PR-1994 and PR-1995 were found while closing Tracks D–F; they take free numbers in the range of the track they came from.
 

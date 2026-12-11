@@ -53,9 +53,51 @@ test("wrong code keeps the challenge", async () => {
         { error: "invalid authentication code", expired: false });
 });
 
-test("expired or locked challenge sends the user back to the password", async () => {
+test("expired challenge sends the user back to the password", async () => {
     const login = load();
     const fetch = fakeFetch([{ status: 401, body: { error: { message: "invalid or expired login challenge" } } }]);
     const out = await login.verifyCode(fetch, "/api/v1", "pend", "000000");
     assert.equal(out.expired, true);
+});
+
+test("locked account (429) stays on the code step with the server message", async () => {
+    const login = load();
+    const fetch = fakeFetch([{ status: 429, body: { error: { code: "rate_limited", message: "too many wrong codes, try again in a few minutes" } } }]);
+    assert.deepEqual(await login.verifyCode(fetch, "/api/v1", "pend", "123456"),
+        { error: "too many wrong codes, try again in a few minutes", expired: false, locked: true });
+});
+
+test("429 is never treated as an expired challenge", async () => {
+    const login = load();
+    const fetch = fakeFetch([{ status: 429, body: { error: { message: "invalid or expired login challenge" } } }]);
+    const out = await login.verifyCode(fetch, "/api/v1", "pend", "123456");
+    assert.equal(out.expired, false);
+    assert.equal(out.locked, true);
+});
+
+test("busy guard runs one request at a time and disables the buttons meanwhile", async () => {
+    const login = load();
+    const button = { disabled: false };
+    const run = login.busyGuard([button]);
+    let finish;
+    let starts = 0;
+    const first = run(() => { starts++; return new Promise((resolve) => { finish = resolve; }); });
+    assert.equal(button.disabled, true);
+    assert.equal(run(() => { starts++; return Promise.resolve(); }), null);
+    assert.equal(starts, 1);
+    finish("ok");
+    assert.equal(await first, "ok");
+    assert.equal(button.disabled, false);
+    await run(() => { starts++; return Promise.resolve(); });
+    assert.equal(starts, 2);
+});
+
+test("busy guard frees the buttons after a failed request", async () => {
+    const login = load();
+    const button = { disabled: false };
+    const run = login.busyGuard([button]);
+    await assert.rejects(run(() => Promise.reject(new Error("network"))));
+    assert.equal(button.disabled, false);
+    await assert.rejects(run(() => { throw new Error("sync"); }));
+    assert.equal(button.disabled, false);
 });
