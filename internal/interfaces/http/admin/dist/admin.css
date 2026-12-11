@@ -2031,3 +2031,12 @@ dialog.admin-confirm button {
         grid-template-columns: 1fr;
     }
 }
+
+/* PR-1974: "Upload new" in the media picker dialog. */
+.media-picker-upload {
+    margin-bottom: 1rem;
+}
+
+.media-picker-upload progress {
+    margin-top: 0.5rem;
+}
