@@ -1698,6 +1698,10 @@ func (h *StorefrontHandler) buildPrimaryNav(r *http.Request, themeCfg theme.Stor
 		if err == nil && data != nil && data.Menu.IsActive() && len(data.Items) > 0 {
 			tree, resolveErr := h.menuResolver.ResolveTree(r.Context(), data.Items)
 			if resolveErr == nil {
+				if menuShowsCategoryTree(data.Items) {
+					// The nav lists categories: a category write must purge this page.
+					cacheapp.AddPageTags(r.Context(), cacheapp.NavigationTag())
+				}
 				return storefrontNavFromResolved(tree, accountURL)
 			}
 		}
@@ -1720,6 +1724,15 @@ func (h *StorefrontHandler) buildPrimaryNav(r *http.Request, themeCfg theme.Stor
 		}
 	}
 	return nav
+}
+
+func menuShowsCategoryTree(items []*cms.MenuItem) bool {
+	for _, item := range items {
+		if item != nil && item.IsActive() && item.ShowCategoryTree() {
+			return true
+		}
+	}
+	return false
 }
 
 func storefrontNavFromResolved(items []cmsApp.ResolvedMenuItem, accountURL string) []StorefrontNavLink {

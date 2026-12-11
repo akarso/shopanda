@@ -127,3 +127,85 @@ func (countingCategoryRepo) FindAll(context.Context) ([]catalog.Category, error)
 func (countingCategoryRepo) Create(context.Context, *catalog.Category) error     { return nil }
 func (countingCategoryRepo) Update(context.Context, *catalog.Category) error     { return nil }
 func (countingCategoryRepo) Delete(context.Context, string) error                { return nil }
+
+type treeCategoryRepo struct {
+	stubCategoryRepo
+	all      []catalog.Category
+	findAllN int
+}
+
+func (s *treeCategoryRepo) FindAll(context.Context) ([]catalog.Category, error) {
+	s.findAllN++
+	return s.all, nil
+}
+
+func childCategory(id, parent, name, slug string, position int) catalog.Category {
+	c, _ := catalog.NewCategory(id, name, slug)
+	if parent != "" {
+		p := parent
+		c.ParentID = &p
+	}
+	c.Position = position
+	return c
+}
+
+// PR-1977: a category item with "show category tree" lists its child
+// categories as a submenu, at most three levels below the item.
+func TestMenuResolverShowCategoryTree(t *testing.T) {
+	root := childCategory("c0", "", "Shop", "shop", 0)
+	all := []catalog.Category{
+		root,
+		childCategory("c1b", "c0", "Bags", "bags", 2),
+		childCategory("c1a", "c0", "Shoes", "shoes", 1),
+		childCategory("c2", "c1a", "Boots", "boots", 0),
+		childCategory("c3", "c2", "Winter", "winter", 0),
+		childCategory("c4", "c3", "Too deep", "too-deep", 0),
+		childCategory("cx", "c1b", "No slug", " ", 0),
+		childCategory("other", "", "Other", "other", 1),
+	}
+	repo := &treeCategoryRepo{
+		stubCategoryRepo: stubCategoryRepo{byID: map[string]*catalog.Category{"c0": &all[0]}},
+		all:              all,
+	}
+	resolver := cmsApp.NewMenuResolver(repo, stubPageRepo{})
+
+	item, _ := cms.NewMenuItem("m1", "menu-1", "", "Shop", cms.LinkTypeCategory, "c0", 0)
+	item.SetShowCategoryTree(true)
+	manual, _ := cms.NewMenuItem("m2", "menu-1", "m1", "Sale", cms.LinkTypeURL, "/sale", 0)
+	plain, _ := cms.NewMenuItem("m3", "menu-1", "", "Shop again", cms.LinkTypeCategory, "c0", 1)
+
+	tree, err := resolver.ResolveTree(context.Background(), []*cms.MenuItem{item, manual, plain})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if len(tree) != 2 {
+		t.Fatalf("roots = %d, want 2", len(tree))
+	}
+	shop := tree[0]
+	if len(shop.Children) != 3 {
+		t.Fatalf("shop children = %+v, want Sale, Shoes, Bags", shop.Children)
+	}
+	if shop.Children[0].Label != "Sale" || shop.Children[1].Label != "Shoes" || shop.Children[2].Label != "Bags" {
+		t.Fatalf("shop children order = %+v", shop.Children)
+	}
+	shoes := shop.Children[1]
+	if shoes.URL != "/categories/shoes" || len(shoes.Children) != 1 || shoes.Children[0].Label != "Boots" {
+		t.Fatalf("shoes = %+v", shoes)
+	}
+	boots := shoes.Children[0]
+	if len(boots.Children) != 1 || boots.Children[0].Label != "Winter" {
+		t.Fatalf("boots = %+v", boots)
+	}
+	if len(boots.Children[0].Children) != 0 {
+		t.Fatalf("level 4 must not render: %+v", boots.Children[0].Children)
+	}
+	if len(shop.Children[2].Children) != 0 {
+		t.Fatalf("child without slug must be skipped: %+v", shop.Children[2])
+	}
+	if len(tree[1].Children) != 0 {
+		t.Fatalf("item without the checkbox must not list children: %+v", tree[1])
+	}
+	if repo.findAllN != 1 {
+		t.Fatalf("FindAll calls = %d, want 1", repo.findAllN)
+	}
+}

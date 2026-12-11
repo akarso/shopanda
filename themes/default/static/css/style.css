@@ -650,6 +650,49 @@ input {
     font-weight: 600;
 }
 
+/* PR-1977: a nested header menu (child items or a category tree) opens
+   under its parent on hover or keyboard focus; deeper levels are indented
+   inside that panel. Phones show the whole tree as an indented list. */
+@media (min-width: 641px) {
+    .site-nav li {
+        position: relative;
+    }
+
+    .site-nav li > ul {
+        display: none;
+        position: absolute;
+        top: 100%;
+        left: 0;
+        z-index: 30;
+        flex-direction: column;
+        flex-wrap: nowrap;
+        min-width: 12rem;
+        padding: var(--space-2);
+        background: var(--surface-raised);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-control);
+        box-shadow: var(--shadow-popover);
+    }
+
+    .site-nav li:hover > ul,
+    .site-nav li:focus-within > ul {
+        display: flex;
+    }
+
+    .site-nav li li > ul {
+        display: flex;
+        position: static;
+        min-width: 0;
+        padding: 0 0 0 var(--space-3);
+        border: 0;
+        box-shadow: none;
+    }
+
+    .site-nav li li a {
+        width: 100%;
+    }
+}
+
 .site-nav a:hover,
 .site-category-menu__summary:hover,
 .site-category-menu[open] > .site-category-menu__summary {
@@ -2103,6 +2146,10 @@ code {
     .site-nav ul {
         flex-direction: column;
         align-items: stretch;
+    }
+
+    .site-nav ul ul {
+        padding-left: var(--space-3);
     }
 
     .site-nav a,

@@ -60,6 +60,8 @@ type adminMenuItemResponse struct {
 	LinkTarget string `json:"link_target"`
 	Position   int    `json:"position"`
 	IsActive   bool   `json:"is_active"`
+	// ShowCategoryTree lists a category item's child categories on the storefront.
+	ShowCategoryTree bool `json:"show_category_tree"`
 }
 
 type adminMenuDetailResponse struct {
@@ -81,6 +83,8 @@ type updateMenuItemRequest struct {
 	LinkTarget string `json:"link_target"`
 	Position   int    `json:"position"`
 	IsActive   *bool  `json:"is_active"`
+	// ShowCategoryTree is ignored for non-category items.
+	ShowCategoryTree bool `json:"show_category_tree"`
 }
 
 func toAdminMenuSummary(m *cms.Menu) adminMenuSummaryResponse {
@@ -108,6 +112,8 @@ func toAdminMenuDetail(data *cms.MenuWithItems) adminMenuDetailResponse {
 			LinkTarget: item.LinkTarget(),
 			Position:   item.Position(),
 			IsActive:   item.IsActive(),
+			// Only category items can carry it.
+			ShowCategoryTree: item.ShowCategoryTree(),
 		})
 	}
 	return resp
@@ -271,6 +277,7 @@ func (h *MenuAdminHandler) Update() http.HandlerFunc {
 					false, item.CreatedAt(), item.UpdatedAt(),
 				)
 			}
+			item.SetShowCategoryTree(raw.ShowCategoryTree)
 			items = append(items, item)
 		}
 		if err := cms.ValidateMenuItems(items); err != nil {

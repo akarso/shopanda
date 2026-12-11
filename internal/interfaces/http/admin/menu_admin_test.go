@@ -291,3 +291,62 @@ func TestMenuAdminHandlerUpdateNotFound(t *testing.T) {
 		t.Fatalf("unexpected error code: %+v", envelope.Error)
 	}
 }
+
+// PR-1977: "show category tree" is saved for category items and returned;
+// a URL item cannot turn it on.
+func TestMenuAdminHandlerUpdate_ShowCategoryTree(t *testing.T) {
+	now := time.Now().UTC()
+	menu := cms.NewMenuFromDB("menu-header", "header", "Header", true, now, now)
+	var saved *cms.MenuWithItems
+	repo := &mockMenuRepo{
+		findByIDFn: func(_ context.Context, menuID string) (*cms.MenuWithItems, error) {
+			if saved != nil {
+				return saved, nil
+			}
+			return &cms.MenuWithItems{Menu: menu}, nil
+		},
+		saveFn: func(_ context.Context, data *cms.MenuWithItems) error {
+			saved = data
+			return nil
+		},
+	}
+	h := admin.NewMenuAdminHandler(repo, adminapp.NewAuditor(logger.New("error")))
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/v1/admin/menus/{id}", h.Update())
+
+	raw, _ := json.Marshal(map[string]interface{}{
+		"title": "Header",
+		"items": []map[string]interface{}{
+			{"id": "new-1", "label": "Shop", "link_type": "category", "link_target": "cat-1", "show_category_tree": true, "is_active": false},
+			{"id": "new-2", "label": "Home", "link_type": "url", "link_target": "/", "show_category_tree": true},
+		},
+	})
+	req := httptest.NewRequest("PUT", "/api/v1/admin/menus/"+menu.ID(), bytes.NewReader(raw))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if saved == nil || len(saved.Items) != 2 {
+		t.Fatalf("unexpected save: %+v", saved)
+	}
+	if !saved.Items[0].ShowCategoryTree() || saved.Items[0].IsActive() {
+		t.Fatalf("category item: show=%v active=%v, want true/false", saved.Items[0].ShowCategoryTree(), saved.Items[0].IsActive())
+	}
+	if saved.Items[1].ShowCategoryTree() {
+		t.Fatal("url item must not show a category tree")
+	}
+	var resp struct {
+		Data struct {
+			Items []struct {
+				ShowCategoryTree bool `json:"show_category_tree"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(resp.Data.Items) != 2 || !resp.Data.Items[0].ShowCategoryTree || resp.Data.Items[1].ShowCategoryTree {
+		t.Fatalf("response items = %s", rec.Body.String())
+	}
+}

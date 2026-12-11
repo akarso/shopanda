@@ -26,7 +26,14 @@ type MenuResolver struct {
 type resolveTargets struct {
 	categories map[string]*catalog.Category
 	pages      map[string]*domaincms.Page
+	// childCategories holds child categories by parent ID, sorted by
+	// position then name. Loaded only when an item shows a category tree.
+	childCategories map[string][]catalog.Category
 }
+
+// MaxCategoryTreeDepth is how many category levels a "show category tree"
+// item lists below itself.
+const MaxCategoryTreeDepth = 3
 
 // NewMenuResolver creates a MenuResolver.
 func NewMenuResolver(categories catalog.CategoryRepository, pages domaincms.PageRepository) *MenuResolver {
@@ -108,6 +115,13 @@ func (r *MenuResolver) loadTargets(ctx context.Context, items []*domaincms.MenuI
 			}
 		}
 	}
+	if r.categories != nil && anyShowsCategoryTree(items) {
+		all, err := r.categories.FindAll(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("menu resolver: category tree: %w", err)
+		}
+		targets.childCategories = groupChildCategories(all)
+	}
 	if r.pages != nil {
 		for id := range pageIDs {
 			page, err := r.pages.FindByID(ctx, id)
@@ -140,7 +154,61 @@ func (r *MenuResolver) resolveItem(item *domaincms.MenuItem, children map[string
 			resolved.Children = append(resolved.Children, *childResolved)
 		}
 	}
+	if item.ShowCategoryTree() {
+		resolved.Children = append(resolved.Children, categoryTree(targets.childCategories, item.LinkTarget(), MaxCategoryTreeDepth)...)
+	}
 	return &resolved, nil
+}
+
+func anyShowsCategoryTree(items []*domaincms.MenuItem) bool {
+	for _, item := range items {
+		if item.ShowCategoryTree() {
+			return true
+		}
+	}
+	return false
+}
+
+func groupChildCategories(all []catalog.Category) map[string][]catalog.Category {
+	children := make(map[string][]catalog.Category)
+	for _, c := range all {
+		if c.ParentID == nil || *c.ParentID == "" {
+			continue
+		}
+		children[*c.ParentID] = append(children[*c.ParentID], c)
+	}
+	for id := range children {
+		list := children[id]
+		sort.SliceStable(list, func(i, j int) bool {
+			if list[i].Position != list[j].Position {
+				return list[i].Position < list[j].Position
+			}
+			return list[i].Name < list[j].Name
+		})
+	}
+	return children
+}
+
+// categoryTree lists the children of parentID, depth levels deep. A
+// category without a slug has no storefront URL, so it and its subtree
+// are skipped.
+func categoryTree(children map[string][]catalog.Category, parentID string, depth int) []ResolvedMenuItem {
+	if depth <= 0 {
+		return nil
+	}
+	var out []ResolvedMenuItem
+	for _, c := range children[parentID] {
+		slug := strings.TrimSpace(c.Slug)
+		if slug == "" {
+			continue
+		}
+		out = append(out, ResolvedMenuItem{
+			Label:    c.Name,
+			URL:      "/categories/" + slug,
+			Children: categoryTree(children, c.ID, depth-1),
+		})
+	}
+	return out
 }
 
 func (r *MenuResolver) resolveURL(item *domaincms.MenuItem, targets *resolveTargets) (string, bool, error) {

@@ -1,0 +1,103 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+function load() {
+    const resolved = require.resolve("./dist/admin_tree_drag.js");
+    delete require.cache[resolved];
+    return require(resolved);
+}
+
+// Display order: a, a1, a2, b, c
+function items() {
+    return [
+        { id: "a", parent_id: "", position: 0 },
+        { id: "a1", parent_id: "a", position: 0 },
+        { id: "a2", parent_id: "a", position: 1 },
+        { id: "b", parent_id: "", position: 1 },
+        { id: "c", parent_id: "", position: 2 }
+    ];
+}
+
+function shape(list) {
+    return list.map((it) => it.id + ":" + (it.parent_id || "-") + ":" + it.position).join(" ");
+}
+
+test("drop before a sibling reorders and renumbers the group", () => {
+    const tree = load();
+    const out = tree.moveItem(items(), "c", "a", "before");
+    assert.equal(shape(out), "c:-:0 a:-:1 a1:a:0 a2:a:1 b:-:2");
+});
+
+test("drop inside nests as the last child", () => {
+    const tree = load();
+    const out = tree.moveItem(items(), "b", "a", "inside");
+    assert.equal(shape(out), "a:-:0 a1:a:0 a2:a:1 b:a:2 c:-:1");
+});
+
+test("drop after a child moves an item out of the root", () => {
+    const tree = load();
+    const out = tree.moveItem(items(), "c", "a1", "after");
+    assert.equal(shape(out), "a:-:0 a1:a:0 c:a:1 a2:a:2 b:-:1");
+});
+
+test("a node cannot be dropped on itself or inside its own subtree", () => {
+    const tree = load();
+    assert.equal(tree.moveItem(items(), "a", "a", "inside"), null);
+    assert.equal(tree.moveItem(items(), "a", "a2", "after"), null);
+    assert.equal(tree.moveItem(items(), "zz", "a", "inside"), null);
+});
+
+test("input is not mutated and other fields are kept", () => {
+    const tree = load();
+    const input = items();
+    input[0].label = "A";
+    const out = tree.moveItem(input, "c", "a", "before");
+    assert.equal(shape(input), "a:-:0 a1:a:0 a2:a:1 b:-:1 c:-:2");
+    assert.equal(out.find((it) => it.id === "a").label, "A");
+});
+
+test("an unknown parent counts as top level", () => {
+    const tree = load();
+    const out = tree.moveItem([
+        { id: "x", parent_id: "gone", position: 0 },
+        { id: "y", parent_id: "", position: 1 }
+    ], "y", "x", "before");
+    assert.equal(shape(out), "y:-:0 x:-:1");
+});
+
+test("keyboard: up and down swap with the neighbour sibling", () => {
+    const tree = load();
+    assert.equal(shape(tree.moveByKey(items(), "b", "up")), "b:-:0 a:-:1 a1:a:0 a2:a:1 c:-:2");
+    assert.equal(shape(tree.moveByKey(items(), "a1", "down")), "a:-:0 a2:a:0 a1:a:1 b:-:1 c:-:2");
+    assert.equal(tree.moveByKey(items(), "a", "up"), null);
+    assert.equal(tree.moveByKey(items(), "c", "down"), null);
+});
+
+test("keyboard: in nests under the previous sibling, out moves after the parent", () => {
+    const tree = load();
+    assert.equal(shape(tree.moveByKey(items(), "b", "in")), "a:-:0 a1:a:0 a2:a:1 b:a:2 c:-:1");
+    assert.equal(shape(tree.moveByKey(items(), "a1", "out")), "a:-:0 a2:a:0 a1:-:1 b:-:2 c:-:3");
+    assert.equal(tree.moveByKey(items(), "a", "in"), null);
+    assert.equal(tree.moveByKey(items(), "a", "out"), null);
+});
+
+test("availableMoves lists only the moves that apply", () => {
+    const tree = load();
+    assert.deepEqual(tree.availableMoves(items(), "a"), ["down"]);
+    assert.deepEqual(tree.availableMoves(items(), "b"), ["up", "down", "in"]);
+    assert.deepEqual(tree.availableMoves(items(), "a2"), ["up", "in", "out"]);
+});
+
+test("dropPlace splits a row into before, inside and after bands", () => {
+    const tree = load();
+    assert.equal(tree.dropPlace(100, 40, 102), "before");
+    assert.equal(tree.dropPlace(100, 40, 120), "inside");
+    assert.equal(tree.dropPlace(100, 40, 138), "after");
+});
+
+test("changedItems returns only rows whose parent or position moved", () => {
+    const tree = load();
+    const before = items();
+    const after = tree.moveByKey(before, "a1", "down");
+    assert.deepEqual(tree.changedItems(before, after).map((it) => it.id), ["a2", "a1"]);
+});

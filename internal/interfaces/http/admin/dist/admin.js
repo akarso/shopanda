@@ -3589,7 +3589,8 @@
             link_type: pick(raw, "link_type", "LinkType") || "url",
             link_target: pick(raw, "link_target", "LinkTarget") || "",
             position: Number(pick(raw, "position", "Position")) || 0,
-            is_active: pick(raw, "is_active", "IsActive") !== false
+            is_active: pick(raw, "is_active", "IsActive") !== false,
+            show_category_tree: pick(raw, "show_category_tree", "ShowCategoryTree") === true
         };
     }
 
@@ -3848,39 +3849,86 @@
         if (sorted.length === 0) {
             html += '<p>No menu items yet.</p>';
         } else {
-            html += '<ol class="menu-structure">';
-            for (var i = 0; i < sorted.length; i++) {
-                var item = sorted[i];
-                var linkType = item.link_type || "url";
-                var pageHint = menuPageStorefrontHint(linkType, item.link_target, pages);
-                html += '<li class="menu-item-row" data-item-id="' + esc(item.id || "") + '" data-link-type="' + esc(linkType) + '">' +
-                    '<p class="menu-item-kind">' + esc(menuItemKindLabel(linkType)) + '</p>' +
-                    pageHint +
-                    '<label>Navigation label<input name="label" value="' + esc(item.label || "") + '" required></label>';
-                if (linkType === "url") {
-                    html += '<label>URL<input name="link_target" value="' + esc(item.link_target || "") + '" required></label>';
-                } else {
-                    html += '<input type="hidden" name="link_target" value="' + esc(item.link_target || "") + '">';
-                }
-                html += '<label>Parent<select name="parent_id"><option value="">Top level</option>';
-                for (var p = 0; p < sorted.length; p++) {
-                    var parentCandidate = sorted[p];
-                    if (String(parentCandidate.id || "") === String(item.id || "")) {
-                        continue;
-                    }
-                    var parentSelected = String(parentCandidate.id || "") === String(item.parent_id || "") ? " selected" : "";
-                    html += '<option value="' + esc(String(parentCandidate.id || "")) + '"' + parentSelected + '>' +
-                        esc(parentCandidate.label || parentCandidate.id || "") + '</option>';
-                }
-                html += '</select></label>' +
-                    '<label>Order<input name="position" type="number" min="0" step="1" value="' + esc(String(item.position || 0)) + '"></label>' +
-                    '<label class="menu-item-active"><input type="checkbox" name="is_active"' + (item.is_active !== false ? " checked" : "") + '> Active</label>' +
-                    '<button type="button" class="menu-item-remove-btn" aria-label="Remove ' + esc(item.label || "menu item") + '">Remove</button>' +
-                    '</li>';
-            }
-            html += '</ol>';
+            html += '<p class="admin-form-hint">Drag a row by its handle to reorder it; drop it on the middle of another row to nest it there. The Move buttons do the same from the keyboard.</p>' +
+                renderMenuItemRows(menuItemsInTreeOrder(sorted), "", pages);
         }
         html += '</div></div>';
+        return html;
+    }
+
+    // menuItemsInTreeOrder returns items depth first (siblings by position,
+    // then label), the order the structure list shows them. An item whose
+    // parent is missing is shown at the top level.
+    function menuItemsInTreeOrder(sorted) {
+        var ids = {};
+        var children = {};
+        var out = [];
+        sorted.forEach(function (item) {
+            ids[String(item.id || "")] = true;
+        });
+        sorted.forEach(function (item) {
+            var parent = String(item.parent_id || "");
+            if (!ids[parent] || parent === String(item.id || "")) {
+                parent = "";
+            }
+            (children[parent] = children[parent] || []).push(Object.assign({}, item, { parent_id: parent }));
+        });
+        (function walk(parent) {
+            (children[parent] || []).forEach(function (item) {
+                out.push(item);
+                walk(String(item.id || ""));
+            });
+        })("");
+        return out;
+    }
+
+    function menuItemHasChildren(ordered, itemID) {
+        return ordered.some(function (item) {
+            return String(item.parent_id || "") === itemID;
+        });
+    }
+
+    function renderMenuItemRows(ordered, parentID, pages) {
+        var html = '<ol class="menu-structure">';
+        for (var i = 0; i < ordered.length; i++) {
+            var item = ordered[i];
+            if (String(item.parent_id || "") !== parentID) {
+                continue;
+            }
+            var itemID = String(item.id || "");
+            var linkType = item.link_type || "url";
+            var name = esc(item.label || "menu item");
+            var moves = window.ShopandaTreeDrag ? window.ShopandaTreeDrag.availableMoves(ordered, itemID) : [];
+            html += '<li class="menu-item-row" data-tree-id="' + esc(itemID) + '" data-item-id="' + esc(itemID) + '" data-link-type="' + esc(linkType) + '">' +
+                '<div class="menu-item-card" data-tree-row>' +
+                '<div class="menu-item-head">' +
+                '<span class="tree-drag-handle" data-tree-handle title="Drag to move" aria-hidden="true">&#8942;</span>' +
+                '<p class="menu-item-kind">' + esc(menuItemKindLabel(linkType)) + '</p>' +
+                '</div>' +
+                menuPageStorefrontHint(linkType, item.link_target, pages) +
+                '<label>Navigation label<input name="label" value="' + esc(item.label || "") + '" required></label>';
+            if (linkType === "url") {
+                html += '<label>URL<input name="link_target" value="' + esc(item.link_target || "") + '" required></label>';
+            } else {
+                html += '<input type="hidden" name="link_target" value="' + esc(item.link_target || "") + '">';
+            }
+            html += '<input type="hidden" name="parent_id" value="' + esc(String(item.parent_id || "")) + '">' +
+                '<input type="hidden" name="position" value="' + esc(String(item.position || 0)) + '">';
+            if (linkType === "category") {
+                html += '<label class="menu-item-active"><input type="checkbox" name="show_category_tree"' + (item.show_category_tree ? " checked" : "") +
+                    '> Show category tree</label>' +
+                    '<p class="admin-form-hint">Lists this category\'s subcategories under it on the storefront, up to 3 levels.</p>';
+            }
+            html += '<label class="menu-item-active"><input type="checkbox" name="is_active"' + (item.is_active !== false ? " checked" : "") + '> Active</label>' +
+                '<div class="menu-item-actions">' +
+                (window.ShopandaTreeDrag ? window.ShopandaTreeDrag.moveButtons(moves, name) : "") +
+                '<button type="button" class="menu-item-remove-btn" aria-label="Remove ' + name + '">Remove</button>' +
+                '</div>' +
+                '</div>' +
+                (menuItemHasChildren(ordered, itemID) ? renderMenuItemRows(ordered, itemID, pages) : "") +
+                '</li>';
+        }
+        html += '</ol>';
         return html;
     }
 
@@ -3889,15 +3937,18 @@
         var items = [];
         for (var i = 0; i < rows.length; i++) {
             var row = rows[i];
-            var positionValue = parseInt(row.querySelector('[name="position"]').value, 10);
+            var card = row.querySelector(".menu-item-card") || row;
+            var positionValue = parseInt(card.querySelector('[name="position"]').value, 10);
+            var showTree = card.querySelector('[name="show_category_tree"]');
             items.push({
                 id: row.getAttribute("data-item-id") || "",
-                parent_id: row.querySelector('[name="parent_id"]').value || "",
-                label: row.querySelector('[name="label"]').value,
+                parent_id: card.querySelector('[name="parent_id"]').value || "",
+                label: card.querySelector('[name="label"]').value,
                 link_type: row.getAttribute("data-link-type") || "url",
-                link_target: row.querySelector('[name="link_target"]').value || "",
+                link_target: card.querySelector('[name="link_target"]').value || "",
                 position: isNaN(positionValue) ? 0 : positionValue,
-                is_active: row.querySelector('[name="is_active"]').checked
+                is_active: card.querySelector('[name="is_active"]').checked,
+                show_category_tree: !!(showTree && showTree.checked)
             });
         }
         return items;
@@ -4011,6 +4062,60 @@
             });
         });
 
+        bindMenuItemMoves(editorRoot, rerender);
+    }
+
+    // bindMenuItemMoves wires drag-and-drop and the Move buttons (PR-1977).
+    // A move only changes the editor; Save menu stores it.
+    function bindMenuItemMoves(editorRoot, rerender) {
+        var tree = window.ShopandaTreeDrag;
+        if (!tree) {
+            return;
+        }
+        function labelOf(items, id) {
+            for (var i = 0; i < items.length; i++) {
+                if (String(items[i].id || "") === String(id)) {
+                    return items[i].label || "Item";
+                }
+            }
+            return "Item";
+        }
+        function apply(next, id, statusText, focusMove) {
+            if (!next) {
+                return;
+            }
+            rerender(next, statusText);
+            var row = null;
+            editorRoot.querySelectorAll(".menu-item-row").forEach(function (candidate) {
+                if (candidate.getAttribute("data-item-id") === String(id)) {
+                    row = candidate;
+                }
+            });
+            if (!row || !focusMove) {
+                return;
+            }
+            var card = row.querySelector(".menu-item-card");
+            var focusEl = card && (card.querySelector('[data-tree-move="' + focusMove + '"]') || card.querySelector("[data-tree-move]"));
+            if (focusEl) {
+                focusEl.focus();
+            }
+        }
+        editorRoot.querySelectorAll(".menu-item-card [data-tree-move]").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+                var row = btn.closest(".menu-item-row");
+                var id = row ? row.getAttribute("data-item-id") || "" : "";
+                var action = btn.getAttribute("data-tree-move") || "";
+                var items = readMenuItemsFromEditor(editorRoot);
+                apply(tree.moveByKey(items, id, action), id, labelOf(items, id) + " moved. Save menu to keep it.", action);
+            });
+        });
+        var structure = editorRoot.querySelector(".menu-builder__structure");
+        if (structure) {
+            tree.bindTreeDrag(structure, function (dragId, targetId, place) {
+                var items = readMenuItemsFromEditor(editorRoot);
+                apply(tree.moveItem(items, dragId, targetId, place), dragId, labelOf(items, dragId) + " moved. Save menu to keep it.", "");
+            });
+        }
     }
 
     function renderNavigationGrid(container) {

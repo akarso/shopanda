@@ -2009,10 +2009,67 @@ dialog.admin-confirm button {
 
 .menu-item-row {
     margin: 0;
+}
+
+.menu-item-card {
     padding: var(--space-3) var(--space-4);
     background: var(--surface-raised);
     border: 1px solid var(--border);
     border-radius: var(--radius-surface);
+}
+
+/* PR-1977: nested menu rows and drag-and-drop feedback. */
+.menu-item-row > .menu-structure {
+    margin: var(--space-3) 0 0 var(--space-5);
+}
+
+.menu-item-head {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-bottom: var(--space-2);
+}
+
+.menu-item-head .menu-item-kind {
+    margin: 0;
+}
+
+.menu-item-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: var(--space-2);
+}
+
+.tree-drag-handle {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-surface);
+    cursor: grab;
+    color: var(--text-muted);
+    user-select: none;
+}
+
+.tree-dragging {
+    opacity: 0.5;
+}
+
+.tree-drop-before {
+    box-shadow: 0 -3px 0 var(--accent);
+}
+
+.tree-drop-after {
+    box-shadow: 0 3px 0 var(--accent);
+}
+
+.tree-drop-inside {
+    outline: 2px dashed var(--accent);
+    outline-offset: 2px;
 }
 
 .menu-item-kind {

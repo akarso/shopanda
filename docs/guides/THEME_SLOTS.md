@@ -160,7 +160,7 @@ Default theme split:
 | --- | --- | --- |
 | `layout.html` | `<head>`, `<body>`, main wrapper | `layout.head`, `layout.body_start`, `layout.main`, `layout.body_end` |
 | `_header.html` | Brand bar, search, account/cart widgets | `layout.header` (container) |
-| `_nav.html` | Primary navigation. Category links are menu items. | `layout.nav`, `layout.category_nav` |
+| `_nav.html` | Primary navigation. Category links are menu items. `.Layout.Nav` children include a category item's subcategories when **Show category tree** is on (max 3 levels); the default theme opens nested lists on hover or focus. | `layout.nav`, `layout.category_nav` |
 | `_footer.html` | Site footer | `layout.footer` (container) |
 | `_home_categories.html` | Home page category tiles. An image from category meta `image_url` is cropped to the tile. | `home.categories` (container) |
 | `_listing_toolbar.html` | Listing view toggle and sort menu | `plp.toolbar` (container) |
