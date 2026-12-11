@@ -647,7 +647,7 @@ func TestStorefrontHandler_Products_OK(t *testing.T) {
 	if !strings.Contains(body, "Newest") {
 		t.Fatalf("body missing sort option label: %s", body)
 	}
-	if !strings.Contains(body, `href="/products?category=cat-shoes`) {
+	if !strings.Contains(body, `href="/categories/shoes"`) {
 		t.Fatalf("body missing interactive category facet link: %s", body)
 	}
 }

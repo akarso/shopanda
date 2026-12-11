@@ -180,7 +180,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1972](prs/PR-1972.md) | Price rows in the wrong currency cannot be fixed from the admin | done |
 | [PR-1974](prs/PR-1974.md) | Uploading a file is only on the Media screen | done |
 | [PR-1975](prs/PR-1975.md) | First media upload is a 500 when the install directory is owned by root | done |
-| [PR-1976](prs/PR-1976.md) | A category chosen beside layered filters opens the categories index | planned |
+| [PR-1976](prs/PR-1976.md) | A category chosen beside layered filters keeps the filters | done |
 | [PR-1977](prs/PR-1977.md) | Drag menu items into a tree; a category item can show its tree | done |
 | [PR-1977b](prs/PR-1977b.md) | Drag categories into a tree (split from PR-1977) | done |
 | [PR-1978](prs/PR-1978.md) | Each filter click loads a new page and closes the filter panel | planned |

@@ -359,6 +359,8 @@ var storefrontSortOptions = []struct {
 
 const storefrontCategoryCacheTTL = 45 * time.Second
 
+const storefrontDefaultPerPage = 12
+
 // NewStorefrontHandler creates a StorefrontHandler.
 func NewStorefrontHandler(
 	engine *theme.Engine,
@@ -1923,7 +1925,7 @@ func (h *StorefrontHandler) buildCategoryPageData(r *http.Request, layout Storef
 			URL:  "/categories",
 		},
 		Breadcrumbs:   []StorefrontBreadcrumb{{Label: "Home", URL: "/"}, {Label: "Categories", URL: "/categories", Current: true}},
-		Subcategories: storefrontSubcategories(allCategories, nil),
+		Subcategories: storefrontSubcategories(allCategories, nil, params),
 	}
 	page.Title = "Categories"
 	page.Eyebrow = "Browse categories"
@@ -1932,7 +1934,7 @@ func (h *StorefrontHandler) buildCategoryPageData(r *http.Request, layout Storef
 	if category != nil {
 		page.Category = storefrontCategorySummary(*category)
 		page.Breadcrumbs = storefrontBreadcrumbs(allCategories, category)
-		page.Subcategories = storefrontSubcategories(allCategories, category)
+		page.Subcategories = storefrontSubcategories(allCategories, category, params)
 		page.Title = category.Name
 		page.Eyebrow = "Category"
 		page.ResultSummary = fmt.Sprintf("Showing %d product(s) in %s", result.Total, category.Name)
@@ -1951,7 +1953,7 @@ func parseStorefrontListingParams(r *http.Request) (storefrontListingParams, err
 		}
 		page = parsed
 	}
-	perPage := 12
+	perPage := storefrontDefaultPerPage
 	if raw := strings.TrimSpace(q.Get("per_page")); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 1 {
@@ -2180,7 +2182,7 @@ func storefrontInteractiveFilters(r *http.Request, params storefrontListingParam
 	if priceGroup := storefrontPriceFilterGroup(r, params, result, currency); priceGroup != nil {
 		groups = append(groups, *priceGroup)
 	}
-	if categoryGroup := storefrontCategoryFilterGroup(r, params, result.Facets, allCategories, activeCategory); categoryGroup != nil {
+	if categoryGroup := storefrontCategoryFilterGroup(r, params, result.Facets, allCategories, activeCategory, searchMode); categoryGroup != nil {
 		groups = append(groups, *categoryGroup)
 	}
 	groups = append(groups, storefrontAttributeFilterGroups(r, params, result.Facets, layeredNavAttrs, result.AttributeRanges)...)
@@ -2193,7 +2195,7 @@ func storefrontInteractiveFilters(r *http.Request, params storefrontListingParam
 	return groups
 }
 
-func storefrontCategoryFilterGroup(r *http.Request, params storefrontListingParams, facets map[string][]search.FacetValue, allCategories []catalog.Category, activeCategory *catalog.Category) *StorefrontFilterGroup {
+func storefrontCategoryFilterGroup(r *http.Request, params storefrontListingParams, facets map[string][]search.FacetValue, allCategories []catalog.Category, activeCategory *catalog.Category, searchMode bool) *StorefrontFilterGroup {
 	values := append([]search.FacetValue(nil), facets["category"]...)
 	if extra, ok := facets["category_ids"]; ok {
 		values = append(values, extra...)
@@ -2232,7 +2234,7 @@ func storefrontCategoryFilterGroup(r *http.Request, params storefrontListingPara
 		group.Values = append(group.Values, StorefrontFilterValue{
 			Label:    category.Name,
 			Count:    facet.Count,
-			URL:      storefrontCategoryFacetURL(r, params, category, selected, onCategoryPage),
+			URL:      storefrontCategoryFacetURL(r, params, category, selected, searchMode, onCategoryPage),
 			Selected: selected,
 		})
 	}
@@ -2252,31 +2254,62 @@ func storefrontCategoryFromFacet(value string, byID, byName map[string]catalog.C
 	return catalog.Category{}, false
 }
 
-func storefrontCategoryFacetURL(r *http.Request, params storefrontListingParams, category catalog.Category, selected, onCategoryPage bool) string {
-	if onCategoryPage {
-		q := url.Values{}
-		if params.Sort != "" && params.Sort != storefrontSortOptions[0].Value {
-			q.Set("sort", params.Sort)
+// storefrontCategoryFacetURL: on /search the category stays a query toggle.
+// On /products and the category pages a category opens /categories/{slug}
+// with the active filters; the selected category on /products clears it.
+func storefrontCategoryFacetURL(r *http.Request, params storefrontListingParams, category catalog.Category, selected, searchMode, onCategoryPage bool) string {
+	if searchMode || (selected && !onCategoryPage) {
+		value := category.ID
+		if selected {
+			value = ""
 		}
-		if params.View != "" && params.View != "grid" {
-			q.Set("view", params.View)
-		}
-		path := "/categories/" + category.Slug
-		if encoded := q.Encode(); encoded != "" {
-			return path + "?" + encoded
-		}
-		return path
+		return storefrontURL(r, params, map[string]string{"page": "1", "category": value})
 	}
-	overrides := map[string]string{"page": "1"}
-	if selected {
-		overrides["category"] = ""
-	} else {
-		overrides["category"] = category.ID
+	return storefrontCategoryListingURL(params, category.Slug)
+}
+
+// storefrontCategoryListingURL links to /categories/{slug} and keeps the active
+// listing filters (query, attributes, price, ranges, sort, view, per page).
+// The page resets; the category query is dropped because the path names it.
+// Default sort, view and page size are left out so a link without filters
+// stays the bare category path.
+func storefrontCategoryListingURL(params storefrontListingParams, slug string) string {
+	q := storefrontListingQuery(params)
+	q.Del("page")
+	q.Del("category")
+	if params.Sort == "" || params.Sort == storefrontSortOptions[0].Value {
+		q.Del("sort")
 	}
-	return storefrontURL(r, params, overrides)
+	if params.View == "" || params.View == "grid" {
+		q.Del("view")
+	}
+	if params.PerPage == storefrontDefaultPerPage {
+		q.Del("per_page")
+	}
+	path := "/categories/" + slug
+	if encoded := q.Encode(); encoded != "" {
+		return path + "?" + encoded
+	}
+	return path
 }
 
 func storefrontURL(r *http.Request, params storefrontListingParams, overrides map[string]string) string {
+	q := storefrontListingQuery(params)
+	for key, value := range overrides {
+		if value == "" {
+			q.Del(key)
+			continue
+		}
+		q.Set(key, value)
+	}
+	encoded := q.Encode()
+	if encoded == "" {
+		return r.URL.Path
+	}
+	return r.URL.Path + "?" + encoded
+}
+
+func storefrontListingQuery(params storefrontListingParams) url.Values {
 	q := url.Values{}
 	q.Set("page", strconv.Itoa(params.Page))
 	q.Set("per_page", strconv.Itoa(params.PerPage))
@@ -2308,18 +2341,7 @@ func storefrontURL(r *http.Request, params storefrontListingParams, overrides ma
 			q.Set(storefrontRangeMaxKey(code), bound.Max)
 		}
 	}
-	for key, value := range overrides {
-		if value == "" {
-			q.Del(key)
-			continue
-		}
-		q.Set(key, value)
-	}
-	encoded := q.Encode()
-	if encoded == "" {
-		return r.URL.Path
-	}
-	return r.URL.Path + "?" + encoded
+	return q
 }
 
 func storefrontCategoryTree(all []catalog.Category) []StorefrontCategoryNavItem {
@@ -2421,7 +2443,9 @@ func storefrontBreadcrumbs(all []catalog.Category, category *catalog.Category) [
 	return trail
 }
 
-func storefrontSubcategories(all []catalog.Category, parent *catalog.Category) []StorefrontCategorySummary {
+// storefrontSubcategories lists the child chips; each link keeps the active
+// listing filters like the Category facet does.
+func storefrontSubcategories(all []catalog.Category, parent *catalog.Category, params storefrontListingParams) []StorefrontCategorySummary {
 	out := make([]StorefrontCategorySummary, 0)
 	for _, category := range all {
 		if parent == nil {
@@ -2433,7 +2457,9 @@ func storefrontSubcategories(all []catalog.Category, parent *catalog.Category) [
 				continue
 			}
 		}
-		out = append(out, storefrontCategorySummary(category))
+		summary := storefrontCategorySummary(category)
+		summary.URL = storefrontCategoryListingURL(params, category.Slug)
+		out = append(out, summary)
 	}
 	return out
 }
