@@ -54,6 +54,7 @@
         {{ end }}
     </section>
 </section>
+<script src="{{ static_url "js/password-toggle.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
 {{ end }}
 
 {{ template "layout.html" . }}

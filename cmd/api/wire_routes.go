@@ -170,6 +170,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/products/{id}", requireProductsRead(rt.productAdmin.Get()))
 	router.Handle("POST /api/v1/admin/products", requireProductsWrite(rt.productAdmin.Create()))
 	router.Handle("PUT /api/v1/admin/products/{id}", requireProductsWrite(rt.productAdmin.Update()))
+	router.Handle("GET /api/v1/admin/products/batch-attributes", requireProductsWrite(rt.productBatchAttributesAdmin.Attributes()))
+	router.Handle("POST /api/v1/admin/products/batch-attributes", requireProductsWrite(rt.productBatchAttributesAdmin.Apply()))
 	router.Handle("GET /api/v1/admin/categories", requireCategoriesRead(rt.categoryHandler.Tree()))
 	router.Handle("GET /api/v1/admin/categories/{id}", requireCategoriesRead(rt.categoryHandler.Get()))
 	router.Handle("GET /api/v1/admin/categories/{id}/products", requireCategoriesRead(rt.categoryHandler.Products()))
@@ -671,6 +673,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 		router.HandleFunc("GET /account/orders", sfHandler.AccountOrders())
 		router.HandleFunc("GET /account/orders/claim", sfHandler.AccountOrdersClaim())
 		router.HandleFunc("POST /account/orders/claim", sfHandler.AccountOrdersClaim())
+		router.HandleFunc("POST /account/orders/attach-guest", sfHandler.AccountOrdersAttachGuest())
 		router.HandleFunc("GET /account/orders/{orderId}", sfHandler.AccountOrderDetail())
 		router.HandleFunc("POST /account/orders/{orderId}/returns", sfHandler.AccountOrderReturnRequest())
 		router.HandleFunc("GET /account/returns", sfHandler.AccountReturns())
@@ -785,6 +788,11 @@ func attachStorefrontClaimAPI(sf *storefront.StorefrontHandler, rt *serveRuntime
 		WithOrderClaim(claimService).
 		WithOrderLinker(storefront.NewStorefrontOrderLinkerAdapter(linkService)).
 		WithAccountSecurity(rt.jwtSecretStr, 10*time.Minute)
+	if rt.repos != nil && rt.repos.customerRepo != nil {
+		// Existing-account claim of guest orders (PR-1996).
+		linkService.WithCustomers(rt.repos.customerRepo)
+		sf = sf.WithGuestOrderAttacher(storefront.NewStorefrontGuestOrderAttacher(linkService))
+	}
 	if strings.TrimSpace(cfg.Server.PublicBaseURL) != "" {
 		// Same TTL orderClaimToken writes into ExpiresAt and claim mail advertises.
 		sf = sf.WithAccountSecurityEmailLinks(cfg.Server.PublicBaseURL, storefront.OrderClaimEmailTokenTTL)

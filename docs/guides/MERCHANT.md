@@ -142,6 +142,8 @@ Use price export before large edits so you have a clean rollback file.
 
 The media library shows a thumbnail, file name, file size, public URL, and delete action for each asset.
 
+You do not have to visit `/admin/media` first. The **Select Image** dialog (opened by **Choose From Library** on products and categories, and **Choose from media** on Site Identity) has **Upload new**: pick one file, and after the upload it is selected right away. It accepts the same file types as the Media screen and the server checks it the same way. Files uploaded there also appear in the media library.
+
 ### Organize products into categories
 
 1. Open **Catalog → Categories** at `/admin/catalog/categories`.
@@ -151,6 +153,10 @@ The media library shows a thumbnail, file name, file size, public URL, and delet
 For very large catalog migrations, CSV workflows remain available.
 
 **On the storefront:** with the **PostgreSQL** search engine (default), category pages and the product listing show clickable category facet chips when search returns facet counts. Shoppers can refine by category without leaving the catalog (PR-900). The first filter is a price range when the current result set has more than one price (`price_min` and `price_max` are the major-unit bounds). A number attribute flagged for layered navigation uses the same minimum and maximum control (`range_min_<code>` and `range_max_<code>`). Other flagged attributes show facet chips (e.g. color, size) via `?attr_<code>=<value>` on PostgreSQL and Meilisearch (PR-904, PR-906). The header search box shows product name suggestions while typing (PR-901). On `/search`, attributes flagged for advanced search appear as additional filter chips on both engines (PR-905). PostgreSQL picks up discovery-flag changes on the next request. **Meilisearch** syncs filterable fields when you change flags in admin (PR-907) or import attributes via CSV (PR-908); reindex products so facet counts reflect existing catalog data.
+
+### Change attributes on many products
+
+On **Products**, tick the products to change (or the header box for the whole page), then **Update attributes**. The form lists every attribute with a **Change** box. Tick **Change** next to each attribute to write and pick its value; unticked attributes stay as they are on each product. **Apply to selected** writes all values to all selected products, or nothing when one value is invalid or a product was deleted meanwhile. Values are checked like on the product form (type, allowed options, required). Up to 500 products per run; you need product edit rights. Each run leaves one entry in the audit log, and search and caches refresh per product (PR-1985).
 
 ### Attribute discovery flags
 

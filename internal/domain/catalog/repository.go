@@ -51,3 +51,13 @@ type ProductRepository interface {
 	// Update persists changes to an existing product.
 	Update(ctx context.Context, p *Product) error
 }
+
+// ProductAttributeBatchWriter sets attribute values on many products at once
+// (PR-1985 admin batch edit).
+type ProductAttributeBatchWriter interface {
+	// SetAttributes writes each key of values onto the attributes of every
+	// product in ids. Keys not in values stay as they are. The write is
+	// all-or-nothing: when any id has no product, nothing is written and a
+	// NotFound error is returned.
+	SetAttributes(ctx context.Context, ids []string, values map[string]interface{}) error
+}

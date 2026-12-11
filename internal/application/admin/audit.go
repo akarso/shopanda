@@ -25,6 +25,9 @@ const (
 	AuditProductRead   AuditAction = "product.read"
 	AuditProductUpdate AuditAction = "product.update"
 
+	// Batch attribute edit from the product list (PR-1985)
+	AuditProductBatchAttributes AuditAction = "product.batch_attributes"
+
 	// Bundle and grouped composition (PR-1066)
 	AuditBundleComponentList   AuditAction = "product.bundle_component.list"
 	AuditBundleComponentAdd    AuditAction = "product.bundle_component.add"
