@@ -7,11 +7,11 @@
     <h2 id="home-categories-label">Categories</h2>
     <ul>
         {{ range .Layout.Categories }}
-        <li><a class="home-categories__tile{{ if .ImageURL }} home-categories__tile--image{{ end }}" href="{{ .URL }}">{{ if .ImageURL }}<img src="{{ .ImageURL }}" alt="">{{ end }}<span class="home-categories__label">{{ .Label }}</span></a>
+        <li><a class="home-categories__tile{{ if .ImageURL }} home-categories__tile--image{{ end }}" href="{{ .URL }}">{{ if .ImageURL }}<img src="{{ .ImageURL }}"{{ if .ImageSrcSet }} srcset="{{ .ImageSrcSet }}" sizes="{{ .ImageSizes }}"{{ end }} alt="">{{ end }}<span class="home-categories__label">{{ .Label }}</span></a>
             {{ if .Children }}
             <ul>
                 {{ range .Children }}
-                <li><a class="home-categories__tile{{ if .ImageURL }} home-categories__tile--image{{ end }}" href="{{ .URL }}">{{ if .ImageURL }}<img src="{{ .ImageURL }}" alt="">{{ end }}<span class="home-categories__label">{{ .Label }}</span></a></li>
+                <li><a class="home-categories__tile{{ if .ImageURL }} home-categories__tile--image{{ end }}" href="{{ .URL }}">{{ if .ImageURL }}<img src="{{ .ImageURL }}"{{ if .ImageSrcSet }} srcset="{{ .ImageSrcSet }}" sizes="{{ .ImageSizes }}"{{ end }} alt="">{{ end }}<span class="home-categories__label">{{ .Label }}</span></a></li>
                 {{ end }}
             </ul>
             {{ end }}

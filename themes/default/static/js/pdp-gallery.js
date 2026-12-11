@@ -111,13 +111,15 @@
             var thumbImg = thumbs[i].querySelector("img");
             images.push({
                 src: thumbs[i].getAttribute("data-src"),
+                srcset: thumbs[i].getAttribute("data-srcset") || "",
+                sizes: thumbs[i].getAttribute("data-sizes") || "",
                 zoom: thumbs[i].getAttribute("data-zoom-src") || thumbs[i].getAttribute("href"),
                 alt: thumbImg ? thumbImg.getAttribute("alt") : "",
                 thumb: thumbs[i]
             });
         }
         if (!images.length) {
-            images.push({ src: mainImg.getAttribute("src"), zoom: opener.getAttribute("href"), alt: mainImg.getAttribute("alt"), thumb: null });
+            images.push({ src: mainImg.getAttribute("src"), srcset: null, sizes: null, zoom: opener.getAttribute("href"), alt: mainImg.getAttribute("alt"), thumb: null });
         }
         return images;
     }
@@ -135,6 +137,14 @@
         function select(index) {
             current = stepIndex(index, 0, images.length);
             var image = images[current];
+            // srcset wins over src, so it must change with the image (PR-1991).
+            if (image.srcset) {
+                mainImg.setAttribute("srcset", image.srcset);
+                mainImg.setAttribute("sizes", image.sizes);
+            } else if (image.srcset === "") {
+                mainImg.removeAttribute("srcset");
+                mainImg.removeAttribute("sizes");
+            }
             mainImg.setAttribute("src", image.src);
             opener.setAttribute("href", image.zoom);
             for (var i = 0; i < images.length; i++) {

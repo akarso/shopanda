@@ -1298,7 +1298,7 @@
         var copy = {};
         var source = meta || {};
         Object.keys(source).forEach(function (key) {
-            if (key === "image_url" || key === "image_asset_id") {
+            if (key === "image_url" || key === "image_asset_id" || key === "image_size") {
                 return;
             }
             copy[key] = source[key];
@@ -1334,6 +1334,7 @@
             '<button type="button" id="choose-category-image">Choose From Library</button>' +
             '<button type="button" id="clear-category-image" class="secondary">Clear</button>' +
             '</div>' +
+            renderMediaSizeField("category-image-size", (category && category.meta || {}).image_size) +
             '</section>';
     }
 
@@ -1355,12 +1356,14 @@
             openMediaPicker(function (asset) {
                 assetInput.value = asset.id || "";
                 urlInput.value = asset.url || "";
+                refreshMediaSizeField("category-image-size", asset);
                 updatePreview();
             });
         });
         clearBtn.addEventListener("click", function () {
             assetInput.value = "";
             urlInput.value = "";
+            resetMediaSizeField("category-image-size");
             updatePreview();
         });
     }
@@ -1377,6 +1380,12 @@
             meta.image_asset_id = assetID;
         } else {
             delete meta.image_asset_id;
+        }
+        var size = mediaSizeFieldValue(form);
+        if (imageURL && size && size !== "auto") {
+            meta.image_size = size;
+        } else {
+            delete meta.image_size;
         }
         return meta;
     }
@@ -2995,6 +3004,9 @@
         if (form.elements.image_asset_id && (form.getAttribute("data-media-dirty") === "true" || form.elements.image_asset_id.value || form.elements.image_url.value)) {
             payload.attributes.image_asset_id = form.elements.image_asset_id.value;
             payload.attributes.image_url = form.elements.image_url.value;
+            if (form.elements.image_size) {
+                payload.attributes.image_size = mediaSizeFieldValue(form);
+            }
         }
         appendProductGalleryPayload(form, payload);
         if (Object.keys(payload.attributes).length === 0) {
@@ -3052,6 +3064,7 @@
             '<button type="button" id="choose-product-image">Choose From Library</button>' +
             '<button type="button" id="clear-product-image" class="secondary">Clear</button>' +
             '</div>' +
+            renderMediaSizeField("product-image-size", attrs.image_size) +
             '</section>';
     }
 
@@ -3099,6 +3112,62 @@
         }
     }
 
+    // Size choice for an attached image (PR-1991); see media_size_choice.js.
+    function renderMediaSizeField(id, current) {
+        if (typeof ShopandaMediaSizeChoice === "undefined") {
+            return "";
+        }
+        return ShopandaMediaSizeChoice.fieldHTML(id, current);
+    }
+
+    function refreshMediaSizeField(id, asset) {
+        var select = document.getElementById(id);
+        if (select && typeof ShopandaMediaSizeChoice !== "undefined") {
+            ShopandaMediaSizeChoice.setSizes(select, ShopandaMediaSizeChoice.sizesFromAsset(asset));
+        }
+    }
+
+    function resetMediaSizeField(id) {
+        var select = document.getElementById(id);
+        if (select) {
+            select.value = "auto";
+        }
+    }
+
+    function mediaSizeFieldValue(form) {
+        var select = form && form.elements ? form.elements.image_size : null;
+        if (!select || typeof ShopandaMediaSizeChoice === "undefined") {
+            return "";
+        }
+        return ShopandaMediaSizeChoice.normalize(select.value);
+    }
+
+    // Hero block image from the media library (PR-1991): keeps the asset id
+    // so the storefront can use its stored sizes. Typing a URL drops the id.
+    function renderHeroImagePickerFields(config) {
+        return '' +
+            '<input type="hidden" name="image_asset_id" value="' + esc(config.image_asset_id || "") + '">' +
+            '<div class="media-field-actions"><button type="button" id="choose-hero-image" class="secondary">Choose From Library</button></div>' +
+            renderMediaSizeField("hero-image-size", config.image_size);
+    }
+
+    function setupHeroImagePicker(form) {
+        var chooseBtn = document.getElementById("choose-hero-image");
+        if (!chooseBtn || !form.elements.image_url || !form.elements.image_asset_id) {
+            return;
+        }
+        chooseBtn.addEventListener("click", function () {
+            openMediaPicker(function (asset) {
+                form.elements.image_url.value = asset.url || "";
+                form.elements.image_asset_id.value = asset.id || "";
+                refreshMediaSizeField("hero-image-size", asset);
+            });
+        });
+        form.elements.image_url.addEventListener("input", function () {
+            form.elements.image_asset_id.value = "";
+        });
+    }
+
     function setupProductMediaPicker(form, product) {
         var chooseBtn = document.getElementById("choose-product-image");
         var clearBtn = document.getElementById("clear-product-image");
@@ -3119,6 +3188,7 @@
                 assetInput.value = asset.id || "";
                 urlInput.value = asset.url || "";
                 form.setAttribute("data-media-dirty", "true");
+                refreshMediaSizeField("product-image-size", asset);
                 updatePreview();
             });
         });
@@ -3127,6 +3197,7 @@
             assetInput.value = "";
             urlInput.value = "";
             form.setAttribute("data-media-dirty", "true");
+            resetMediaSizeField("product-image-size");
             updatePreview();
         });
     }
@@ -3744,7 +3815,8 @@
                 '<label>Subheadline<input name="subheadline" value="' + esc(config.subheadline || "") + '"></label>' +
                 '<label>CTA label<input name="cta_label" value="' + esc(config.cta_label || "") + '"></label>' +
                 '<label>CTA URL<input name="cta_url" value="' + esc(config.cta_url || "") + '"></label>' +
-                '<label>Image URL<input name="image_url" value="' + esc(config.image_url || "") + '"></label>';
+                '<label>Image URL<input name="image_url" value="' + esc(config.image_url || "") + '"></label>' +
+                renderHeroImagePickerFields(config);
         }
         if (blockType === "rich_text") {
             return '<label>Body<textarea name="body" rows="12" required>' + esc(config.body || "") + "</textarea></label>";
@@ -3765,7 +3837,9 @@
                 subheadline: form.elements.subheadline.value,
                 cta_label: form.elements.cta_label.value,
                 cta_url: form.elements.cta_url.value,
-                image_url: form.elements.image_url.value
+                image_url: form.elements.image_url.value,
+                image_asset_id: form.elements.image_asset_id ? form.elements.image_asset_id.value : "",
+                image_size: mediaSizeFieldValue(form)
             };
         }
         if (blockType === "rich_text") {
@@ -4361,6 +4435,7 @@
             return;
         }
         panel.innerHTML = renderBlockConfigFields(blockType, config || {});
+        setupHeroImagePicker(form);
     }
 
     function renderBlockForm(container, blockID) {

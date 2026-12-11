@@ -87,10 +87,11 @@ func TestStorefrontProduct_GalleryUsesStoredSizes(t *testing.T) {
 	body := rec.Body.String()
 	for _, needle := range []string{
 		`href="/media/a1-l.jpg" data-pdp-gallery-open`,
-		`src="/media/a1.jpg" alt="Wireless Mouse" data-pdp-gallery-main`,
-		`href="/media/a1-l.jpg" data-pdp-gallery-thumb data-src="/media/a1.jpg" data-zoom-src="/media/a1-l.jpg" aria-current="true"><img src="/media/a1-s.jpg" alt="Wireless Mouse, Image 1 of 3"`,
-		`href="/media/a2.jpg" data-pdp-gallery-thumb data-src="/media/a2.jpg" data-zoom-src="/media/a2.jpg"><img src="/media/a2-s.jpg" alt="Wireless Mouse, Image 2 of 3"`,
-		`data-src="/media/plain.jpg" data-zoom-src="/media/plain.jpg"><img src="/media/plain.jpg" alt="Wireless Mouse, Image 3 of 3"`,
+		`src="/media/a1.jpg" srcset="/media/a1-s.jpg 150w, /media/a1-l.jpg 800w, /media/a1.jpg 1600w" sizes="(max-width: 900px) 100vw, 660px" alt="Wireless Mouse" data-pdp-gallery-main`,
+		`data-zoom-src="/media/a1-l.jpg" aria-current="true"><img src="/media/a1-s.jpg" alt="Wireless Mouse, Image 1 of 3"`,
+		`href="/media/a2.jpg" data-pdp-gallery-thumb data-src="/media/a2.jpg"`,
+		`data-zoom-src="/media/a2.jpg"><img src="/media/a2-s.jpg" alt="Wireless Mouse, Image 2 of 3"`,
+		`data-src="/media/plain.jpg" data-srcset="" data-sizes="" data-zoom-src="/media/plain.jpg"><img src="/media/plain.jpg" alt="Wireless Mouse, Image 3 of 3"`,
 	} {
 		if !strings.Contains(body, needle) {
 			t.Fatalf("gallery missing %q\n%s", needle, body)

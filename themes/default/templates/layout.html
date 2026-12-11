@@ -62,7 +62,7 @@
         <h1>{{ .Headline }}</h1>
     </div>
     <div class="hero-panel__card">
-        {{ if .ImageURL }}<img src="{{ .ImageURL }}" alt="{{ .Headline }}">{{ end }}
+        {{ if .ImageURL }}<img src="{{ .ImageURL }}"{{ if .ImageSrcSet }} srcset="{{ .ImageSrcSet }}" sizes="{{ .ImageSizes }}"{{ end }} alt="{{ .Headline }}">{{ end }}
         {{ if and .CTALabel .CTAURL }}<a class="button-link" href="{{ .CTAURL }}">{{ .CTALabel }}</a>{{ end }}
     </div>
 </section>
