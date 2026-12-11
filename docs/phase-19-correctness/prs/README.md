@@ -58,12 +58,12 @@
 | [PR-1989](PR-1989.md) | done | Installer covers server questions; storefront defaults on |
 | [PR-1966](PR-1966.md) | done | Homepage 404 does not say the storefront is off |
 | [PR-1967](PR-1967.md) | done | One catalog file for category, product, price, stock, and the link |
-| [PR-1968](PR-1968.md) | planned | Show the typed password on password fields |
+| [PR-1968](PR-1968.md) | done | Show the typed password on password fields |
 | [PR-1969](PR-1969.md) | planned | CLI to create, disable, and change an admin password |
 | [PR-1970](PR-1970.md) | done | Stores screen cannot add a store |
 | [PR-1971](PR-1971.md) | done | Stores screen cannot edit a store |
 | [PR-1972](PR-1972.md) | done | Wrong price currency cannot be fixed from the admin |
-| [PR-1974](PR-1974.md) | planned | Upload a file from anywhere in the admin, not only Media |
+| [PR-1974](PR-1974.md) | done | Upload a file from anywhere in the admin, not only Media |
 | [PR-1975](PR-1975.md) | done | Media upload 500s when the install directory was created as root |
 | [PR-1976](PR-1976.md) | planned | Category beside layered filters should stay a filter |
 | [PR-1977](PR-1977.md) | done | Drag menu items into a tree; show category tree on a menu item |
@@ -75,7 +75,7 @@
 | [PR-1982](PR-1982.md) | planned | Backorders at shop level and product level |
 | [PR-1983](PR-1983.md) | planned | Zero-stock display at shop level and product level |
 | [PR-1984](PR-1984.md) | planned | Back-in-stock reminder at shop level and product level |
-| [PR-1985](PR-1985.md) | planned | Batch attribute edit in the admin |
+| [PR-1985](PR-1985.md) | done | Batch attribute edit in the admin |
 | [PR-1986](PR-1986.md) | done | Create a store, or copy an existing store |
 | [PR-1987](PR-1987.md) | done | A default store exists after install |
 | [PR-1988](PR-1988.md) | done | Product import price follows the store; blank store is the default |
@@ -83,8 +83,8 @@
 | [PR-1991](PR-1991.md) | planned | Resized images, srcset, and an admin size choice |
 | [PR-1992](PR-1992.md) | planned | "This item has weight": hard product field for shipping |
 | [PR-1993](PR-1993.md) | planned | Default attribute group in every new product |
-| [PR-1996](PR-1996.md) | planned | Claim a guest order into an existing account |
-| [PR-1997](PR-1997.md) | planned | Demote an admin to customer |
+| [PR-1996](PR-1996.md) | done | Claim a guest order into an existing account |
+| [PR-1997](PR-1997.md) | done | Demote an admin to customer |
 | [PR-1998](PR-1998.md) | done | Plain error messages on account pages |
 | [PR-1999](PR-1999.md) | done | Return request does not reveal foreign unpaid orders |
 | [PR-1938](PR-1938.md) | done | Plugin default permission not re-granted after revoke |
