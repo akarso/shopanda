@@ -88,7 +88,7 @@
 | [PR-1999](PR-1999.md) | done | Return request does not reveal foreign unpaid orders |
 | [PR-1938](PR-1938.md) | done | Plugin default permission not re-granted after revoke |
 | [PR-1946](PR-1946.md) | done | Reload reads have a deadline |
-| [PR-1954](PR-1954.md) | planned | Stock import and seed count held units |
+| [PR-1954](PR-1954.md) | done | Stock import and seed count held units |
 | [PR-1955](PR-1955.md) | done | Meilisearch index carries price and stock |
 | [PR-1956](PR-1956.md) | done | Broken bulk stock write removed |
 | [PR-1994](PR-1994.md) | done | Payment test cleans up its rows |

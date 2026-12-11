@@ -32,3 +32,10 @@ type StockRepository interface {
 type HeldStockWriter interface {
 	SetStocksNetOfHolds(ctx context.Context, entries []StockEntry) ([]HeldStockSet, error)
 }
+
+// HeldStockReader reads the units held by active reservations, expired or
+// not, per variant: the same sum the admin inventory list adds to stock
+// (D4). A variant without holds is absent from the map.
+type HeldStockReader interface {
+	HeldByVariantIDs(ctx context.Context, variantIDs []string) (map[string]int, error)
+}

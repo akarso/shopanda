@@ -20,6 +20,17 @@ import (
 type mockStockRepo struct {
 	entries []inventory.StockEntry
 	listErr error
+	held    map[string]int // variantID → units held by active reservations
+}
+
+func (m *mockStockRepo) HeldByVariantIDs(_ context.Context, ids []string) (map[string]int, error) {
+	out := make(map[string]int)
+	for _, id := range ids {
+		if n, ok := m.held[id]; ok {
+			out[id] = n
+		}
+	}
+	return out, nil
 }
 
 func (m *mockStockRepo) GetStock(_ context.Context, variantID string) (inventory.StockEntry, error) {
@@ -209,5 +220,39 @@ func TestStockExport_Pagination(t *testing.T) {
 	records := parseCSV(t, &buf)
 	if len(records) != 151 {
 		t.Fatalf("rows = %d, want 151", len(records))
+	}
+}
+
+// PR-1954: quantity is stock plus held units, the number import:stock takes.
+func TestStockExport_AddsHeldUnits(t *testing.T) {
+	stockRepo := &mockStockRepo{
+		entries: []inventory.StockEntry{
+			{VariantID: "v1", Quantity: 2},
+			{VariantID: "v2", Quantity: 7},
+		},
+		held: map[string]int{"v1": 3},
+	}
+	varRepo := &mockVariantRepoForStockExport{
+		variants: map[string]*catalog.Variant{
+			"v1": {ID: "v1", SKU: "SKU-001"},
+			"v2": {ID: "v2", SKU: "SKU-002"},
+		},
+	}
+	var buf bytes.Buffer
+	if _, err := exporter.NewStockExporter(stockRepo, varRepo).Export(context.Background(), &buf); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	records := parseCSV(t, &buf)
+	if len(records) != 3 || records[1][1] != "5" || records[2][1] != "7" {
+		t.Fatalf("records = %v, want SKU-001 5 and SKU-002 7", records)
+	}
+}
+
+func TestStockExport_RequiresHeldReader(t *testing.T) {
+	var repo inventory.StockRepository = &struct{ inventory.StockRepository }{&mockStockRepo{}}
+	var buf bytes.Buffer
+	_, err := exporter.NewStockExporter(repo, &mockVariantRepoForStockExport{}).Export(context.Background(), &buf)
+	if err == nil || !strings.Contains(err.Error(), "cannot read held units") {
+		t.Fatalf("err = %v, want held reader error", err)
 	}
 }

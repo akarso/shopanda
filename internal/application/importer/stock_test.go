@@ -222,6 +222,18 @@ func (m *mockStockRepo) SetStock(_ context.Context, entry *inventory.StockEntry)
 	return nil
 }
 
+// SetStocksNetOfHolds records each entry like SetStock (no holds in the mock).
+func (m *mockStockRepo) SetStocksNetOfHolds(ctx context.Context, entries []inventory.StockEntry) ([]inventory.HeldStockSet, error) {
+	out := make([]inventory.HeldStockSet, 0, len(entries))
+	for i := range entries {
+		if err := m.SetStock(ctx, &entries[i]); err != nil {
+			return nil, err
+		}
+		out = append(out, inventory.HeldStockSet{VariantID: entries[i].VariantID, Entered: entries[i].Quantity, Quantity: entries[i].Quantity})
+	}
+	return out, nil
+}
+
 func (m *mockStockRepo) ListStock(_ context.Context, offset, limit int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }

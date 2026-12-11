@@ -222,16 +222,24 @@ func (s *CatalogSeeder) seedProducts(
 				tx.Rollback()
 				return err
 			}
-			if err := tx.Commit(); err != nil {
-				return fmt.Errorf("seed: commit price+history: %w", err)
-			}
-
+			// Stock is units not yet sold (D4): a re-seed keeps units held
+			// by carts and unpaid orders out of stock.quantity.
 			stock, err := inventory.NewStockEntry(variantID, sv.Stock)
 			if err != nil {
+				tx.Rollback()
 				return err
 			}
-			if err := stockRepo.SetStock(ctx, &stock); err != nil {
+			writer, ok := stockRepo.WithTx(tx).(inventory.HeldStockWriter)
+			if !ok {
+				tx.Rollback()
+				return fmt.Errorf("seed: stock repository cannot set stock net of holds")
+			}
+			if _, err := writer.SetStocksNetOfHolds(ctx, []inventory.StockEntry{stock}); err != nil {
+				tx.Rollback()
 				return err
+			}
+			if err := tx.Commit(); err != nil {
+				return fmt.Errorf("seed: commit price+history+stock: %w", err)
 			}
 		}
 	}
