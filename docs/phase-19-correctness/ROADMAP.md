@@ -192,7 +192,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1985](prs/PR-1985.md) | Change one attribute on many products at once | planned |
 | [PR-1986](prs/PR-1986.md) | Create a store from scratch or by copying an existing one | done |
 | [PR-1987](prs/PR-1987.md) | Install always leaves a default store | done |
-| [PR-1988](prs/PR-1988.md) | Full product import: price in the store currency, blank store means the default | planned |
+| [PR-1988](prs/PR-1988.md) | Full product import: price in the store currency, blank store means the default | done |
 | [PR-1990](prs/PR-1990.md) | Product gallery with a zoom overlay | planned |
 | [PR-1991](prs/PR-1991.md) | Serve resized images with srcset; the admin can pick a size or auto | planned |
 | [PR-1992](prs/PR-1992.md) | "This item has weight": hard product field that shipping can price from | planned |

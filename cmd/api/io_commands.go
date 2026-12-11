@@ -213,8 +213,9 @@ func runImportStock(cfg *config.Config, log logger.Logger) error {
 	})
 }
 
-// runImportCatalog imports products_full.csv: category, product, variant
-// and stock per row, plus the product-category link (PR-1967). Row hooks are
+// runImportCatalog imports products_full.csv: category, product, variant,
+// stock and price per row, plus the product-category link (PR-1967,
+// PR-1988). Row hooks are
 // not run (the per-entity commands keep them).
 func runImportCatalog(cfg *config.Config, log logger.Logger) error {
 	path, err := requireIOPath("import:catalog")
@@ -246,6 +247,18 @@ func runImportCatalog(cfg *config.Config, log logger.Logger) error {
 		if err != nil {
 			return nil, fmt.Errorf("stock repo: %w", err)
 		}
+		storeRepo, err := postgres.NewStoreRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("store repo: %w", err)
+		}
+		priceRepo, err := postgres.NewPriceRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("price repo: %w", err)
+		}
+		priceHistoryRepo, err := postgres.NewPriceHistoryRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("price history repo: %w", err)
+		}
 		rewriteRepo, err := postgres.NewRewriteRepo(conn)
 		if err != nil {
 			return nil, fmt.Errorf("rewrite repo: %w", err)
@@ -254,6 +267,7 @@ func runImportCatalog(cfg *config.Config, log logger.Logger) error {
 		bus := event.NewBus(log)
 		registerImportProductsBusListeners(bus, rewriteRepo, log)
 		imp := importer.NewCatalogImporter(categoryRepo, productRepo, variantRepo, stockRepo, productRepo, conn).
+			WithPrices(storeRepo, priceRepo, priceHistoryRepo).
 			WithBus(bus)
 		if bundleParents, err := postgres.NewBundleComponentRepo(conn); err == nil {
 			imp = imp.WithBundleParents(bundleParents)
@@ -282,6 +296,7 @@ func runImportCatalog(cfg *config.Config, log logger.Logger) error {
 				"products_created":   result.ProductsCreated,
 				"variants_created":   result.VariantsCreated,
 				"stock_updated":      result.StockUpdated,
+				"prices_written":     result.PricesWritten,
 				"category_links":     result.CategoryLinks,
 				"skipped":            result.Skipped,
 			},

@@ -877,7 +877,7 @@ Commands:
   export:downloadable-files <f>  Export downloadable file attachment metadata CSV
   import:downloadable-grant-settings <f>  Import per-product download grant overrides CSV
   export:downloadable-grant-settings <f>  Export per-product download grant overrides CSV
-  import:catalog <f>   Import categories, products, variants and stock from one CSV file
+  import:catalog <f>   Import categories, products, variants, stock and prices from one CSV file
   import:stock <f>     Import stock from a CSV file
   export:stock <f>     Export stock to a CSV file
   import:customers <f> Import customers from a CSV file

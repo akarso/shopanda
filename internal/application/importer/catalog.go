@@ -14,18 +14,21 @@ import (
 	searchApp "github.com/akarso/shopanda/internal/application/search"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/inventory"
+	"github.com/akarso/shopanda/internal/domain/pricing"
+	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/platform/event"
+	"golang.org/x/text/currency"
 )
 
 // catalogSKUChunk bounds one FindBySKUs call.
 const catalogSKUChunk = 500
 
 // catalogRequiredColumns must be in the header of a full catalog file.
-var catalogRequiredColumns = []string{"category_name", "category_slug", "name", "slug", "sku", "quantity"}
+var catalogRequiredColumns = []string{"category_name", "category_slug", "name", "slug", "sku", "quantity", "price"}
 
 // catalogOptionalColumns may be in the header. Any other column is rejected:
 // attributes, downloadable files and bundle links have their own commands.
-var catalogOptionalColumns = []string{"description", "type", "status", "variant_name"}
+var catalogOptionalColumns = []string{"description", "type", "status", "variant_name", "store"}
 
 // catalogProductColumns is the header of the CSV handed to ProductImporter.
 var catalogProductColumns = []string{"name", "slug", "sku", "description", "type", "status", "variant_name"}
@@ -37,6 +40,7 @@ type CatalogResult struct {
 	ProductsCreated   int
 	VariantsCreated   int
 	StockUpdated      int
+	PricesWritten     int
 	CategoryLinks     int
 	// Skipped counts rows with at least one error.
 	Skipped  int
@@ -54,6 +58,9 @@ type CatalogImporter struct {
 	variants      catalog.VariantRepository
 	stock         inventory.StockRepository
 	assignments   catalog.ProductCategoryAssignmentRepository
+	stores        store.StoreRepository
+	prices        pricing.PriceRepository
+	history       pricing.PriceHistoryRepository
 	txStarter     TxStarter
 	bus           *event.Bus
 	reindex       *searchApp.ReindexService
@@ -79,6 +86,16 @@ func NewCatalogImporter(
 		assignments: assignments,
 		txStarter:   txStarter,
 	}
+}
+
+// WithPrices wires the stores (store code → currency) and the price and
+// price history repositories for the price column. Import fails closed
+// without them.
+func (imp *CatalogImporter) WithPrices(stores store.StoreRepository, prices pricing.PriceRepository, history pricing.PriceHistoryRepository) *CatalogImporter {
+	imp.stores = stores
+	imp.prices = prices
+	imp.history = history
+	return imp
 }
 
 // WithBus publishes catalog.EventProductCreated for each created product
@@ -112,9 +129,16 @@ type catalogRow struct {
 	status       string
 	variantName  string
 	quantity     string
+	price        string
+	storeCode    string
 
 	categoryID string
 	productID  string
+	// storeID, currency and amount are set by resolvePrices when price is
+	// not blank.
+	storeID  string
+	currency string
+	amount   int64
 }
 
 // catalogRun is the state of one Import call.
@@ -174,21 +198,24 @@ func (run *catalogRun) skipSlugSiblings() {
 
 // Import reads a full catalog CSV from r.
 //
-// Required columns: category_name, category_slug, name, slug, sku, quantity.
-// Optional columns: description, type, status, variant_name. Other columns
-// are rejected.
+// Required columns: category_name, category_slug, name, slug, sku, quantity,
+// price. Optional columns: description, type, status, variant_name, store.
+// Other columns are rejected.
 //
 // Each row is one variant. A missing category is created (name and slug);
 // an existing one is reused and not changed. Rows with the same slug are
 // variants of one product, created as by import:products (create-only: an
 // existing product or SKU is not changed). quantity is the stock in units
-// not yet sold, written as by import:stock. Each product is linked to the
-// category of each of its rows.
+// not yet sold, written as by import:stock. price is a decimal in the
+// currency of the row's store ("12.50" or "12,50"); store is a store code and
+// blank means the default store (the price is stored under the default
+// store's id, which its storefront reads first). A blank price writes no
+// price. Each product is linked to the category of each of its rows.
 //
 // A row error names the file line and skips that row; an error before the
 // product is written also skips the other rows of that product (as
 // import:products). The import continues. Running the same file again creates
-// nothing new: it sets the stock again and keeps the links.
+// nothing new: it sets the stock and the prices again and keeps the links.
 func (imp *CatalogImporter) Import(ctx context.Context, r io.Reader) (*CatalogResult, error) {
 	if err := imp.validateWiring(); err != nil {
 		return nil, err
@@ -199,6 +226,9 @@ func (imp *CatalogImporter) Import(ctx context.Context, r io.Reader) (*CatalogRe
 		return nil, err
 	}
 	run.checkRows()
+	if err := imp.resolvePrices(ctx, run); err != nil {
+		return run.finish(), err
+	}
 	run.skipSlugSiblings()
 
 	if err := imp.ensureCategories(ctx, run); err != nil {
@@ -210,6 +240,9 @@ func (imp *CatalogImporter) Import(ctx context.Context, r io.Reader) (*CatalogRe
 		return run.finish(), err
 	}
 	if err := imp.setStock(ctx, run); err != nil {
+		return run.finish(), err
+	}
+	if err := imp.setPrices(ctx, run); err != nil {
 		return run.finish(), err
 	}
 	touched := imp.linkCategories(ctx, run)
@@ -225,6 +258,9 @@ func (imp *CatalogImporter) validateWiring() error {
 	}
 	if imp.txStarter == nil {
 		return fmt.Errorf("catalog import: transaction starter is required")
+	}
+	if imp.stores == nil || imp.prices == nil {
+		return fmt.Errorf("catalog import: stores and prices are required (WithPrices)")
 	}
 	return nil
 }
@@ -280,6 +316,8 @@ func (run *catalogRun) read(r io.Reader) error {
 			status:       colValRow(row, "status"),
 			variantName:  colValRow(row, "variant_name"),
 			quantity:     colValRow(row, "quantity"),
+			price:        colValRow(row, "price"),
+			storeCode:    colValRow(row, "store"),
 		})
 	}
 	return nil
@@ -527,6 +565,133 @@ func (imp *CatalogImporter) linkCategories(ctx context.Context, run *catalogRun)
 		}
 	}
 	return touched
+}
+
+// resolvePrices checks each live row's price before any write: the store
+// code (blank = default store) must exist and the price must be a decimal
+// in that store's currency. A blank price writes no price.
+func (imp *CatalogImporter) resolvePrices(ctx context.Context, run *catalogRun) error {
+	byCode := make(map[string]*store.Store)
+	var defaultStore *store.Store
+	defaultLoaded := false
+	for _, row := range run.live() {
+		if row.price == "" {
+			continue
+		}
+		var st *store.Store
+		if row.storeCode == "" {
+			if !defaultLoaded {
+				var err error
+				defaultStore, err = imp.stores.FindDefault(ctx)
+				if err != nil {
+					return fmt.Errorf("catalog import: find default store: %w", err)
+				}
+				defaultLoaded = true
+			}
+			if defaultStore == nil {
+				run.fail(row.line, "store is blank and there is no default store")
+				continue
+			}
+			st = defaultStore
+		} else {
+			cached, ok := byCode[row.storeCode]
+			if !ok {
+				var err error
+				cached, err = imp.stores.FindByCode(ctx, row.storeCode)
+				if err != nil {
+					return fmt.Errorf("catalog import: find store %q: %w", row.storeCode, err)
+				}
+				byCode[row.storeCode] = cached
+			}
+			if cached == nil {
+				run.fail(row.line, "unknown store %q", row.storeCode)
+				continue
+			}
+			st = cached
+		}
+		amount, err := parseStorePrice(row.price, currencyExponent(st.Currency))
+		if err != nil {
+			run.fail(row.line, "invalid price %q for currency %s: %v", row.price, st.Currency, err)
+			continue
+		}
+		row.storeID = st.ID
+		row.currency = st.Currency
+		row.amount = amount
+	}
+	return nil
+}
+
+// setPrices writes each live row's price with PriceImporter, under the
+// row's store (the default store's id when the store column is blank).
+// No per-row price event: the import triggers one reindex at the end.
+func (imp *CatalogImporter) setPrices(ctx context.Context, run *catalogRun) error {
+	var lines []int
+	var records [][]string
+	for _, row := range run.live() {
+		if row.price == "" {
+			continue
+		}
+		lines = append(lines, row.line)
+		records = append(records, []string{row.sku, row.currency, strconv.FormatInt(row.amount, 10), row.storeID})
+	}
+	if len(records) == 0 {
+		return nil
+	}
+	sub := NewPriceImporter(imp.variants, imp.prices, imp.history, imp.txStarter, nil).WithProducts(imp.products)
+	sub.sourceLines = lines
+	res, err := sub.Import(ctx, catalogCSV([]string{"sku", "currency", "amount", "store_id"}, records))
+	if err != nil {
+		return fmt.Errorf("catalog import: prices: %w", err)
+	}
+	run.result.PricesWritten += res.Created + res.Updated
+	run.addErrors(res.Errors)
+	return nil
+}
+
+// parseStorePrice converts a decimal price ("12.50" or "12,50") to minor
+// units: digits with at most one decimal separator and at most exponent
+// digits after it. Thousands separators and spaces are rejected, so "1 200,00"
+// and "1,200.00" are errors. Zero is allowed (as in import:prices).
+func parseStorePrice(s string, exponent int) (int64, error) {
+	if strings.Count(s, ".")+strings.Count(s, ",") > 1 {
+		return 0, errors.New("use one decimal separator and no thousands separator")
+	}
+	intPart, frac := s, ""
+	if i := strings.IndexAny(s, ".,"); i >= 0 {
+		intPart, frac = s[:i], s[i+1:]
+		if frac == "" {
+			return 0, errors.New("no digits after the decimal separator")
+		}
+	}
+	if intPart == "" {
+		return 0, errors.New("no digits before the decimal separator")
+	}
+	if len(frac) > exponent {
+		return 0, fmt.Errorf("at most %d decimal places", exponent)
+	}
+	digits := intPart + frac + strings.Repeat("0", exponent-len(frac))
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return 0, errors.New("only digits and one decimal separator are allowed")
+		}
+	}
+	n, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil {
+		return 0, errors.New("price is too large")
+	}
+	return n, nil
+}
+
+// currencyExponent returns the ISO 4217 minor-unit digits of code (EUR 2,
+// JPY 0, KWD 3). A code the ISO table does not know gets 2, the number of
+// decimals the storefront shows.
+func currencyExponent(code string) int {
+	unit, err := currency.ParseISO(code)
+	if err != nil {
+		return 2
+	}
+	scale, _ := currency.Standard.Rounding(unit)
+	return scale
 }
 
 // finish sorts errors by line and counts skipped rows.
