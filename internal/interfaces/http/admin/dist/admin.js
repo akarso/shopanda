@@ -14172,6 +14172,7 @@
         overlay.innerHTML = '' +
             '<div class="media-modal">' +
             '<header><h3>Select Image</h3><button type="button" id="close-media-modal" class="secondary">Close</button></header>' +
+            '<div id="media-picker-upload"></div>' +
             '<div id="media-picker-msg"></div>' +
             '<div id="media-picker-grid" class="media-grid"></div>' +
             '</div>';
@@ -14190,6 +14191,10 @@
 
         var msg = document.getElementById("media-picker-msg");
         var grid = document.getElementById("media-picker-grid");
+        mountMediaPickerUpload(document.getElementById("media-picker-upload"), msg, function (asset) {
+            onSelect(asset);
+            close();
+        });
         api("/admin/media?offset=0&limit=100").then(function (body) {
             var assets = normalizeAssets(body && body.data && body.data.assets ? body.data.assets : []);
             renderMediaAssets(grid, assets, function (asset) {
@@ -14210,6 +14215,30 @@
         }).catch(function () {
             grid.innerHTML = '<p role="alert">Failed to load media library.</p>';
         });
+    }
+
+    // mountMediaPickerUpload adds "Upload new" to the media picker (PR-1974).
+    // The uploaded file is selected right away, as if picked from the list.
+    function mountMediaPickerUpload(host, msg, onUploaded) {
+        if (!host || typeof ShopandaMediaPickerUpload === "undefined") {
+            return;
+        }
+        host.innerHTML = ShopandaMediaPickerUpload.controlsHTML();
+        ShopandaMediaPickerUpload.bind(
+            document.getElementById("media-picker-upload-input"),
+            document.getElementById("media-picker-upload-progress"),
+            {
+                upload: function (file, onProgress) {
+                    return uploadAsset(file, onProgress);
+                },
+                normalize: normalizeAssets,
+                onUploaded: onUploaded,
+                showMessage: function (text, isError) {
+                    msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
+                },
+                errorMessage: extractErrorMessage
+            }
+        );
     }
 
     function openAssetPreview(asset, onSelect) {

@@ -2032,6 +2032,15 @@ dialog.admin-confirm button {
     }
 }
 
+/* PR-1974: "Upload new" in the media picker dialog. */
+.media-picker-upload {
+    margin-bottom: 1rem;
+}
+
+.media-picker-upload progress {
+    margin-top: 0.5rem;
+}
+
 /* PR-1968: show/hide password button under admin password fields. */
 button.password-toggle {
     display: block;
