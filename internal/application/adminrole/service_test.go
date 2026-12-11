@@ -12,6 +12,7 @@ import (
 
 type stubRolePermRepo struct {
 	assignments map[identity.Role][]rbac.Permission
+	applied     map[identity.Role]map[rbac.Permission]struct{}
 }
 
 func (s *stubRolePermRepo) ListAll(_ context.Context) (map[identity.Role][]rbac.Permission, error) {
@@ -35,10 +36,25 @@ func (s *stubRolePermRepo) ReplaceForRole(_ context.Context, role identity.Role,
 	return nil
 }
 
-func (s *stubRolePermRepo) EnsurePermissions(_ context.Context, role identity.Role, perms []rbac.Permission) error {
+func (s *stubRolePermRepo) ApplyDefaultsOnce(_ context.Context, role identity.Role, perms []rbac.Permission) error {
 	if s.assignments == nil {
 		s.assignments = make(map[identity.Role][]rbac.Permission)
 	}
+	if s.applied == nil {
+		s.applied = make(map[identity.Role]map[rbac.Permission]struct{})
+	}
+	if s.applied[role] == nil {
+		s.applied[role] = make(map[rbac.Permission]struct{})
+	}
+	var fresh []rbac.Permission
+	for _, p := range perms {
+		if _, done := s.applied[role][p]; done {
+			continue
+		}
+		s.applied[role][p] = struct{}{}
+		fresh = append(fresh, p)
+	}
+	perms = fresh
 	seen := make(map[rbac.Permission]struct{}, len(s.assignments[role]))
 	for _, p := range s.assignments[role] {
 		seen[p] = struct{}{}

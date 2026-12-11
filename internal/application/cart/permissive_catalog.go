@@ -101,8 +101,6 @@ func (permissiveStock) GetStock(_ context.Context, variantID string) (inventory.
 
 func (permissiveStock) SetStock(context.Context, *inventory.StockEntry) error { return nil }
 
-func (permissiveStock) SetStocks(context.Context, []inventory.StockEntry) error { return nil }
-
 func (permissiveStock) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }

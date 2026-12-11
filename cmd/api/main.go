@@ -1039,6 +1039,9 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
+	if err := checkLocalMediaWritable(mediaStorage); err != nil {
+		return nil, nil, nil, nil, err
+	}
 	jobWorker := jobs.NewWorker(jobQueue, log, time.Second).WithMetrics(metricsRecorder)
 
 	mailer, err := resolveMailer(app, cfg)

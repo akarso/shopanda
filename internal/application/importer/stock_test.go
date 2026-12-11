@@ -222,15 +222,6 @@ func (m *mockStockRepo) SetStock(_ context.Context, entry *inventory.StockEntry)
 	return nil
 }
 
-func (m *mockStockRepo) SetStocks(ctx context.Context, entries []inventory.StockEntry) error {
-	for i := range entries {
-		if err := m.SetStock(ctx, &entries[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (m *mockStockRepo) ListStock(_ context.Context, offset, limit int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }
