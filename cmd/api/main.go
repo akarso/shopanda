@@ -851,6 +851,7 @@ func registerDefaultSeeders(reg *seed.Registry) {
 	reg.Register(&seed.WeeeAttributesSeeder{})
 	reg.Register(&seed.EprAttributesSeeder{})
 	reg.Register(&seed.GpsrAttributesSeeder{})
+	reg.Register(&seed.BasicAttributesSeeder{})
 }
 
 func printHelp(cfg *config.Config, log logger.Logger, pluginCLIRegistryFn func() (*pluginCLIRuntime, error)) {

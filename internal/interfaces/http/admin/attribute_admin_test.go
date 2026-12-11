@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/akarso/shopanda/internal/interfaces/http/admin"
@@ -356,7 +357,9 @@ func TestAttributeAdminHandler_CreateDuplicateRejected(t *testing.T) {
 	}
 }
 
-func TestAttributeAdminHandler_CreateSelectWithoutOptionsRejected(t *testing.T) {
+// PR-1993: a select may be created before its options are known (seeded
+// Brand). With no options it accepts no value until the merchant adds some.
+func TestAttributeAdminHandler_CreateSelectWithoutOptionsAllowed(t *testing.T) {
 	store := adminApp.NewAttributeStore(newMockConfigRepoForAttrAdmin())
 	h := admin.NewAttributeAdminHandler(store)
 
@@ -366,8 +369,8 @@ func TestAttributeAdminHandler_CreateSelectWithoutOptionsRejected(t *testing.T) 
 	}))
 	newAttributeAdminRouter(h).ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("status = %d, want 422; body: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body: %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -468,5 +471,93 @@ func TestSchemaHandler_ProductFormIncludesAttributes(t *testing.T) {
 	}
 	if !bytes.Contains(rec.Body.Bytes(), []byte(`"name":"fabric"`)) {
 		t.Fatalf("expected fabric field in schema, body: %s", rec.Body.String())
+	}
+}
+
+// PR-1993: attribute fields carry their group so the product form can show
+// one section per group, in the group's own order, with ungrouped fields last.
+func TestSchemaHandler_ProductFormGroupsAttributeFields(t *testing.T) {
+	repo := newMockConfigRepoForAttrAdmin()
+	store := adminApp.NewAttributeStore(repo)
+	ctx := context.Background()
+	for _, a := range []catalog.Attribute{
+		{Code: "fabric", Label: "Fabric", Type: catalog.AttributeTypeText},
+		{Code: "mpn", Label: "MPN", Type: catalog.AttributeTypeText},
+		{Code: "brand", Label: "Brand", Type: catalog.AttributeTypeSelect},
+	} {
+		if err := store.CreateAttribute(ctx, a); err != nil {
+			t.Fatalf("CreateAttribute %s: %v", a.Code, err)
+		}
+	}
+	if err := store.CreateGroup(ctx, catalog.AttributeGroup{
+		Code: "basic", Label: "Basic", Attributes: []string{"mpn", "brand"}, Hidden: true,
+	}); err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	registry := domainAdmin.NewRegistry()
+	adminApp.RegisterProductSchemas(registry)
+	handler := admin.NewSchemaHandler(registry, store)
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/v1/admin/forms/{name}", handler.GetForm())
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/forms/product.form", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var envelope struct {
+		Data struct {
+			Form struct {
+				Fields []struct {
+					Name string                 `json:"name"`
+					Meta map[string]interface{} `json:"meta"`
+				} `json:"fields"`
+			} `json:"form"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	var attrFields []string
+	metaByName := map[string]map[string]interface{}{}
+	for _, f := range envelope.Data.Form.Fields {
+		if f.Meta["attribute"] == true {
+			attrFields = append(attrFields, f.Name)
+			metaByName[f.Name] = f.Meta
+		}
+	}
+	if got := strings.Join(attrFields, ","); got != "mpn,brand,fabric" {
+		t.Fatalf("attribute field order = %q, want mpn,brand,fabric", got)
+	}
+	if metaByName["mpn"]["attribute_group"] != "basic" || metaByName["mpn"]["attribute_group_label"] != "Basic" || metaByName["mpn"]["attribute_group_hidden"] != true {
+		t.Fatalf("mpn meta = %#v", metaByName["mpn"])
+	}
+	if _, ok := metaByName["fabric"]["attribute_group"]; ok {
+		t.Fatalf("ungrouped fabric must have no group, meta = %#v", metaByName["fabric"])
+	}
+}
+
+// PR-1993: the merchant can hide a group on the product form.
+func TestAttributeAdminHandler_GroupHiddenRoundTrip(t *testing.T) {
+	store := adminApp.NewAttributeStore(newMockConfigRepoForAttrAdmin())
+	router := newAttributeAdminRouter(admin.NewAttributeAdminHandler(store))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/admin/attribute-groups", attributeBody(t, map[string]interface{}{
+		"code": "basic", "label": "Basic", "attributes": []string{},
+	})))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create group status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest("PUT", "/api/v1/admin/attribute-groups/basic", attributeBody(t, map[string]interface{}{
+		"label": "Basic", "attributes": []string{}, "hidden": true,
+	})))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update group status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/attribute-groups/basic", nil))
+	if !bytes.Contains(rec.Body.Bytes(), []byte(`"hidden":true`)) {
+		t.Fatalf("hidden flag not returned: %s", rec.Body.String())
 	}
 }
