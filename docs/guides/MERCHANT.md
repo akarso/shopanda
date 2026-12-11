@@ -54,6 +54,7 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Marketing | Coupons | `/admin/marketing/coupons` | Coupon codes |
 | Marketing | Vouchers | `/admin/marketing/vouchers` | Issued codes (PDF / staff redeem) |
 | Marketing | Abandoned Cart | `/admin/marketing/abandoned-cart` | Recovery email settings (PR-641) |
+| Marketing | Recommendations | `/admin/marketing/recommendations` | Similar-products block on the product page on/off (PR-1979) |
 | Content | Pages | `/admin/content/pages` | CMS pages |
 | Content | Email Templates | `/admin/content/email-templates` | Default-store override for order confirmation, shipment, invoice, and cart recovery. Password reset, claim, and voucher stay view-only |
 | Content | Navigation | `/admin/content/navigation` | Menu builder (PR-600) |
@@ -388,6 +389,10 @@ Without a license, the groups screen shows setup instructions instead of the gri
 ### Abandoned cart recovery
 
 Open **Marketing → Abandoned Cart** at `/admin/marketing/abandoned-cart` to enable or disable recovery emails and set the delay (hours) before the first reminder is sent. Configure SMTP under **Settings → General** so emails can be delivered.
+
+### Recommendations
+
+Open **Marketing → Recommendations** at `/admin/marketing/recommendations`. **Show similar products on the product page** is on by default. The block lists up to 8 products from the product's categories, the deepest category first; inside a category, products that share more attribute values with the product (same brand, same color, …) come first. The product itself, products hidden from the catalog, and products that cannot be bought are left out. A product without a category shows no block. Saving the switch refreshes cached product pages.
 
 ## Content and Storefront
 
