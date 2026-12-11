@@ -5269,13 +5269,13 @@
         }
         function completeLogin(token) {
             setToken(token);
-            loadCurrentUser().then(function (user) {
+            return loadCurrentUser().then(function (user) {
                 if (!user || !hasAdminPanelAccess(user.role)) {
                     clearToken();
                     errBox.textContent = "This account has no admin permissions.";
                     return;
                 }
-                loadContextSwitcherData().then(function () {
+                return loadContextSwitcherData().then(function () {
                     refreshJobsNavVisibility();
                     refreshSearchNavVisibility();
                     refreshCacheNavVisibility();
@@ -5290,8 +5290,10 @@
         }
 
         // MFA code step (PR-1931): shown when the password login answers
-        // mfa_required. An expired or locked challenge goes back to the
-        // password form.
+        // mfa_required. An expired challenge goes back to the password form;
+        // a locked account (429) stays here and shows the server message.
+        // One check runs at a time; after Back, a late answer is ignored
+        // (PR-1995).
         function showCodeStep(pendingToken) {
             var codeForm = document.createElement("form");
             codeForm.id = "login-mfa-form";
@@ -5305,8 +5307,14 @@
             codeForm.appendChild(errBox);
             form.hidden = true;
             codeForm.elements.code.focus();
+            var closed = false;
+            var verifyBusy = ShopandaAdminLogin.busyGuard([codeForm.querySelector('button[type="submit"]')]);
 
             function backToPassword(message) {
+                if (closed) {
+                    return;
+                }
+                closed = true;
                 form.appendChild(errBox);
                 errBox.textContent = message || "";
                 codeForm.parentNode.removeChild(codeForm);
@@ -5320,48 +5328,56 @@
             });
             codeForm.addEventListener("submit", function (e) {
                 e.preventDefault();
+                var code = codeForm.elements.code.value;
+                verifyBusy(function () {
+                    errBox.textContent = "";
+                    return ShopandaAdminLogin.verifyCode(fetch, API_BASE, pendingToken, code)
+                        .then(function (out) {
+                            if (closed) {
+                                return;
+                            }
+                            if (out.token) {
+                                return completeLogin(out.token);
+                            }
+                            if (out.expired) {
+                                backToPassword("The sign-in challenge expired. Sign in again.");
+                                return;
+                            }
+                            errBox.textContent = out.error;
+                            codeForm.elements.code.value = "";
+                            codeForm.elements.code.focus();
+                        })
+                        .catch(function () {
+                            if (!closed) {
+                                errBox.textContent = "Network error";
+                            }
+                        });
+                });
+            });
+        }
+
+        var signInBusy = ShopandaAdminLogin.busyGuard([form.querySelector('button[type="submit"]')]);
+        form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            var email = form.elements.email.value;
+            var password = form.elements.password.value;
+            signInBusy(function () {
                 errBox.textContent = "";
-                ShopandaAdminLogin.verifyCode(fetch, API_BASE, pendingToken, codeForm.elements.code.value)
+                return ShopandaAdminLogin.signIn(fetch, API_BASE, email, password)
                     .then(function (out) {
                         if (out.token) {
-                            completeLogin(out.token);
-                            return;
+                            return completeLogin(out.token);
                         }
-                        if (out.expired) {
-                            backToPassword("The sign-in challenge expired or was locked. Sign in again.");
+                        if (out.pendingToken) {
+                            showCodeStep(out.pendingToken);
                             return;
                         }
                         errBox.textContent = out.error;
-                        codeForm.elements.code.value = "";
-                        codeForm.elements.code.focus();
                     })
                     .catch(function () {
                         errBox.textContent = "Network error";
                     });
             });
-        }
-
-        form.addEventListener("submit", function (e) {
-            e.preventDefault();
-            var email = form.elements.email.value;
-            var password = form.elements.password.value;
-            errBox.textContent = "";
-
-            ShopandaAdminLogin.signIn(fetch, API_BASE, email, password)
-                .then(function (out) {
-                    if (out.token) {
-                        completeLogin(out.token);
-                        return;
-                    }
-                    if (out.pendingToken) {
-                        showCodeStep(out.pendingToken);
-                        return;
-                    }
-                    errBox.textContent = out.error;
-                })
-                .catch(function () {
-                    errBox.textContent = "Network error";
-                });
         });
     }
 

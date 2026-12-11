@@ -2,6 +2,7 @@ package mfa_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	mfaApp "github.com/akarso/shopanda/internal/application/mfa"
 	"github.com/akarso/shopanda/internal/domain/customer"
 	mfadomain "github.com/akarso/shopanda/internal/domain/mfa"
+	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/mfasec"
 )
 
@@ -182,5 +184,30 @@ func TestService_CompleteLogin_ParallelCodesCappedAtLimit(t *testing.T) {
 	wg.Wait()
 	if got := repo.checks.Load(); got > 5 {
 		t.Fatalf("wrong codes checked = %d, want at most 5", got)
+	}
+}
+
+// PR-1995: a locked account gets its own answer (429), also for a correct
+// code, so the panel can keep the admin on the code step.
+func TestService_CompleteLogin_LockoutIsRateLimited(t *testing.T) {
+	svc, admin, secret := enrolledAdmin(t)
+	pending := pendingFor(t, svc, admin)
+	for i := 0; i < 4; i++ {
+		_, err := svc.CompleteLogin(context.Background(), pending, "000000")
+		if !apperror.Is(err, apperror.CodeUnauthorized) {
+			t.Fatalf("wrong code %d: err = %v, want unauthorized", i+1, err)
+		}
+	}
+	_, err := svc.CompleteLogin(context.Background(), pending, "000000")
+	if !apperror.Is(err, apperror.CodeRateLimited) {
+		t.Fatalf("fifth wrong code: err = %v, want rate_limited", err)
+	}
+	_, err = svc.CompleteLogin(context.Background(), pending, validCode(t, secret))
+	if !apperror.Is(err, apperror.CodeRateLimited) {
+		t.Fatalf("correct code while locked: err = %v, want rate_limited", err)
+	}
+	var appErr *apperror.Error
+	if !errors.As(err, &appErr) || appErr.Message != "too many wrong codes, try again in a few minutes" {
+		t.Fatalf("message = %v", err)
 	}
 }

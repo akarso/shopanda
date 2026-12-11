@@ -460,7 +460,7 @@ Long-term: keyset `(created_at, id)` or SQL-level visibility predicates (post-10
 
 ## Admin MFA login lockout
 
-- After 5 wrong MFA codes (`POST /api/v1/auth/login/mfa`) an admin account is refused for 5 minutes from the first wrong code, also with a new pending token from a fresh password login (PR-1932). The answer is the usual `invalid or expired login challenge`. A correct code clears the count.
+- After 5 wrong MFA codes (`POST /api/v1/auth/login/mfa`) an admin account is refused for 5 minutes from the first wrong code, also with a new pending token from a fresh password login (PR-1932). The fifth wrong code and every code during the lockout (also a correct one) get HTTP 429 `rate_limited` "too many wrong codes, try again in a few minutes"; the admin panel keeps the code step and shows it (PR-1995). A correct code before the limit clears the count.
 - Each code is counted before it is checked, so parallel requests cannot get more than 5 checks per window.
 - The count lives in each API process: with N replicas an attacker who already has the password gets up to N × 5 tries per window. The default rate limits have no `/login/mfa` rule; the example config adds one (burst 5, per IP). A restart clears the count.
 

@@ -19,6 +19,11 @@ const pendingLoginTTL = 5 * time.Minute
 const totpIssuer = "Shopanda Admin"
 const maxLoginMFAFailures = 5
 
+// lockedLoginMessage is the answer while an account is locked after too many
+// wrong codes (HTTP 429), so the panel can keep the admin on the code step
+// instead of sending them back to the password (PR-1995).
+const lockedLoginMessage = "too many wrong codes, try again in a few minutes"
+
 // loginAttemptGuard counts MFA code checks per account (a correct code clears
 // the count, so what stays counted are wrong codes). It is shared by all
 // requests of the process, so every access holds mu (F14 / PR-1932). An
@@ -222,7 +227,7 @@ func (s *Service) CompleteLogin(ctx context.Context, pendingToken, code string) 
 	// Counted per account, so a new password login (new pending token) does
 	// not reset the limit.
 	if s.loginAttempts.locked(claims.CustomerID) {
-		return nil, apperror.Unauthorized("invalid or expired login challenge")
+		return nil, apperror.RateLimited(lockedLoginMessage)
 	}
 	c, err := s.customers.FindByID(ctx, claims.CustomerID)
 	if err != nil {
@@ -238,14 +243,14 @@ func (s *Service) CompleteLogin(ctx context.Context, pendingToken, code string) 
 		return nil, apperror.Unauthorized("invalid or expired login challenge")
 	}
 	if !s.loginAttempts.reserve(c.ID) {
-		return nil, apperror.Unauthorized("invalid or expired login challenge")
+		return nil, apperror.RateLimited(lockedLoginMessage)
 	}
 	if ok, err := s.validateCode(ctx, c.ID, code); err != nil {
 		s.loginAttempts.release(c.ID)
 		return nil, err
 	} else if !ok {
 		if s.loginAttempts.locked(c.ID) {
-			return nil, apperror.Unauthorized("invalid or expired login challenge")
+			return nil, apperror.RateLimited(lockedLoginMessage)
 		}
 		return nil, apperror.Unauthorized("invalid authentication code")
 	}
