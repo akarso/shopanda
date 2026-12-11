@@ -197,21 +197,23 @@ app export:categories categories.csv
 
 Stock CSV `quantity` is units not yet sold, the same number as in the admin inventory form: on import the store keeps that number minus the units held by carts and unpaid orders. Export writes the same number (stock plus held units), so you can export, edit and import back.
 
-**One file for a whole catalog** (`import:catalog`). Columns: `category_name`, `category_slug`, `name`, `slug`, `sku`, `quantity` (required), and `description`, `type`, `status`, `variant_name` (optional). Each row is one variant:
+**One file for a whole catalog** (`import:catalog`). Columns: `category_name`, `category_slug`, `name`, `slug`, `sku`, `quantity`, `price` (required), and `description`, `type`, `status`, `variant_name`, `store` (optional). Each row is one variant:
 
 ```csv
-category_name,category_slug,name,slug,sku,description,type,status,variant_name,quantity
-Shirts,shirts,Tee,tee,TEE-S,Cotton tee,simple,active,Small,5
-Shirts,shirts,Tee,tee,TEE-L,Cotton tee,simple,active,Large,7
-Mugs,mugs,Mug,mug,MUG-1,,,active,,3
+category_name,category_slug,name,slug,sku,description,type,status,variant_name,quantity,price,store
+Shirts,shirts,Tee,tee,TEE-S,Cotton tee,simple,active,Small,5,12.50,
+Shirts,shirts,Tee,tee,TEE-L,Cotton tee,simple,active,Large,7,"12,50",
+Mugs,mugs,Mug,mug,MUG-1,,,active,,3,49.99,pl
 ```
 
 - A missing category is created; an existing one (same `category_slug`) is used as is.
 - Rows with the same `slug` are variants of one product. The product is put in the row's category.
 - `quantity` is the stock, as in `import:stock`.
-- Running the same file again creates nothing new: it sets the stock again. Products, variants and categories that already exist are not changed (change them in the admin or with the per-entity commands).
+- `price` is the price in the currency of the row's store, with a dot or a comma: `12.50` or `12,50` (a comma value must be in quotes in CSV). No thousands separator (`1 200,00` and `1,200.00` are errors) and no more decimals than the currency has (none for JPY). There is no currency column. A blank price leaves the price as it is.
+- `store` is a store code. Blank means the default store: the price is saved for the default store only. An unknown code is a row error. One row per SKU, so a file sets one store's price per variant; use `import:prices` for the other stores.
+- Running the same file again creates nothing new: it sets the stock and prices again. Products, variants and categories that already exist are not changed (change them in the admin or with the per-entity commands).
 - A bad row is reported with its line number and skipped, with the other rows of the same product; the other rows are imported.
-- Attributes, downloadable files and bundle links use their own commands. Prices: `import:prices`.
+- Attributes, downloadable files and bundle links use their own commands.
 
 Product CSV includes create-only `status` (`draft|active|archived`) and visibility columns `visibility_catalog` / `visibility_search` / `visibility_individually` / `visibility_purchasable` (`auto|visible|hidden`). Empty cells on create mean draft / auto×4. Those fields are not updated on an existing product — a mismatch skips the whole slug. **Downloadable products** cannot be created as `active` via CSV (same rule as admin: at least one file must be attached first). Import them as `draft`, attach files with `import:downloadable-files`, then activate in the admin product form.
 

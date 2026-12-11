@@ -65,6 +65,8 @@ type PriceImporter struct {
 	txStarter TxStarter
 	bus       *event.Bus
 	rowHooks  *RowHookRunner
+	// sourceLines is set by CatalogImporter (see sourceLine).
+	sourceLines []int
 }
 
 // NewPriceImporter creates a PriceImporter.
@@ -123,10 +125,11 @@ func (imp *PriceImporter) Import(ctx context.Context, r io.Reader) (*PriceResult
 
 	result := &PriceResult{}
 	skuCache := make(map[string]*catalog.Variant)
-	lineNum := 1 // header is line 1
+	csvLine := 1 // header is line 1
 
 	for {
-		lineNum++
+		csvLine++
+		lineNum := sourceLine(imp.sourceLines, csvLine)
 		record, err := reader.Read()
 		if err == io.EOF {
 			break

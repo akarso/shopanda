@@ -655,10 +655,11 @@ Runs every 5 minutes (`*/5 * * * *`) via the scheduler → job queue → worker,
 
 ## Full catalog import (`import:catalog`, PR-1967)
 
-`app import:catalog products_full.csv` creates missing categories, products and variants, sets stock (units not yet sold, as `import:stock`) and links each product to its row's category. Format: `docs/guides/MERCHANT.md`.
+`app import:catalog products_full.csv` creates missing categories, products and variants, sets stock (units not yet sold, as `import:stock`) and the price (PR-1988), and links each product to its row's category. Format: `docs/guides/MERCHANT.md`.
 
-- Logs: `import.catalog.start`, `import.catalog.complete` (`rows`, `categories_created`, `products_created`, `variants_created`, `stock_updated`, `category_links`, `skipped`), then `import.catalog.row_error` (warn, one per row error, with the file line). Any row error makes the command exit non-zero after the other rows are written.
-- It runs in steps (categories, products, stock, links), each committed on its own. If it stops halfway, run the same file again: existing rows are reused, not duplicated.
+- Logs: `import.catalog.start`, `import.catalog.complete` (`rows`, `categories_created`, `products_created`, `variants_created`, `stock_updated`, `prices_written`, `category_links`, `skipped`), then `import.catalog.row_error` (warn, one per row error, with the file line). Any row error makes the command exit non-zero after the other rows are written.
+- Price: a decimal in the row's store currency (minor-unit digits from ISO 4217; an unknown code counts as 2). A blank `store` writes the price under the **default store's id**, not the global `store_id = ''` row: the default storefront reads its own store row first, so the import is never hidden by an older store row. Other stores still fall back to the global row. Prices are written without a per-row `pricing.price.upserted` event (as `import:prices` in the CLI); the reindex at the end covers search.
+- It runs in steps (categories, products, stock, prices, links), each committed on its own. If it stops halfway, run the same file again: existing rows are reused, not duplicated.
 - Existing products, variants and categories are not changed. Plugin import row hooks do not run (they run on `import:products`, `import:stock`, `import:categories`).
 - One search reindex is triggered for the products of written rows (`import.catalog.reindex_service_unavailable` when it cannot be; then run `search:reindex`). Product URLs are written as in `import:products`.
 
