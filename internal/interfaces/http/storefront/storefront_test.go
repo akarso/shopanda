@@ -210,7 +210,7 @@ func createTestTheme(t *testing.T) *theme.Engine {
 		t.Fatal(err)
 	}
 
-	accountOrders := `{{ define "title" }}Account Orders{{ end }}{{ define "content" }}<section><nav><a href="{{ .AccountNav.OrdersURL }}">Orders</a><a href="{{ .AccountNav.ProfileURL }}">Profile</a><a href="{{ .AccountNav.SecurityURL }}">Security</a></nav><h1>Your Orders</h1>{{ range .Orders }}<article><a href="{{ .URL }}">{{ .ID }}</a><span>{{ .DateText }}</span><strong>{{ .TotalText }}</strong><em>{{ .Status }}</em></article>{{ else }}<p>{{ .EmptyMessage }}</p>{{ end }}</section>{{ end }}{{ template "layout.html" . }}`
+	accountOrders := `{{ define "title" }}Account Orders{{ end }}{{ define "content" }}<section><nav><a href="{{ .AccountNav.OrdersURL }}">Orders</a><a href="{{ .AccountNav.ProfileURL }}">Profile</a><a href="{{ .AccountNav.SecurityURL }}">Security</a></nav><h1>Your Orders</h1>{{ if .SuccessMessage }}<p class="ok">{{ .SuccessMessage }}</p>{{ end }}{{ if .ErrorMessage }}<p class="error">{{ .ErrorMessage }}</p>{{ end }}{{ if .GuestOrderCount }}<form action="/account/orders/attach-guest" method="post"><input type="hidden" name="csrf_token" value="{{ .CSRFToken }}"><p>{{ .GuestOrderCount }} guest orders</p><button type="submit">Attach</button></form>{{ end }}{{ range .Orders }}<article><a href="{{ .URL }}">{{ .ID }}</a><span>{{ .DateText }}</span><strong>{{ .TotalText }}</strong><em>{{ .Status }}</em></article>{{ else }}<p>{{ .EmptyMessage }}</p>{{ end }}</section>{{ end }}{{ template "layout.html" . }}`
 	if err := os.WriteFile(filepath.Join(tplDir, "account_orders.html"), []byte(accountOrders), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -300,6 +300,7 @@ func newStorefrontRouter(h *storefront.StorefrontHandler) http.Handler {
 	router.HandleFunc("GET /account/orders", h.AccountOrders())
 	router.HandleFunc("GET /account/orders/claim", h.AccountOrdersClaim())
 	router.HandleFunc("POST /account/orders/claim", h.AccountOrdersClaim())
+	router.HandleFunc("POST /account/orders/attach-guest", h.AccountOrdersAttachGuest())
 	router.HandleFunc("GET /account/orders/{orderId}", h.AccountOrderDetail())
 	router.HandleFunc("GET /account/profile", h.AccountProfile())
 	router.HandleFunc("POST /account/profile", h.AccountProfile())

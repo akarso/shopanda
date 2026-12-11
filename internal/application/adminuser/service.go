@@ -103,10 +103,13 @@ func (s *Service) List(ctx context.Context, offset, limit int) ([]customer.Custo
 	return s.users.ListAdminUsers(ctx, offset, limit)
 }
 
-// Update changes role, name, or status for an admin user.
+// Update changes role, name, or status for an admin user. Role customer
+// demotes the account to an ordinary customer and ends its sessions.
 func (s *Service) Update(ctx context.Context, actorID, userID string, in UpdateInput) (*customer.Customer, error) {
-	if err := validateAssignableRole(in.Role); err != nil {
-		return nil, err
+	if in.Role != customer.RoleCustomer {
+		if err := validateAssignableRole(in.Role); err != nil {
+			return nil, err
+		}
 	}
 	if !in.Status.IsValid() {
 		return nil, apperror.Validation("invalid status")
@@ -128,7 +131,7 @@ func (s *Service) Update(ctx context.Context, actorID, userID string, in UpdateI
 
 	priorRole := c.Role
 	priorStatus := c.Status
-	revokeSessions := false
+	revokeSessions := in.Role == customer.RoleCustomer
 
 	c.FirstName = strings.TrimSpace(in.FirstName)
 	c.LastName = strings.TrimSpace(in.LastName)

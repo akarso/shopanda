@@ -448,11 +448,12 @@
     }
     // --- Product Grid ---
     function renderProductsGrid(container) {
-        container.innerHTML = pageHeader('Products', '<button type="button" id="new-product-btn">New Product</button>') + '<div id="products-grid-msg"></div><div id="products-grid"></div>';
+        container.innerHTML = pageHeader('Products', '<button type="button" id="new-product-btn">New Product</button>') + '<div id="products-grid-msg"></div><div id="products-batch-attributes"></div><div id="products-grid"></div>';
         document.getElementById("new-product-btn").addEventListener("click", function() { navigateTo("/admin/products/new"); });
         var gridBox = document.getElementById("products-grid");
         var gridMsg = document.getElementById("products-grid-msg");
         var canReindex = userHasPermission("search.reindex");
+        var canBatch = canBatchProductAttributes();
         // Required path: grid + products only. Type labels load after render so a
         // slow/failed forms request cannot block rows that are already available.
         Promise.all([
@@ -479,16 +480,22 @@
             var products = normalizeProducts(productsRaw);
             var html = '';
             html += '<table class="admin-table admin-table-list"><thead><tr>';
+            if (canBatch) {
+                html += productBatchSelectAllHeader();
+            }
             for (var i = 0; i < grid.columns.length; i++) {
                 html += '<th scope="col">' + esc(grid.columns[i].label || grid.columns[i].name) + '</th>';
             }
             html += '<th scope="col">Action</th></tr></thead><tbody>';
             if (products.length === 0) {
-                html += emptyStateCell(grid.columns.length + 1, "No products.");
+                html += emptyStateCell(grid.columns.length + 1 + (canBatch ? 1 : 0), "No products.");
             } else {
                 for (var j = 0; j < products.length; j++) {
                     var p = products[j];
                     html += '<tr>';
+                    if (canBatch) {
+                        html += productBatchSelectCell(p);
+                    }
                     for (var k = 0; k < grid.columns.length; k++) {
                         var col = grid.columns[k];
                         var val = p[col.name];
@@ -521,10 +528,42 @@
             }
             html += '</tbody></table>';
             gridBox.innerHTML = html;
+            if (canBatch) {
+                mountProductBatchAttributes(gridBox, gridMsg);
+            }
             bindReindexRowActions(gridBox, "product-row-reindex", "products", gridMsg);
             loadProductTypeGridLabels(gridBox);
         }).catch(function (err) {
             gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load products.')) + '</p>';
+        });
+    }
+
+    // --- Product list batch attribute edit (PR-1985) ---
+    // Row checkboxes + "Update attributes"; the form and requests live in
+    // product_batch_attributes_ui.js.
+    function canBatchProductAttributes() {
+        return userHasPermission("products.write") && typeof ShopandaProductBatchAttributesUI !== "undefined";
+    }
+
+    function productBatchSelectAllHeader() {
+        return '<th scope="col"><input type="checkbox" data-batch-select-all aria-label="Select all products on this page"></th>';
+    }
+
+    function productBatchSelectCell(p) {
+        return '<td><input type="checkbox" data-batch-product-id="' + esc(p.id) + '" aria-label="Select ' + esc(p.name || p.id) + '"></td>';
+    }
+
+    function mountProductBatchAttributes(gridBox, gridMsg) {
+        var host = document.getElementById("products-batch-attributes");
+        if (!host) {
+            return;
+        }
+        ShopandaProductBatchAttributesUI.mount({
+            host: host,
+            gridBox: gridBox,
+            msgBox: gridMsg,
+            api: api,
+            errorMessage: extractErrorMessage
         });
     }
 
@@ -6362,7 +6401,7 @@
                     usersHtml += '<tr>' +
                         '<td>' + esc(fullName || user.email || user.id || '') + '</td>' +
                         '<td>' + esc(user.email || '') + '</td>' +
-                        '<td>' + esc(user.role || '') + '</td>' +
+                        '<td>' + (usersRolesUI ? usersRolesUI.roleCellHTML(user) : esc(user.role || '')) + '</td>' +
                         '<td>' + statusBadge(user.status || 'unknown') + '</td>' +
                         '<td>' + esc(user.email_verified_at ? 'Verified' : 'Pending') + '</td>' +
                         '</tr>';
@@ -6371,8 +6410,26 @@
 
             usersHtml += '</tbody></table>';
             usersGrid.innerHTML = usersHtml;
+            wireUsersRolesControls(container, usersGrid, adminUsers);
         }).catch(function (err) {
             usersGrid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load users and roles.')) + '</p>';
+        });
+    }
+
+    // Users & Roles: role change incl. demotion to customer (PR-1997).
+    var usersRolesUI = (typeof ShopandaAdminUsersUI !== "undefined") ? ShopandaAdminUsersUI : null;
+
+    function wireUsersRolesControls(container, usersGrid, adminUsers) {
+        if (!usersRolesUI) {
+            return;
+        }
+        usersRolesUI.wire(usersGrid, adminUsers, {
+            api: api,
+            confirm: function (text) { return confirmAdmin(text, { confirmLabel: 'Remove admin access' }); },
+            onDone: function () { renderUsersRolesPage(container); },
+            onError: function (msg) {
+                usersGrid.insertAdjacentHTML('afterbegin', '<p role="alert">' + esc(msg) + '</p>');
+            }
         });
     }
 
@@ -14238,6 +14295,7 @@
         overlay.innerHTML = '' +
             '<div class="media-modal">' +
             '<header><h3>Select Image</h3><button type="button" id="close-media-modal" class="secondary">Close</button></header>' +
+            '<div id="media-picker-upload"></div>' +
             '<div id="media-picker-msg"></div>' +
             '<div id="media-picker-grid" class="media-grid"></div>' +
             '</div>';
@@ -14256,6 +14314,10 @@
 
         var msg = document.getElementById("media-picker-msg");
         var grid = document.getElementById("media-picker-grid");
+        mountMediaPickerUpload(document.getElementById("media-picker-upload"), msg, function (asset) {
+            onSelect(asset);
+            close();
+        });
         api("/admin/media?offset=0&limit=100").then(function (body) {
             var assets = normalizeAssets(body && body.data && body.data.assets ? body.data.assets : []);
             renderMediaAssets(grid, assets, function (asset) {
@@ -14276,6 +14338,30 @@
         }).catch(function () {
             grid.innerHTML = '<p role="alert">Failed to load media library.</p>';
         });
+    }
+
+    // mountMediaPickerUpload adds "Upload new" to the media picker (PR-1974).
+    // The uploaded file is selected right away, as if picked from the list.
+    function mountMediaPickerUpload(host, msg, onUploaded) {
+        if (!host || typeof ShopandaMediaPickerUpload === "undefined") {
+            return;
+        }
+        host.innerHTML = ShopandaMediaPickerUpload.controlsHTML();
+        ShopandaMediaPickerUpload.bind(
+            document.getElementById("media-picker-upload-input"),
+            document.getElementById("media-picker-upload-progress"),
+            {
+                upload: function (file, onProgress) {
+                    return uploadAsset(file, onProgress);
+                },
+                normalize: normalizeAssets,
+                onUploaded: onUploaded,
+                showMessage: function (text, isError) {
+                    msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
+                },
+                errorMessage: extractErrorMessage
+            }
+        );
     }
 
     function openAssetPreview(asset, onSelect) {

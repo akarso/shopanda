@@ -3154,3 +3154,20 @@ code {
 .checkout-payment-instruction {
     white-space: pre-line;
 }
+
+/* PR-1968: show/hide password button under account password fields. */
+.checkout-form button.password-toggle {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin-top: -0.5rem;
+    padding: 0.35rem 0.75rem;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    font-size: var(--font-size-sm);
+}
+
+.checkout-form button.password-toggle[aria-pressed="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+}
