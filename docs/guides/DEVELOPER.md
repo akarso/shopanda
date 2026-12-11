@@ -732,6 +732,8 @@ Commands use the `domain:action` naming convention (e.g. `example:ping`). Names 
 
 For core-owned operational commands, add a `case` in the subcommand switch and a `runXxx` helper in `main.go` (unchanged pattern from earlier phases).
 
+A command that needs a secret must not take it from a flag or an environment variable. Follow `admin:create` / `admin:set-password` (`cmd/api/admin_cli.go`, PR-1969): prompt twice without echo when stdin is a terminal, otherwise read one line with `--password-stdin`. Local admin login for development: `app admin:create --email you@example.com` (or `SHOPANDA_SEED_ADMIN_PASSWORD` with `seed`).
+
 See `plugins/example/cli.go` for a minimal working command.
 
 ## Use the API Reference

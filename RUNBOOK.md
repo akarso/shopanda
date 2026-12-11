@@ -487,6 +487,16 @@ Long-term: keyset `(created_at, id)` or SQL-level visibility predicates (post-10
 - Each code is counted before it is checked, so parallel requests cannot get more than 5 checks per window.
 - The count lives in each API process: with N replicas an attacker who already has the password gets up to N × 5 tries per window. The default rate limits have no `/login/mfa` rule; the example config adds one (burst 5, per IP). A restart clears the count.
 
+## Admin accounts from the CLI (PR-1969)
+
+Run on the server as the deploy user (same config and database as `serve`). The CLI has no RBAC; anyone who can run the binary can use it.
+
+- `app admin:create --email <e> [--name "First Last"]` creates an active admin (role `admin`, email marked verified). Fails if the email already has an account.
+- `app admin:set-password --email <e>` sets a new password for an admin-role account and bumps `token_generation`, so every older session (including the one you lost) stops working. Use it when nobody can sign in (the HTTP reset cannot reset your own password).
+- `app admin:disable --email <e>` disables an admin account and ends its sessions. The last active `admin` cannot be disabled (error "cannot remove the last active admin user"). An already disabled account is left as is.
+- **Password input:** on a terminal you are asked twice, nothing is echoed, and both must match. In a script, pipe one line and pass `--password-stdin` (e.g. `printf '%s\n' "$PW" | app admin:set-password --email ops@example.com --password-stdin`). There is no password flag or environment variable, so the password is not in shell history. At least 8 characters.
+- Each command writes the admin audit log (`admin_user.create`, `admin_user.update`, `admin_user.reset_password`) with `AdminID` `cli:<os-user>` and `via: cli`.
+
 ## Admin product type
 
 - Product `type` is **mutable** via admin create/update (`simple` \| `virtual` \| `bundle` \| `grouped` \| `configurable` \| `downloadable`). Create may omit `type` (defaults to `simple`); update must omit the field to leave type unchanged — an explicit empty/whitespace `type` is rejected.

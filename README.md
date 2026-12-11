@@ -276,6 +276,9 @@ For a complete operator-focused setup, including Docker, health checks, and envi
 | `schedule:enable <name>` | Re-enable a scheduled task |
 | `schedule:disable <name>` | Disable a scheduled task |
 | `plugins report` | Print registered extension points and ports (`--json`) |
+| `admin:create --email <e> [--name <n>]` | Create an admin; password prompted without echo, or one line with `--password-stdin` |
+| `admin:set-password --email <e>` | Set an admin's password (ends older sessions); `--password-stdin` for scripts |
+| `admin:disable --email <e>` | Disable an admin and end its sessions (not the last active admin) |
 
 Run `./app help` for the live command list from the current binary.
 
