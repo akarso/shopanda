@@ -84,10 +84,10 @@
 | [PR-1993](PR-1993.md) | planned | Default attribute group in every new product |
 | [PR-1996](PR-1996.md) | planned | Claim a guest order into an existing account |
 | [PR-1997](PR-1997.md) | planned | Demote an admin to customer |
-| [PR-1998](PR-1998.md) | planned | Plain error messages on account pages |
+| [PR-1998](PR-1998.md) | done | Plain error messages on account pages |
 | [PR-1999](PR-1999.md) | done | Return request does not reveal foreign unpaid orders |
 | [PR-1938](PR-1938.md) | done | Plugin default permission not re-granted after revoke |
-| [PR-1946](PR-1946.md) | planned | Reload reads have a deadline |
+| [PR-1946](PR-1946.md) | done | Reload reads have a deadline |
 | [PR-1954](PR-1954.md) | planned | Stock import and seed count held units |
 | [PR-1955](PR-1955.md) | planned | Meilisearch index carries price and stock |
 | [PR-1956](PR-1956.md) | done | Broken bulk stock write removed |

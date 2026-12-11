@@ -89,12 +89,12 @@ func (h *StorefrontHandler) AccountOrderReturnRequest() http.HandlerFunc {
 		reason := strings.TrimSpace(r.FormValue("reason"))
 		lines, err := storefrontParseReturnLines(r, orderID, customerID, h)
 		if err != nil {
-			h.renderOrderDetailWithMessage(w, r, orderID, customerID, storefrontAccountErrorMessage(err), "")
+			h.renderOrderDetailWithMessage(w, r, orderID, customerID, h.accountErrorMessage(r, err), "")
 			return
 		}
 
 		if _, err := h.returns.RequestReturn(r.Context(), orderID, customerID, reason, lines); err != nil {
-			h.renderOrderDetailWithMessage(w, r, orderID, customerID, storefrontAccountErrorMessage(err), "")
+			h.renderOrderDetailWithMessage(w, r, orderID, customerID, h.accountErrorMessage(r, err), "")
 			return
 		}
 		http.Redirect(w, r, "/account/orders/"+orderID+"?return_requested=1", http.StatusSeeOther)

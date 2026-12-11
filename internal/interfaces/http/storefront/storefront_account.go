@@ -1,6 +1,7 @@
 package storefront
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -210,7 +211,7 @@ func (h *StorefrontHandler) Login() http.HandlerFunc {
 			ClientIP: httpshared.ClientIP(r, h.trustedProxies),
 		})
 		if err != nil {
-			page.ErrorMessage = storefrontAccountErrorMessage(err)
+			page.ErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_login", page, storefrontAccountErrorStatus(err))
 			return
 		}
@@ -270,7 +271,7 @@ func (h *StorefrontHandler) Register() http.HandlerFunc {
 			LastName:  page.LastName,
 		})
 		if err != nil {
-			page.ErrorMessage = storefrontAccountErrorMessage(err)
+			page.ErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_register", page, storefrontAccountErrorStatus(err))
 			return
 		}
@@ -498,7 +499,7 @@ func (h *StorefrontHandler) AccountProfile() http.HandlerFunc {
 			FirstName:  r.FormValue("first_name"),
 			LastName:   r.FormValue("last_name"),
 		}); err != nil {
-			page.ProfileErrorMessage = storefrontAccountErrorMessage(err)
+			page.ProfileErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_profile", page, storefrontAccountErrorStatus(err))
 			return
 		}
@@ -567,7 +568,7 @@ func (h *StorefrontHandler) AccountPassword() http.HandlerFunc {
 			NewPassword:     r.FormValue("new_password"),
 		})
 		if err != nil {
-			page.PasswordErrorMessage = storefrontAccountErrorMessage(err)
+			page.PasswordErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_security", page, storefrontAccountErrorStatus(err))
 			return
 		}
@@ -730,10 +731,18 @@ func storefrontAccountOrderStatus(status order.OrderStatus) string {
 	return strings.ToUpper(string(status[0])) + string(status[1:])
 }
 
-func storefrontAccountErrorMessage(err error) string {
-	if apperror.Is(err, apperror.CodeValidation) || apperror.Is(err, apperror.CodeUnauthorized) || apperror.Is(err, apperror.CodeConflict) || apperror.Is(err, apperror.CodeForbidden) || apperror.Is(err, apperror.CodeNotFound) || apperror.Is(err, apperror.CodeRateLimited) {
-		return err.Error()
+// accountErrorMessage is the text an account page shows for err: the
+// shopper-facing message of a known error (apperror.Message, as checkout
+// shows it: no code prefix, no wrapped detail), else a generic sorry text. The real
+// error of the generic case is logged.
+func (h *StorefrontHandler) accountErrorMessage(r *http.Request, err error) string {
+	var appErr *apperror.Error
+	if storefrontAccountErrorStatus(err) != http.StatusInternalServerError && errors.As(err, &appErr) && appErr.Message != "" {
+		return appErr.Message
 	}
+	h.log.Error("storefront.account.error", err, map[string]interface{}{
+		"path": r.URL.Path,
+	})
 	return "Sorry, something went wrong. Please try again later."
 }
 

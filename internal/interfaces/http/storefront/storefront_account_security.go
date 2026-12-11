@@ -660,7 +660,7 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 		if r.FormValue("action") == "email_link" {
 			now := time.Now().UTC()
 			if err := h.security.canSendEmailLink(customerID, now); err != nil {
-				page.ErrorMessage = storefrontAccountErrorMessage(err)
+				page.ErrorMessage = h.accountErrorMessage(r, err)
 				h.renderPageStatus(w, "account_security_verify", page, storefrontAccountErrorStatus(err))
 				return
 			}
@@ -675,7 +675,7 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 				return
 			}
 			if err := h.auth.RequestSecurityVerificationLink(r.Context(), customerID, verifyURL); err != nil {
-				page.ErrorMessage = storefrontAccountErrorMessage(err)
+				page.ErrorMessage = h.accountErrorMessage(r, err)
 				h.renderPageStatus(w, "account_security_verify", page, storefrontAccountErrorStatus(err))
 				return
 			}
@@ -687,7 +687,7 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 			return
 		}
 		if err := h.auth.VerifyPassword(r.Context(), customerID, r.FormValue("password")); err != nil {
-			page.ErrorMessage = storefrontAccountErrorMessage(err)
+			page.ErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_security_verify", page, storefrontAccountErrorStatus(err))
 			return
 		}
