@@ -58,5 +58,7 @@
 | [PR-1988](PR-1988.md) | planned | Product import price follows the store; blank store is the default |
 | [PR-1990](PR-1990.md) | planned | Product gallery with a zoom overlay |
 | [PR-1991](PR-1991.md) | planned | Resized images, srcset, and an admin size choice |
+| [PR-1992](PR-1992.md) | planned | "This item has weight": hard product field for shipping |
+| [PR-1993](PR-1993.md) | planned | Default attribute group in every new product |
 
 Tracks D–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts. Track G specs are written when the observation is recorded.
