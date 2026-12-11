@@ -194,6 +194,8 @@ app import:categories categories.csv
 app export:categories categories.csv
 ```
 
+Stock CSV `quantity` is units not yet sold, the same number as in the admin inventory form: on import the store keeps that number minus the units held by carts and unpaid orders. Export writes the same number (stock plus held units), so you can export, edit and import back.
+
 Product CSV includes create-only `status` (`draft|active|archived`) and visibility columns `visibility_catalog` / `visibility_search` / `visibility_individually` / `visibility_purchasable` (`auto|visible|hidden`). Empty cells on create mean draft / auto×4. Those fields are not updated on an existing product — a mismatch skips the whole slug. **Downloadable products** cannot be created as `active` via CSV (same rule as admin: at least one file must be attached first). Import them as `draft`, attach files with `import:downloadable-files`, then activate in the admin product form.
 
 Use these when:
@@ -471,6 +473,8 @@ Open **Settings → Localization** at `/admin/settings/localization` for currenc
 ### Multi-store usage
 
 Use **Store Management → Stores** at `/admin/store` for store entities, plus **Domains**, **Languages**, and **Currencies** sub-screens. Confirm which store is default before editing scope-sensitive catalog or settings.
+
+To add a store, click **Add store** on the Stores screen. The form has the same fields as **Settings → Store**: code, name, domain, country, language, currency, and default. A saved store appears in the list and in the header store switcher. To change a store, click **Edit** on its row. Domains, Languages, and Currencies have the same **Edit** link; it opens the store on the Stores screen.
 
 ## Integrations
 

@@ -16,6 +16,7 @@ import (
 var (
 	_ inventory.StockRepository = (*StockRepo)(nil)
 	_ inventory.HeldStockWriter = (*StockRepo)(nil)
+	_ inventory.HeldStockReader = (*StockRepo)(nil)
 )
 
 // StockRepo implements inventory.StockRepository using PostgreSQL.
@@ -215,6 +216,22 @@ func (r *StockRepo) SetStocksNetOfHolds(ctx context.Context, entries []inventory
 		return nil, fmt.Errorf("stock_repo: set stocks net of holds: update: %w", err)
 	}
 	return out, nil
+}
+
+// HeldByVariantIDs returns the units held by active reservations (expired
+// or not) per variant, as ListInventory adds them to stock.
+func (r *StockRepo) HeldByVariantIDs(ctx context.Context, variantIDs []string) (map[string]int, error) {
+	if len(variantIDs) == 0 {
+		return map[string]int{}, nil
+	}
+	const q = `SELECT variant_id, SUM(quantity)::int FROM reservations
+		WHERE variant_id = ANY($1::uuid[]) AND status = 'active'
+		GROUP BY variant_id`
+	held, err := scanVariantInts(r.query(ctx, q, variantIDs))
+	if err != nil {
+		return nil, fmt.Errorf("stock_repo: held by variant ids: %w", err)
+	}
+	return held, nil
 }
 
 // scanVariantInts reads (variant_id, int) rows into a map.
