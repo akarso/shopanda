@@ -908,6 +908,10 @@ Migration `123_delete_nondownloadable_grant_settings.sql` deletes an override st
 
 ## Search Index Maintenance
 
+### Meilisearch: full reindex after upgrading past PR-1955
+
+Before PR-1955, Meilisearch product documents were written with `price` 0 and `in_stock` false, so an "in stock" filter hid every product and price filters and sorting did nothing. Documents now carry the same price and stock the Postgres driver shows: price in the **default store's** currency (that store's price before the global one; any currency when no store is default) and `in_stock` from sellable stock (`stock.quantity > 0`, holds already subtracted) or the dynamic-bundle rule. With `search.engine: meilisearch`, run one full `search:reindex` after upgrading. Admin price edits and stock changes (admin, checkout holds, stock import/sync) reindex the product on their own. Two cases do **not**: `import:prices` (it publishes no events, to avoid one reindex job per row) and changing the default store or its currency. Run a full `search:reindex` after either. One index holds one price per product; per-store prices in Meilisearch are not supported.
+
 ### Meilisearch: full reindex required after upgrading past PR-1037
 
 PR-1037 changed the indexed product document's category field from a

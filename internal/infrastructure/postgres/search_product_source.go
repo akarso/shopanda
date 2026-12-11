@@ -84,8 +84,7 @@ func (s *SearchProductSource) ListAll(ctx context.Context, offset, limit int) ([
 		return nil, fmt.Errorf("search_product_source: limit must be > 0")
 	}
 
-	const q = `SELECT id, name, slug, description, type, status, attributes, created_at
-		FROM products ORDER BY created_at, id LIMIT $1 OFFSET $2`
+	q := searchProductSelect + ` ORDER BY p.created_at, p.id LIMIT $1 OFFSET $2`
 
 	rows, err := s.db.QueryContext(ctx, q, limit, offset)
 	if err != nil {
@@ -117,8 +116,7 @@ func (s *SearchProductSource) ListByIDs(ctx context.Context, ids []string) ([]do
 		return nil, nil
 	}
 
-	const q = `SELECT id, name, slug, description, type, status, attributes, created_at
-		FROM products WHERE id = ANY($1)`
+	q := searchProductSelect + ` WHERE p.id = ANY($1)`
 
 	rows, err := s.db.QueryContext(ctx, q, ids)
 	if err != nil {
@@ -290,16 +288,32 @@ func (s *SearchProductSource) ProductIDsUpdatedSince(ctx context.Context, since 
 	return ids, nil
 }
 
+// searchProductSelect is the row shape ListAll and ListByIDs share.
+//
+// price and in_stock (PR-1955) use the Postgres driver's own query-time
+// expressions so Meilisearch documents match it: price in the default
+// store's currency, that store's price before the global one. With no
+// default store, the currency is not limited and no store is preferred
+// (the driver's behaviour for a request without a store). in_stock is
+// stock.quantity > 0 (holds already subtracted, D4) or the dynamic-bundle
+// rule. stores has at most one default row (unique partial index), so the
+// join never duplicates a product.
+var searchProductSelect = `SELECT p.id, p.name, p.slug, p.description, p.type, p.status, p.attributes, p.created_at,
+		` + searchPriceSQL("p.id", "COALESCE(ds.currency, pr.currency)", "ds.id") + `,
+		` + searchInStockSQL("p") + `
+		FROM products p
+		LEFT JOIN stores ds ON ds.is_default`
+
 // scanSearchProducts scans the shared (id, name, slug, description, type,
-// status, attributes, created_at) row shape ListAll and ListByIDs both
-// select — op names the caller in a wrapped error, so a scan failure is
+// status, attributes, created_at, price, in_stock) row shape ListAll and
+// ListByIDs both select — op names the caller in a wrapped error, so a scan failure is
 // still traceable to which query produced it.
 func scanSearchProducts(rows *sql.Rows, op string) ([]domainsearch.Product, error) {
 	var products []domainsearch.Product
 	for rows.Next() {
 		var p domainsearch.Product
 		var attrsJSON []byte
-		if err := rows.Scan(&p.ID, &p.Name, &p.Slug, &p.Description, &p.Type, &p.Status, &attrsJSON, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Slug, &p.Description, &p.Type, &p.Status, &attrsJSON, &p.CreatedAt, &p.Price, &p.InStock); err != nil {
 			return nil, fmt.Errorf("search_product_source: %s scan: %w", op, err)
 		}
 		if len(attrsJSON) > 0 {

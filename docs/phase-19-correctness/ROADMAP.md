@@ -204,7 +204,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1938](prs/PR-1938.md) | A revoked plugin default permission comes back on restart | done |
 | [PR-1946](prs/PR-1946.md) | The 30 s reloads have no time limit on the database read | done |
 | [PR-1954](prs/PR-1954.md) | Stock import, seed and catalog seed ignore held units | planned |
-| [PR-1955](prs/PR-1955.md) | The Meilisearch index carries no price or stock | planned |
+| [PR-1955](prs/PR-1955.md) | The Meilisearch index carries no price or stock | done |
 | [PR-1956](prs/PR-1956.md) | Remove the broken bulk stock write | done |
 | [PR-1994](prs/PR-1994.md) | A payment test leaves rows that break the return tests | done |
 | [PR-1995](prs/PR-1995.md) | Admin MFA code step: double submit and lockout message | done |
