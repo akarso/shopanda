@@ -66,6 +66,12 @@ type StorefrontAccountOrdersPageData struct {
 	Orders       []StorefrontAccountOrderRow
 	EmptyMessage string
 	ClaimNotice  string
+	// GuestOrderCount is the number of unclaimed guest orders under the
+	// customer's verified email; above 0 the page offers to attach them.
+	GuestOrderCount int
+	CSRFToken       string
+	SuccessMessage  string
+	ErrorMessage    string
 }
 
 type StorefrontAccountOrderItem struct {
@@ -424,14 +430,16 @@ func (h *StorefrontHandler) AccountOrders() http.HandlerFunc {
 			rows = append(rows, storefrontAccountOrderRow(&orders[i]))
 		}
 		layout := h.layoutDataBestEffort(w, r)
-		h.renderPage(w, "account_orders", StorefrontAccountOrdersPageData{
+		page := StorefrontAccountOrdersPageData{
 			Layout:       layout,
 			Theme:        h.themeMeta(),
 			AccountNav:   storefrontAccountNav("orders"),
 			Orders:       rows,
 			EmptyMessage: "You have not placed any orders yet.",
 			ClaimNotice:  layout.ClaimNotice,
-		})
+		}
+		h.applyGuestOrderNotice(r, customerID, &page)
+		h.renderPage(w, "account_orders", page)
 	}
 }
 
