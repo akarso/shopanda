@@ -31,6 +31,7 @@ type OrderRepo struct {
 type orderExecer interface {
 	ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error)
 	PrepareContext(ctx context.Context, query string) (*sql.Stmt, error)
+	QueryRowContext(ctx context.Context, query string, args ...interface{}) *sql.Row
 }
 
 // NewOrderRepo returns a new OrderRepo backed by db.
@@ -646,14 +647,17 @@ func (r *OrderRepo) LinkToCustomer(ctx context.Context, o *order.Order) error {
 	if customerID == "" {
 		return fmt.Errorf("order_repo: link to customer: empty customer id")
 	}
-	const q = `UPDATE orders SET customer_id = $1, updated_at = $2 WHERE id = $3 AND customer_id = ''`
-	res, err := r.execer().ExecContext(ctx, q, customerID, o.UpdatedAt, o.ID)
-	if err != nil {
+	// Returns filed while the order had no customer follow the order (PR-1996).
+	const q = `WITH linked AS (
+		UPDATE orders SET customer_id = $1, updated_at = $2 WHERE id = $3 AND customer_id = '' RETURNING id
+	), moved AS (
+		UPDATE order_returns SET customer_id = $1, updated_at = $2
+		WHERE customer_id = '' AND order_id IN (SELECT id FROM linked)
+	)
+	SELECT COUNT(*) FROM linked`
+	var n int64
+	if err := r.execer().QueryRowContext(ctx, q, customerID, o.UpdatedAt, o.ID).Scan(&n); err != nil {
 		return fmt.Errorf("order_repo: link to customer: %w", err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("order_repo: link to customer rows affected: %w", err)
 	}
 	if n == 0 {
 		return fmt.Errorf("order_repo: link to customer: order not found or already linked")
@@ -662,8 +666,9 @@ func (r *OrderRepo) LinkToCustomer(ctx context.Context, o *order.Order) error {
 }
 
 // LinkToCustomerByContactEmail atomically links every unclaimed guest order
-// carrying the contact email to the customer. A single UPDATE statement keeps
-// the multi-order claim all-or-nothing. Honours WithTx for voucher stamping.
+// carrying the contact email to the customer, and moves those orders' returns
+// that have no customer to the same customer. A single statement keeps the
+// multi-order claim all-or-nothing. Honours WithTx for voucher stamping.
 func (r *OrderRepo) LinkToCustomerByContactEmail(ctx context.Context, contactEmail, customerID string, updatedAt time.Time) (int64, error) {
 	email := strings.ToLower(strings.TrimSpace(contactEmail))
 	if email == "" {
@@ -673,14 +678,18 @@ func (r *OrderRepo) LinkToCustomerByContactEmail(ctx context.Context, contactEma
 	if customerID == "" {
 		return 0, fmt.Errorf("order_repo: link by contact email: empty customer id")
 	}
-	const q = `UPDATE orders SET customer_id = $1, updated_at = $2 WHERE LOWER(contact_email) = $3 AND customer_id = ''`
-	res, err := r.execer().ExecContext(ctx, q, customerID, updatedAt, email)
-	if err != nil {
+	// Returns filed while an order had no customer follow it (PR-1996).
+	const q = `WITH linked AS (
+		UPDATE orders SET customer_id = $1, updated_at = $2
+		WHERE LOWER(contact_email) = $3 AND customer_id = '' RETURNING id
+	), moved AS (
+		UPDATE order_returns SET customer_id = $1, updated_at = $2
+		WHERE customer_id = '' AND order_id IN (SELECT id FROM linked)
+	)
+	SELECT COUNT(*) FROM linked`
+	var n int64
+	if err := r.execer().QueryRowContext(ctx, q, customerID, updatedAt, email).Scan(&n); err != nil {
 		return 0, fmt.Errorf("order_repo: link by contact email: %w", err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("order_repo: link by contact email rows affected: %w", err)
 	}
 	return n, nil
 }

@@ -173,12 +173,12 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | --- | --- | --- |
 | [PR-1966](prs/PR-1966.md) | A homepage 404 does not say the storefront is switched off | done |
 | [PR-1967](prs/PR-1967.md) | One catalog file for category, product, price, stock, and the category link | done |
-| [PR-1968](prs/PR-1968.md) | Password fields have no control to show the typed password | planned |
+| [PR-1968](prs/PR-1968.md) | Password fields have no control to show the typed password | done |
 | [PR-1969](prs/PR-1969.md) | No CLI to create, disable, or change an admin account | done |
 | [PR-1970](prs/PR-1970.md) | The Stores screen cannot add a store | done |
 | [PR-1971](prs/PR-1971.md) | The Stores screen cannot edit a store | done |
 | [PR-1972](prs/PR-1972.md) | Price rows in the wrong currency cannot be fixed from the admin | done |
-| [PR-1974](prs/PR-1974.md) | Uploading a file is only on the Media screen | planned |
+| [PR-1974](prs/PR-1974.md) | Uploading a file is only on the Media screen | done |
 | [PR-1975](prs/PR-1975.md) | First media upload is a 500 when the install directory is owned by root | done |
 | [PR-1976](prs/PR-1976.md) | A category chosen beside layered filters opens the categories index | planned |
 | [PR-1977](prs/PR-1977.md) | Drag menu items and categories into a tree; a category item can show its tree | planned |
@@ -189,7 +189,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1982](prs/PR-1982.md) | Backorders, switchable for the shop and for a product | planned |
 | [PR-1983](prs/PR-1983.md) | How a zero-stock product is shown, shop default and product override | planned |
 | [PR-1984](prs/PR-1984.md) | Back-in-stock reminder, switchable for the shop and for a product | planned |
-| [PR-1985](prs/PR-1985.md) | Change one attribute on many products at once | planned |
+| [PR-1985](prs/PR-1985.md) | Change one attribute on many products at once | done |
 | [PR-1986](prs/PR-1986.md) | Create a store from scratch or by copying an existing one | done |
 | [PR-1987](prs/PR-1987.md) | Install always leaves a default store | done |
 | [PR-1988](prs/PR-1988.md) | Full product import: price in the store currency, blank store means the default | done |
@@ -197,8 +197,8 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1991](prs/PR-1991.md) | Serve resized images with srcset; the admin can pick a size or auto | planned |
 | [PR-1992](prs/PR-1992.md) | "This item has weight": hard product field that shipping can price from | planned |
 | [PR-1993](prs/PR-1993.md) | A default attribute group in every new product | planned |
-| [PR-1996](prs/PR-1996.md) | A guest order cannot be claimed into an existing account | planned |
-| [PR-1997](prs/PR-1997.md) | An admin cannot be turned back into a customer | planned |
+| [PR-1996](prs/PR-1996.md) | A guest order cannot be claimed into an existing account | done |
+| [PR-1997](prs/PR-1997.md) | An admin cannot be turned back into a customer | done |
 | [PR-1998](prs/PR-1998.md) | Storefront account pages show technical error prefixes | done |
 | [PR-1999](prs/PR-1999.md) | A return request reveals another customer's unpaid order | done |
 | [PR-1938](prs/PR-1938.md) | A revoked plugin default permission comes back on restart | done |
