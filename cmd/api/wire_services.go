@@ -1437,6 +1437,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithLogger(log)
 	inventoryAdmin.SetBus(bus) // PR-1036: stock adjustment → search index update
 	storeAdmin := admin.NewStoreAdminHandlerWithAuditor(repos.storeRepo, bus, sharedAuditor)
+	storeAdmin.SetCopier(repos.storeRepo) // PR-1986: copy a store's settings
 	storeIdentityAdmin := admin.NewStoreIdentityAdminHandlerWithAuditor(storeIdentitySvc, sharedAuditor)
 	storeIdentityHandler := storefront.NewStoreIdentityHandler(storeIdentitySvc)
 	themesAdmin := admin.NewThemesAdminHandlerWithAuditor(themeCatalog, sharedAuditor)

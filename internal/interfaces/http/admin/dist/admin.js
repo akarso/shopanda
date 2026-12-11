@@ -9098,7 +9098,8 @@
                         '<td>' + esc(store.language || '') + '</td>' +
                         '<td>' + esc(store.currency || '') + '</td>' +
                         '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
-                        (canWrite ? '<td><button type="button" class="stores-edit-btn" data-store-id="' + esc(store.id || '') + '">Edit</button></td>' : '') +
+                        (canWrite ? '<td><button type="button" class="stores-edit-btn" data-store-id="' + esc(store.id || '') + '">Edit</button> ' +
+                            '<button type="button" class="stores-copy-btn secondary" data-store-id="' + esc(store.id || '') + '">Copy</button></td>' : '') +
                         '</tr>';
                 }
             }
@@ -9112,6 +9113,12 @@
             for (var b = 0; b < editButtons.length; b++) {
                 editButtons[b].addEventListener('click', function () {
                     renderStoreEditorForm(container, findStoreByID(stores, this.getAttribute('data-store-id')));
+                });
+            }
+            var copyButtons = grid.querySelectorAll('.stores-copy-btn');
+            for (var c = 0; c < copyButtons.length; c++) {
+                copyButtons[c].addEventListener('click', function () {
+                    renderStoreCopyForm(container, findStoreByID(stores, this.getAttribute('data-store-id')));
                 });
             }
             var editID = adminQueryParam("edit");
@@ -9181,6 +9188,56 @@
             }).catch(function (err) {
                 submit.disabled = false;
                 setSettingsMessage('stores-msg', extractErrorMessage(err, 'Failed to save store.'), true);
+            });
+        });
+    }
+
+    // renderStoreCopyForm copies a store's settings into a new store
+    // (PR-1986): the admin types the new code, the server copies the store
+    // record and its per-store settings, then the copy opens in the editor.
+    function renderStoreCopyForm(container, source) {
+        var host = document.getElementById("stores-editor");
+        if (!host || !source || !storeInfoUI) {
+            return;
+        }
+        clearStoreEditQuery();
+        host.innerHTML = '<section><h3>' + esc('Copy store ' + (source.name || source.code || source.id || '')) + '</h3>' +
+            '<p class="settings-scope-note">Copies the store settings: country, language, currency, store information, addresses, tax IDs, site identity, email templates, and shipping and payment method settings. Prices and products are not copied. The copy has no domain and is not the default store.</p>' +
+            '<form id="stores-copy-form">' + storeInfoUI.storeCopyFieldsHTML(source.name || '') +
+            '<div class="admin-form-actions"><button type="submit">Copy store</button> ' +
+            '<button type="button" class="secondary" id="stores-copy-cancel">Cancel</button></div>' +
+            '</form></section>';
+        host.hidden = false;
+        var form = document.getElementById("stores-copy-form");
+        form.elements.code.focus();
+        document.getElementById("stores-copy-cancel").addEventListener("click", function () {
+            host.hidden = true;
+            host.innerHTML = '';
+        });
+        form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            var req = storeInfoUI.storeCopyRequest(source.id, {
+                code: form.elements.code.value,
+                name: form.elements.name.value
+            });
+            var submit = form.querySelector('button[type="submit"]');
+            submit.disabled = true;
+            api(req.path, { method: req.method, body: JSON.stringify(req.body) }).then(function (response) {
+                submit.disabled = false;
+                if (response && response.error) {
+                    setSettingsMessage('stores-msg', extractErrorMessage(response, 'Failed to copy store.'), true);
+                    return;
+                }
+                var copied = normalizeStore(response && response.data && response.data.store);
+                if (copied && copied.id) {
+                    history.replaceState(null, "", storeInfoUI.storeEditHref(copied.id));
+                }
+                renderStoresGrid(container);
+                setSettingsMessage('stores-msg', 'Store copied. Check its settings, for example the country, and save.', false);
+                loadContextSwitcherData();
+            }).catch(function (err) {
+                submit.disabled = false;
+                setSettingsMessage('stores-msg', extractErrorMessage(err, 'Failed to copy store.'), true);
             });
         });
     }

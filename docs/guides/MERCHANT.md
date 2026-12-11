@@ -472,6 +472,8 @@ Use **Store Management → Stores** at `/admin/store` for store entities, plus *
 
 To add a store, click **Add store** on the Stores screen. The form has the same fields as **Settings → Store**: code, name, domain, country, language, currency, and default. A saved store appears in the list and in the header store switcher. To change a store, click **Edit** on its row. Domains, Languages, and Currencies have the same **Edit** link; it opens the store on the Stores screen.
 
+To start a store from an existing one, click **Copy** on its row and type a new code (and optionally a name). The copy takes the store settings: country, language, currency, store information (legal name, contacts, addresses, tax IDs), site identity, email templates, shipping and payment method settings, and store-scoped settings. Prices, products, and tax rates are not copied. The copy has no domain and is not the default store. It opens in the editor so you can change the country, language, currency, or domain. Check shipping and payment minimum and maximum order totals if you change the currency.
+
 ## Integrations
 
 Open **Integrations** at `/admin/integrations` for a summary of email, media, and plugin configuration. Follow the **Webhooks** link to manage outbound webhook endpoints at `/admin/integrations/webhooks`. Use **Inbound Idempotency** at `/admin/integrations/idempotency` to inspect ERP callback dedupe keys and preview stored replay responses (PR-864).

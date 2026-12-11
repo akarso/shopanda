@@ -382,6 +382,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/stores", requireSettingsRead(rt.storeAdmin.List()))
 	router.Handle("POST /api/v1/admin/stores", requireSettingsWrite(rt.storeAdmin.Create()))
 	router.Handle("PUT /api/v1/admin/stores/{id}", requireSettingsWrite(rt.storeAdmin.Update()))
+	router.Handle("POST /api/v1/admin/stores/{id}/copy", requireSettingsWrite(rt.storeAdmin.Copy()))
 
 	router.Handle("GET /api/v1/admin/store-identity", requireSettingsRead(rt.storeIdentityAdmin.GetIdentity()))
 	router.Handle("PUT /api/v1/admin/store-identity", requireSettingsWrite(rt.storeIdentityAdmin.PutIdentity()))

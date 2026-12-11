@@ -3219,6 +3219,53 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/admin/stores/{id}/copy:
+    post:
+      operationId: adminCopyStore
+      tags: ["Admin: Stores"]
+      summary: Copy a store's settings into a new store
+      description: >-
+        Creates a store from the source store in one transaction (PR-1986).
+        Copies the store record (country, language, currency), store
+        information (legal/contact, addresses, tax identifiers), site identity,
+        email templates, checkout method settings, and store-scoped config.
+        Prices, products, and tax rates are not copied. The copy gets the given
+        code, a blank domain, and is never the default. A blank name keeps the
+        source name. Requires settings.write.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/GenericId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                name:
+                  type: string
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Validation"
+
   # ── Admin: Jobs ────────────────────────────────────────
   /api/v1/admin/jobs:
     get:
