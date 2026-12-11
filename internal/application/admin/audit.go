@@ -86,6 +86,7 @@ const (
 	// Store operations
 	AuditStoreCreate AuditAction = "store.create"
 	AuditStoreUpdate AuditAction = "store.update"
+	AuditStoreCopy   AuditAction = "store.copy"
 
 	// Media operations
 	AuditMediaUpload AuditAction = "media.upload"
