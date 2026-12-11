@@ -300,7 +300,7 @@ func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 				"path":   r.URL.Path,
 				"orders": len(rows),
 			})
-			page.ErrorMessage = storefrontAccountErrorMessage(err)
+			page.ErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_orders_claim", page, storefrontAccountErrorStatus(err))
 			return
 		}
