@@ -252,7 +252,7 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 | `product is not currently purchasable` | Purchasable axis false under enforce: AutoBasis (`no_stock` / `no_price` / `status_inactive`), forced-`hidden` Purchasable, or missing visibility snapshot — **only when enforce is on** (facts unwired when enforce is off) |
 | `cart item already has a different linked parent assignment` | Second add, qty increase, or guest-claim merge (`mergeIntoCustomerCart`) onto a line that already has a different stamp |
 | `only ` / ` available` (N varies; e.g. only 3 available) | Qty above available stock |
-| `price is not available` / `bundle cannot be reserved` | Missing unit price / dynamic-bundle reserve fail |
+| `price is not available` / `bundle cannot be reserved` | Missing unit price in the cart currency (a row in another currency does not count; Settings → General → Store warns and can relabel those rows, PR-1972) / dynamic-bundle reserve fail |
 | `linked parent is not eligible for this product` / `linked parent instance is not owned by this customer` / `sign in to assign this product to an owned instance` / `linked parent product does not match the selected instance` / `cannot assign a unit that is on an open or refunded return` | Named-parent `CheckPurchase` (assignment) |
 | `tax calculator: no "digital" rate` / `is 0 bps` / `refusing 0% VAT` | Digital-tax fail-closed (PR-1076) during cart recalculate |
 

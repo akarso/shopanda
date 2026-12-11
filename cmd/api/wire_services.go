@@ -171,6 +171,7 @@ type serveRuntime struct {
 	downloadableFileService        *catalogApp.DownloadableFileService
 	productTranslationAdmin        *admin.ProductTranslationAdminHandler
 	productPriceAdmin              *admin.ProductPriceAdminHandler
+	priceCurrencyAdmin             *admin.PriceCurrencyAdminHandler
 	variantHandler                 *storefront.VariantHandler
 	cartHandler                    *storefront.CartHandler
 	orderHandler                   *storefront.OrderHandler
@@ -1198,6 +1199,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	productPriceAdmin.SetBus(bus) // PR-1036: price edits → search index update
 	productPriceAdmin.WithTxStarter(conn)
 	productPriceAdmin.WithHistory(repos.priceHistoryRepo) // catalog price change → price_history (same as CSV import)
+	priceCurrencyAdmin := admin.NewPriceCurrencyAdminHandler(repos.storeRepo, repos.priceCurrencyRepo, sharedAuditor)
+	priceCurrencyAdmin.SetBus(bus) // PR-1972: moved rows → search index / cache update
 	variantHandler := storefront.NewVariantHandler(repos.productRepo, repos.variantRepo, bus).
 		WithVisibilityFacts(visibilityFacts).
 		WithOffers(catalogOffers)
@@ -1574,6 +1577,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		downloadableFileService:        downloadableFileService,
 		productTranslationAdmin:        productTranslationAdmin,
 		productPriceAdmin:              productPriceAdmin,
+		priceCurrencyAdmin:             priceCurrencyAdmin,
 		variantHandler:                 variantHandler,
 		cartHandler:                    cartHandler,
 		orderHandler:                   orderHandler,
