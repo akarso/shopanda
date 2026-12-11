@@ -433,6 +433,9 @@ type catalogSeedPort struct {
 	stock    inventory.StockRepository
 	db       catalogSeedTxStarter
 	priceTx  catalogSeedPriceTx // nil → sequential Upsert then Record
+	// stockInTx is set on the port Import binds to its transaction: stock
+	// is then written net of holds on that transaction.
+	stockInTx bool
 }
 
 func (p *catalogSeedPort) withTx(tx catalogSeedTx) (*catalogSeedPort, error) {
@@ -462,6 +465,7 @@ func (p *catalogSeedPort) withTx(tx catalogSeedTx) (*catalogSeedPort, error) {
 	}
 	if ts, ok := asCatalogSeedTxStock(p.stock); ok && ts != nil {
 		out.stock = ts.WithTx(tx)
+		out.stockInTx = true
 	} else if p.stock != nil {
 		return nil, fmt.Errorf("pluginsdk: catalog seed port: stock repo does not support WithTx")
 	}
@@ -799,7 +803,59 @@ func (p *catalogSeedPort) SetStock(ctx context.Context, variantID string, qty in
 	if err != nil {
 		return err
 	}
+	// qty is units not yet sold, as in the admin and the stock sync (D4):
+	// with a transaction the store keeps qty minus the units held by active
+	// reservations. Without a db (repos that cannot lock) it is stored as is.
+	if p.db != nil {
+		return p.setStockInOwnTx(ctx, entry)
+	}
+	if p.stockInTx {
+		return setCatalogSeedStockNetOfHolds(ctx, p.stock, entry)
+	}
 	return p.stock.SetStock(ctx, &entry)
+}
+
+// setStockInOwnTx writes one standalone SetStock net of holds in a short
+// transaction.
+func (p *catalogSeedPort) setStockInOwnTx(ctx context.Context, entry inventory.StockEntry) error {
+	ts, ok := asCatalogSeedTxStock(p.stock)
+	if !ok || ts == nil {
+		return fmt.Errorf("pluginsdk: catalog seed port: stock repo does not support WithTx")
+	}
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("pluginsdk: catalog seed port: begin tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	if err := setCatalogSeedStockNetOfHolds(ctx, ts.WithTx(tx), entry); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("pluginsdk: catalog seed port: commit stock: %w", err)
+	}
+	committed = true
+	return nil
+}
+
+// setCatalogSeedStockNetOfHolds writes entry through a tx-bound stock repo
+// that implements inventory.HeldStockWriter (the bridge is unwrapped).
+func setCatalogSeedStockNetOfHolds(ctx context.Context, stock inventory.StockRepository, entry inventory.StockEntry) error {
+	if b, ok := stock.(bridgedStockRepo); ok {
+		stock = b.StockRepository
+	}
+	writer, ok := stock.(inventory.HeldStockWriter)
+	if !ok {
+		return fmt.Errorf("pluginsdk: catalog seed port: stock repo cannot set stock net of holds")
+	}
+	if _, err := writer.SetStocksNetOfHolds(ctx, []inventory.StockEntry{entry}); err != nil {
+		return fmt.Errorf("pluginsdk: catalog seed port: set stock: %w", err)
+	}
+	return nil
 }
 
 // catalogSeedProductMatch enforces create-only honesty: when the seed sets

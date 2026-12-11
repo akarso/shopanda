@@ -93,6 +93,8 @@ If you prefer explicit CLI commands instead of `setup`:
 ./shopanda seed
 ```
 
+When the `stores` table is empty, `migrate` (and `setup`, also with `--skip-seed`) leaves one default store: code `default`, name `Sklep Domyslny`, currency PLN, country PL, language pl. A shop that already has any store is left alone. `seed` then skips the store, and the web installer can rename it.
+
 `seed` also inserts inactive legal pages and footer links. See [RUNBOOK.md](../../RUNBOOK.md#legal-page-seed-shopanda-seed).
 
 Run `migrate` (or `setup`) **before** `serve` / `worker` / `scheduler` so plugin-owned tables exist before processes boot. `InitAll` still applies the same `Migrator` FS idempotently before `Init` if migrate was skipped.
@@ -907,6 +909,10 @@ When an order is paid, downloadable lines receive `DownloadGrant` rows. Global d
 Migration `123_delete_nondownloadable_grant_settings.sql` deletes an override stored on a product that is not downloadable. Run it only after every serving process rejects a non-downloadable grant-settings `PUT`. Stop the previous `serve` and `worker` processes, then run `migrate`, then start this release. A previous process still running can insert a row after that `DELETE`. A rolling restart that migrates on the first new process is too early.
 
 ## Search Index Maintenance
+
+### Meilisearch: full reindex after upgrading past PR-1955
+
+Before PR-1955, Meilisearch product documents were written with `price` 0 and `in_stock` false, so an "in stock" filter hid every product and price filters and sorting did nothing. Documents now carry the same price and stock the Postgres driver shows: price in the **default store's** currency (that store's price before the global one; any currency when no store is default) and `in_stock` from sellable stock (`stock.quantity > 0`, holds already subtracted) or the dynamic-bundle rule. With `search.engine: meilisearch`, run one full `search:reindex` after upgrading. Admin price edits and stock changes (admin, checkout holds, stock import/sync) reindex the product on their own. Two cases do **not**: `import:prices` (it publishes no events, to avoid one reindex job per row) and changing the default store or its currency. Run a full `search:reindex` after either. One index holds one price per product; per-store prices in Meilisearch are not supported.
 
 ### Meilisearch: full reindex required after upgrading past PR-1037
 
