@@ -27,6 +27,14 @@ pg_isready -h <host> -p <port>                                    # or: psql "$D
 
 **Fix:** restore Postgres connectivity (network/credentials/DB itself). If the DB was down at process **start**, the process already exited and needs a manual/orchestrator restart once connectivity is confirmed. If it dropped **mid-run**, both `/readyz` and the worker self-heal on the next successful ping/dequeue — no restart needed. See ["Liveness vs readiness"](#liveness-vs-readiness) below for the full probe contract.
 
+### Media directory not writable (PR-1975)
+
+**Symptom:** with `media.storage=local`, `serve` or `worker` exits at startup with `media storage: localfs: media.local.base_path <absolute path> is not writable by user <user> (…): <cause>`. Before PR-1975 the process started and the first admin upload returned 500 (`localfs: mkdir: … permission denied`).
+
+**Check:** the message names the absolute path and the process user. A relative `base_path` (default `./var/media`) is resolved from the working directory, so it often points into an install directory copied in as root.
+
+**Fix:** either `chown -R <user> <path>` (or create it owned by that user), or set `SHOPANDA_MEDIA_LOCAL_BASE_PATH` to an absolute directory outside the web root owned by the service user. Restart. S3 storage is not checked at startup.
+
 ### Homepage is a 404 (PR-1966)
 
 **Symptom:** `GET /` returns 404 JSON while `/admin` loads.
@@ -212,7 +220,7 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 
 **Check:**
 - Is the route on the allowlist (`/`, `/products`, `/products/{slug}`, `/categories`, `/categories/{slug}`, `/search`, `/pages/{slug}`)? Fail-closed: forgotten == deliberately excluded from the outside.
-- Deny prefixes (`/cart`, `/checkout`, `/account`, `/fragments`, …) win even if someone adds the template.
+- Deny prefixes (`/cart`, `/checkout`, `/account`, `/fragments`, …) win even if someone adds the template. Guest `GET /cart` is `Cache-Control: no-store` as well (PR-1973). A cart that changes only after a browser reload is this header, not a full-page-cache hit.
 - FPC enabled? `cache.full_page.enabled`.
 - Response actually storable (200 HTML, under size cap, no CSRF/PII holes, CSP nonce storable)?
 - A store-identity or footer-menu load failure skips the cache on purpose (`storefront.identity.load_failed`, `storefront.footer_menu.load_failed`). The page still returns 200 with those blocks empty.

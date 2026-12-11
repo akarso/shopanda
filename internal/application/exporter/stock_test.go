@@ -35,10 +35,6 @@ func (m *mockStockRepo) SetStock(_ context.Context, _ *inventory.StockEntry) err
 	return nil
 }
 
-func (m *mockStockRepo) SetStocks(_ context.Context, _ []inventory.StockEntry) error {
-	return nil
-}
-
 func (m *mockStockRepo) ListStock(_ context.Context, offset, limit int) ([]inventory.StockEntry, error) {
 	if m.listErr != nil {
 		return nil, m.listErr

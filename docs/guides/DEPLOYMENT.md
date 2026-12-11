@@ -634,7 +634,7 @@ If you already ran `./install.sh`, you can copy the generated repo-root `.env` i
 
 Use the same `/etc/shopanda/shopanda.env` for `serve`, `worker`, and `scheduler` unless you intentionally need per-process overrides. Separate env files are usually unnecessary.
 
-The `shopanda` service account must be able to read `/etc/shopanda/shopanda.env` and write to `/srv/shopanda/var/media` (or your configured `SHOPANDA_MEDIA_LOCAL_BASE_PATH`) when local media storage is enabled.
+The `shopanda` service account must be able to read `/etc/shopanda/shopanda.env` and write to `/srv/shopanda/var/media` (or your configured `SHOPANDA_MEDIA_LOCAL_BASE_PATH`) when local media storage is enabled. With local storage, `serve` and `worker` create that directory at startup if it is missing and write a test file there; if they cannot, they exit with `media storage: localfs: media.local.base_path <absolute path> is not writable by user <user>`. A relative path is resolved from the process working directory, so a root-owned install directory fails here.
 
 ### First-time setup
 
