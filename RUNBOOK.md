@@ -204,7 +204,7 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 
 **Check:**
 - Is the route on the allowlist (`/`, `/products`, `/products/{slug}`, `/categories`, `/categories/{slug}`, `/search`, `/pages/{slug}`)? Fail-closed: forgotten == deliberately excluded from the outside.
-- Deny prefixes (`/cart`, `/checkout`, `/account`, `/fragments`, …) win even if someone adds the template.
+- Deny prefixes (`/cart`, `/checkout`, `/account`, `/fragments`, …) win even if someone adds the template. Guest `GET /cart` is `Cache-Control: no-store` as well (PR-1973). A cart that changes only after a browser reload is this header, not a full-page-cache hit.
 - FPC enabled? `cache.full_page.enabled`.
 - Response actually storable (200 HTML, under size cap, no CSRF/PII holes, CSP nonce storable)?
 - A store-identity or footer-menu load failure skips the cache on purpose (`storefront.identity.load_failed`, `storefront.footer_menu.load_failed`). The page still returns 200 with those blocks empty.
