@@ -54,8 +54,15 @@ func (exp *StockExporter) WithRowHooks(registry *exportctx.Registry) *StockExpor
 
 // Export writes all stock entries to w in CSV format.
 //
-// CSV columns: sku, quantity.
+// CSV columns: sku, quantity. quantity is units not yet sold: stock plus
+// units held by active reservations, the number import:stock takes (D4), so
+// an export imported back leaves stock unchanged. The stock repository must
+// implement inventory.HeldStockReader.
 func (exp *StockExporter) Export(ctx context.Context, w io.Writer) (*StockResult, error) {
+	heldReader, ok := exp.stock.(inventory.HeldStockReader)
+	if !ok {
+		return nil, fmt.Errorf("stock export: stock repository cannot read held units")
+	}
 	writer := csv.NewWriter(w)
 
 	if err := writer.Write([]string{"sku", "quantity"}); err != nil {
@@ -73,6 +80,14 @@ func (exp *StockExporter) Export(ctx context.Context, w io.Writer) (*StockResult
 		if len(entries) == 0 {
 			break
 		}
+		ids := make([]string, len(entries))
+		for i, e := range entries {
+			ids[i] = e.VariantID
+		}
+		held, err := heldReader.HeldByVariantIDs(ctx, ids)
+		if err != nil {
+			return nil, fmt.Errorf("stock export: read held units: %w", err)
+		}
 		for _, e := range entries {
 			variant, err := exp.variants.FindByID(ctx, e.VariantID)
 			if err != nil {
@@ -84,7 +99,7 @@ func (exp *StockExporter) Export(ctx context.Context, w io.Writer) (*StockResult
 			rowIndex++
 			rowMap := map[string]string{
 				"sku":      variant.SKU,
-				"quantity": strconv.Itoa(e.Quantity),
+				"quantity": strconv.Itoa(e.Quantity + held[e.VariantID]),
 			}
 			if exp.rowHooks != nil && exp.rowHooks.Enabled() {
 				var cont bool

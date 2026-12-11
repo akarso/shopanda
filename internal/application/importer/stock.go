@@ -112,7 +112,9 @@ func (imp *StockImporter) WithBundleParents(lookup catalog.BundleParentLookup) *
 // Import reads CSV rows from r and updates stock quantities.
 //
 // Required columns: sku, quantity.
-// Each row looks up the variant by SKU, then sets the stock quantity.
+// Each row looks up the variant by SKU, then sets the stock. quantity is
+// units not yet sold, as in the admin and the stock sync (D4): the store
+// keeps quantity minus the units held by active reservations.
 //
 // touchedProductIDs is reindex-triggered via defer, not only on the
 // success path: a row partway through the file failing (e.g. SetStock
@@ -222,8 +224,8 @@ func (imp *StockImporter) Import(ctx context.Context, r io.Reader) (result *Stoc
 	return result, nil
 }
 
-// setStockUnderLock locks the product row and writes stock on that same
-// transaction. A dynamic bundle is a per-row skip. A missing transaction
+// setStockUnderLock locks the product row and writes stock net of holds on
+// that same transaction. A dynamic bundle is a per-row skip. A missing transaction
 // starter, product repository, or row lock fails the import.
 func (imp *StockImporter) setStockUnderLock(ctx context.Context, productID string, entry *inventory.StockEntry) error {
 	if imp.txStarter == nil {
@@ -261,7 +263,11 @@ func (imp *StockImporter) setStockUnderLock(ctx context.Context, productID strin
 	if productType == catalog.TypeBundle && stockMode == catalog.StockModeDynamic {
 		return &rowRejectError{msg: catalog.DynamicBundleStockRejectedMessage}
 	}
-	if err := txStock.WithTx(tx).SetStock(ctx, entry); err != nil {
+	writer, ok := txStock.WithTx(tx).(inventory.HeldStockWriter)
+	if !ok {
+		return fmt.Errorf("stock import: stock repository cannot set stock net of holds")
+	}
+	if _, err := writer.SetStocksNetOfHolds(ctx, []inventory.StockEntry{*entry}); err != nil {
 		return fmt.Errorf("set stock: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

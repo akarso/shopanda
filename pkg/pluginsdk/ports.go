@@ -174,6 +174,8 @@ type CatalogSeedPort interface {
 	// flag: true no longer means "row inserted" only — Update re-seeds that
 	// change the amount also return true.
 	EnsurePrice(ctx context.Context, in CatalogPriceSeed) (written bool, err error)
+	// SetStock takes units not yet sold (D4): with a db the port stores qty
+	// minus the units held by active reservations, as the admin does.
 	SetStock(ctx context.Context, variantID string, qty int) error
 }
 

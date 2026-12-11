@@ -810,7 +810,7 @@ Stock is subtracted when checkout reserves it. What happens next:
 - Admin inventory columns: **On hand** = sellable + held (the number to enter), **Reserved** = held, **Available** = sellable. Low stock and "in stock" follow Available.
 - Audit `stock.update`: `quantity_before` / `quantity_after` are On hand numbers; `held` is the held units; `quantity_entered` appears when the entered number was below the held units.
 - Log `inventory.set_below_held` (warn; `variant_id`, `sku`, `entered`, `held`, `source` = `admin` or `stock_sync`): fewer units were entered than are held, so 0 was stored. The holds stay; when they are released, stock goes up by their units. If the shelf really has fewer units, those orders cannot all ship: check the open orders for that SKU.
-- CSV `import:stock` and seeding still write the number as is (not changed by PR-1950).
+- CSV `import:stock`, the demo catalog seed and the plugin catalog-seed port take the same number and subtract held units the same way (PR-1954). They do not log `inventory.set_below_held`. CSV `export:stock` writes On hand (sellable + held), so an export imported back leaves stock unchanged.
 
 ### Coupon usage limits (PR-1912)
 
