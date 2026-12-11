@@ -271,3 +271,30 @@ test("admin.js wires Store Information route and omits address/logo config keys 
     assert.match(adminSrc, /data-tax-busy/);
     assert.match(adminSrc, /setTaxPanelActionsLocked/);
 });
+
+// PR-1970: the Stores screen and Settings → Store share the same fields and save target.
+test("generalStoreFieldsHTML lists the store fields with Settings validation", function () {
+    const html = ui.generalStoreFieldsHTML();
+    ["code", "name", "country", "language", "currency"].forEach(function (name) {
+        assert.match(html, new RegExp('<input name="' + name + '" required>'));
+    });
+    assert.match(html, /<input name="domain">/);
+    assert.match(html, /<input type="checkbox" name="is_default">/);
+});
+
+test("storeSaveRequest posts a new store and puts an existing one", function () {
+    assert.deepEqual(ui.storeSaveRequest(""), { method: "POST", path: "/admin/stores" });
+    assert.deepEqual(ui.storeSaveRequest(null), { method: "POST", path: "/admin/stores" });
+    assert.deepEqual(ui.storeSaveRequest("a b/1"), { method: "PUT", path: "/admin/stores/a%20b%2F1" });
+});
+
+test("Stores screen offers Add store with the shared form", function () {
+    const adminSrc = fs.readFileSync(path.join(__dirname, "dist", "admin.js"), "utf8");
+    const grid = (adminSrc.match(/function renderStoresGrid[\s\S]*?\n    }\n/) || [""])[0];
+    assert.match(grid, /stores-add-toggle/);
+    assert.match(adminSrc, /function renderStoreEditorForm/);
+    const editor = (adminSrc.match(/function renderStoreEditorForm[\s\S]*?\n    }\n/) || [""])[0];
+    assert.match(editor, /generalStoreFieldsHTML/);
+    assert.match(editor, /storeSaveRequest/);
+    assert.match(editor, /buildGeneralStorePutBody/);
+});

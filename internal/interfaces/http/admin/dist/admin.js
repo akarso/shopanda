@@ -9057,7 +9057,15 @@
     }
 
     function renderStoresGrid(container) {
-        container.innerHTML = '<h2>Stores</h2><div id="stores-grid"></div>';
+        var canWrite = userHasPermission("settings.write");
+        container.innerHTML = pageHeader('Stores', canWrite ? '<button type="button" id="stores-add-toggle">Add store</button>' : '') +
+            '<div id="stores-msg"></div><div id="stores-editor" hidden></div><div id="stores-grid"></div>';
+        var addToggle = document.getElementById("stores-add-toggle");
+        if (addToggle) {
+            addToggle.addEventListener("click", function () {
+                renderStoreEditorForm(container, null);
+            });
+        }
 
         var grid = document.getElementById("stores-grid");
         api("/admin/stores").then(function (body) {
@@ -9078,7 +9086,7 @@
                 '</tr></thead><tbody>';
 
             if (stores.length === 0) {
-                html += emptyStateCell(6, "No stores found.");
+                html += emptyStateCell(6, canWrite ? "No stores yet. Use Add store to create one." : "No stores found.");
             } else {
                 for (var i = 0; i < stores.length; i++) {
                     var store = stores[i];
@@ -9097,6 +9105,66 @@
             grid.innerHTML = html;
         }).catch(function (err) {
             grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load stores.')) + '</p>';
+        });
+    }
+
+    // renderStoreEditorForm opens the Settings → Store fields on the Stores
+    // screen (PR-1970). store null adds a store; saving reloads the list and
+    // the header store switcher.
+    function renderStoreEditorForm(container, store) {
+        var host = document.getElementById("stores-editor");
+        if (!host || !storeInfoUI) {
+            return;
+        }
+        var title = store ? 'Edit store ' + (store.name || store.code || store.id || '') : 'Add store';
+        host.innerHTML = '<section><h3>' + esc(title) + '</h3><form id="stores-editor-form">' +
+            storeInfoUI.generalStoreFieldsHTML() +
+            '<div class="admin-form-actions"><button type="submit">Save store</button> ' +
+            '<button type="button" class="secondary" id="stores-editor-cancel">Cancel</button></div>' +
+            '</form></section>';
+        host.hidden = false;
+        var form = document.getElementById("stores-editor-form");
+        storeInfoUI.applyGeneralStoreValues({
+            code: form.elements.code,
+            name: form.elements.name,
+            domain: form.elements.domain,
+            country: form.elements.country,
+            language: form.elements.language,
+            currency: form.elements.currency,
+            is_default: form.elements.is_default
+        }, store || {});
+        form.elements.code.focus();
+        document.getElementById("stores-editor-cancel").addEventListener("click", function () {
+            host.hidden = true;
+            host.innerHTML = '';
+        });
+        form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            var payload = storeInfoUI.buildGeneralStorePutBody({
+                code: form.elements.code.value,
+                name: form.elements.name.value,
+                domain: form.elements.domain.value,
+                country: form.elements.country.value,
+                language: form.elements.language.value,
+                currency: form.elements.currency.value,
+                is_default: !!form.elements.is_default.checked
+            });
+            var target = storeInfoUI.storeSaveRequest(store && store.id);
+            var submit = form.querySelector('button[type="submit"]');
+            submit.disabled = true;
+            api(target.path, { method: target.method, body: JSON.stringify(payload) }).then(function (response) {
+                submit.disabled = false;
+                if (response && response.error) {
+                    setSettingsMessage('stores-msg', extractErrorMessage(response, 'Failed to save store.'), true);
+                    return;
+                }
+                renderStoresGrid(container);
+                setSettingsMessage('stores-msg', 'Store saved.', false);
+                loadContextSwitcherData();
+            }).catch(function (err) {
+                submit.disabled = false;
+                setSettingsMessage('stores-msg', extractErrorMessage(err, 'Failed to save store.'), true);
+            });
         });
     }
 
@@ -13386,13 +13454,7 @@
             : 'No store selected in the header; editing the primary/default store.';
         form.innerHTML = '' +
             '<p class="settings-scope-note">Store code, name, domain, country, language, and currency. Legal contact fields are on <a href="/admin/settings/store-information" data-link>Store Information</a>. ' + esc(scopeNote) + '</p>' +
-            '<label>Code<input name="code" required></label>' +
-            '<label>Name<input name="name" required></label>' +
-            '<label>Domain / URL<input name="domain"></label>' +
-            '<label>Country<input name="country" required></label>' +
-            '<label>Language<input name="language" required></label>' +
-            '<label>Currency<input name="currency" required></label>' +
-            '<label><input type="checkbox" name="is_default"> Default store</label>' +
+            storeInfoUI.generalStoreFieldsHTML() +
             '<div class="admin-form-actions"><button type="submit">Save Store</button></div>';
         if (storeInfoUI && storeInfoUI.applyGeneralStoreValues) {
             storeInfoUI.applyGeneralStoreValues({
@@ -13428,18 +13490,8 @@
             var payload = storeInfoUI && storeInfoUI.buildGeneralStorePutBody
                 ? storeInfoUI.buildGeneralStorePutBody(fields)
                 : fields;
-            var storeReq;
-            if (store && store.id) {
-                storeReq = api('/admin/stores/' + encodeURIComponent(store.id), {
-                    method: 'PUT',
-                    body: JSON.stringify(payload)
-                });
-            } else {
-                storeReq = api('/admin/stores', {
-                    method: 'POST',
-                    body: JSON.stringify(payload)
-                });
-            }
+            var target = storeInfoUI.storeSaveRequest(store && store.id);
+            var storeReq = api(target.path, { method: target.method, body: JSON.stringify(payload) });
             storeReq.then(function (response) {
                 if (response && response.error) {
                     setSettingsMessage('settings-store-msg', extractErrorMessage(response, 'Failed to save store settings.'), true);
