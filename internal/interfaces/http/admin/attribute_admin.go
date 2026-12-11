@@ -90,11 +90,13 @@ type createAttributeGroupRequest struct {
 	Code       string   `json:"code"`
 	Label      string   `json:"label"`
 	Attributes []string `json:"attributes"`
+	Hidden     bool     `json:"hidden"`
 }
 
 type updateAttributeGroupRequest struct {
 	Label      string   `json:"label"`
 	Attributes []string `json:"attributes"`
+	Hidden     bool     `json:"hidden"`
 }
 
 type adminAttributeResponse struct {
@@ -113,6 +115,7 @@ type adminAttributeGroupResponse struct {
 	Code       string   `json:"code"`
 	Label      string   `json:"label"`
 	Attributes []string `json:"attributes"`
+	Hidden     bool     `json:"hidden"`
 }
 
 func (h *AttributeAdminHandler) auditAttribute(r *http.Request, action admin.AuditAction, resourceID string, details map[string]interface{}, err error) {
@@ -168,6 +171,7 @@ func toGroupResponse(group catalog.AttributeGroup) adminAttributeGroupResponse {
 		Code:       group.Code,
 		Label:      group.Label,
 		Attributes: attrs,
+		Hidden:     group.Hidden,
 	}
 }
 
@@ -210,6 +214,7 @@ func groupFromCreateRequest(req createAttributeGroupRequest) (catalog.AttributeG
 		return catalog.AttributeGroup{}, err
 	}
 	group.Attributes = req.Attributes
+	group.Hidden = req.Hidden
 	return group, nil
 }
 
@@ -220,6 +225,7 @@ func groupFromUpdateRequest(req updateAttributeGroupRequest, code string) (catal
 		return catalog.AttributeGroup{}, err
 	}
 	group.Attributes = req.Attributes
+	group.Hidden = req.Hidden
 	return group, nil
 }
 

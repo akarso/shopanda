@@ -9,6 +9,9 @@ type AttributeGroup struct {
 	Code       string   // unique identifier, e.g. "physical", "apparel"
 	Label      string   // human-readable label
 	Attributes []string // attribute codes belonging to this group
+	// Hidden collapses the group on the admin product form. Its fields stay
+	// in the form (values are kept on save); they are only folded away.
+	Hidden bool
 }
 
 // NewAttributeGroup creates an AttributeGroup with the required fields.

@@ -134,9 +134,6 @@ func validateAttributeDefinition(attr catalog.Attribute) error {
 	if !attr.Type.IsValid() {
 		return validationErr("attribute type is invalid")
 	}
-	if attr.Type == catalog.AttributeTypeSelect && len(attr.Options) == 0 {
-		return validationErr("select attribute must have at least one option")
-	}
 	if search.ReservedFacetKey(code) {
 		return validationErr("attribute code %q is reserved for category facets", code)
 	}
