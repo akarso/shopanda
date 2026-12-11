@@ -172,7 +172,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | PR | Responsibility | Status |
 | --- | --- | --- |
 | [PR-1966](prs/PR-1966.md) | A homepage 404 does not say the storefront is switched off | done |
-| [PR-1967](prs/PR-1967.md) | One catalog file for category, product, price, stock, and the category link | planned |
+| [PR-1967](prs/PR-1967.md) | One catalog file for category, product, price, stock, and the category link | done |
 | [PR-1968](prs/PR-1968.md) | Password fields have no control to show the typed password | planned |
 | [PR-1969](prs/PR-1969.md) | No CLI to create, disable, or change an admin account | planned |
 | [PR-1970](prs/PR-1970.md) | The Stores screen cannot add a store | done |

@@ -654,6 +654,15 @@ Runs every 5 minutes (`*/5 * * * *`) via the scheduler → job queue → worker,
 - **A run is only marked `failed` once the underlying job has exhausted its retries** (`DefaultMaxRetries = 3`, with backoff) — a transient error on attempt 1 or 2 is logged (`search.reindex.attempt_failed_will_retry`) but leaves the run `processing` for the next attempt, since the job may still go on to succeed. `--wait`/`jobs:show <job-id>` may show a few retry log lines before either side settles; that's expected, not a stuck run.
 - **No snapshot isolation across a run's product scan.** The old CLI-inline reindex wrapped its whole scan in one `REPEATABLE READ` transaction; the job-based version scans in independent batches with no shared snapshot, so a product created or deleted concurrently during a reindex can be skipped or (less likely) double-indexed — the usual offset-pagination-under-concurrent-writes caveat. This is a deliberate, accepted trade-off (a transaction held open for an entire catalog scan, now potentially spanning several worker poll ticks, is its own risk — it blocks autovacuum for as long as it's open), not an oversight. If this matters for your catalog's write volume during reindexes, prefer running `search:reindex` during a low-write window.
 
+## Full catalog import (`import:catalog`, PR-1967)
+
+`app import:catalog products_full.csv` creates missing categories, products and variants, sets stock (units not yet sold, as `import:stock`) and links each product to its row's category. Format: `docs/guides/MERCHANT.md`.
+
+- Logs: `import.catalog.start`, `import.catalog.complete` (`rows`, `categories_created`, `products_created`, `variants_created`, `stock_updated`, `category_links`, `skipped`), then `import.catalog.row_error` (warn, one per row error, with the file line). Any row error makes the command exit non-zero after the other rows are written.
+- It runs in steps (categories, products, stock, links), each committed on its own. If it stops halfway, run the same file again: existing rows are reused, not duplicated.
+- Existing products, variants and categories are not changed. Plugin import row hooks do not run (they run on `import:products`, `import:stock`, `import:categories`).
+- One search reindex is triggered for the products of written rows (`import.catalog.reindex_service_unavailable` when it cannot be; then run `search:reindex`). Product URLs are written as in `import:products`.
+
 ## Liveness vs readiness
 
 | Probe | Endpoint | Use |

@@ -250,6 +250,7 @@ For a complete operator-focused setup, including Docker, health checks, and envi
 | `export:downloadable-files <file.csv>` | Export downloadable file attachment metadata to CSV |
 | `import:downloadable-grant-settings <file.csv>` | Set per-product download grant overrides (`product_slug,expiry_days,download_limit`) |
 | `export:downloadable-grant-settings <file.csv>` | Export per-product download grant overrides to CSV |
+| `import:catalog <file.csv>` | Import categories, products, variants, stock and the category link from one CSV (`products_full.csv`) |
 | `import:stock <file.csv>` | Import stock quantities from CSV |
 | `export:stock <file.csv>` | Export stock quantities to CSV |
 | `import:customers <file.csv>` | Import customers from CSV |

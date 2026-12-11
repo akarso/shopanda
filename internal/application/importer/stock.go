@@ -56,6 +56,8 @@ type StockImporter struct {
 	reindex *searchApp.ReindexService
 	// bundleParents is optional — see WithBundleParents.
 	bundleParents catalog.BundleParentLookup
+	// sourceLines is set by CatalogImporter (see sourceLine).
+	sourceLines []int
 }
 
 // NewStockImporter creates a StockImporter.
@@ -151,10 +153,11 @@ func (imp *StockImporter) Import(ctx context.Context, r io.Reader) (result *Stoc
 	}
 
 	result = &StockResult{}
-	lineNum := 1 // header is line 1
+	csvLine := 1 // header is line 1
 
 	for {
-		lineNum++
+		csvLine++
+		lineNum := sourceLine(imp.sourceLines, csvLine)
 		record, err := reader.Read()
 		if err == io.EOF {
 			break
@@ -288,20 +291,26 @@ func (imp *StockImporter) setStockUnderLock(ctx context.Context, productID strin
 // a queue, scope-resolution, or database error is actionable rather
 // than leaving search silently stale.
 func (imp *StockImporter) triggerReindex(touchedProductIDs map[string]struct{}) error {
-	if imp.reindex == nil || len(touchedProductIDs) == 0 {
+	return triggerTouchedReindex(imp.reindex, imp.bundleParents, touchedProductIDs, "stock import")
+}
+
+// triggerTouchedReindex is StockImporter.triggerReindex for any importer
+// that collects touched product IDs (stock, catalog); what prefixes errors.
+func triggerTouchedReindex(reindex *searchApp.ReindexService, bundleParents catalog.BundleParentLookup, touchedProductIDs map[string]struct{}, what string) error {
+	if reindex == nil || len(touchedProductIDs) == 0 {
 		return nil
 	}
 	if len(touchedProductIDs) >= stockReindexExpandMaxIDs {
 		ctx, cancel := context.WithTimeout(context.Background(), reindexTriggerTimeout)
 		defer cancel()
-		if _, err := imp.reindex.Trigger(ctx, searchApp.ScopeAll{}); err != nil {
-			return fmt.Errorf("stock import: reindex: %w", err)
+		if _, err := reindex.Trigger(ctx, searchApp.ScopeAll{}); err != nil {
+			return fmt.Errorf("%s: reindex: %w", what, err)
 		}
 		return nil
 	}
 
 	expandCtx, expandCancel := context.WithTimeout(context.Background(), reindexTriggerTimeout)
-	expandErr := catalog.ExpandTouchedWithBundleParents(expandCtx, imp.bundleParents, touchedProductIDs)
+	expandErr := catalog.ExpandTouchedWithBundleParents(expandCtx, bundleParents, touchedProductIDs)
 	expandCancel()
 
 	ids := make([]string, 0, len(touchedProductIDs))
@@ -310,11 +319,11 @@ func (imp *StockImporter) triggerReindex(touchedProductIDs map[string]struct{}) 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), reindexTriggerTimeout)
 	defer cancel()
-	if _, err := imp.reindex.Trigger(ctx, searchApp.ScopeProducts{IDs: ids}); err != nil {
-		return fmt.Errorf("stock import: reindex: %w", err)
+	if _, err := reindex.Trigger(ctx, searchApp.ScopeProducts{IDs: ids}); err != nil {
+		return fmt.Errorf("%s: reindex: %w", what, err)
 	}
 	if expandErr != nil {
-		return fmt.Errorf("stock import: expand bundle parents: %w", expandErr)
+		return fmt.Errorf("%s: expand bundle parents: %w", what, expandErr)
 	}
 	return nil
 }

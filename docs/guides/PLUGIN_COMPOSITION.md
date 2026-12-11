@@ -249,6 +249,7 @@ CLI import:products file.csv
 | Categories | `import:categories` | `import.category.row` |
 | Customers | `import:customers` | `import.customer.row` |
 | Attributes | `import:attributes` | `import.attribute.row` |
+| Full catalog file | `import:catalog` | none (no row hooks) |
 
 **Plugin registration (shipped PR-820):**
 
