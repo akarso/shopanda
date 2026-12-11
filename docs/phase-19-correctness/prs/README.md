@@ -47,7 +47,7 @@
 | [PR-1950](PR-1950.md) | done | Setting stock counts held units |
 | [PR-1951](PR-1951.md) | planned | Search does not subtract holds twice |
 | [PR-1952](PR-1952.md) | planned | Guest-cart claim respects exclusive values |
-| [PR-1953](PR-1953.md) | planned | Discard only a cart Ensure created |
+| [PR-1953](PR-1953.md) | done | Discard only a cart Ensure created |
 | [PR-1960](PR-1960.md) | done | Public local uploads are served at their media URL |
 | [PR-1961](PR-1961.md) | done | Header menu is a picker of pages, categories, and custom links |
 | [PR-1962](PR-1962.md) | done | Media library accepts ICO favicons |
@@ -79,6 +79,8 @@
 | [PR-1988](PR-1988.md) | planned | Product import price follows the store; blank store is the default |
 | [PR-1990](PR-1990.md) | planned | Product gallery with a zoom overlay |
 | [PR-1991](PR-1991.md) | planned | Resized images, srcset, and an admin size choice |
+| [PR-1992](PR-1992.md) | planned | "This item has weight": hard product field for shipping |
+| [PR-1993](PR-1993.md) | planned | Default attribute group in every new product |
 | [PR-1996](PR-1996.md) | planned | Claim a guest order into an existing account |
 | [PR-1997](PR-1997.md) | planned | Demote an admin to customer |
 | [PR-1998](PR-1998.md) | planned | Plain error messages on account pages |
