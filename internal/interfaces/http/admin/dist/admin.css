@@ -2031,3 +2031,20 @@ dialog.admin-confirm button {
         grid-template-columns: 1fr;
     }
 }
+
+/* PR-1968: show/hide password button under admin password fields. */
+button.password-toggle {
+    display: block;
+    width: auto;
+    margin: calc(var(--pico-spacing) * -0.5) 0 var(--pico-spacing);
+    padding: 0.25rem 0.75rem;
+    font-size: 0.85rem;
+    background: transparent;
+    border: 1px solid var(--pico-muted-border-color);
+    color: var(--pico-muted-color);
+}
+
+button.password-toggle[aria-pressed="true"] {
+    border-color: var(--pico-primary-border);
+    color: var(--pico-primary);
+}
