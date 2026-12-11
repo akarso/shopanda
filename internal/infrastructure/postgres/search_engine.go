@@ -312,18 +312,14 @@ func (e *SearchEngine) Search(ctx context.Context, query search.SearchQuery) (se
 				WHEN sub.type = 'bundle' AND sub.stock_mode = 'dynamic' THEN
 					%s
 				ELSE EXISTS(
+					-- stock.quantity is the sellable quantity: a reservation
+					-- already lowered it (D4, PR-1951), so holds are not
+					-- subtracted again.
 					SELECT 1
 					FROM variants v
-					LEFT JOIN stock s ON s.variant_id = v.id
-					LEFT JOIN LATERAL (
-						SELECT COALESCE(SUM(r.quantity), 0) AS reserved_qty
-						FROM reservations r
-						WHERE r.variant_id = v.id
-						  AND r.status = 'active'
-						  AND r.expires_at > now()
-					) reserved ON TRUE
+					JOIN stock s ON s.variant_id = v.id
 					WHERE v.product_id = sub.id
-					  AND COALESCE(s.quantity, 0) - COALESCE(reserved.reserved_qty, 0) > 0
+					  AND s.quantity > 0
 				)
 			END AS in_stock
 		FROM (

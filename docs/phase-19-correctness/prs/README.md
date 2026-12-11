@@ -45,7 +45,7 @@
 | [PR-1945](PR-1945.md) | done | Job attempt numbers never go down |
 | [PR-1959](PR-1959.md) | done | Track F plan (D4, D17) |
 | [PR-1950](PR-1950.md) | done | Setting stock counts held units |
-| [PR-1951](PR-1951.md) | planned | Search does not subtract holds twice |
+| [PR-1951](PR-1951.md) | done | Search does not subtract holds twice |
 | [PR-1952](PR-1952.md) | done | Guest-cart claim respects exclusive values |
 | [PR-1953](PR-1953.md) | done | Discard only a cart Ensure created |
 | [PR-1960](PR-1960.md) | done | Public local uploads are served at their media URL |
