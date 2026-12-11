@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/akarso/shopanda/internal/domain/identity"
@@ -31,6 +32,10 @@ type Service struct {
 	repo    rbac.Repository
 	permReg *rbac.Registry
 	mu      sync.Mutex
+	// gen counts writes to the effective permissions made under mu. The
+	// reload reads outside mu (PR-1946) and applies its result only if gen
+	// did not change meanwhile, so a stale read cannot undo a local write.
+	gen atomic.Uint64
 
 	catalogCache *localcache.Store[[]PermissionCatalogEntry]
 }
@@ -183,6 +188,7 @@ func (s *Service) UpdateRole(ctx context.Context, role identity.Role, rawPermiss
 		return nil, fmt.Errorf("adminrole: update role: %w", err)
 	}
 	rbac.SetEffectiveRolePermissions(role, perms)
+	s.gen.Add(1)
 
 	resp := toRolePermissions(role, perms)
 	return &resp, nil
@@ -201,7 +207,8 @@ const ReloadInterval = 30 * time.Second
 
 // RunReload reloads role permissions from the repository every interval
 // until ctx is done. A failed read logs a warning and keeps the current
-// permissions. Callers run it in its own goroutine.
+// permissions. Each read has a deadline of one interval (PR-1946); a timed-out
+// read is a failed read. Callers run it in its own goroutine.
 func (s *Service) RunReload(ctx context.Context, interval time.Duration, log logger.Logger) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -210,7 +217,7 @@ func (s *Service) RunReload(ctx context.Context, interval time.Duration, log log
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := s.LoadEffective(ctx); err != nil && ctx.Err() == nil && log != nil {
+			if err := s.reload(ctx, interval); err != nil && ctx.Err() == nil && log != nil {
 				log.Warn("adminrole.reload.failed", map[string]interface{}{
 					"error": err.Error(),
 				})
@@ -238,6 +245,28 @@ func (s *Service) loadEffectiveLocked(ctx context.Context) error {
 	assignments, err := s.repo.ListAll(ctx)
 	if err != nil {
 		return fmt.Errorf("adminrole: load effective: %w", err)
+	}
+	rbac.InitEffectivePermissions(assignments)
+	s.gen.Add(1)
+	return nil
+}
+
+// reload reads role permissions with a deadline and outside s.mu, so a hung
+// read cannot block role writes. The result is applied only if no local
+// write ran since the read started; otherwise it is dropped and the next
+// tick reads again.
+func (s *Service) reload(ctx context.Context, timeout time.Duration) error {
+	gen := s.gen.Load()
+	readCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	assignments, err := s.repo.ListAll(readCtx)
+	if err != nil {
+		return fmt.Errorf("adminrole: reload: %w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gen.Load() != gen {
+		return nil
 	}
 	rbac.InitEffectivePermissions(assignments)
 	return nil

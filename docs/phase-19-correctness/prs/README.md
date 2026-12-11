@@ -86,7 +86,7 @@
 | [PR-1998](PR-1998.md) | planned | Plain error messages on account pages |
 | [PR-1999](PR-1999.md) | planned | Return request does not reveal foreign unpaid orders |
 | [PR-1938](PR-1938.md) | planned | Plugin default permission not re-granted after revoke |
-| [PR-1946](PR-1946.md) | planned | Reload reads have a deadline |
+| [PR-1946](PR-1946.md) | done | Reload reads have a deadline |
 | [PR-1954](PR-1954.md) | planned | Stock import and seed count held units |
 | [PR-1955](PR-1955.md) | planned | Meilisearch index carries price and stock |
 | [PR-1956](PR-1956.md) | planned | Broken bulk stock write removed |
