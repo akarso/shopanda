@@ -1431,7 +1431,7 @@
             '<form id="variant-create-form" class="variant-inline" style="margin-top:1rem;">' +
             '<label>SKU<input name="sku" required></label>' +
             '<label>Name<input name="name"></label>' +
-            '<label>Weight<input name="weight" type="number" step="0.01" min="0"></label>' +
+            '<label>Weight (kg)<input name="weight" type="text" inputmode="decimal" placeholder="blank = product weight"></label>' +
             '<button type="submit">Add Variant</button>' +
             '</form>' +
             '</section>' +
@@ -1509,6 +1509,7 @@
 
             setupProductMediaPicker(form, product);
             setupProductGalleryField(form, product);
+            bindProductWeightField(form);
 
             form.addEventListener("submit", function (e) {
                 e.preventDefault();
@@ -2978,15 +2979,48 @@
 
     function renderProductSchemaFields(fields, product, translations, isEdit) {
         var render = function (f) { return renderSchemaField(f, product, translations, isEdit); };
+        var weightHTML = productWeightSectionHTML(product);
         var groupsAPI = productAttributeGroupsAPI();
         if (groupsAPI && groupsAPI.fieldsHTML) {
-            return groupsAPI.fieldsHTML(fields, render);
+            return groupsAPI.fieldsHTML(fields, render, { afterGroup: "basic", html: weightHTML });
         }
         var html = "";
         for (var i = 0; i < fields.length; i++) {
             html += render(fields[i]);
         }
-        return html;
+        return html + weightHTML;
+    }
+
+    // Product weight (PR-1992) — helpers in product_weight_field.js.
+    function productWeightFieldAPI() {
+        return (typeof ShopandaProductWeightField !== "undefined") ? ShopandaProductWeightField : null;
+    }
+
+    function productWeightSectionHTML(product) {
+        var weightAPI = productWeightFieldAPI();
+        return weightAPI ? weightAPI.sectionHTML(product && product.weight) : "";
+    }
+
+    function appendProductWeightPayload(form, payload) {
+        var weightAPI = productWeightFieldAPI();
+        if (weightAPI) {
+            weightAPI.appendPayload(form, payload);
+        }
+    }
+
+    function bindProductWeightField(form) {
+        var weightAPI = productWeightFieldAPI();
+        if (weightAPI) {
+            weightAPI.bind(form);
+        }
+    }
+
+    function productWeightVariantCell(grams) {
+        var weightAPI = productWeightFieldAPI();
+        if (weightAPI) {
+            return weightAPI.variantCellHTML(grams);
+        }
+        return '<input data-field="weight" type="text" inputmode="decimal" aria-label="Weight in kg" value="">';
     }
 
     function productAttributeSelectNeedsEmptyOption(field) {
@@ -3038,6 +3072,7 @@
             }
         }
         appendProductGalleryPayload(form, payload);
+        appendProductWeightPayload(form, payload);
         if (Object.keys(payload.attributes).length === 0) {
             delete payload.attributes;
         }
@@ -3263,9 +3298,9 @@
                 sku: createForm.elements.sku.value,
                 name: createForm.elements.name.value
             };
-            var w = createForm.elements.weight.value;
+            var w = createForm.elements.weight.value.trim();
             if (w !== "") {
-                payload.weight = Number(w);
+                payload.weight = w;
             }
             api("/admin/products/" + encodeURIComponent(productID) + "/variants", {
                 method: "POST",
@@ -3311,7 +3346,7 @@
             html += '<tr data-variant-id="' + esc(v.id) + '">';
             html += '<td><input data-field="sku" value="' + esc(v.sku || '') + '"></td>';
             html += '<td><input data-field="name" value="' + esc(v.name || '') + '"></td>';
-            html += '<td><input data-field="weight" type="number" step="0.01" min="0" value="' + esc(v.weight == null ? '' : String(v.weight)) + '"></td>';
+            html += '<td>' + productWeightVariantCell(v.weightGrams) + '</td>';
             if (currency) {
                 html += '<td><input data-field="price" type="number" step="1" min="0" aria-label="Store price for ' + variantLabel + '"><span class="variant-price-scope-hint settings-scope-note"></span> <button type="button" aria-label="Save price ' + variantLabel + '" class="variant-price-save-btn">Save Price</button></td>';
             } else {
@@ -3348,14 +3383,16 @@
                 var name = row.querySelector('[data-field="name"]').value;
                 var weightRaw = row.querySelector('[data-field="weight"]').value;
                 var payload = { sku: sku, name: name };
-                if (weightRaw !== "") {
-                    payload.weight = Number(weightRaw);
-                }
+                payload.weight = weightRaw.trim();
                 api("/admin/products/" + encodeURIComponent(productID) + "/variants/" + encodeURIComponent(variantID), {
                     method: "PUT",
                     body: JSON.stringify(payload)
                 }).then(function (body) {
                     if (body && body.error) {
+                        var variantMsg = document.getElementById("variant-msg");
+                        if (variantMsg) {
+                            variantMsg.innerHTML = '<p role="alert">' + esc(body.error.message || "Save variant failed") + '</p>';
+                        }
                         return;
                     }
                     reload();
@@ -3614,6 +3651,7 @@
             stockMode: pick(raw, "stock_mode", "StockMode") || "fixed",
             explodeOrderLines: !!(pick(raw, "explode_order_lines", "ExplodeOrderLines")),
             requires_linked_parent: !!(pick(raw, "requires_linked_parent", "RequiresLinkedParent")),
+            weight: { has_weight: pick(raw, "has_weight", "HasWeight"), weight_grams: pick(raw, "weight_grams", "WeightGrams") },
             attributes: pick(raw, "attributes", "Attributes") || {},
             visibilityModes: pick(raw, "visibility_modes", "VisibilityModes") || {},
             created_at: pick(raw, "created_at", "CreatedAt"),
@@ -3632,7 +3670,7 @@
                 id: pick(v, "id", "ID"),
                 sku: pick(v, "sku", "SKU"),
                 name: pick(v, "name", "Name"),
-                weight: pick(v, "weight", "Weight")
+                weightGrams: pick(v, "weight_grams", "WeightGrams")
             });
         }
         return out;

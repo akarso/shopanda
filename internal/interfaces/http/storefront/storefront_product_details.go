@@ -141,3 +141,12 @@ func storefrontHumanizeAttrCode(code string) string {
 	}
 	return strings.Join(words, " ")
 }
+
+// withStorefrontProductWeight adds a "Weight" row when the product ships by
+// weight and has a weight entered (PR-1992). Shown as kilograms.
+func withStorefrontProductWeight(props []StorefrontProductProperty, p *catalog.Product) []StorefrontProductProperty {
+	if p == nil || !p.ShipsByWeight() || p.WeightGrams == nil {
+		return props
+	}
+	return append(props, StorefrontProductProperty{Label: "Weight", Value: catalog.FormatWeightKg(*p.WeightGrams) + " kg"})
+}

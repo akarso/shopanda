@@ -2173,3 +2173,13 @@ button.password-toggle[aria-pressed="true"] {
 .product-attribute-group > summary {
     font-weight: 600;
 }
+
+/* PR-1992: product weight "missing" note */
+.product-weight-missing {
+    border-left: 3px solid var(--warning);
+    background: var(--warning-soft);
+    color: var(--warning);
+    font-weight: 600;
+    padding: 0.4rem 0.6rem;
+    margin: 0.5rem 0 0;
+}

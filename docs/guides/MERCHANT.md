@@ -109,13 +109,25 @@ app export:downloadable-grant-settings grant-settings.csv
 app import:downloadable-grant-settings grant-settings.csv
 ```
 
+### Product weight
+
+The product form has a **Weight** section next to the **Basic** attribute group (PR-1992):
+
+- **This item has weight** — on for physical items. Turn it off for downloads, services and other items without weight: weight-based shipping then skips the product. Virtual and downloadable products are always skipped. A new product starts with it on, except virtual and downloadable products.
+- **Weight (kg)** — type it with a comma or a dot, e.g. `1,25` or `1.25` (up to 3 decimals, stored in whole grams). Leave it empty to clear it.
+- With the box on and no weight, the form shows **Weight missing**. Shipping then gets the cart weight as "unknown" instead of zero.
+- A variant can have its own weight in the **Variants** table (kg, same format). Empty means "use the product weight".
+- When a weight is entered, the product page lists it under **Specifications** (e.g. `1.25 kg`).
+
+After the upgrade, existing physical products have the box on and no weight, so they show **Weight missing** until you fill it in. Variant weights entered before stay (converted to grams). Product CSV import/export does not carry the weight yet.
+
 ### Add or update variants
 
 Variants are managed on the product edit page.
 
 1. Open an existing product.
 2. Scroll to the **Variants** section.
-3. Add a new variant with SKU, name, and weight.
+3. Add a new variant with SKU, name, and an optional weight in kg (empty = the product weight).
 4. Update existing variant rows as needed.
 
 Use variants for sellable options such as size, pack size, or material when each option needs its own SKU or stock tracking.

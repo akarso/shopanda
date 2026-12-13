@@ -16,6 +16,7 @@ import (
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
+	catalogapp "github.com/akarso/shopanda/internal/application/catalog"
 	checkoutApp "github.com/akarso/shopanda/internal/application/checkout"
 	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/cart"
@@ -1133,9 +1134,12 @@ func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Car
 	if err != nil {
 		return nil, err
 	}
+	quoteReq := shipping.QuoteRequest{CartID: currentCart.ID, Currency: currentCart.Currency, ItemCount: currentCart.TotalQuantity()}
+	weight := catalogapp.CartWeight(ctx, currentCart, h.repo, h.variants, nil, nil)
+	quoteReq.WeightGrams, quoteReq.WeightKnown = weight.Grams, !weight.Unknown
 	rates := make([]StorefrontCheckoutRate, 0, len(options))
 	for _, option := range options {
-		rate, err := h.shippingAvailability.Quote(ctx, query, option, shipping.QuoteRequest{CartID: currentCart.ID, Currency: currentCart.Currency, ItemCount: currentCart.TotalQuantity()})
+		rate, err := h.shippingAvailability.Quote(ctx, query, option, quoteReq)
 		if err != nil {
 			continue
 		}

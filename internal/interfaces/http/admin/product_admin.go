@@ -841,6 +841,8 @@ type createProductRequest struct {
 	ExplodeOrderLines    *bool                   `json:"explode_order_lines"`
 	RequiresLinkedParent *bool                   `json:"requires_linked_parent"`
 	VisibilityModes      *visibilityModesRequest `json:"visibility_modes"`
+	HasWeight            *bool                   `json:"has_weight"` // omitted: default for the type
+	Weight               httpshared.WeightField  `json:"weight"`     // kg: number, "1,25" or null
 	Attributes           map[string]interface{}  `json:"attributes"`
 }
 
@@ -856,6 +858,8 @@ type updateProductRequest struct {
 	ExplodeOrderLines    *bool                   `json:"explode_order_lines"`
 	RequiresLinkedParent *bool                   `json:"requires_linked_parent"`
 	VisibilityModes      *visibilityModesRequest `json:"visibility_modes"`
+	HasWeight            *bool                   `json:"has_weight"` // omitted: unchanged
+	Weight               httpshared.WeightField  `json:"weight"`     // kg; omitted: unchanged, null/"": clear
 	Attributes           map[string]interface{}  `json:"attributes"`
 }
 
@@ -867,15 +871,16 @@ func (h *ProductAdminHandler) Create() http.HandlerFunc {
 
 		var req createProductRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			msg := productBodyErrorMessage(err)
 			h.auditor.LogAction(r.Context(), admin.AuditEntry{
 				AdminID:      adminID,
 				Action:       admin.AuditProductCreate,
 				ResourceType: "product",
 				Result:       "error",
-				Error:        "invalid request body",
+				Error:        msg,
 				Details:      details,
 			})
-			httpshared.JSONError(w, apperror.Validation("invalid request body"))
+			httpshared.JSONError(w, apperror.Validation(msg))
 			return
 		}
 
@@ -953,6 +958,7 @@ func (h *ProductAdminHandler) Create() http.HandlerFunc {
 		if req.Attributes != nil {
 			product.Attributes = req.Attributes
 		}
+		applyCreateProductWeight(&product, req)
 		if err := h.rejectDynamicOwnPrices(r.Context(), &product); err != nil {
 			h.auditor.LogAction(r.Context(), admin.AuditEntry{
 				AdminID:      adminID,
@@ -1166,7 +1172,38 @@ func applyProductVisibilityAndAttributes(product *catalog.Product, req updatePro
 	if req.Attributes != nil {
 		product.Attributes = req.Attributes
 	}
+	applyUpdateProductWeight(product, req)
 	return before, after, changed, nil
+}
+
+// applyCreateProductWeight sets "this item has weight" (default from the
+// product type: off for virtual and downloadable) and the weight (PR-1992).
+func applyCreateProductWeight(product *catalog.Product, req createProductRequest) {
+	product.HasWeight = catalog.DefaultHasWeight(product.Type)
+	if req.HasWeight != nil {
+		product.HasWeight = *req.HasWeight
+	}
+	if req.Weight.Set {
+		product.WeightGrams = req.Weight.Grams
+	}
+}
+
+// applyUpdateProductWeight changes only the weight fields the request sends.
+func applyUpdateProductWeight(product *catalog.Product, req updateProductRequest) {
+	if req.HasWeight != nil {
+		product.HasWeight = *req.HasWeight
+	}
+	if req.Weight.Set {
+		product.WeightGrams = req.Weight.Grams
+	}
+}
+
+// productBodyErrorMessage keeps the weight message readable.
+func productBodyErrorMessage(err error) string {
+	if errors.Is(err, catalog.ErrInvalidWeight) {
+		return catalog.ErrInvalidWeight.Error()
+	}
+	return "invalid request body"
 }
 
 // updateProductWithTypeLock locks the product row, validates an optional type
@@ -1361,16 +1398,17 @@ func (h *ProductAdminHandler) Update() http.HandlerFunc {
 
 		var req updateProductRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			msg := productBodyErrorMessage(err)
 			h.auditor.LogAction(r.Context(), admin.AuditEntry{
 				AdminID:      adminID,
 				Action:       admin.AuditProductUpdate,
 				ResourceType: "product",
 				ResourceID:   pid,
 				Result:       "error",
-				Error:        "invalid request body",
+				Error:        msg,
 				Details:      productAdminScopeDetailsFromRequest(r),
 			})
-			httpshared.JSONError(w, apperror.Validation("invalid request body"))
+			httpshared.JSONError(w, apperror.Validation(msg))
 			return
 		}
 
