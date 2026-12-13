@@ -3325,3 +3325,21 @@ code {
     font-size: var(--font-size-xl);
     font-weight: 600;
 }
+
+/* PR-1980: cross-sells sit under the cart lines; the summary keeps the right column. */
+@media (min-width: 901px) {
+    .cart-page--filled:has(> .product-recommendations--cross-sell) > .cart-summary {
+        grid-column: 2;
+        grid-row: 2 / span 2;
+    }
+}
+
+.cart-page > .product-recommendations--cross-sell {
+    margin-top: var(--space-4);
+}
+
+@media (max-width: 900px) {
+    .cart-page > .product-recommendations--cross-sell {
+        order: 1;
+    }
+}

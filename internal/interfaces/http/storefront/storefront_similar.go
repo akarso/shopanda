@@ -1,6 +1,7 @@
 package storefront
 
 import (
+	"context"
 	"net/http"
 
 	cacheapp "github.com/akarso/shopanda/internal/application/cache"
@@ -49,25 +50,36 @@ func (h *StorefrontHandler) similarProductCards(r *http.Request, product *catalo
 		h.logSimilarFailure(product.ID, err)
 		return nil
 	}
-	if len(found) == 0 {
+	cards, err := h.recommendationCards(ctx, found)
+	if err != nil {
+		h.logSimilarFailure(product.ID, err)
 		return nil
 	}
-	ptrs := make([]*catalog.Product, len(found))
-	for i := range found {
-		ptrs[i] = &found[i]
-		cacheapp.AddPageTags(ctx, cacheapp.ProductTag(found[i].ID))
+	return cards
+}
+
+// recommendationCards builds product cards for a recommendation block: the
+// listing pipeline adds price and stock, each card's product tag goes on the
+// page. Empty input returns nil.
+func (h *StorefrontHandler) recommendationCards(ctx context.Context, products []catalog.Product) ([]StorefrontProductCard, error) {
+	if len(products) == 0 {
+		return nil, nil
+	}
+	ptrs := make([]*catalog.Product, len(products))
+	for i := range products {
+		ptrs[i] = &products[i]
+		cacheapp.AddPageTags(ctx, cacheapp.ProductTag(products[i].ID))
 	}
 	listing := composition.NewListingContext(ptrs)
 	listing.Ctx = ctx
 	fillCompositionStore(ctx, &listing.StoreID, &listing.Currency, &listing.Country)
 	if h.plp != nil {
 		if err := h.plp.Execute(listing); err != nil {
-			h.logSimilarFailure(product.ID, err)
-			return nil
+			return nil, err
 		}
 	}
 	cards := offerCards(listing.Products, listing.Currency, composition.PriceIndicationsFromMeta(listing.Meta), composition.OffersFromMeta(listing.Meta))
-	return h.withCardImages(ctx, cards)
+	return h.withCardImages(ctx, cards), nil
 }
 
 // offerCards builds product cards from listing offers (price and stock per

@@ -10,10 +10,20 @@ import (
 // block on the product page (PR-1979). Missing means on.
 const ConfigKeySimilarProductsEnabled = "marketing.similar_products.enabled"
 
+// ConfigKeyUpsellEnabled is the shop switch for upsells on the product page
+// (PR-1980). Missing means on.
+const ConfigKeyUpsellEnabled = "marketing.upsell.enabled"
+
+// ConfigKeyCrossSellEnabled is the shop switch for cross-sells in the cart
+// (PR-1980). Missing means on.
+const ConfigKeyCrossSellEnabled = "marketing.cross_sell.enabled"
+
 // recommendationSwitchKeys are the shop switches of storefront recommendation
 // blocks. All are booleans, default on, and change cached product pages.
 var recommendationSwitchKeys = map[string]struct{}{
 	ConfigKeySimilarProductsEnabled: {},
+	ConfigKeyUpsellEnabled:          {},
+	ConfigKeyCrossSellEnabled:       {},
 }
 
 // IsRecommendationSwitchKey reports whether key is a recommendation switch.

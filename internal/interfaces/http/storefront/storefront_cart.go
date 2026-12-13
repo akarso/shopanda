@@ -129,6 +129,7 @@ type StorefrontCartItem struct {
 	UnitPriceText string
 	LineTotalText string
 	Extensions    []StorefrontCartExtensionDisplay
+	productID     string // cross-sell lookup (PR-1980)
 }
 
 type StorefrontCartExtensionDisplay struct {
@@ -150,6 +151,7 @@ type StorefrontCartPageData struct {
 	Summary      StorefrontCartSummary
 	EmptyMessage string
 	ClaimNotice  string
+	CrossSells   []StorefrontProductCard // empty hides the block (PR-1980)
 }
 
 type storefrontMiniCartData struct {
@@ -171,6 +173,7 @@ func (h *StorefrontHandler) Cart() http.HandlerFunc {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
+		page.CrossSells = h.crossSellCards(r, page.Items)
 		h.renderPage(w, "cart", page)
 	}
 }
@@ -355,6 +358,7 @@ func (h *StorefrontHandler) writeCartMutationResponse(w http.ResponseWriter, r *
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
+		page.CrossSells = h.crossSellCards(r, page.Items)
 		h.renderPage(w, "cart", page)
 		return
 	}
@@ -448,6 +452,7 @@ func (h *StorefrontHandler) storefrontCartItem(r *http.Request, cartID string, i
 	}
 	view.VariantName = variant.Name
 	view.VariantSKU = variant.SKU
+	view.productID = variant.ProductID
 	if h.repo == nil {
 		return view, nil
 	}

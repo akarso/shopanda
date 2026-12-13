@@ -1502,6 +1502,7 @@
                 setupProductLinkedSection(typeSectionsHost, product, productID, form);
                 setupProductDownloadableSection(typeSectionsHost, product, productID, form);
                 setupProductVoucherSettings(typeSectionsHost, product, productID);
+                setupProductRelationsSection(typeSectionsHost, productID);
             }
             setupProductTypeSectionSwitch(form, container, {
                 confirmOnChange: !!productID,
@@ -1761,6 +1762,29 @@
         if (form) {
             form._shopandaDownloadableBound = true;
         }
+    }
+
+    // PR-1980: upsells and cross-sells; logic in product_relations_section.js.
+    function setupProductRelationsSection(typeSectionsHost, productID) {
+        var sectionAPI = (typeof ShopandaProductRelationsSection !== "undefined") ? ShopandaProductRelationsSection : null;
+        if (!sectionAPI || !typeSectionsHost) {
+            return;
+        }
+        var host = typeSectionsHost.querySelector("[data-product-relations-host]");
+        if (!host) {
+            host = document.createElement("div");
+            host.setAttribute("data-product-relations-host", "");
+            typeSectionsHost.appendChild(host);
+        }
+        if (!productID) {
+            host.innerHTML = '<h3>Related products</h3><p class="settings-scope-note">Save the product to add upsells and cross-sells.</p>';
+            return;
+        }
+        sectionAPI.bindRelationsSection(host, {
+            productID: productID,
+            api: api,
+            canWrite: userHasPermission("products.write")
+        });
     }
 
     function setupProductVoucherSettings(typeSectionsHost, product, productID) {
@@ -11516,14 +11540,22 @@
             return;
         }
         var similar = truthy(valueOf(settings, 'marketing.similar_products.enabled', true));
+        var upsell = truthy(valueOf(settings, 'marketing.upsell.enabled', true));
+        var crossSell = truthy(valueOf(settings, 'marketing.cross_sell.enabled', true));
         form.innerHTML = '' +
             '<label><input type="checkbox" name="similar_products_enabled" ' + (similar ? 'checked' : '') + '> Show similar products on the product page</label>' +
             '<small class="admin-form-hint">Up to 8 products from the same category, the ones sharing the most attribute values first. Hidden and not purchasable products are left out.</small>' +
+            '<label><input type="checkbox" name="upsell_enabled" ' + (upsell ? 'checked' : '') + '> Show upsells on the product page</label>' +
+            '<small class="admin-form-hint">The products picked under Related products → Upsells on each product form, in that order.</small>' +
+            '<label><input type="checkbox" name="cross_sell_enabled" ' + (crossSell ? 'checked' : '') + '> Show cross-sells in the cart</label>' +
+            '<small class="admin-form-hint">The cross-sells of the products in the cart, without products already in it.</small>' +
             '<button type="submit">Save</button>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
             saveSettingsEntries('recommendations-msg', {
-                'marketing.similar_products.enabled': !!form.elements.similar_products_enabled.checked
+                'marketing.similar_products.enabled': !!form.elements.similar_products_enabled.checked,
+                'marketing.upsell.enabled': !!form.elements.upsell_enabled.checked,
+                'marketing.cross_sell.enabled': !!form.elements.cross_sell_enabled.checked
             });
         });
     }

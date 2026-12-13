@@ -70,7 +70,7 @@
 | [PR-1977b](PR-1977b.md) | done | Drag categories into a tree (stacked on PR-1977) |
 | [PR-1978](PR-1978.md) | done | Filtering reloads the page and closes the filter panel |
 | [PR-1979](PR-1979.md) | done | Similar products, switchable from the admin |
-| [PR-1980](PR-1980.md) | planned | Cross-sells and upsells, switchable from the admin |
+| [PR-1980](PR-1980.md) | done | Cross-sells and upsells, switchable from the admin |
 | [PR-1981](PR-1981.md) | done | Promotion rules engine: conditions tree, condition type registry, apply_to |
 | [PR-1981b](PR-1981b.md) | done | Visual promotion rules editor (stacked on PR-1981) |
 | [PR-1982](PR-1982.md) | planned | Backorders at shop level and product level |
