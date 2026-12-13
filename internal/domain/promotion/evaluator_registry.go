@@ -50,16 +50,26 @@ type EvaluatorRegistry struct {
 	catalogActions    map[string]registeredCatalogAction
 	cartConditions    map[string]registeredCartCondition
 	cartActions       map[string]registeredCartAction
+	conditionTypes    map[string]registeredConditionType
+	conditionOrder    []string
 }
 
-// NewEvaluatorRegistry creates an empty promotion rule evaluator registry.
+// NewEvaluatorRegistry creates a promotion rule evaluator registry. It has
+// no plugin evaluators and the core rules-tree condition types.
 func NewEvaluatorRegistry() *EvaluatorRegistry {
-	return &EvaluatorRegistry{
+	r := &EvaluatorRegistry{
 		catalogConditions: make(map[string]registeredCatalogCondition),
 		catalogActions:    make(map[string]registeredCatalogAction),
 		cartConditions:    make(map[string]registeredCartCondition),
 		cartActions:       make(map[string]registeredCartAction),
+		conditionTypes:    make(map[string]registeredConditionType),
 	}
+	for _, def := range builtinConditionTypes() {
+		if err := r.RegisterConditionType(def, coreRegistrant); err != nil {
+			panic(err)
+		}
+	}
+	return r
 }
 
 // RegisterCatalogCondition adds a catalog condition evaluator for ruleType.

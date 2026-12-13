@@ -15,6 +15,7 @@ import (
 	"github.com/akarso/shopanda/internal/interfaces/http/admin"
 
 	cacheApp "github.com/akarso/shopanda/internal/application/cache"
+	catalogApp "github.com/akarso/shopanda/internal/application/catalog"
 	orderApp "github.com/akarso/shopanda/internal/application/order"
 	storeidentity "github.com/akarso/shopanda/internal/application/storeidentity"
 	themeapp "github.com/akarso/shopanda/internal/application/theme"
@@ -354,6 +355,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("PUT /api/v1/admin/coupons/{id}", requireProductsWrite(rt.couponAdmin.Update()))
 	router.Handle("DELETE /api/v1/admin/coupons/{id}", requireProductsWrite(rt.couponAdmin.Delete()))
 	router.Handle("GET /api/v1/admin/promotions", requireProductsRead(rt.promotionAdmin.List()))
+	router.Handle("GET /api/v1/admin/promotions/rule-types", requireProductsRead(rt.promotionAdmin.RuleTypes()))
 	router.Handle("GET /api/v1/admin/promotions/{id}", requireProductsRead(rt.promotionAdmin.Get()))
 	router.Handle("POST /api/v1/admin/promotions", requireProductsWrite(rt.promotionAdmin.Create()))
 	router.Handle("PUT /api/v1/admin/promotions/{id}", requireProductsWrite(rt.promotionAdmin.Update()))
@@ -545,6 +547,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithAdvancedSearchAttributes(rt.attributeStore).
 			WithProductAttributes(rt.attributeStore).
 			WithImageRenditions(rt.mediaService).
+			WithSimilarProducts(catalogApp.NewSimilarProducts(rt.repos.productRepo, rt.repos.configRepo).WithVisibility(rt.visibilityFacts, rt.visibilityOpts)).
 			WithCSPEnabled(cfg.Frontend.CSPEnabled)
 		sfHandler = attachStorefrontClaimAPI(sfHandler, rt, cfg)
 		if cfg.Cache.FullPage.Enabled && rt.appCache != nil {
