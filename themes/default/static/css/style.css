@@ -3313,3 +3313,33 @@ code {
     border-color: var(--accent);
     color: var(--accent);
 }
+
+/* PR-1979: recommendation blocks (similar products) under the product details. */
+.product-recommendations {
+    margin-top: var(--space-7);
+}
+
+.product-recommendations h2 {
+    margin: 0 0 var(--space-3);
+    font-family: var(--font-display);
+    font-size: var(--font-size-xl);
+    font-weight: 600;
+}
+
+/* PR-1980: cross-sells sit under the cart lines; the summary keeps the right column. */
+@media (min-width: 901px) {
+    .cart-page--filled:has(> .product-recommendations--cross-sell) > .cart-summary {
+        grid-column: 2;
+        grid-row: 2 / span 2;
+    }
+}
+
+.cart-page > .product-recommendations--cross-sell {
+    margin-top: var(--space-4);
+}
+
+@media (max-width: 900px) {
+    .cart-page > .product-recommendations--cross-sell {
+        order: 1;
+    }
+}

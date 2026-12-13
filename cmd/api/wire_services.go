@@ -165,6 +165,8 @@ type serveRuntime struct {
 	productBatchAttributesAdmin    *admin.ProductBatchAttributesHandler
 	productCompositionAdmin        *admin.ProductCompositionAdminHandler
 	linkedEligibilityAdmin         *admin.LinkedEligibilityAdminHandler
+	productRelations               *catalogApp.ProductRelations
+	productRelationsAdmin          *admin.ProductRelationsAdminHandler
 	downloadableFileAdmin          *admin.DownloadableFileAdminHandler
 	downloadGrantAdmin             *admin.DownloadGrantAdminHandler
 	voucherAdmin                   *admin.VoucherAdminHandler
@@ -940,10 +942,11 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	if unitPrices.Prices == nil || unitPrices.Variants == nil || unitPrices.Products == nil || unitPrices.Components == nil {
 		return nil, fmt.Errorf("pricing: catalog-aware base price requires prices, variants, products, and bundle components")
 	}
+	promotionFacts := appPricing.NewCatalogFacts(repos.variantRepo, repos.productRepo, repos.productRepo, repos.categoryRepo)
 	corePricingSteps := []pricing.PricingStep{
 		appPricing.NewBasePriceStep(unitPrices),
-		appPricing.NewCatalogPromotionStep(repos.promotionRepo, repos.couponRepo, promotionEvaluators),
-		appPricing.NewCartPromotionStep(repos.promotionRepo, repos.couponRepo, promotionEvaluators),
+		appPricing.NewCatalogPromotionStep(repos.promotionRepo, repos.couponRepo, promotionEvaluators).WithCatalogFacts(promotionFacts.Load),
+		appPricing.NewCartPromotionStep(repos.promotionRepo, repos.couponRepo, promotionEvaluators).WithCatalogFacts(promotionFacts.Load),
 		pricing.NewCartDiscountSplitStep(),
 		appPricing.NewTaxStep(taxCalculator),
 		pricing.NewFinalizeStep(),
@@ -1189,6 +1192,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	productCompositionAdmin.WithConfigurableVariantBindings(configurableBindingService)
 	productCompositionAdmin.SetBus(bus) // PR-1080: bundle component add/remove → search reindex
 	linkedEligibilityAdmin := admin.NewLinkedEligibilityAdminHandler(repos.productRepo, repos.categoryRepo, linkedEligibilityService, sharedAuditor)
+	productRelations := catalogApp.NewProductRelations(repos.productRelationRepo, repos.productRepo, repos.configRepo).WithVisibility(visibilityFacts, visibilityOpts)
+	productRelationsAdmin := admin.NewProductRelationsAdminHandler(productRelations, repos.productRepo, bus, sharedAuditor)
 	downloadableFileAdmin := admin.NewDownloadableFileAdminHandler(downloadableFileService, downloadGrantService, repos.assetRepo, sharedAuditor)
 	downloadableFileAdmin.SetProducts(repos.productRepo) // PR-1080: enrich ProductUpdatedData like composition
 	downloadableFileAdmin.SetBus(bus)                    // PR-1080: downloadable file attach/remove → search reindex
@@ -1416,7 +1421,15 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 			Subject: "Shopanda SMTP test",
 			Body:    "<p>This is a test email from Shopanda admin settings.</p>",
 		})
-	}, sharedAuditor, registry.ConfigRegistry())
+	}, sharedAuditor, registry.ConfigRegistry()).
+		WithAfterSave(func(ctx context.Context, keys []string) error {
+			for _, key := range keys {
+				if catalogApp.IsRecommendationSwitchKey(key) {
+					return purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.RecommendationsTag(), "config.recommendations.fpc_purged", nil)
+				}
+			}
+			return nil
+		})
 	schemaHandler := admin.NewSchemaHandler(adminRegistry, attributeStore)
 	pageHandler := storefront.NewPageHandler(repos.pageRepo, contentTranslator)
 	pageAdmin := admin.NewPageAdminHandlerWithAuditor(repos.pageRepo, bus, sharedAuditor)
@@ -1430,7 +1443,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	contentBlockHandler := storefront.NewContentBlockHandler(repos.contentBlockRepo, repos.pageRepo, blockResolver)
 	contentBlockAdmin := admin.NewContentBlockAdminHandler(repos.contentBlockRepo, sharedAuditor)
 	couponAdmin := admin.NewCouponAdminHandlerWithAuditor(repos.couponRepo, repos.promotionRepo, sharedAuditor)
-	promotionAdmin := admin.NewPromotionAdminHandlerWithAuditor(repos.promotionRepo, sharedAuditor)
+	promotionAdmin := admin.NewPromotionAdminHandlerWithAuditor(repos.promotionRepo, sharedAuditor).WithEvaluators(promotionEvaluators)
 	attributeAdmin := admin.NewAttributeAdminHandlerWithAuditor(attributeStore, sharedAuditor).
 		WithDiscoveryFacetSync(discoveryFacetSync)
 	extensionFieldAdmin := admin.NewExtensionFieldAdminHandlerWithAuditor(extensionFieldService, sharedAuditor)
@@ -1576,6 +1589,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		productBatchAttributesAdmin:    productBatchAttributesAdmin,
 		productCompositionAdmin:        productCompositionAdmin,
 		linkedEligibilityAdmin:         linkedEligibilityAdmin,
+		productRelations:               productRelations,
+		productRelationsAdmin:          productRelationsAdmin,
 		downloadableFileAdmin:          downloadableFileAdmin,
 		downloadGrantAdmin:             downloadGrantAdmin,
 		voucherAdmin:                   voucherAdmin,

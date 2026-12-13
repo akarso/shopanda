@@ -11,7 +11,25 @@ import (
 const (
 	RuleMinLineTotal     = "min_line_total"
 	RuleLineBonusPercent = "line_bonus_percent"
+	// ConditionProductName is a rules-tree condition type (PR-1981).
+	ConditionProductName = "promodemo.product_name"
 )
+
+// productNameCondition is a rules-tree condition: "product name contains …".
+var productNameCondition = extapi.PromotionConditionType{
+	ID:           ConditionProductName,
+	Label:        "Product name",
+	Scope:        "line",
+	Operand:      "text",
+	Operators:    []string{"eq", "neq", "contains", "not_contains"},
+	NeedsCatalog: true,
+	Eval: func(_ context.Context, in extapi.PromotionConditionInput) (bool, error) {
+		if in.Line == nil {
+			return false, nil
+		}
+		return in.Compare(in.Line.ProductName)
+	},
+}
 
 type minLineTotalConfig struct {
 	Type  string `json:"type"`

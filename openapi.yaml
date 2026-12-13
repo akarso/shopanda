@@ -2140,6 +2140,72 @@ paths:
           $ref: "#/components/responses/Validation"
 
   # ── Admin: Product assignments ─────────────────────────
+  /api/v1/admin/products/{id}/relations:
+    get:
+      operationId: adminGetProductRelations
+      tags: ["Admin: Products"]
+      summary: List a product's upsells and cross-sells
+      description: >-
+        Ordered related products per kind (PR-1980): `{upsell: [...],
+        cross_sell: [...]}`, each `{id, name, slug, type, status}`, any status.
+        `products.read`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: adminReplaceProductRelations
+      tags: ["Admin: Products"]
+      summary: Replace a product's upsells and/or cross-sells
+      description: >-
+        Body `{upsell?: [product ids], cross_sell?: [product ids]}` in display
+        order. A missing key leaves that kind unchanged; an empty list clears
+        it. At most 20 per kind; the product itself is rejected (422); an
+        unknown id is 404. Publishes `catalog.product.updated` for the product.
+        `products.write`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                upsell:
+                  type: array
+                  items: { type: string }
+                cross_sell:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200":
+          description: OK (same shape as GET)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Validation"
   /api/v1/admin/products/{id}/linked-eligible-parents:
     get:
       operationId: adminListLinkedEligibleParents

@@ -35,6 +35,16 @@
         </article>
         {{ end }}
     </section>
+    {{ if .CrossSells }}
+    <section class="product-recommendations product-recommendations--cross-sell" aria-labelledby="cross-sell-products-title">
+        <h2 id="cross-sell-products-title">Complete your order</h2>
+        <div class="product-listing product-listing--grid">
+            {{ range .CrossSells }}
+            {{ template "_product_card.html" . }}
+            {{ end }}
+        </div>
+    </section>
+    {{ end }}
     {{/slot_container}}
 
     {{slot_container "cart.summary"}}

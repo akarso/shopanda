@@ -50,10 +50,11 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Catalog | Reviews | `/admin/catalog/reviews` | Moderation (PR-640) |
 | Customers | Customers | `/admin/customers` | Profile + store credit panel |
 | Customers | Groups | `/admin/customers/groups` | **B2B license required** (PR-610) |
-| Marketing | Promotions | `/admin/marketing/promotions` | Guided + advanced rules (PR-642) |
+| Marketing | Promotions | `/admin/marketing/promotions` | Guided templates, rules editor (PR-1981b) + advanced JSON (PR-642) |
 | Marketing | Coupons | `/admin/marketing/coupons` | Coupon codes |
 | Marketing | Vouchers | `/admin/marketing/vouchers` | Issued codes (PDF / staff redeem) |
 | Marketing | Abandoned Cart | `/admin/marketing/abandoned-cart` | Recovery email settings (PR-641) |
+| Marketing | Recommendations | `/admin/marketing/recommendations` | Similar products, upsells, and cross-sells on/off (PR-1979, PR-1980) |
 | Content | Pages | `/admin/content/pages` | CMS pages |
 | Content | Email Templates | `/admin/content/email-templates` | Default-store override for order confirmation, shipment, invoice, and cart recovery. Password reset, claim, and voucher stay view-only |
 | Content | Navigation | `/admin/content/navigation` | Menu builder (PR-600) |
@@ -196,7 +197,7 @@ On **Catalog → Attributes**, each attribute has optional flags under **Discove
 | --- | --- |
 | Use in advanced search | Include in storefront `/search` filters and `GET /api/v1/search` attribute params — PostgreSQL and Meilisearch (PR-905, PR-906); Meilisearch admin/CSV import changes sync filterable fields (PR-907, PR-908); reindex for existing product counts |
 | Use in layered navigation | Include as a PLP facet candidate — chips for text and select attributes, a min/max range for number attributes, on `/products`, `/search`, and category pages. PostgreSQL computes the range. Meilisearch still lists exact values as chips (PR-904, PR-906); Meilisearch admin/CSV import changes sync filterable fields (PR-907, PR-908); reindex for existing product counts |
-| Use in promotion rules | Allow in promotion condition builders (future) |
+| Use in promotion rules | Offered in the promotion rules editor (PR-1981b) |
 
 All flags default to off for existing attributes.
 
@@ -397,6 +398,8 @@ Without a license, the groups screen shows setup instructions instead of the gri
 - **Promotions** (`/admin/marketing/promotions`): create catalog or cart promotions using templates (percentage, tiered quantity, buy-X-get-Y, fixed cart discount) or the **Advanced JSON** tab for power users.
 - **Stacking:** several promotions can apply to the same line or cart. They run in priority order (lower number first). Each one is taken from what is left after the earlier ones, so percentages compound and the total discount never exceeds the line or cart value. Example: two 60% catalog promotions on a 10.00 line give 6.00 + 2.40 = 8.40 off (1.60 left), not 12.00. Two fixed 7.00 promotions on a 10.00 line give 7.00 + 3.00. Cart promotions work the same way on the cart value after line discounts.
 - **Minimum cart total** is checked against the cart value after line (catalog) discounts, before any cart promotion.
+- **Rules editor (PR-1981b):** pick **Rules editor (any conditions)** in Template. Name, type and discount are the usual fields. Under **Conditions** choose "all" or "any" and "true" or "false", then add conditions from the list (cart, product in the cart line) or a **Group of conditions** to nest; each condition has its own operator and value (lists of categories, products and stores to pick from; weekdays as boxes; amounts in minor units with a currency). **Cart lines matching…** counts lines or items that meet their own conditions (e.g. at least 2 items of category Shoes). Tick **Only cart lines matching these conditions** to limit the discount to some lines. A template's condition is carried over when you switch to the rules editor; **Advanced JSON** shows the same rules as JSON. Only attributes with **Use in promotion rules** are offered; the product list shows the first 100 products (use Product SKU for others).
+- **Rules tree (PR-1981):** in **Advanced JSON** the conditions can be a tree instead of one condition. A group is `{"type":"combine","aggregator":"all"|"any","value":true|false,"conditions":[…]}` ("all/any of these are true/false"); groups nest. Conditions: cart subtotal (needs a currency), total quantity, product SKU, product, category (subcategories count), product attribute (`key` = attribute code), line quantity, customer signed in, date, weekday, time of day, store, currency. Date and time are UTC. A product condition at the top means "at least one line"; to require several things of the same line, or N lines / N items, use `{"type":"cart_lines","measure":"lines"|"quantity","operator":"gte","count":N,"conditions":[…]}`. The action may add `"apply_to"` (a group): a catalog promotion then discounts only matching lines; a cart promotion takes its percentage or fixed amount from the matching lines' value. Example — 10% off shoes when the cart is at least 100.00 EUR: conditions `{"type":"combine","conditions":[{"type":"cart_subtotal","operator":"gte","value":10000,"currency":"EUR"}]}`, actions `{"type":"percentage","percentage":10,"apply_to":{"type":"combine","conditions":[{"type":"product_category","operator":"in","value":["<shoes category id>"]}]}}`. Promotions saved before keep working as they are.
 - **Currency:** a fixed amount and a minimum cart total need a currency (e.g. EUR). The promotion then applies only to carts in that currency; a 10.00 EUR promotion does nothing in a JPY cart. Promotions saved before this rule have no currency and do not apply until you edit them and set one.
 - **Coupons** (`/admin/marketing/coupons`): attach coupon codes to promotions. A coupon works with a catalog or a cart promotion that is marked coupon-bound and is active. Codes are stored in upper case; shoppers can type them in any case, with or without surrounding spaces ("save10" finds "SAVE10"). A code that differs from an existing one only by case is refused. A coupon applied to the cart is also used when checkout re-prices the cart. **Usage limit:** one use is counted for each order placed with the coupon (0 = unlimited). When the limit is reached, checkout with that coupon is refused ("coupon is no longer available") and no order is created. An order that fails (payment declined or checkout not completed) gives its use back. Editing a coupon does not reset its usage count.
 - Discounts reach the order: each order line keeps its discount (cart discounts are shared across lines by value), and the shopper pays the discounted amount plus VAT on it. The order view, confirmation email and invoice show subtotal, discount, shipping, tax and total.
@@ -406,6 +409,12 @@ Without a license, the groups screen shows setup instructions instead of the gri
 ### Abandoned cart recovery
 
 Open **Marketing → Abandoned Cart** at `/admin/marketing/abandoned-cart` to enable or disable recovery emails and set the delay (hours) before the first reminder is sent. Configure SMTP under **Settings → General** so emails can be delivered.
+
+### Recommendations
+
+Open **Marketing → Recommendations** at `/admin/marketing/recommendations`. **Show similar products on the product page** is on by default. The block lists up to 8 products from the product's categories, the deepest category first; inside a category, products that share more attribute values with the product (same brand, same color, …) come first. The product itself, products hidden from the catalog, and products that cannot be bought are left out. A product without a category shows no block. Saving the switch refreshes cached product pages.
+
+**Show upsells on the product page** and **Show cross-sells in the cart** are on by default. You pick both per product: open the product (`/admin/products/<id>`), go to **Related products**, type part of a product name or slug under **Upsells** or **Cross-sells**, click a result to add it, use the arrows to set the order, **Remove** to drop one, then **Save related products**. Up to 20 per list; the search covers the newest 1000 products. Upsells show on that product's page under "You may also like". Cross-sells show in the cart under "Complete your order": the cross-sells of every product in the cart, in cart order, without products already in the cart. Both show at most 8 products and leave out hidden and not purchasable ones; a draft product can stay on a list and shows once it is active. Deleting a product removes it from every list. Related products are not in product CSV import/export.
 
 ## Content and Storefront
 

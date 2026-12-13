@@ -88,6 +88,26 @@
 </section>
 
 {{ template "_product_details.html" . }}
+{{ if .Upsells }}
+<section class="product-recommendations product-recommendations--upsell" aria-labelledby="upsell-products-title">
+    <h2 id="upsell-products-title">You may also like</h2>
+    <div class="product-listing product-listing--grid">
+        {{ range .Upsells }}
+        {{ template "_product_card.html" . }}
+        {{ end }}
+    </div>
+</section>
+{{ end }}
+{{ if .SimilarProducts }}
+<section class="product-recommendations product-recommendations--similar" aria-labelledby="similar-products-title">
+    <h2 id="similar-products-title">Similar products</h2>
+    <div class="product-listing product-listing--grid">
+        {{ range .SimilarProducts }}
+        {{ template "_product_card.html" . }}
+        {{ end }}
+    </div>
+</section>
+{{ end }}
 {{ if .Layout.UseFragments }}
 <div id="fragment-recently-viewed" class="storefront-fragment" hx-get="/fragments/recently-viewed?add={{ .Product.ID }}" hx-trigger="load" hx-swap="outerHTML">
     <section class="recently-viewed" aria-busy="true"><p class="muted-note">Loading recently viewed…</p></section>
