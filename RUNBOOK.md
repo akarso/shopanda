@@ -307,7 +307,7 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 
 ## Backorders (PR-1982)
 
-- Migration `143_backorders.sql` drops the `stock.quantity >= 0` check, adds `product_stock_settings` and `order_items.backordered_qty`. Run it before the new code.
+- Migration `145_backorders.sql` drops the `stock.quantity >= 0` check, adds `product_stock_settings` and `order_items.backordered_qty`. Run it before the new code.
 - Shop setting: config key `inventory.backorders` (`allow` / `refuse`, missing = refuse), edited in **Settings → Inventory** (`GET`/`PUT /api/v1/admin/stock-settings`, settings permission). Product override: `GET`/`PUT /api/v1/admin/products/{id}/stock-settings` (`backorders`: `""` = use shop setting, `allow`, `refuse`; `backorder_limit`: null = no limit).
 - A negative `stock.quantity` is units owed. It stays the sellable quantity (D4): holds still subtract from it, a release adds back. The admin entry and stock CSV still reject a negative number.
 - Saving the shop setting deletes the page-cache tag `fpc:stock-rules` (product pages). Saving a product's rules publishes a stock event for that product (page cache + search refresh).
