@@ -6935,6 +6935,10 @@
         if (!promotion) {
             return 'percentage_catalog';
         }
+        if (promotion.rules_format === 'tree') {
+            // Rules tree (PR-1981): no guided template can show it.
+            return 'advanced';
+        }
         var type = promotion.type || 'catalog';
         var conditionType = promotion.condition_type || 'always';
         var actionType = promotion.action_type || 'percentage';
@@ -7054,6 +7058,8 @@
     }
 
     function applyPromotionTemplate(form, template) {
+        // A guided template replaces a rules tree (PR-1981).
+        delete form.dataset.keepRulesJson;
         var typeEl = form.elements.type;
         var conditionEl = form.elements.condition_type;
         var actionEl = form.elements.action_type;
@@ -7106,7 +7112,9 @@
             advancedPanel.style.display = isAdvanced ? '' : 'none';
         }
         if (isAdvanced) {
-            syncPromotionAdvancedJSON(form);
+            if (form.dataset.keepRulesJson !== '1') {
+                syncPromotionAdvancedJSON(form);
+            }
             return;
         }
 
@@ -7214,6 +7222,10 @@
 
     function setupPromotionFormInteractions(form, promotion) {
         var template = detectPromotionTemplate(promotion);
+        if (promotion && promotion.rules_format === 'tree') {
+            // Keep the stored tree JSON in the Advanced JSON fields (PR-1981).
+            form.dataset.keepRulesJson = '1';
+        }
         if (form.elements.promotion_template) {
             form.elements.promotion_template.value = template;
         }
