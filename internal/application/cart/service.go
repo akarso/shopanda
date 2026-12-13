@@ -53,6 +53,7 @@ type Service struct {
 	visibilityFacts   catalog.VisibilityFactsSource
 	visibilityOpts    catalog.VisibilityOptions
 	downloadableFiles catalogapp.DownloadableFileCounter
+	backorders        appinventory.BackorderPolicyReader
 	assignments       *assignmentapp.Flow
 	pipeline          pricing.Pipeline
 	extensions        extensionValueWriter
@@ -155,6 +156,16 @@ func (s *Service) WithDownloadableFiles(files catalogapp.DownloadableFileCounter
 	return s
 }
 
+// WithBackorders lets cart add sell a product at zero stock when its
+// backorder rule allows it (PR-1982). Nil refuses backorders.
+func (s *Service) WithBackorders(r appinventory.BackorderPolicyReader) *Service {
+	if s == nil {
+		return nil
+	}
+	s.backorders = r
+	return s
+}
+
 func (s *Service) ensureDownloadableHasFile(ctx context.Context, p *catalog.Product) error {
 	if p == nil || p.Type != catalog.TypeDownloadable {
 		return nil
@@ -182,6 +193,7 @@ func (s *Service) stockSources() appinventory.AvailableQtySources {
 		Variants:   s.variants,
 		Products:   s.products,
 		Components: s.unitPrices.Components,
+		Backorders: s.backorders,
 	}
 }
 

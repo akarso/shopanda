@@ -1094,6 +1094,12 @@ input {
     color: var(--danger);
 }
 
+/* Sold on backorder (PR-1982). */
+.product-card__badge--backorder {
+    background: var(--warning-soft);
+    color: var(--warning);
+}
+
 .listing-empty,
 .pagination {
     margin-top: 1rem;

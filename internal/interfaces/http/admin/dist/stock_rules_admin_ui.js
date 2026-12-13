@@ -1,0 +1,199 @@
+// stock_rules_admin_ui.js — shop and product stock rules (PR-1982:
+// backorders). Loaded before admin.js. CommonJS-exported for Node tests.
+(function (root) {
+    function esc(s) {
+        return String(s == null ? "" : s)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
+    function optionsHTML(choices, selected) {
+        return choices.map(function (c) {
+            return '<option value="' + esc(c[0]) + '"' + (c[0] === selected ? " selected" : "") + ">" + esc(c[1]) + "</option>";
+        }).join("");
+    }
+
+    var SHOP_BACKORDER_CHOICES = [
+        ["refuse", "Refuse: stop selling at zero stock"],
+        ["allow", "Allow: keep selling below zero (backorder)"]
+    ];
+
+    var PRODUCT_BACKORDER_CHOICES = [
+        ["", "Use shop setting"],
+        ["allow", "Allow"],
+        ["refuse", "Refuse"]
+    ];
+
+    function shopLabel(mode) {
+        return mode === "allow" ? "Allow" : "Refuse";
+    }
+
+    // shopFormHTML is the Settings → Inventory form.
+    function shopFormHTML(settings) {
+        settings = settings || {};
+        var mode = settings.backorders === "allow" ? "allow" : "refuse";
+        return '' +
+            '<label>Backorders<select name="backorders">' + optionsHTML(SHOP_BACKORDER_CHOICES, mode) + "</select></label>" +
+            '<small class="admin-form-hint">When allowed, shoppers can buy a product at zero stock. Stock then goes below zero: a negative number is units you owe. A product can follow this setting or choose its own on the product page.</small>' +
+            '<button type="submit">Save</button>';
+    }
+
+    function shopPayloadFromForm(form) {
+        return { backorders: form.elements.backorders.value === "allow" ? "allow" : "refuse" };
+    }
+
+    // parseLimit reads the backorder limit field: empty = no limit.
+    function parseLimit(raw) {
+        var text = String(raw == null ? "" : raw).trim();
+        if (text === "") {
+            return { value: null };
+        }
+        if (!/^\d+$/.test(text)) {
+            return { error: "Backorder limit must be a whole number, 0 or more." };
+        }
+        var n = parseInt(text, 10);
+        if (n > 1000000) {
+            return { error: "Backorder limit must be at most 1000000." };
+        }
+        return { value: n };
+    }
+
+    // productSectionHTML is the "Stock rules" section on the product form.
+    function productSectionHTML(settings) {
+        settings = settings || {};
+        var mode = settings.backorders === "allow" || settings.backorders === "refuse" ? settings.backorders : "";
+        var limit = settings.backorder_limit == null ? "" : String(settings.backorder_limit);
+        var shopMode = settings.shop && settings.shop.backorders;
+        return '' +
+            '<form data-stock-rules-form>' +
+            '<label>Backorders<select name="backorders">' + optionsHTML(PRODUCT_BACKORDER_CHOICES, mode) + "</select></label>" +
+            '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop>' + esc(shopLabel(shopMode)) + "</strong>. Allowed means the product stays on sale at zero stock and shows “Available on backorder”.</small>" +
+            '<label>Backorder limit<input name="backorder_limit" type="number" min="0" max="1000000" step="1" value="' + esc(limit) + '" placeholder="No limit"></label>' +
+            '<small class="admin-form-hint">Most units the stock may go below zero, per variant. Leave empty for no limit. Does not apply to grouped products or bundles with dynamic stock.</small>' +
+            '<button type="submit">Save stock rules</button>' +
+            "</form>";
+    }
+
+    function productPayloadFromForm(form) {
+        var mode = form.elements.backorders.value;
+        if (mode !== "allow" && mode !== "refuse") {
+            mode = "";
+        }
+        var limit = parseLimit(form.elements.backorder_limit.value);
+        if (limit.error) {
+            return { error: limit.error };
+        }
+        return { payload: { backorders: mode, backorder_limit: limit.value } };
+    }
+
+    function messageHTML(text, isError) {
+        if (!text) {
+            return "";
+        }
+        return '<p role="' + (isError ? "alert" : "status") + '">' + esc(text) + "</p>";
+    }
+
+    function errorText(body, fallback) {
+        if (body && body.error && body.error.message) {
+            return body.error.message;
+        }
+        if (body && body.message) {
+            return body.message;
+        }
+        return fallback;
+    }
+
+    // mountShopPage renders Settings → Inventory into container.
+    function mountShopPage(container, api) {
+        container.innerHTML = '<h2>Inventory Settings</h2>' +
+            '<div class="settings-grid"><section><h3>Selling at zero stock</h3>' +
+            '<div data-stock-settings-msg></div><form data-stock-settings-form><p>Loading…</p></form>' +
+            "</section></div>";
+        var msg = container.querySelector("[data-stock-settings-msg]");
+        var form = container.querySelector("[data-stock-settings-form]");
+        api("/admin/stock-settings").then(function (body) {
+            if (!body || body.error || !body.data) {
+                form.innerHTML = messageHTML(errorText(body, "Failed to load inventory settings."), true);
+                return;
+            }
+            form.innerHTML = shopFormHTML(body.data);
+        }).catch(function (err) {
+            form.innerHTML = messageHTML(errorText(err, "Failed to load inventory settings."), true);
+        });
+        form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            if (!form.elements.backorders) {
+                return;
+            }
+            api("/admin/stock-settings", { method: "PUT", body: JSON.stringify(shopPayloadFromForm(form)) }).then(function (body) {
+                msg.innerHTML = body && body.error
+                    ? messageHTML(errorText(body, "Save failed."), true)
+                    : messageHTML("Saved.", false);
+            }).catch(function (err) {
+                msg.innerHTML = messageHTML(errorText(err, "Save failed."), true);
+            });
+        });
+    }
+
+    // mountProductSection renders the product "Stock rules" section into host.
+    function mountProductSection(host, productID, api) {
+        host.innerHTML = "<h3>Stock rules</h3><div data-stock-rules-msg></div><div data-stock-rules-body><p>Loading…</p></div>";
+        var msg = host.querySelector("[data-stock-rules-msg]");
+        var bodyEl = host.querySelector("[data-stock-rules-body]");
+        var path = "/admin/products/" + encodeURIComponent(productID) + "/stock-settings";
+        api(path).then(function (body) {
+            if (!body || body.error || !body.data) {
+                bodyEl.innerHTML = messageHTML(errorText(body, "Failed to load stock rules."), true);
+                return;
+            }
+            bodyEl.innerHTML = productSectionHTML(body.data);
+            var form = bodyEl.querySelector("[data-stock-rules-form]");
+            form.addEventListener("submit", function (e) {
+                e.preventDefault();
+                var parsed = productPayloadFromForm(form);
+                if (parsed.error) {
+                    msg.innerHTML = messageHTML(parsed.error, true);
+                    return;
+                }
+                api(path, { method: "PUT", body: JSON.stringify(parsed.payload) }).then(function (res) {
+                    msg.innerHTML = res && res.error
+                        ? messageHTML(errorText(res, "Save failed."), true)
+                        : messageHTML("Stock rules saved.", false);
+                }).catch(function (err) {
+                    msg.innerHTML = messageHTML(errorText(err, "Save failed."), true);
+                });
+            });
+        }).catch(function (err) {
+            bodyEl.innerHTML = messageHTML(errorText(err, "Failed to load stock rules."), true);
+        });
+    }
+
+    // quantityCellHTML shows a sellable quantity; a negative number is units
+    // owed on backorder and is marked so it stands out in stock lists.
+    function quantityCellHTML(n) {
+        var q = Number(n) || 0;
+        if (q < 0) {
+            return '<span class="badge badge-danger" title="Units owed to customers (backorder)">' + esc(String(q)) + " (owed)</span>";
+        }
+        return esc(String(q));
+    }
+
+    var api = {
+        esc: esc,
+        shopFormHTML: shopFormHTML,
+        shopPayloadFromForm: shopPayloadFromForm,
+        parseLimit: parseLimit,
+        productSectionHTML: productSectionHTML,
+        productPayloadFromForm: productPayloadFromForm,
+        mountShopPage: mountShopPage,
+        mountProductSection: mountProductSection,
+        quantityCellHTML: quantityCellHTML
+    };
+
+    root.ShopandaStockRulesAdminUI = api;
+    if (typeof module !== "undefined" && module.exports) {
+        module.exports = api;
+    }
+})(typeof window !== "undefined" ? window : global);

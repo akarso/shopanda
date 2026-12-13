@@ -31,6 +31,14 @@ type Reservation struct {
 	Status    ReservationStatus
 	ExpiresAt time.Time
 	CreatedAt time.Time
+
+	// Floor is the lowest stock.quantity Reserve may leave (PR-1982):
+	// 0 refuses backorders, a negative value allows them down to that
+	// number (BackorderPolicy.Floor). Not stored.
+	Floor int
+	// Backordered is set by Reserve: how many of Quantity took stock below
+	// zero. Not stored on the reservation row.
+	Backordered int
 }
 
 // NewReservation creates a Reservation with validation.

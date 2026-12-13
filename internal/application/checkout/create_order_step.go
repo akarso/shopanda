@@ -283,6 +283,7 @@ func (s *CreateOrderStep) Execute(ctx context.Context, cctx *Context) (err error
 	if err != nil {
 		return err
 	}
+	markBackorderedLines(cctx, items)
 	if err := s.assertExplodedReservations(ctx, cctx, anyExploded, explodedReserved, kept); err != nil {
 		return err
 	}
@@ -1121,6 +1122,28 @@ func orderLineRestockable(productType catalog.Type) bool {
 		return false
 	default:
 		return true
+	}
+}
+
+// markBackorderedLines copies the units ReserveInventoryStep held below
+// zero stock onto the order lines (PR-1982). Lines are merged per variant.
+func markBackorderedLines(cctx *Context, items []order.Item) {
+	raw, ok := cctx.GetMeta(BackorderedVariantQtyMeta)
+	if !ok {
+		return
+	}
+	byVariant, ok := raw.(map[string]int)
+	if !ok || len(byVariant) == 0 {
+		return
+	}
+	for i := range items {
+		n := byVariant[items[i].VariantID]
+		if n > items[i].Quantity {
+			n = items[i].Quantity
+		}
+		if n > 0 {
+			items[i].BackorderedQty = n
+		}
 	}
 }
 

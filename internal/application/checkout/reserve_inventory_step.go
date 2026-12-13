@@ -6,6 +6,7 @@ import (
 	"time"
 
 	catalogapp "github.com/akarso/shopanda/internal/application/catalog"
+	appinventory "github.com/akarso/shopanda/internal/application/inventory"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/inventory"
@@ -31,6 +32,10 @@ const (
 	// ReserveInventoryStep actually held. CreateOrderStep compares it to the
 	// quantities it expects from exploded and kept lines.
 	ReservedVariantQtyMeta = "reserved_variant_qty"
+	// BackorderedVariantQtyMeta is map[string]int of variant id to the units
+	// ReserveInventoryStep held below zero stock (PR-1982). CreateOrderStep
+	// copies it onto the order lines.
+	BackorderedVariantQtyMeta = "backordered_variant_qty"
 )
 
 // ReservationTTL is the default duration for inventory reservations.
@@ -53,6 +58,10 @@ type ReserveInventoryStep struct {
 	// failures on rollback.
 	bus *event.Bus
 	log logger.Logger
+
+	// backorders, set by WithBackorders, lets a line's hold take stock
+	// below zero (PR-1982). Nil refuses backorders.
+	backorders appinventory.BackorderPolicyReader
 }
 
 // ReserveOption configures a ReserveInventoryStep.
@@ -82,6 +91,12 @@ func WithStockEventPublishing(bus *event.Bus) ReserveOption {
 		}
 		s.bus = bus
 	}
+}
+
+// WithBackorders lets a hold take stock below zero down to the product's
+// backorder floor (PR-1982). Dynamic bundle components are not backordered.
+func WithBackorders(r appinventory.BackorderPolicyReader) ReserveOption {
+	return func(s *ReserveInventoryStep) { s.backorders = r }
 }
 
 // WithLogger records Release failures. A nil logger panics.
@@ -136,6 +151,7 @@ type reserveTarget struct {
 	variantID       string
 	quantity        int
 	bundleProductID string
+	floor           int
 }
 
 type heldReserve struct {
@@ -189,6 +205,7 @@ func (s *ReserveInventoryStep) Execute(ctx context.Context, cctx *Context) error
 				s.releaseReserved(ctx, cctx, reserved)
 				return fmt.Errorf("reserve_inventory: create reservation: %w", err)
 			}
+			res.Floor = target.floor
 			rctx, rcancel := context.WithTimeout(ctx, reserveTimeout)
 			rerr := s.reservations.Reserve(rctx, &res)
 			rcancel()
@@ -213,8 +230,12 @@ func (s *ReserveInventoryStep) Execute(ctx context.Context, cctx *Context) error
 
 	holds := make([]ReservationHold, len(reserved))
 	reservedQty := make(map[string]int, len(reserved))
+	backordered := make(map[string]int)
 	for i, held := range reserved {
 		reservedQty[held.res.VariantID] += held.res.Quantity
+		if held.res.Backordered > 0 {
+			backordered[held.res.VariantID] += held.res.Backordered
+		}
 		holds[i] = ReservationHold{
 			ID:              held.res.ID,
 			VariantID:       held.res.VariantID,
@@ -225,6 +246,7 @@ func (s *ReserveInventoryStep) Execute(ctx context.Context, cctx *Context) error
 	cctx.SetMeta("reservations", reservationIDs)
 	cctx.SetMeta(ReservationHoldsMeta, holds)
 	cctx.SetMeta(ReservedVariantQtyMeta, reservedQty)
+	cctx.SetMeta(BackorderedVariantQtyMeta, backordered)
 	cctx.SetMeta("reserved", true)
 	return nil
 }
@@ -290,7 +312,11 @@ func (s *ReserveInventoryStep) reserveTargets(ctx context.Context, cctx *Context
 	if product.Type == catalog.TypeBundle && product.StockMode == catalog.StockModeDynamic {
 		return s.dynamicBundleTargets(linePurchaseContext(ctx, item), product.ID, item.Quantity)
 	}
-	return []reserveTarget{{variantID: item.VariantID, quantity: item.Quantity}}, nil
+	policy, err := appinventory.ResolveBackorderPolicy(ctx, s.backorders, product.ID)
+	if err != nil {
+		return nil, fmt.Errorf("reserve_inventory: %w", err)
+	}
+	return []reserveTarget{{variantID: item.VariantID, quantity: item.Quantity, floor: policy.Floor()}}, nil
 }
 
 // dynamicBundleTargets reserves each required simple leaf for

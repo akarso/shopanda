@@ -129,7 +129,10 @@ type StorefrontCartItem struct {
 	UnitPriceText string
 	LineTotalText string
 	Extensions    []StorefrontCartExtensionDisplay
-	productID     string // cross-sell lookup (PR-1980)
+	// Backorder is set when the line is above stock on hand and the rest
+	// is sold on backorder (PR-1982).
+	Backorder bool
+	productID string // cross-sell lookup (PR-1980)
 }
 
 type StorefrontCartExtensionDisplay struct {
@@ -465,6 +468,7 @@ func (h *StorefrontHandler) storefrontCartItem(r *http.Request, cartID string, i
 	}
 	view.ProductName = product.Name
 	view.ProductSlug = product.Slug
+	view.Backorder = h.cartLineOnBackorder(r.Context(), product.ID, item.VariantID, item.Quantity)
 	return view, nil
 }
 

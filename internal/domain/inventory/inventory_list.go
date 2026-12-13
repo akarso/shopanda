@@ -17,11 +17,8 @@ type InventoryListItem struct {
 	UpdatedAt   time.Time
 }
 
-// Available returns the sellable quantity: units not yet sold minus held units.
+// Available returns the sellable quantity: units not yet sold minus held
+// units. It is negative when units are owed on backorder (PR-1982).
 func (i InventoryListItem) Available() int {
-	available := i.Quantity - i.Reserved
-	if available < 0 {
-		return 0
-	}
-	return available
+	return i.Quantity - i.Reserved
 }

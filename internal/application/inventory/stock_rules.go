@@ -1,0 +1,156 @@
+package inventory
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	domainconfig "github.com/akarso/shopanda/internal/domain/config"
+	"github.com/akarso/shopanda/internal/domain/inventory"
+	"github.com/akarso/shopanda/internal/platform/event"
+)
+
+// ConfigKeyBackorders is the shop setting for selling at zero stock.
+const ConfigKeyBackorders = inventory.ConfigKeyBackorders
+
+// ShopStockSettings are the shop-wide stock rules.
+type ShopStockSettings struct {
+	Backorders bool
+}
+
+// BackorderPolicyReader resolves the backorder rule of products. A nil
+// reader means backorders are refused everywhere (the behaviour before
+// PR-1982).
+type BackorderPolicyReader interface {
+	BackorderPolicy(ctx context.Context, productID string) (inventory.BackorderPolicy, error)
+	BackorderPolicies(ctx context.Context, productIDs []string) (map[string]inventory.BackorderPolicy, error)
+}
+
+// StockRules reads shop stock settings from config and product rules from
+// their repository, and resolves the product's effective rule.
+type StockRules struct {
+	config   domainconfig.Repository
+	products inventory.ProductStockSettingsRepository
+
+	// bus, set by WithBus, gets inventory.EventStockUpdated after a product
+	// save so the page cache and the search index refresh that product.
+	bus *event.Bus
+	// afterShopSave, set by WithAfterShopSave, runs after the shop
+	// settings are stored (the wiring purges cached pages).
+	afterShopSave func(ctx context.Context)
+}
+
+// WithBus publishes inventory.EventStockUpdated (product id only) after a
+// product's rules are saved.
+func (s *StockRules) WithBus(bus *event.Bus) *StockRules {
+	s.bus = bus
+	return s
+}
+
+// WithAfterShopSave runs fn after the shop settings are stored.
+func (s *StockRules) WithAfterShopSave(fn func(ctx context.Context)) *StockRules {
+	s.afterShopSave = fn
+	return s
+}
+
+var _ BackorderPolicyReader = (*StockRules)(nil)
+
+// NewStockRules returns StockRules. Both repositories are required.
+func NewStockRules(config domainconfig.Repository, products inventory.ProductStockSettingsRepository) *StockRules {
+	if config == nil {
+		panic("inventory.NewStockRules: nil config repository")
+	}
+	if products == nil {
+		panic("inventory.NewStockRules: nil product stock settings repository")
+	}
+	return &StockRules{config: config, products: products}
+}
+
+// Shop returns the shop-wide stock settings.
+func (s *StockRules) Shop(ctx context.Context) (ShopStockSettings, error) {
+	raw, err := s.config.Get(ctx, ConfigKeyBackorders)
+	if err != nil {
+		return ShopStockSettings{}, fmt.Errorf("stock rules: read %s: %w", ConfigKeyBackorders, err)
+	}
+	mode, _ := raw.(string)
+	return ShopStockSettings{Backorders: strings.TrimSpace(mode) == string(inventory.BackorderAllow)}, nil
+}
+
+// SaveShop stores the shop-wide stock settings.
+func (s *StockRules) SaveShop(ctx context.Context, shop ShopStockSettings) error {
+	mode := inventory.BackorderRefuse
+	if shop.Backorders {
+		mode = inventory.BackorderAllow
+	}
+	if err := s.config.SetMany(ctx, map[string]interface{}{ConfigKeyBackorders: string(mode)}); err != nil {
+		return err
+	}
+	if s.afterShopSave != nil {
+		s.afterShopSave(ctx)
+	}
+	return nil
+}
+
+// Product returns the product's own stored rules.
+func (s *StockRules) Product(ctx context.Context, productID string) (inventory.ProductStockSettings, error) {
+	return s.products.GetProductStockSettings(ctx, productID)
+}
+
+// SaveProduct stores the product's own rules.
+func (s *StockRules) SaveProduct(ctx context.Context, settings inventory.ProductStockSettings) error {
+	if err := s.products.SaveProductStockSettings(ctx, settings); err != nil {
+		return err
+	}
+	if s.bus != nil {
+		_ = s.bus.Publish(ctx, event.New(inventory.EventStockUpdated, "inventory.stock_rules", inventory.StockUpdatedData{
+			ProductID: settings.ProductID,
+		}))
+	}
+	return nil
+}
+
+// BackorderPolicy resolves one product's backorder rule.
+func (s *StockRules) BackorderPolicy(ctx context.Context, productID string) (inventory.BackorderPolicy, error) {
+	shop, err := s.Shop(ctx)
+	if err != nil {
+		return inventory.BackorderPolicy{}, err
+	}
+	own, err := s.products.GetProductStockSettings(ctx, productID)
+	if err != nil {
+		return inventory.BackorderPolicy{}, err
+	}
+	return inventory.ResolveBackorderPolicy(shop.Backorders, own), nil
+}
+
+// BackorderPolicies resolves the rule of many products in two reads.
+func (s *StockRules) BackorderPolicies(ctx context.Context, productIDs []string) (map[string]inventory.BackorderPolicy, error) {
+	out := make(map[string]inventory.BackorderPolicy, len(productIDs))
+	if len(productIDs) == 0 {
+		return out, nil
+	}
+	shop, err := s.Shop(ctx)
+	if err != nil {
+		return nil, err
+	}
+	own, err := s.products.ListProductStockSettings(ctx, productIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, pid := range productIDs {
+		out[pid] = inventory.ResolveBackorderPolicy(shop.Backorders, own[pid])
+	}
+	return out, nil
+}
+
+// ResolveBackorderPolicy is the nil-safe lookup the sell paths use: a nil
+// reader refuses backorders.
+func ResolveBackorderPolicy(ctx context.Context, r BackorderPolicyReader, productID string) (inventory.BackorderPolicy, error) {
+	if r == nil {
+		return inventory.BackorderPolicy{}, nil
+	}
+	p, err := r.BackorderPolicy(ctx, productID)
+	if err != nil {
+		return inventory.BackorderPolicy{}, fmt.Errorf("product %s backorder rule: %w", productID, err)
+	}
+	return p, nil
+}

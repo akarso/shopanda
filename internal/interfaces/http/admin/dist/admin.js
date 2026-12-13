@@ -209,6 +209,7 @@
         "/admin/settings/users": { title: "Users & Roles", render: renderUsersRolesPage, auth: true },
         "/admin/settings/audit": { title: "Audit Log", render: renderAuditLogPage, auth: true },
         "/admin/settings/extension-fields": { title: "Extension Fields", render: renderExtensionFieldsGrid, auth: true },
+        "/admin/settings/inventory": { title: "Inventory Settings", render: renderStockSettingsPage, auth: true },
         // Store Management
         "/admin/store": { title: "Stores", render: renderStoresGrid, auth: true },
         "/admin/store/domains": { title: "Domains", render: renderStoreDomainsPage, auth: true },
@@ -1504,6 +1505,7 @@
                 setupProductVoucherSettings(typeSectionsHost, product, productID);
                 setupProductRelationsSection(typeSectionsHost, productID);
             }
+            setupProductStockRules(container, productID);
             setupProductTypeSectionSwitch(form, container, {
                 confirmOnChange: !!productID,
                 originalType: product && product.type ? String(product.type) : "simple"
@@ -4940,10 +4942,20 @@
                 unit_price: pick(it, "unit_price", "UnitPrice"),
                 discount_amount: pick(it, "discount_amount", "DiscountAmount"),
                 currency: pick(it, "currency", "Currency"),
+                backordered_qty: pick(it, "backordered_qty", "BackorderedQty"),
                 extensions: normalizeOrderItemExtensions(pick(it, "extensions", "Extensions"))
             });
         }
         return out;
+    }
+
+    // orderLineBackorderNote marks order lines sold below zero stock (PR-1982).
+    function orderLineBackorderNote(item) {
+        var n = Number(item && item.backordered_qty) || 0;
+        if (n <= 0) {
+            return '';
+        }
+        return ' <span class="badge badge-warning">' + esc(String(n)) + ' on backorder</span>';
     }
 
     function normalizeOrderItemExtensions(items) {
@@ -8366,6 +8378,52 @@
         return checkedCodes;
     }
 
+    // --- Stock rules (PR-1982) ---
+
+    function stockRulesUI() {
+        return (typeof ShopandaStockRulesAdminUI !== "undefined") ? ShopandaStockRulesAdminUI : null;
+    }
+
+    // inventoryQtyCell marks a negative quantity (units owed on backorder).
+    function inventoryQtyCell(n) {
+        var ui = stockRulesUI();
+        return ui ? ui.quantityCellHTML(n) : esc(String(Number(n) || 0));
+    }
+
+    function inventoryBackorderStatus() {
+        return '<span class="badge badge-danger">backorder</span>';
+    }
+
+    function renderStockSettingsPage(container) {
+        var ui = stockRulesUI();
+        if (!ui) {
+            container.innerHTML = '<h2>Inventory Settings</h2><p role="alert">Inventory settings script is missing.</p>';
+            return;
+        }
+        ui.mountShopPage(container, api);
+    }
+
+    // setupProductStockRules adds the "Stock rules" section after the
+    // variants panel on an existing product.
+    function setupProductStockRules(container, productID) {
+        var ui = stockRulesUI();
+        if (!ui || !productID || !container) {
+            return;
+        }
+        var anchor = container.querySelector("#variant-panel");
+        if (!anchor || !anchor.parentNode) {
+            return;
+        }
+        var section = container.querySelector("#product-stock-rules-panel");
+        if (!section) {
+            section = document.createElement("section");
+            section.id = "product-stock-rules-panel";
+            section.style.marginTop = "2rem";
+            anchor.parentNode.insertBefore(section, anchor.nextSibling);
+        }
+        ui.mountProductSection(section, productID, api);
+    }
+
     function renderInventoryGrid(container) {
         container.innerHTML =
             '<h2>Inventory</h2>' +
@@ -8404,16 +8462,18 @@
                 } else {
                     for (var i = 0; i < items.length; i++) {
                         var item = items[i];
-                        var status = item.low_stock
+                        var status = Number(item.available) < 0
+                            ? inventoryBackorderStatus()
+                            : item.low_stock
                             ? statusBadge("low-stock", "low stock")
                             : (item.available > 0 ? statusBadge("in-stock", "in stock") : statusBadge("out-of-stock", "out of stock"));
                         html += '<tr data-variant-id="' + esc(item.variant_id || '') + '">' +
                             '<td>' + esc(item.sku || '') + '</td>' +
                             '<td>' + esc(item.product_name || '') + '</td>' +
                             '<td>' + esc(item.variant_name || '') + '</td>' +
-                            '<td class="num">' + esc(String(item.quantity || 0)) + '</td>' +
+                            '<td class="num">' + inventoryQtyCell(item.quantity) + '</td>' +
                             '<td class="num">' + esc(String(item.reserved || 0)) + '</td>' +
-                            '<td class="num">' + esc(String(item.available || 0)) + '</td>' +
+                            '<td class="num">' + inventoryQtyCell(item.available) + '</td>' +
                             '<td>' + status + '</td>' +
                             '<td><input type="number" min="0" class="inventory-qty-input" value="' + esc(String(item.quantity || 0)) + '" style="width:5rem"> ' +
                             '<button type="button" class="inventory-save-btn">Save</button></td>' +
@@ -8422,6 +8482,7 @@
                 }
                 html += '</tbody></table>';
                 html += '<p class="hint">On hand is every unit not yet sold, including reserved ones. Enter that number; the store subtracts units reserved in open checkouts and unpaid orders, and Available is what customers can buy.</p>';
+                html += '<p class="hint">A negative number is units owed to customers who bought on backorder. When new stock arrives, enter the units received minus the units owed.</p>';
                 if (typeof threshold === "number") {
                     html += '<p class="hint">Low stock badge applies when available quantity is below ' + esc(String(threshold)) + '.</p>';
                 }
@@ -15688,7 +15749,7 @@
                             extHtml += "</ul>";
                         }
                         itemsHtml += '<tr>' +
-                            '<td>' + esc(it.name || '') + '</td>' +
+                            '<td>' + esc(it.name || '') + orderLineBackorderNote(it) + '</td>' +
                             '<td>' + esc(it.sku || '') + '</td>' +
                             '<td class="num">' + esc(String(qty)) + '</td>' +
                             '<td class="num">' + formatMoney(unit, it.currency || order.currency) + '</td>' +

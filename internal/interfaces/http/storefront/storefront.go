@@ -53,6 +53,7 @@ import (
 
 // StorefrontHandler renders SSR pages using the theme engine.
 type StorefrontHandler struct {
+	stockRules           storefrontStockRules // PR-1982, storefront_stock_rules.go
 	engine               *theme.Engine
 	engineMu             sync.RWMutex
 	repo                 catalog.ProductRepository
@@ -230,6 +231,7 @@ type StorefrontProductPageData struct {
 	Availability              string // display label only
 	StockKnown                bool
 	InStock                   bool
+	Backorder                 bool // nothing on hand, but sold on backorder (PR-1982)
 	NeedsAssignmentStamp      bool
 	AssignmentAssignLaterOnly bool
 	AssignmentLeaves          []StorefrontAssignmentLeaf
@@ -939,6 +941,10 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		h.applyConfigurableSellPrice(r, form, ctx)
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
 		imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(product, form, ctx)
+		backorder := storefrontOfferBackorder(stockKnown, inStock, ctx)
+		if backorder {
+			availability = storefrontBackorderLabel
+		}
 		gallery := h.storefrontProductGallery(r.Context(), product.Attributes)
 		imageZoomURL, imageSrcSet, imageSizes := "", "", ""
 		if len(gallery) > 0 {
@@ -966,17 +972,33 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			Availability:              availability,
 			StockKnown:                stockKnown,
 			InStock:                   inStock,
+			Backorder:                 backorder,
 			NeedsAssignmentStamp:      needsStamp,
 			AssignmentAssignLaterOnly: assignLaterOnly,
 			AssignmentLeaves:          assignmentLeaves,
 			Properties:                withStorefrontProductWeight(storefrontProductProperties(product.Attributes, attrDefs), product),
 		}
 		cacheapp.AddPageTags(r.Context(), cacheapp.ProductTag(product.ID))
+		cacheapp.AddPageTags(r.Context(), cacheapp.StockRulesTag()) // PR-1982
 		h.addProductCategoryTags(r.Context(), product.ID)
 		page.SimilarProducts = h.similarProductCards(r, product)
 		page.Upsells = h.upsellCards(r, product)
 		h.renderPage(w, "product", page)
 	})
+}
+
+// storefrontBackorderLabel is the PDP availability text for a product sold
+// on backorder (PR-1982).
+const storefrontBackorderLabel = "Available on backorder"
+
+// storefrontOfferBackorder reports that the PDP offer has nothing on hand
+// but sells on backorder, so Add to cart stays enabled.
+func storefrontOfferBackorder(stockKnown, inStock bool, ctx *composition.ProductContext) bool {
+	if !stockKnown || inStock || ctx == nil {
+		return false
+	}
+	offer, ok := composition.OfferFromMeta(ctx.Meta)
+	return ok && offer.Backorder
 }
 
 // storefrontProductPurchaseSummary is the photo, price, and stock the buy box shows.

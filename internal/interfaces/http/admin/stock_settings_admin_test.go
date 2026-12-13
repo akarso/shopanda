@@ -1,0 +1,114 @@
+package admin_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	adminapp "github.com/akarso/shopanda/internal/application/admin"
+	appinventory "github.com/akarso/shopanda/internal/application/inventory"
+	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/inventory"
+	"github.com/akarso/shopanda/internal/interfaces/http/admin"
+	"github.com/akarso/shopanda/internal/platform/logger"
+)
+
+type fakeStockRules struct {
+	shop    appinventory.ShopStockSettings
+	product map[string]inventory.ProductStockSettings
+}
+
+func (f *fakeStockRules) Shop(context.Context) (appinventory.ShopStockSettings, error) {
+	return f.shop, nil
+}
+func (f *fakeStockRules) SaveShop(_ context.Context, s appinventory.ShopStockSettings) error {
+	f.shop = s
+	return nil
+}
+func (f *fakeStockRules) Product(_ context.Context, id string) (inventory.ProductStockSettings, error) {
+	return f.product[id], nil
+}
+func (f *fakeStockRules) SaveProduct(_ context.Context, s inventory.ProductStockSettings) error {
+	f.product[s.ProductID] = s
+	return nil
+}
+
+func stockSettingsHandler(rules *fakeStockRules) *admin.StockSettingsAdminHandler {
+	products := &mockAdminProductRepo{findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
+		if id != "p1" {
+			return nil, nil
+		}
+		return &catalog.Product{ID: "p1"}, nil
+	}}
+	return admin.NewStockSettingsAdminHandler(rules, products, adminapp.NewAuditor(logger.New("error")))
+}
+
+func TestStockSettingsAdmin_Shop(t *testing.T) {
+	rules := &fakeStockRules{product: map[string]inventory.ProductStockSettings{}}
+	h := stockSettingsHandler(rules)
+
+	rec := httptest.NewRecorder()
+	h.UpdateShop()(rec, httptest.NewRequest(http.MethodPut, "/api/v1/admin/stock-settings", strings.NewReader(`{"backorders":"maybe"}`)))
+	if rec.Code != http.StatusUnprocessableEntity && rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid mode status = %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	h.UpdateShop()(rec, httptest.NewRequest(http.MethodPut, "/api/v1/admin/stock-settings", strings.NewReader(`{"backorders":"allow"}`)))
+	if rec.Code != http.StatusOK || !rules.shop.Backorders {
+		t.Fatalf("allow: status %d, saved %+v", rec.Code, rules.shop)
+	}
+	rec = httptest.NewRecorder()
+	h.GetShop()(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/stock-settings", nil))
+	if !strings.Contains(rec.Body.String(), `"backorders":"allow"`) {
+		t.Fatalf("get body = %s", rec.Body.String())
+	}
+}
+
+func TestStockSettingsAdmin_Product(t *testing.T) {
+	rules := &fakeStockRules{product: map[string]inventory.ProductStockSettings{}}
+	h := stockSettingsHandler(rules)
+
+	put := func(id, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/products/"+id+"/stock-settings", strings.NewReader(body))
+		req.SetPathValue("id", id)
+		rec := httptest.NewRecorder()
+		h.UpdateProduct()(rec, req)
+		return rec
+	}
+	if rec := put("missing", `{"backorders":"allow"}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing product status = %d", rec.Code)
+	}
+	if rec := put("p1", `{"backorders":"allow","backorder_limit":-1}`); rec.Code == http.StatusOK {
+		t.Fatal("negative limit accepted")
+	}
+	if rec := put("p1", `{"backorders":"allow","backorder_limit":4}`); rec.Code != http.StatusOK {
+		t.Fatalf("save status = %d: %s", rec.Code, rec.Body.String())
+	}
+	saved := rules.product["p1"]
+	if saved.Backorders != inventory.BackorderAllow || saved.BackorderLimit == nil || *saved.BackorderLimit != 4 {
+		t.Fatalf("saved = %+v", saved)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/products/p1/stock-settings", nil)
+	req.SetPathValue("id", "p1")
+	rec := httptest.NewRecorder()
+	h.GetProduct()(rec, req)
+	var body struct {
+		Data struct {
+			Backorders     string `json:"backorders"`
+			BackorderLimit *int   `json:"backorder_limit"`
+			Shop           struct {
+				Backorders string `json:"backorders"`
+			} `json:"shop"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Data.Backorders != "allow" || body.Data.BackorderLimit == nil || *body.Data.BackorderLimit != 4 || body.Data.Shop.Backorders != "refuse" {
+		t.Fatalf("get = %+v", body.Data)
+	}
+}

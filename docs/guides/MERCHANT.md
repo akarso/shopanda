@@ -71,6 +71,7 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Settings | General | `/admin/settings` | Store code, SMTP, media |
 | Settings | Store Information | `/admin/settings/store-information` | Legal name, phone, hours, contact emails, tax IDs |
 | Settings | Store Addresses | `/admin/settings/store-addresses` | General, invoice, shipping origin, returns |
+| Settings | Inventory | `/admin/settings/inventory` | Backorders (PR-1982) |
 | Settings | Localization | `/admin/settings/localization` | Currency + store languages |
 | Settings | Users & Roles | `/admin/settings/users` | Admin users (PR-520) |
 | Settings | Audit Log | `/admin/settings/audit` | Admin action history |
@@ -443,6 +444,15 @@ The default theme follows the shopper’s system light or dark setting. Shoppers
 ### Inventory
 
 Open **Operations → Inventory** at `/admin/operations/inventory` to view and adjust stock by variant SKU.
+
+### Backorders
+
+By default a product with no stock cannot be bought. To keep selling at zero stock, open **Settings → Inventory** (`/admin/settings/inventory`) and set **Backorders** to *Allow*. Each product can follow that setting or choose its own in the **Stock rules** section of the product page (*Use shop setting*, *Allow*, *Refuse*), with an optional **Backorder limit**: the most units the stock may go below zero, per variant (empty = no limit).
+
+- On the product page and in the cart the shopper sees **Available on backorder**, and Add to cart stays on.
+- Stock then goes below zero. In **Operations → Inventory** a negative number is marked *owed*: units sold that you still have to deliver. When new stock arrives, enter the units received minus the units owed.
+- The order line shows how many units were sold on backorder.
+- Not covered: bundles with dynamic stock (their components are never backordered) and listing badges (they still say *Out of stock*; see PR-1983).
 
 ### Shipping and compliance
 

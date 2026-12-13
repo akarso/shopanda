@@ -78,6 +78,9 @@ type orderItemResp struct {
 	DiscountAmount int64                       `json:"discount_amount"`
 	Currency       string                      `json:"currency"`
 	Extensions     []cartItemExtensionResponse `json:"extensions,omitempty"`
+	// BackorderedQty is how many units were sold below zero stock
+	// (PR-1982). Omitted when none.
+	BackorderedQty int `json:"backordered_qty,omitempty"`
 }
 
 // ── handler ─────────────────────────────────────────────────────────────

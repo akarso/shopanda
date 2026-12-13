@@ -306,6 +306,15 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 
 **Check:** logs for `storefront.account.error` (with `path`). It holds the real error. Known errors (validation, wrong password, conflict, not found, rate limit) show their own message without a code prefix and are not logged there (PR-1998).
 
+## Backorders (PR-1982)
+
+- Migration `145_backorders.sql` drops the `stock.quantity >= 0` check, adds `product_stock_settings` and `order_items.backordered_qty`. Run it before the new code.
+- Shop setting: config key `inventory.backorders` (`allow` / `refuse`, missing = refuse), edited in **Settings → Inventory** (`GET`/`PUT /api/v1/admin/stock-settings`, settings permission). Product override: `GET`/`PUT /api/v1/admin/products/{id}/stock-settings` (`backorders`: `""` = use shop setting, `allow`, `refuse`; `backorder_limit`: null = no limit).
+- A negative `stock.quantity` is units owed. It stays the sellable quantity (D4): holds still subtract from it, a release adds back. The admin entry and stock CSV still reject a negative number.
+- Saving the shop setting deletes the page-cache tag `fpc:stock-rules` (product pages). Saving a product's rules publishes a stock event for that product (page cache + search refresh).
+- Not backorder-aware: dynamic-bundle components, and the late-payment revive (a payment arriving after the order failed still needs stock on hand, else it is refunded as before).
+- `catalog.visibility.enforce`: a product that sells on backorder counts as having stock (AutoBasis `no_stock` does not fire).
+
 ## Changing a store currency with checkout method limits
 
 Checkout method order limits are stored in the store currency's minor units. Changing the store currency keeps the stored numbers and changes the currency they represent. Record the current shipping and payment limits before the currency change, then review and update them in the new currency before reopening checkout. A method with an order limit requires a subtotal in the store currency.

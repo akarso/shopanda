@@ -12,6 +12,7 @@
             <div class="cart-row__details">
                 <h2>{{ if .ProductSlug }}<a href="/products/{{ .ProductSlug }}">{{ .ProductName }}</a>{{ else }}{{ .ProductName }}{{ end }}</h2>
                 {{ if or .VariantName .VariantSKU }}<p>{{ if .VariantName }}{{ .VariantName }}{{ end }}{{ if and .VariantName .VariantSKU }} · {{ end }}{{ .VariantSKU }}</p>{{ end }}
+                {{ if .Backorder }}<p><span class="product-card__badge product-card__badge--backorder">Available on backorder</span></p>{{ end }}
                 {{ if .Extensions }}
                 <ul class="cart-row__extensions">
                     {{ range .Extensions }}

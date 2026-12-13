@@ -74,20 +74,33 @@ func (r *ReservationRepo) Reserve(ctx context.Context, res *inventory.Reservatio
 	}
 	defer tx.Rollback()
 
-	// Decrement stock atomically, fail if insufficient.
+	if res.Floor > 0 {
+		return fmt.Errorf("reservation_repo: reserve: floor must not be positive, got %d", res.Floor)
+	}
+	now := time.Now().UTC()
+	// A backorder may sell a variant that has no stock row yet (PR-1982).
+	if res.Floor < 0 {
+		const ensure = `INSERT INTO stock (variant_id, quantity, updated_at) VALUES ($1, 0, $2)
+			ON CONFLICT (variant_id) DO NOTHING`
+		if _, err := tx.ExecContext(ctx, ensure, res.VariantID, now); err != nil {
+			return fmt.Errorf("reservation_repo: ensure stock row: %w", err)
+		}
+	}
+
+	// Decrement stock atomically, fail if it would go below the floor
+	// (0 without backorders).
 	const decr = `UPDATE stock SET quantity = quantity - $1, updated_at = $2
-		WHERE variant_id = $3 AND quantity >= $1`
-	result, err := tx.ExecContext(ctx, decr, res.Quantity, time.Now().UTC(), res.VariantID)
+		WHERE variant_id = $3 AND quantity - $1 >= $4
+		RETURNING quantity`
+	var after int
+	err = tx.QueryRowContext(ctx, decr, res.Quantity, now, res.VariantID, res.Floor).Scan(&after)
+	if errors.Is(err, sql.ErrNoRows) {
+		return apperror.New(apperror.CodeConflict, "insufficient stock")
+	}
 	if err != nil {
 		return fmt.Errorf("reservation_repo: decrement stock: %w", err)
 	}
-	rows, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("reservation_repo: rows affected: %w", err)
-	}
-	if rows == 0 {
-		return apperror.New(apperror.CodeConflict, "insufficient stock")
-	}
+	res.Backordered = backorderedUnits(res.Quantity, after)
 
 	// Insert reservation.
 	const ins = `INSERT INTO reservations (id, variant_id, quantity, status, expires_at, created_at)
@@ -103,6 +116,18 @@ func (r *ReservationRepo) Reserve(ctx context.Context, res *inventory.Reservatio
 		return fmt.Errorf("reservation_repo: commit: %w", err)
 	}
 	return nil
+}
+
+// backorderedUnits is how many of qty units left stock below zero, given
+// the stock after the decrement.
+func backorderedUnits(qty, after int) int {
+	if after >= 0 {
+		return 0
+	}
+	if -after > qty {
+		return qty
+	}
+	return -after
 }
 
 // Release cancels an active reservation and restores stock.
