@@ -300,12 +300,13 @@ func (s *SearchProductSource) ProductIDsUpdatedSince(ctx context.Context, since 
 // join never duplicates a product.
 var searchProductSelect = `SELECT p.id, p.name, p.slug, p.description, p.type, p.status, p.attributes, p.created_at,
 		` + searchPriceSQL("p.id", "COALESCE(ds.currency, pr.currency)", "ds.id") + `,
-		` + searchInStockSQL("p") + `
+		` + searchInStockSQL("p") + `,
+		` + zeroStockHiddenSQL("p") + `
 		FROM products p
 		LEFT JOIN stores ds ON ds.is_default`
 
 // scanSearchProducts scans the shared (id, name, slug, description, type,
-// status, attributes, created_at, price, in_stock) row shape ListAll and
+// status, attributes, created_at, price, in_stock, hidden at zero stock) row shape ListAll and
 // ListByIDs both select — op names the caller in a wrapped error, so a scan failure is
 // still traceable to which query produced it.
 func scanSearchProducts(rows *sql.Rows, op string) ([]domainsearch.Product, error) {
@@ -313,7 +314,7 @@ func scanSearchProducts(rows *sql.Rows, op string) ([]domainsearch.Product, erro
 	for rows.Next() {
 		var p domainsearch.Product
 		var attrsJSON []byte
-		if err := rows.Scan(&p.ID, &p.Name, &p.Slug, &p.Description, &p.Type, &p.Status, &attrsJSON, &p.CreatedAt, &p.Price, &p.InStock); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Slug, &p.Description, &p.Type, &p.Status, &attrsJSON, &p.CreatedAt, &p.Price, &p.InStock, &p.HiddenAtZeroStock); err != nil {
 			return nil, fmt.Errorf("search_product_source: %s scan: %w", op, err)
 		}
 		if len(attrsJSON) > 0 {

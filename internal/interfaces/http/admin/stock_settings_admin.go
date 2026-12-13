@@ -24,7 +24,7 @@ type stockRulesService interface {
 }
 
 // StockSettingsAdminHandler serves the shop and product stock rules
-// (PR-1982: backorders).
+// (PR-1982: backorders; PR-1983: zero stock display).
 type StockSettingsAdminHandler struct {
 	rules    stockRulesService
 	products catalog.ProductRepository
@@ -41,12 +41,18 @@ func NewStockSettingsAdminHandler(rules stockRulesService, products catalog.Prod
 
 type shopStockSettingsBody struct {
 	Backorders string `json:"backorders"`
+	// ZeroStockDisplay is "hide", "out_of_stock" or "show_zero" (PR-1983).
+	// Empty on PUT keeps the stored value.
+	ZeroStockDisplay string `json:"zero_stock_display,omitempty"`
 }
 
 type productStockSettingsBody struct {
 	// Backorders is "" (use shop setting), "allow", or "refuse".
 	Backorders     string `json:"backorders"`
 	BackorderLimit *int   `json:"backorder_limit"`
+	// ZeroStockDisplay is "" (use shop setting), "hide", "out_of_stock" or
+	// "show_zero" (PR-1983). PUT replaces all fields: missing = use shop.
+	ZeroStockDisplay string `json:"zero_stock_display"`
 }
 
 func shopStockSettingsJSON(s appinventory.ShopStockSettings) shopStockSettingsBody {
@@ -54,7 +60,7 @@ func shopStockSettingsJSON(s appinventory.ShopStockSettings) shopStockSettingsBo
 	if s.Backorders {
 		mode = inventory.BackorderAllow
 	}
-	return shopStockSettingsBody{Backorders: string(mode)}
+	return shopStockSettingsBody{Backorders: string(mode), ZeroStockDisplay: string(s.ZeroStockDisplay)}
 }
 
 // GetShop handles GET /api/v1/admin/stock-settings.
@@ -84,14 +90,29 @@ func (h *StockSettingsAdminHandler) UpdateShop() http.HandlerFunc {
 			httpshared.JSONError(w, apperror.Validation(`backorders must be "allow" or "refuse"`))
 			return
 		}
-		shop := appinventory.ShopStockSettings{Backorders: mode == inventory.BackorderAllow}
+		display := inventory.ZeroStockDisplay(strings.TrimSpace(body.ZeroStockDisplay))
+		if display != inventory.ZeroStockInherit {
+			if err := inventory.ValidateShopZeroStockDisplay(display); err != nil {
+				httpshared.JSONError(w, apperror.Validation(err.Error()))
+				return
+			}
+		}
+		shop := appinventory.ShopStockSettings{Backorders: mode == inventory.BackorderAllow, ZeroStockDisplay: display}
 		err := h.rules.SaveShop(r.Context(), shop)
-		h.audit(r, admin.AuditSettingsChange, "stock_settings", "", map[string]interface{}{"backorders": string(mode)}, err)
+		h.audit(r, admin.AuditSettingsChange, "stock_settings", "", map[string]interface{}{
+			"backorders":         string(mode),
+			"zero_stock_display": string(display),
+		}, err)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return
 		}
-		httpshared.JSON(w, http.StatusOK, shopStockSettingsJSON(shop))
+		saved, err := h.rules.Shop(r.Context())
+		if err != nil {
+			httpshared.JSONError(w, err)
+			return
+		}
+		httpshared.JSON(w, http.StatusOK, shopStockSettingsJSON(saved))
 	}
 }
 
@@ -113,9 +134,10 @@ func (h *StockSettingsAdminHandler) GetProduct() http.HandlerFunc {
 			return
 		}
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
-			"backorders":      string(own.Backorders),
-			"backorder_limit": own.BackorderLimit,
-			"shop":            shopStockSettingsJSON(shop),
+			"backorders":         string(own.Backorders),
+			"backorder_limit":    own.BackorderLimit,
+			"zero_stock_display": string(own.ZeroStockDisplay),
+			"shop":               shopStockSettingsJSON(shop),
 		})
 	}
 }
@@ -135,9 +157,10 @@ func (h *StockSettingsAdminHandler) UpdateProduct() http.HandlerFunc {
 			return
 		}
 		settings := inventory.ProductStockSettings{
-			ProductID:      productID,
-			Backorders:     inventory.BackorderMode(strings.TrimSpace(body.Backorders)),
-			BackorderLimit: body.BackorderLimit,
+			ProductID:        productID,
+			Backorders:       inventory.BackorderMode(strings.TrimSpace(body.Backorders)),
+			BackorderLimit:   body.BackorderLimit,
+			ZeroStockDisplay: inventory.ZeroStockDisplay(strings.TrimSpace(body.ZeroStockDisplay)),
 		}
 		if err := settings.Validate(); err != nil {
 			httpshared.JSONError(w, apperror.Validation(err.Error()))
@@ -145,16 +168,18 @@ func (h *StockSettingsAdminHandler) UpdateProduct() http.HandlerFunc {
 		}
 		err := h.rules.SaveProduct(r.Context(), settings)
 		h.audit(r, admin.AuditProductUpdate, "product", productID, map[string]interface{}{
-			"backorders":      string(settings.Backorders),
-			"backorder_limit": settings.BackorderLimit,
+			"backorders":         string(settings.Backorders),
+			"backorder_limit":    settings.BackorderLimit,
+			"zero_stock_display": string(settings.ZeroStockDisplay),
 		}, err)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return
 		}
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
-			"backorders":      string(settings.Backorders),
-			"backorder_limit": settings.BackorderLimit,
+			"backorders":         string(settings.Backorders),
+			"backorder_limit":    settings.BackorderLimit,
+			"zero_stock_display": string(settings.ZeroStockDisplay),
 		})
 	}
 }

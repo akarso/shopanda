@@ -452,7 +452,18 @@ By default a product with no stock cannot be bought. To keep selling at zero sto
 - On the product page and in the cart the shopper sees **Available on backorder**, and Add to cart stays on.
 - Stock then goes below zero. In **Operations → Inventory** a negative number is marked *owed*: units sold that you still have to deliver. When new stock arrives, enter the units received minus the units owed.
 - The order line shows how many units were sold on backorder.
-- Not covered: bundles with dynamic stock (their components are never backordered) and listing badges (they still say *Out of stock*; see PR-1983).
+- Listing and search cards show the same **Available on backorder** badge.
+- Not covered: bundles with dynamic stock (their components are never backordered).
+
+### Products with no stock
+
+**Settings → Inventory → Products with no stock** chooses how a product with nothing to sell is shown:
+
+- *Show as out of stock* (default): listed with an **Out of stock** badge.
+- *Show with quantity 0*: listed with **0 in stock**.
+- *Hide*: left out of category pages, search (including suggestions) and product blocks. The product page itself still opens and says **Out of stock**. It comes back as soon as it has stock.
+
+Each product can follow the shop or choose its own in **Stock rules → When out of stock**. A product that allows backorders is never hidden. Grouped, virtual and downloadable products are never hidden. With Meilisearch search, run a search reindex after changing the shop setting.
 
 ### Shipping and compliance
 

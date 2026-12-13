@@ -30,6 +30,9 @@ type FPCInvalidationSubscriber struct {
 	// reappear). Off by default — stock churn on every order must not wipe
 	// PLP caches while enforcement is disabled.
 	purgeListingsOnStockPrice bool
+	// zeroStockListing, when set, reports that a product is shown as
+	// "hide" at zero stock (PR-1983): its stock change purges listings.
+	zeroStockListing func(ctx context.Context, productID string) bool
 	// bundleParents, when set, also purges parent kit PDP tags when a leaf
 	// product/price/stock changes (PR-1080).
 	bundleParents catalog.BundleParentLookup
@@ -60,6 +63,16 @@ func (s *FPCInvalidationSubscriber) WithObserver(obs *FPCObserver) *FPCInvalidat
 func (s *FPCInvalidationSubscriber) WithVisibilityListingPurge(enabled bool) *FPCInvalidationSubscriber {
 	if s != nil {
 		s.purgeListingsOnStockPrice = enabled
+	}
+	return s
+}
+
+// WithZeroStockListingPurge purges fpc:listing on a stock change of a
+// product for which hides returns true (zero stock display "hide",
+// PR-1983), so it leaves or rejoins listings. Nil turns it off.
+func (s *FPCInvalidationSubscriber) WithZeroStockListingPurge(hides func(ctx context.Context, productID string) bool) *FPCInvalidationSubscriber {
+	if s != nil {
+		s.zeroStockListing = hides
 	}
 	return s
 }
@@ -145,7 +158,7 @@ func (s *FPCInvalidationSubscriber) HandleStockUpdated(ctx context.Context, evt 
 	if !ok {
 		return fmt.Errorf("cache.fpc_invalidation: unexpected event data type %T", evt.Data)
 	}
-	if s.purgeListingsOnStockPrice {
+	if s.purgeListingsOnStockPrice || (s.zeroStockListing != nil && s.zeroStockListing(ctx, data.ProductID)) {
 		if err := s.deleteTag(ctx, ListingTag(), "tag", ListingTag()); err != nil {
 			return err
 		}

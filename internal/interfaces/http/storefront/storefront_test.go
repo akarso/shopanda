@@ -512,7 +512,8 @@ func TestStorefrontHandler_Categories_OK(t *testing.T) {
 		return []catalog.Category{{ID: "cat-1", Name: "Electronics", Slug: "electronics"}, {ID: "cat-2", Name: "Clothing", Slug: "clothing"}}, nil
 	}}
 	searchEngine := &mockSearchEngine{searchFn: func(_ context.Context, query search.SearchQuery) (search.SearchResult, error) {
-		if len(query.Filters) != 0 {
+		// PR-1983: hide_zero_stock is always set; nothing else.
+		if _, ok := query.Filters["category"]; ok || len(query.Filters) != 1 {
 			t.Fatalf("expected no category filter, got %v", query.Filters)
 		}
 		return search.SearchResult{Products: []search.Product{}, Facets: map[string][]search.FacetValue{}}, nil

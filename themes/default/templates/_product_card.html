@@ -19,6 +19,8 @@
             {{ end }}
             {{ if and .StockKnown .InStock }}
             <span class="product-card__badge product-card__badge--in">{{ .Availability }}</span>
+            {{ else if and .StockKnown .Backorder }}
+            <span class="product-card__badge product-card__badge--backorder">{{ .Availability }}</span>
             {{ else if .StockKnown }}
             <span class="product-card__badge product-card__badge--out">{{ .Availability }}</span>
             {{ end }}

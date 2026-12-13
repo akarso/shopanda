@@ -281,6 +281,7 @@ type document struct {
 	VisibleInSearch     bool                   `json:"visible_in_search"`
 	VisibleIndividually bool                   `json:"visible_individually"`
 	Purchasable         bool                   `json:"purchasable"`
+	HiddenAtZeroStock   bool                   `json:"hidden_zero_stock"`
 }
 
 // categoryDocument is the document shape for the categories index.
@@ -325,6 +326,7 @@ func productToDocMap(p search.Product) map[string]interface{} {
 		"visible_in_search":    p.VisibleInSearch,
 		"visible_individually": p.VisibleIndividually,
 		"purchasable":          p.Purchasable,
+		"hidden_zero_stock":    p.HiddenAtZeroStock, // PR-1983
 	}
 	if status := strings.TrimSpace(p.Status); status != "" {
 		doc["status"] = status
@@ -464,6 +466,12 @@ func buildFilterExpression(filters map[string]interface{}, requireActive bool) s
 			if search.FilterBoolTrue(v) {
 				parts = append(parts, search.MeiliVisibilityEqualsTrue(k))
 			}
+		case search.FilterHideZeroStock:
+			// PR-1983: "!= true" also matches documents indexed before the
+			// field existed (fail-open until reindex).
+			if search.FilterBoolTrue(v) {
+				parts = append(parts, "hidden_zero_stock != true")
+			}
 		case search.FilterType:
 			if typeStr, ok := search.SanitizeFilterType(v); ok {
 				parts = append(parts, fmt.Sprintf("type = %q", typeStr))
@@ -554,6 +562,7 @@ func defaultSettings() indexSettings {
 			"category_ids", "price", "in_stock",
 			"type", "status",
 			"visible_in_catalog", "visible_in_search", "visible_individually", "purchasable",
+			"hidden_zero_stock",
 		},
 		SortableAttributes:  []string{"price", "name", "created_at"},
 		DisplayedAttributes: []string{"*"},

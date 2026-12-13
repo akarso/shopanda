@@ -13,9 +13,16 @@ import (
 // ConfigKeyBackorders is the shop setting for selling at zero stock.
 const ConfigKeyBackorders = inventory.ConfigKeyBackorders
 
+// ConfigKeyZeroStockDisplay is the shop setting for showing products with
+// no stock (PR-1983).
+const ConfigKeyZeroStockDisplay = inventory.ConfigKeyZeroStockDisplay
+
 // ShopStockSettings are the shop-wide stock rules.
 type ShopStockSettings struct {
 	Backorders bool
+	// ZeroStockDisplay is never empty once read (missing = out_of_stock).
+	// On save, empty keeps the stored value.
+	ZeroStockDisplay inventory.ZeroStockDisplay
 }
 
 // BackorderPolicyReader resolves the backorder rule of products. A nil
@@ -36,7 +43,8 @@ type StockRules struct {
 	// save so the page cache and the search index refresh that product.
 	bus *event.Bus
 	// afterShopSave, set by WithAfterShopSave, runs after the shop
-	// settings are stored (the wiring purges cached pages).
+	// settings are stored, and after a product's zero stock display
+	// changes (the wiring purges cached pages).
 	afterShopSave func(ctx context.Context)
 }
 
@@ -73,7 +81,15 @@ func (s *StockRules) Shop(ctx context.Context) (ShopStockSettings, error) {
 		return ShopStockSettings{}, fmt.Errorf("stock rules: read %s: %w", ConfigKeyBackorders, err)
 	}
 	mode, _ := raw.(string)
-	return ShopStockSettings{Backorders: strings.TrimSpace(mode) == string(inventory.BackorderAllow)}, nil
+	rawDisplay, err := s.config.Get(ctx, ConfigKeyZeroStockDisplay)
+	if err != nil {
+		return ShopStockSettings{}, fmt.Errorf("stock rules: read %s: %w", ConfigKeyZeroStockDisplay, err)
+	}
+	display, _ := rawDisplay.(string)
+	return ShopStockSettings{
+		Backorders:       strings.TrimSpace(mode) == string(inventory.BackorderAllow),
+		ZeroStockDisplay: inventory.ResolveZeroStockDisplay(inventory.ZeroStockDisplay(strings.TrimSpace(display)), ""),
+	}, nil
 }
 
 // SaveShop stores the shop-wide stock settings.
@@ -82,7 +98,14 @@ func (s *StockRules) SaveShop(ctx context.Context, shop ShopStockSettings) error
 	if shop.Backorders {
 		mode = inventory.BackorderAllow
 	}
-	if err := s.config.SetMany(ctx, map[string]interface{}{ConfigKeyBackorders: string(mode)}); err != nil {
+	values := map[string]interface{}{ConfigKeyBackorders: string(mode)}
+	if shop.ZeroStockDisplay != inventory.ZeroStockInherit {
+		if err := inventory.ValidateShopZeroStockDisplay(shop.ZeroStockDisplay); err != nil {
+			return err
+		}
+		values[ConfigKeyZeroStockDisplay] = string(shop.ZeroStockDisplay)
+	}
+	if err := s.config.SetMany(ctx, values); err != nil {
 		return err
 	}
 	if s.afterShopSave != nil {
@@ -98,8 +121,17 @@ func (s *StockRules) Product(ctx context.Context, productID string) (inventory.P
 
 // SaveProduct stores the product's own rules.
 func (s *StockRules) SaveProduct(ctx context.Context, settings inventory.ProductStockSettings) error {
+	before, err := s.products.GetProductStockSettings(ctx, settings.ProductID)
+	if err != nil {
+		return err
+	}
 	if err := s.products.SaveProductStockSettings(ctx, settings); err != nil {
 		return err
+	}
+	// A product leaving "hide" must come back on listings that do not
+	// carry its tag: purge them like a shop change (PR-1983).
+	if before.ZeroStockDisplay != settings.ZeroStockDisplay && s.afterShopSave != nil {
+		s.afterShopSave(ctx)
 	}
 	if s.bus != nil {
 		_ = s.bus.Publish(ctx, event.New(inventory.EventStockUpdated, "inventory.stock_rules", inventory.StockUpdatedData{
@@ -140,6 +172,39 @@ func (s *StockRules) BackorderPolicies(ctx context.Context, productIDs []string)
 		out[pid] = inventory.ResolveBackorderPolicy(shop.Backorders, own[pid])
 	}
 	return out, nil
+}
+
+// ZeroStockDisplays resolves how each product shows with no stock
+// (PR-1983), in two reads.
+func (s *StockRules) ZeroStockDisplays(ctx context.Context, productIDs []string) (map[string]inventory.ZeroStockDisplay, error) {
+	out := make(map[string]inventory.ZeroStockDisplay, len(productIDs))
+	if len(productIDs) == 0 {
+		return out, nil
+	}
+	shop, err := s.Shop(ctx)
+	if err != nil {
+		return nil, err
+	}
+	own, err := s.products.ListProductStockSettings(ctx, productIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, pid := range productIDs {
+		out[pid] = inventory.ResolveZeroStockDisplay(shop.ZeroStockDisplay, own[pid].ZeroStockDisplay)
+	}
+	return out, nil
+}
+
+// HidesAtZeroStock reports that the product's zero stock display is
+// "hide", whatever its stock: a stock change can then move it on or off
+// listings, so the page cache purges listings (PR-1983). Errors count as
+// true (purge rather than serve a stale listing).
+func (s *StockRules) HidesAtZeroStock(ctx context.Context, productID string) bool {
+	m, err := s.ZeroStockDisplays(ctx, []string{productID})
+	if err != nil {
+		return true
+	}
+	return m[productID] == inventory.ZeroStockHide
 }
 
 // ResolveBackorderPolicy is the nil-safe lookup the sell paths use: a nil

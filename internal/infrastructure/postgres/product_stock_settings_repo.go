@@ -27,7 +27,7 @@ func NewProductStockSettingsRepo(db *sql.DB) (*ProductStockSettingsRepo, error) 
 	return &ProductStockSettingsRepo{db: db}, nil
 }
 
-const productStockSettingsColumns = `product_id, COALESCE(backorders, ''), backorder_limit`
+const productStockSettingsColumns = `product_id, COALESCE(backorders, ''), backorder_limit, COALESCE(zero_stock_display, '')`
 
 // GetProductStockSettings returns stored rules or the zero settings.
 func (r *ProductStockSettingsRepo) GetProductStockSettings(ctx context.Context, productID string) (inventory.ProductStockSettings, error) {
@@ -84,6 +84,39 @@ func (r *ProductStockSettingsRepo) ListProductStockSettings(ctx context.Context,
 	return out, nil
 }
 
+// HiddenAtZeroStock returns the ids, of those given, that are left out of
+// listings at zero stock right now (PR-1983; same rule as the search
+// filter). Product blocks use it.
+func (r *ProductStockSettingsRepo) HiddenAtZeroStock(ctx context.Context, productIDs []string) (map[string]bool, error) {
+	ids := make([]string, 0, len(productIDs))
+	for _, pid := range productIDs {
+		if id.IsUUID(pid) {
+			ids = append(ids, pid)
+		}
+	}
+	out := map[string]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT p.id FROM products p
+		WHERE p.id = ANY($1::uuid[]) AND `+zeroStockHiddenSQL("p"), ids)
+	if err != nil {
+		return nil, fmt.Errorf("product_stock_settings: hidden at zero stock: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var pid string
+		if err := rows.Scan(&pid); err != nil {
+			return nil, fmt.Errorf("product_stock_settings: hidden scan: %w", err)
+		}
+		out[pid] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("product_stock_settings: hidden rows: %w", err)
+	}
+	return out, nil
+}
+
 // SaveProductStockSettings upserts the product's rules.
 func (r *ProductStockSettingsRepo) SaveProductStockSettings(ctx context.Context, s inventory.ProductStockSettings) error {
 	if err := s.Validate(); err != nil {
@@ -97,13 +130,18 @@ func (r *ProductStockSettingsRepo) SaveProductStockSettings(ctx context.Context,
 	if s.BackorderLimit != nil {
 		limit = *s.BackorderLimit
 	}
-	const q = `INSERT INTO product_stock_settings (product_id, backorders, backorder_limit, updated_at)
-		VALUES ($1, $2, $3, $4)
+	var display interface{}
+	if s.ZeroStockDisplay != inventory.ZeroStockInherit {
+		display = string(s.ZeroStockDisplay)
+	}
+	const q = `INSERT INTO product_stock_settings (product_id, backorders, backorder_limit, zero_stock_display, updated_at)
+		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (product_id) DO UPDATE SET
 			backorders = EXCLUDED.backorders,
 			backorder_limit = EXCLUDED.backorder_limit,
+			zero_stock_display = EXCLUDED.zero_stock_display,
 			updated_at = EXCLUDED.updated_at`
-	if _, err := r.db.ExecContext(ctx, q, s.ProductID, backorders, limit, time.Now().UTC()); err != nil {
+	if _, err := r.db.ExecContext(ctx, q, s.ProductID, backorders, limit, display, time.Now().UTC()); err != nil {
 		return fmt.Errorf("product_stock_settings: save: %w", err)
 	}
 	return nil
@@ -111,12 +149,13 @@ func (r *ProductStockSettingsRepo) SaveProductStockSettings(ctx context.Context,
 
 func scanProductStockSettings(scan func(dest ...interface{}) error) (inventory.ProductStockSettings, error) {
 	var s inventory.ProductStockSettings
-	var mode string
+	var mode, display string
 	var limit sql.NullInt64
-	if err := scan(&s.ProductID, &mode, &limit); err != nil {
+	if err := scan(&s.ProductID, &mode, &limit, &display); err != nil {
 		return inventory.ProductStockSettings{}, err
 	}
 	s.Backorders = inventory.BackorderMode(mode)
+	s.ZeroStockDisplay = inventory.ZeroStockDisplay(display)
 	if limit.Valid {
 		n := int(limit.Int64)
 		s.BackorderLimit = &n

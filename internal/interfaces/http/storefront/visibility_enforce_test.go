@@ -255,8 +255,9 @@ func TestSuggestHandler_FiltersHiddenSearch(t *testing.T) {
 func TestSuggestHandler_EnforceOff_Unfiltered(t *testing.T) {
 	engine := &mockSearchEngine{
 		suggestFn: func(_ context.Context, q search.SuggestQuery) ([]search.Suggestion, error) {
-			if len(q.Filters) != 0 {
-				t.Fatalf("enforce off must not pass Suggest filters, got %v", q.Filters)
+			// PR-1983: only the always-on zero stock filter.
+			if _, ok := q.Filters[search.FilterVisibleInSearch]; ok || len(q.Filters) != 1 {
+				t.Fatalf("enforce off must not pass Suggest visibility filters, got %v", q.Filters)
 			}
 			return []search.Suggestion{
 				{Text: "Any", Type: "product", URL: "/products/a", ProductID: "a1"},

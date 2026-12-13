@@ -43,6 +43,9 @@ type ProductStockSettings struct {
 	// BackorderLimit is the most units the stock may go below zero.
 	// Nil means no limit. It applies only while backorders are allowed.
 	BackorderLimit *int
+	// ZeroStockDisplay is how the product shows with no stock (PR-1983);
+	// empty follows the shop.
+	ZeroStockDisplay ZeroStockDisplay
 }
 
 // Validate checks the mode and the limit range.
@@ -52,6 +55,9 @@ func (s ProductStockSettings) Validate() error {
 	}
 	if !s.Backorders.IsValid() {
 		return fmt.Errorf("stock settings: invalid backorders %q", s.Backorders)
+	}
+	if !s.ZeroStockDisplay.IsValid() {
+		return fmt.Errorf("stock settings: invalid zero stock display %q", s.ZeroStockDisplay)
 	}
 	if s.BackorderLimit != nil && (*s.BackorderLimit < 0 || *s.BackorderLimit > MaxBackorderLimit) {
 		return fmt.Errorf("stock settings: backorder limit must be between 0 and %d", MaxBackorderLimit)

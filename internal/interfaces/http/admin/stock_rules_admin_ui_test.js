@@ -26,9 +26,9 @@ test("product section defaults to the shop setting", () => {
 
 test("product payload parses the limit", () => {
     assert.deepEqual(ui.productPayloadFromForm(fakeForm({ backorders: "allow", backorder_limit: " 5 " })),
-        { payload: { backorders: "allow", backorder_limit: 5 } });
+        { payload: { backorders: "allow", backorder_limit: 5, zero_stock_display: "" } });
     assert.deepEqual(ui.productPayloadFromForm(fakeForm({ backorders: "", backorder_limit: "" })),
-        { payload: { backorders: "", backorder_limit: null } });
+        { payload: { backorders: "", backorder_limit: null, zero_stock_display: "" } });
     assert.ok(ui.productPayloadFromForm(fakeForm({ backorders: "allow", backorder_limit: "-1" })).error);
     assert.ok(ui.productPayloadFromForm(fakeForm({ backorders: "allow", backorder_limit: "1.5" })).error);
 });
@@ -36,4 +36,24 @@ test("product payload parses the limit", () => {
 test("negative quantity is marked as owed", () => {
     assert.match(ui.quantityCellHTML(-3), /badge-danger.*-3 \(owed\)/);
     assert.equal(ui.quantityCellHTML(4), "4");
+});
+
+test("zero stock display on the shop form (PR-1983)", () => {
+    const html = ui.shopFormHTML({ backorders: "refuse", zero_stock_display: "hide" });
+    assert.match(html, /<select name="zero_stock_display">/);
+    assert.match(html, /<option value="hide" selected>/);
+    assert.match(ui.shopFormHTML({}), /<option value="out_of_stock" selected>/);
+    assert.match(html, /reindex/i);
+    assert.deepEqual(ui.shopPayloadFromForm(fakeForm({ backorders: "refuse", zero_stock_display: "show_zero" })),
+        { backorders: "refuse", zero_stock_display: "show_zero" });
+    assert.deepEqual(ui.shopPayloadFromForm(fakeForm({ backorders: "refuse", zero_stock_display: "bogus" })),
+        { backorders: "refuse", zero_stock_display: "out_of_stock" });
+});
+
+test("zero stock display on the product section (PR-1983)", () => {
+    const html = ui.productSectionHTML({ zero_stock_display: "", shop: { backorders: "refuse", zero_stock_display: "hide" } });
+    assert.match(html, /<select name="zero_stock_display"><option value="" selected>Use shop setting/);
+    assert.match(html, /data-stock-rules-shop-display>Hide</);
+    assert.deepEqual(ui.productPayloadFromForm(fakeForm({ backorders: "", backorder_limit: "", zero_stock_display: "show_zero" })),
+        { payload: { backorders: "", backorder_limit: null, zero_stock_display: "show_zero" } });
 });
