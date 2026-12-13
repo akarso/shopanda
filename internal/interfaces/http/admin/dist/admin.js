@@ -7028,6 +7028,8 @@
     }
 
     function applyPromotionTemplate(form, template) {
+        // A guided template replaces a rules tree (PR-1981).
+        delete form.dataset.keepRulesJson;
         var typeEl = form.elements.type;
         var conditionEl = form.elements.condition_type;
         var actionEl = form.elements.action_type;
@@ -7080,7 +7082,9 @@
             advancedPanel.style.display = isAdvanced ? '' : 'none';
         }
         if (isAdvanced) {
-            syncPromotionAdvancedJSON(form);
+            if (form.dataset.keepRulesJson !== '1') {
+                syncPromotionAdvancedJSON(form);
+            }
             return;
         }
 
@@ -7188,6 +7192,10 @@
 
     function setupPromotionFormInteractions(form, promotion) {
         var template = detectPromotionTemplate(promotion);
+        if (promotion && promotion.rules_format === 'tree') {
+            // Keep the stored tree JSON in the Advanced JSON fields (PR-1981).
+            form.dataset.keepRulesJson = '1';
+        }
         if (form.elements.promotion_template) {
             form.elements.promotion_template.value = template;
         }
