@@ -1503,6 +1503,7 @@
                 setupProductLinkedSection(typeSectionsHost, product, productID, form);
                 setupProductDownloadableSection(typeSectionsHost, product, productID, form);
                 setupProductVoucherSettings(typeSectionsHost, product, productID);
+                setupProductRelationsSection(typeSectionsHost, productID);
             }
             setupProductStockRules(container, productID);
             setupProductTypeSectionSwitch(form, container, {
@@ -1763,6 +1764,29 @@
         if (form) {
             form._shopandaDownloadableBound = true;
         }
+    }
+
+    // PR-1980: upsells and cross-sells; logic in product_relations_section.js.
+    function setupProductRelationsSection(typeSectionsHost, productID) {
+        var sectionAPI = (typeof ShopandaProductRelationsSection !== "undefined") ? ShopandaProductRelationsSection : null;
+        if (!sectionAPI || !typeSectionsHost) {
+            return;
+        }
+        var host = typeSectionsHost.querySelector("[data-product-relations-host]");
+        if (!host) {
+            host = document.createElement("div");
+            host.setAttribute("data-product-relations-host", "");
+            typeSectionsHost.appendChild(host);
+        }
+        if (!productID) {
+            host.innerHTML = '<h3>Related products</h3><p class="settings-scope-note">Save the product to add upsells and cross-sells.</p>';
+            return;
+        }
+        sectionAPI.bindRelationsSection(host, {
+            productID: productID,
+            api: api,
+            canWrite: userHasPermission("products.write")
+        });
     }
 
     function setupProductVoucherSettings(typeSectionsHost, product, productID) {
@@ -6948,8 +6972,9 @@
             return 'percentage_catalog';
         }
         if (promotion.rules_format === 'tree') {
-            // Rules tree (PR-1981): no guided template can show it.
-            return 'advanced';
+            // Rules tree (PR-1981): the rules editor (PR-1981b) shows it,
+            // unless the action is a plugin type the guided fields lack.
+            return promotion.action_type ? 'rules' : 'advanced';
         }
         var type = promotion.type || 'catalog';
         var conditionType = promotion.condition_type || 'always';
@@ -7117,6 +7142,15 @@
         var advancedPanel = document.getElementById('promotion-advanced-panel');
         var template = form.elements.promotion_template ? form.elements.promotion_template.value : 'percentage_catalog';
         var isAdvanced = template === 'advanced';
+        var isRules = template === 'rules';
+        var rulesPanel = document.getElementById('promotion-rules-panel');
+        var conditionFieldset = document.getElementById('promotion-condition-fieldset');
+        if (rulesPanel) {
+            rulesPanel.hidden = !isRules;
+        }
+        if (conditionFieldset) {
+            conditionFieldset.style.display = isRules ? 'none' : '';
+        }
         if (guidedPanel) {
             guidedPanel.style.display = isAdvanced ? 'none' : '';
         }
@@ -7165,7 +7199,7 @@
             conditionValueWrap.style.display = (conditionType === 'min_quantity' || conditionType === 'min_cart_total') ? '' : 'none';
         }
         if (currencyWrap) {
-            currencyWrap.style.display = (conditionType === 'min_cart_total' || actionType === 'fixed') ? '' : 'none';
+            currencyWrap.style.display = ((!isRules && conditionType === 'min_cart_total') || actionType === 'fixed') ? '' : 'none';
         }
         if (percentageWrap) {
             percentageWrap.style.display = actionType === 'percentage' ? '' : 'none';
@@ -7245,7 +7279,8 @@
         bindPromotionTiersEditor(form);
 
         form.elements.promotion_template.addEventListener('change', function () {
-            if (form.elements.promotion_template.value !== 'advanced') {
+            var picked = form.elements.promotion_template.value;
+            if (picked !== 'advanced' && picked !== 'rules') {
                 applyPromotionTemplate(form, form.elements.promotion_template.value);
             } else {
                 updatePromotionFormSections(form);
@@ -7267,6 +7302,7 @@
                 syncPromotionAdvancedJSON(form);
             });
         }
+        bindPromotionRulesEditor(form, promotion);
     }
 
     function parsePromotionAdvancedPayload(form) {
@@ -7371,6 +7407,7 @@
             '<option value="bogo"' + (template === 'bogo' ? ' selected' : '') + '>Catalog — buy X get Y</option>' +
             '<option value="percentage_cart"' + (template === 'percentage_cart' ? ' selected' : '') + '>Cart — percentage off order</option>' +
             '<option value="fixed_cart"' + (template === 'fixed_cart' ? ' selected' : '') + '>Cart — fixed amount off order</option>' +
+            '<option value="rules"' + (template === 'rules' ? ' selected' : '') + '>Rules editor (any conditions)</option>' +
             '<option value="advanced"' + (template === 'advanced' ? ' selected' : '') + '>Advanced JSON</option>' +
             '</select></label>' +
             '<div id="promotion-guided-panel">' +
@@ -7380,7 +7417,7 @@
             '<option value="cart"' + (type === 'cart' ? ' selected' : '') + '>Cart (order total)</option>' +
             '</select></label>' +
             '<label>Priority<input name="priority" type="number" value="' + esc(promotion ? String(promotion.priority || 0) : '0') + '"></label>' +
-            '<fieldset><legend>Condition</legend>' +
+            '<fieldset id="promotion-condition-fieldset"><legend>Condition</legend>' +
             '<label>When<select name="condition_type">' +
             '<option value="always"' + (conditionType === 'always' ? ' selected' : '') + '>Always</option>' +
             '<option value="min_quantity"' + (conditionType === 'min_quantity' ? ' selected' : '') + '>Minimum line quantity (catalog)</option>' +
@@ -7417,6 +7454,7 @@
             '<label>Get free quantity<input name="action_get_qty" type="number" min="1" value="' + esc(promotion ? String(promotion.action_get_qty || 1) : '1') + '"></label>' +
             '</div></fieldset>' +
             '</div>' +
+            renderPromotionRulesPanel() +
             '<div id="promotion-advanced-panel">' +
             '<p class="hint">Edit raw conditions/actions JSON. Use for unsupported rule shapes or power-user workflows.</p>' +
             '<label>Conditions<textarea name="conditions_json" rows="6">' + esc(conditionsJSON) + '</textarea></label>' +
@@ -7430,6 +7468,214 @@
             '<div style="margin-top:1rem"><button type="submit">Save</button>' +
             (promotion ? ' <button type="button" id="delete-promotion-btn" class="danger">Delete</button>' : '') +
             '</div>';
+    }
+
+    // ── Promotion rules editor (PR-1981b) ─────────────────────────────────
+    // The "Rules editor" template edits the conditions tree and the
+    // discount's apply_to filter with ShopandaPromoRules
+    // (promotion_rules_editor.js). The discount fields stay the guided ones.
+
+    function renderPromotionRulesPanel() {
+        return '<div id="promotion-rules-panel" hidden>' +
+            '<fieldset><legend>Conditions</legend>' +
+            '<p class="hint">A product condition is true when at least one cart line matches. Use “Cart lines matching…” when several conditions must hold for the same line, or to count lines or items. Dates and times are UTC. Product attributes are listed when marked “Use in promotion rules” (Catalog → Attributes).</p>' +
+            '<div id="promotion-rules-conditions" class="promo-rules-editor"></div>' +
+            '</fieldset>' +
+            '<fieldset><legend>Lines that get the discount</legend>' +
+            '<label><input type="checkbox" name="rules_apply_to_enabled"> Only cart lines matching these conditions</label>' +
+            '<p class="hint">Catalog promotion: only these lines are discounted. Cart promotion: the discount is taken from these lines’ value.</p>' +
+            '<div id="promotion-rules-apply-to" class="promo-rules-editor" hidden></div>' +
+            '</fieldset>' +
+            '</div>';
+    }
+
+    function flattenPromotionCategoryOptions(nodes, depth, out) {
+        for (var i = 0; i < (nodes || []).length; i++) {
+            var node = nodes[i];
+            out.push({ value: node.id, label: new Array(depth + 1).join('— ') + (node.name || node.id) });
+            flattenPromotionCategoryOptions(node.children, depth + 1, out);
+        }
+        return out;
+    }
+
+    function loadPromotionRuleContext() {
+        function soft(path) {
+            return api(path).then(function (body) {
+                return body && body.data ? body.data : null;
+            }).catch(function () {
+                return null;
+            });
+        }
+        return Promise.all([
+            api('/admin/promotions/rule-types'),
+            soft('/admin/categories'),
+            soft('/admin/products?offset=0&limit=100'),
+            soft('/admin/stores'),
+            soft('/admin/attributes')
+        ]).then(function (res) {
+            var types = res[0] && res[0].data;
+            if (!types || !Array.isArray(types.condition_types)) {
+                return { error: extractErrorMessage(res[0], 'Failed to load condition types.') };
+            }
+            var products = (res[2] && res[2].products) || [];
+            var stores = (res[3] && res[3].stores) || [];
+            var attrs = (res[4] && res[4].attributes) || [];
+            var lookups = {
+                categories: flattenPromotionCategoryOptions(res[1] && res[1].categories, 0, []),
+                products: products.map(function (p) { return { value: p.ID || p.id, label: p.Name || p.name || p.ID }; }),
+                stores: stores.map(function (st) { return { value: st.Code || st.code, label: (st.Name || st.name || '') + ' (' + (st.Code || st.code) + ')' }; }),
+                attributes: attrs.filter(function (a) { return a.use_in_promo_rules; }).map(function (a) {
+                    return { value: a.code, label: (a.label || a.code) + ' (' + a.code + ')' };
+                })
+            };
+            return {
+                types: types.condition_types,
+                operators: types.operators || [],
+                lookups: lookups,
+                defaultCurrency: stores.length ? (stores[0].Currency || stores[0].currency || '') : ''
+            };
+        }).catch(function (err) {
+            return { error: extractErrorMessage(err, 'Failed to load condition types.') };
+        });
+    }
+
+    function setPromotionRulesState(form, loaded) {
+        var state = form.promotionRules;
+        if (!state) {
+            return;
+        }
+        state.conditions = loaded.conditions;
+        state.applyTo = loaded.applyTo;
+        if (form.elements.rules_apply_to_enabled) {
+            form.elements.rules_apply_to_enabled.checked = !!loaded.applyTo;
+        }
+        var applyEl = document.getElementById('promotion-rules-apply-to');
+        if (applyEl) {
+            applyEl.hidden = !loaded.applyTo;
+        }
+        if (state.editors) {
+            state.editors.conditions.setTree(loaded.conditions);
+            state.editors.applyTo.setTree(loaded.applyTo || ShopandaPromoRules.emptyGroup());
+        }
+    }
+
+    function readPromotionRulesFromAdvanced(form) {
+        try {
+            return ShopandaPromoRules.fromStored(
+                JSON.parse(form.elements.conditions_json.value || '{}'),
+                JSON.parse(form.elements.actions_json.value || '{}')
+            );
+        } catch (err) {
+            return null;
+        }
+    }
+
+    function promotionRulesJSON(form, guided) {
+        var state = form.promotionRules;
+        var applyTo = form.elements.rules_apply_to_enabled && form.elements.rules_apply_to_enabled.checked ? state.applyTo : null;
+        return {
+            conditions: state.conditions || ShopandaPromoRules.emptyGroup(),
+            actions: ShopandaPromoRules.actionsWithApplyTo(buildPromotionActionsJSON(guided.action_type, guided), applyTo)
+        };
+    }
+
+    function buildPromotionRulesPayload(form) {
+        if (!form.promotionRules) {
+            return { error: 'The rules editor is not available.' };
+        }
+        var guided = buildPromotionGuidedPayload(form);
+        var rules = promotionRulesJSON(form, guided);
+        var payload = {
+            name: guided.name,
+            type: guided.type,
+            priority: guided.priority,
+            active: guided.active,
+            coupon_bound: guided.coupon_bound,
+            rules_mode: 'advanced',
+            conditions: rules.conditions,
+            actions: rules.actions
+        };
+        if (guided.start_at) {
+            payload.start_at = guided.start_at;
+        }
+        if (guided.end_at) {
+            payload.end_at = guided.end_at;
+        }
+        return { payload: payload };
+    }
+
+    function bindPromotionRulesEditor(form, promotion) {
+        var panel = document.getElementById('promotion-rules-panel');
+        if (!panel || typeof ShopandaPromoRules === 'undefined') {
+            return;
+        }
+        var rules = ShopandaPromoRules;
+        var initial = promotion ? rules.fromStored(promotion.conditions, promotion.actions) : rules.fromGuided('always', 0, '');
+        var state = { conditions: initial.conditions, applyTo: initial.applyTo, editors: null };
+        form.promotionRules = state;
+        var applyBox = form.elements.rules_apply_to_enabled;
+        var condEl = document.getElementById('promotion-rules-conditions');
+        var applyEl = document.getElementById('promotion-rules-apply-to');
+        applyBox.checked = !!state.applyTo;
+        applyEl.hidden = !applyBox.checked;
+        applyBox.addEventListener('change', function () {
+            applyEl.hidden = !applyBox.checked;
+        });
+        if (form.elements.promotion_template.value === 'rules') {
+            form.dataset.keepRulesJson = '1';
+        }
+
+        condEl.innerHTML = '<p>Loading conditions…</p>';
+        loadPromotionRuleContext().then(function (ctx) {
+            if (ctx.error) {
+                condEl.innerHTML = '<p role="alert">' + esc(ctx.error) + '</p>';
+                return;
+            }
+            function currency() {
+                return readPromotionCurrency(form) || ctx.defaultCurrency;
+            }
+            function editorCtx(extra) {
+                return { types: ctx.types, operators: ctx.operators, lookups: ctx.lookups, allowLines: extra.allowLines, rootLabel: extra.rootLabel };
+            }
+            state.editors = {
+                conditions: ShopandaPromoRules.mount(condEl, state.conditions, {
+                    ctx: editorCtx({ allowLines: true, rootLabel: 'Apply when' }),
+                    defaultCurrency: currency,
+                    onChange: function (tree) { state.conditions = tree; }
+                }),
+                applyTo: ShopandaPromoRules.mount(applyEl, state.applyTo || rules.emptyGroup(), {
+                    ctx: editorCtx({ allowLines: false, rootLabel: 'Discount lines where' }),
+                    defaultCurrency: currency,
+                    onChange: function (tree) { state.applyTo = tree; }
+                })
+            };
+            state.applyTo = state.editors.applyTo.getTree();
+            if (!applyBox.checked) {
+                applyEl.hidden = true;
+            }
+        });
+
+        var previous = form.elements.promotion_template.value;
+        form.elements.promotion_template.addEventListener('change', function () {
+            var next = form.elements.promotion_template.value;
+            if (next === 'rules' && previous !== 'rules') {
+                var loaded = previous === 'advanced'
+                    ? readPromotionRulesFromAdvanced(form)
+                    : rules.fromGuided(form.elements.condition_type.value, form.elements.condition_value.value, readPromotionCurrency(form));
+                if (loaded) {
+                    setPromotionRulesState(form, loaded);
+                }
+            }
+            if (next === 'advanced' && previous === 'rules') {
+                var json = promotionRulesJSON(form, buildPromotionGuidedPayload(form));
+                form.elements.conditions_json.value = JSON.stringify(json.conditions, null, 2);
+                form.elements.actions_json.value = JSON.stringify(json.actions, null, 2);
+            }
+            if (next === 'rules' || (next === 'advanced' && previous === 'rules')) {
+                form.dataset.keepRulesJson = '1';
+            }
+            previous = next;
+        });
     }
 
     function renderPromotionForm(container, promotionID) {
@@ -7450,9 +7696,14 @@
             form.addEventListener('submit', function (e) {
                 e.preventDefault();
                 var template = form.elements.promotion_template ? form.elements.promotion_template.value : 'percentage_catalog';
-                var payloadResult = template === 'advanced'
-                    ? parsePromotionAdvancedPayload(form)
-                    : { payload: buildPromotionGuidedPayload(form) };
+                var payloadResult;
+                if (template === 'advanced') {
+                    payloadResult = parsePromotionAdvancedPayload(form);
+                } else if (template === 'rules') {
+                    payloadResult = buildPromotionRulesPayload(form);
+                } else {
+                    payloadResult = { payload: buildPromotionGuidedPayload(form) };
+                }
                 if (payloadResult.error) {
                     msg.innerHTML = '<p role="alert">' + esc(payloadResult.error) + '</p>';
                     return;
@@ -7465,7 +7716,7 @@
                         msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Save failed.') + '</p>';
                         return;
                     }
-                    navigate('/admin/marketing/promotions');
+                    navigateTo('/admin/marketing/promotions');
                 }).catch(function (err) {
                     msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Save failed.')) + '</p>';
                 });
@@ -7484,7 +7735,7 @@
                                     msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete promotion.') + '</p>';
                                     return;
                                 }
-                                navigate('/admin/marketing/promotions');
+                                navigateTo('/admin/marketing/promotions');
                             }).catch(function (err) {
                                 msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete promotion.')) + '</p>';
                             });
@@ -11352,14 +11603,22 @@
             return;
         }
         var similar = truthy(valueOf(settings, 'marketing.similar_products.enabled', true));
+        var upsell = truthy(valueOf(settings, 'marketing.upsell.enabled', true));
+        var crossSell = truthy(valueOf(settings, 'marketing.cross_sell.enabled', true));
         form.innerHTML = '' +
             '<label><input type="checkbox" name="similar_products_enabled" ' + (similar ? 'checked' : '') + '> Show similar products on the product page</label>' +
             '<small class="admin-form-hint">Up to 8 products from the same category, the ones sharing the most attribute values first. Hidden and not purchasable products are left out.</small>' +
+            '<label><input type="checkbox" name="upsell_enabled" ' + (upsell ? 'checked' : '') + '> Show upsells on the product page</label>' +
+            '<small class="admin-form-hint">The products picked under Related products → Upsells on each product form, in that order.</small>' +
+            '<label><input type="checkbox" name="cross_sell_enabled" ' + (crossSell ? 'checked' : '') + '> Show cross-sells in the cart</label>' +
+            '<small class="admin-form-hint">The cross-sells of the products in the cart, without products already in it.</small>' +
             '<button type="submit">Save</button>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
             saveSettingsEntries('recommendations-msg', {
-                'marketing.similar_products.enabled': !!form.elements.similar_products_enabled.checked
+                'marketing.similar_products.enabled': !!form.elements.similar_products_enabled.checked,
+                'marketing.upsell.enabled': !!form.elements.upsell_enabled.checked,
+                'marketing.cross_sell.enabled': !!form.elements.cross_sell_enabled.checked
             });
         });
     }

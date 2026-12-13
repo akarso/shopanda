@@ -117,6 +117,8 @@ type StorefrontHandler struct {
 	fpcThemeToken        string // process-local theme code; namespaces FPC keys (PR-1220)
 	// similar is nil when the similar-products block is not wired (PR-1979).
 	similar *catalogapp.SimilarProducts
+	// relations is nil when upsells and cross-sells are not wired (PR-1980).
+	relations *catalogapp.ProductRelations
 }
 
 // categoryCacheKey is the sole entry catNav ever holds — one category
@@ -237,6 +239,7 @@ type StorefrontProductPageData struct {
 	AssignmentLeaves          []StorefrontAssignmentLeaf
 	Properties                []StorefrontProductProperty
 	SimilarProducts           []StorefrontProductCard // empty hides the block (PR-1979)
+	Upsells                   []StorefrontProductCard // empty hides the block (PR-1980)
 }
 
 // StorefrontAssignmentLeaf is one required ticket on an exploded kit page.
@@ -987,6 +990,7 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		cacheapp.AddPageTags(r.Context(), cacheapp.StockRulesTag()) // PR-1982
 		h.addProductCategoryTags(r.Context(), product.ID)
 		page.SimilarProducts = h.similarProductCards(r, product)
+		page.Upsells = h.upsellCards(r, product)
 		h.renderPage(w, "product", page)
 	})
 }
