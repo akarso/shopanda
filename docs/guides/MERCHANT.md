@@ -54,6 +54,7 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Marketing | Coupons | `/admin/marketing/coupons` | Coupon codes |
 | Marketing | Vouchers | `/admin/marketing/vouchers` | Issued codes (PDF / staff redeem) |
 | Marketing | Abandoned Cart | `/admin/marketing/abandoned-cart` | Recovery email settings (PR-641) |
+| Marketing | Recommendations | `/admin/marketing/recommendations` | Similar-products block on the product page on/off (PR-1979) |
 | Content | Pages | `/admin/content/pages` | CMS pages |
 | Content | Email Templates | `/admin/content/email-templates` | Default-store override for order confirmation, shipment, invoice, and cart recovery. Password reset, claim, and voucher stay view-only |
 | Content | Navigation | `/admin/content/navigation` | Menu builder (PR-600) |
@@ -165,6 +166,12 @@ You do not have to visit `/admin/media` first. The **Select Image** dialog (open
 For very large catalog migrations, CSV workflows remain available.
 
 **On the storefront:** with the **PostgreSQL** search engine (default), category pages and the product listing show clickable category facet chips when search returns facet counts. Shoppers can refine by category without leaving the catalog (PR-900). Choosing a category, as a facet chip or a sub-category chip, opens that category page and keeps the selected filters, sort, and view (PR-1976). With JavaScript, a filter click updates the product list without reloading the page; the address bar shows the same link, the filter panel and the groups the shopper opened stay open, and Back returns to the previous filters (PR-1978). The first filter is a price range when the current result set has more than one price (`price_min` and `price_max` are the major-unit bounds). A number attribute flagged for layered navigation uses the same minimum and maximum control (`range_min_<code>` and `range_max_<code>`). Other flagged attributes show facet chips (e.g. color, size) via `?attr_<code>=<value>` on PostgreSQL and Meilisearch (PR-904, PR-906). The header search box shows product name suggestions while typing (PR-901). On `/search`, attributes flagged for advanced search appear as additional filter chips on both engines (PR-905). PostgreSQL picks up discovery-flag changes on the next request. **Meilisearch** syncs filterable fields when you change flags in admin (PR-907) or import attributes via CSV (PR-908); reindex products so facet counts reflect existing catalog data.
+
+### Basic attribute group
+
+`app setup` (and `app seed` on an existing shop) adds an optional attribute group **Basic**: Brand (select; add your brands as its options), EAN / GTIN, Manufacturer part number, Country of origin, Length / Width / Height (cm), Warranty (months), Condition (new / used). No field is required and nothing in the shop depends on them. It is offered once: if you edit, rename or delete the group or its attributes, a later `app seed` leaves them as they are. To filter the catalog by brand, tick **Use in layered navigation** on Brand (PR-1993).
+
+The product form shows attribute fields in one section per attribute group, in the group's order; attributes in no group are under **Other attributes**. On **Catalog → Attributes → (group)**, **Hide on product form** folds the group away on the product form; its values are kept when the product is saved. An optional select now offers an empty choice (—), so saving a product no longer stores the first option by accident. A select may be created without options and accepts no value until you add some.
 
 ### Change attributes on many products
 
@@ -390,6 +397,10 @@ Without a license, the groups screen shows setup instructions instead of the gri
 ### Abandoned cart recovery
 
 Open **Marketing → Abandoned Cart** at `/admin/marketing/abandoned-cart` to enable or disable recovery emails and set the delay (hours) before the first reminder is sent. Configure SMTP under **Settings → General** so emails can be delivered.
+
+### Recommendations
+
+Open **Marketing → Recommendations** at `/admin/marketing/recommendations`. **Show similar products on the product page** is on by default. The block lists up to 8 products from the product's categories, the deepest category first; inside a category, products that share more attribute values with the product (same brand, same color, …) come first. The product itself, products hidden from the catalog, and products that cannot be bought are left out. A product without a category shows no block. Saving the switch refreshes cached product pages.
 
 ## Content and Storefront
 

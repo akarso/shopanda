@@ -217,6 +217,10 @@ func ListingTag() string { return "fpc:listing" }
 // NavigationTag marks pages whose chrome rendered the category tree.
 func NavigationTag() string { return "fpc:navigation" }
 
+// RecommendationsTag marks product pages whose recommendation blocks
+// consulted the shop switches (PR-1979). Purge it when a switch changes.
+func RecommendationsTag() string { return "fpc:recommendations" }
+
 // BrandingTag marks pages whose chrome rendered Site Identity (title,
 // tagline, logo, favicon). Purge on Site Identity save (PR-1223).
 func BrandingTag(storeID string) string { return tagged("branding", storeID) }

@@ -1416,7 +1416,15 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 			Subject: "Shopanda SMTP test",
 			Body:    "<p>This is a test email from Shopanda admin settings.</p>",
 		})
-	}, sharedAuditor, registry.ConfigRegistry())
+	}, sharedAuditor, registry.ConfigRegistry()).
+		WithAfterSave(func(ctx context.Context, keys []string) error {
+			for _, key := range keys {
+				if catalogApp.IsRecommendationSwitchKey(key) {
+					return purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.RecommendationsTag(), "config.recommendations.fpc_purged", nil)
+				}
+			}
+			return nil
+		})
 	schemaHandler := admin.NewSchemaHandler(adminRegistry, attributeStore)
 	pageHandler := storefront.NewPageHandler(repos.pageRepo, contentTranslator)
 	pageAdmin := admin.NewPageAdminHandlerWithAuditor(repos.pageRepo, bus, sharedAuditor)
