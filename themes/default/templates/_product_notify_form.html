@@ -1,0 +1,22 @@
+{{/* Back-in-stock "Notify me" form (PR-1984). Shown on a product with no
+     stock when the shop offers alerts. Plain form post: works without JS. */}}
+{{ with .NotifyForm }}
+<form class="product-notify" action="/back-in-stock" method="post">
+    <input type="hidden" name="product_id" value="{{ .ProductID }}">
+    <input type="hidden" name="redirect_to" value="/products/{{ $.Product.Slug }}">
+    <p class="product-notify__title"><strong>Out of stock.</strong> Get one email when it is back.</p>
+    {{ if .SignedIn }}
+    <button type="submit">Notify me</button>
+    {{ else }}
+    <label>Email
+        <input type="email" name="email" autocomplete="email" required maxlength="254">
+    </label>
+    <label class="product-notify__consent">
+        <input type="checkbox" name="consent" value="1" required>
+        {{ .ConsentText }}
+    </label>
+    <button type="submit">Notify me</button>
+    <small class="muted-note">We will send a link to confirm your address first.</small>
+    {{ end }}
+</form>
+{{ end }}

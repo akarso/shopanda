@@ -27,7 +27,7 @@ func NewProductStockSettingsRepo(db *sql.DB) (*ProductStockSettingsRepo, error) 
 	return &ProductStockSettingsRepo{db: db}, nil
 }
 
-const productStockSettingsColumns = `product_id, COALESCE(backorders, ''), backorder_limit, COALESCE(zero_stock_display, '')`
+const productStockSettingsColumns = `product_id, COALESCE(backorders, ''), backorder_limit, COALESCE(zero_stock_display, ''), COALESCE(back_in_stock, '')`
 
 // GetProductStockSettings returns stored rules or the zero settings.
 func (r *ProductStockSettingsRepo) GetProductStockSettings(ctx context.Context, productID string) (inventory.ProductStockSettings, error) {
@@ -134,14 +134,19 @@ func (r *ProductStockSettingsRepo) SaveProductStockSettings(ctx context.Context,
 	if s.ZeroStockDisplay != inventory.ZeroStockInherit {
 		display = string(s.ZeroStockDisplay)
 	}
-	const q = `INSERT INTO product_stock_settings (product_id, backorders, backorder_limit, zero_stock_display, updated_at)
-		VALUES ($1, $2, $3, $4, $5)
+	var backInStock interface{}
+	if s.BackInStock != inventory.BackInStockInherit {
+		backInStock = string(s.BackInStock)
+	}
+	const q = `INSERT INTO product_stock_settings (product_id, backorders, backorder_limit, zero_stock_display, back_in_stock, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (product_id) DO UPDATE SET
 			backorders = EXCLUDED.backorders,
 			backorder_limit = EXCLUDED.backorder_limit,
 			zero_stock_display = EXCLUDED.zero_stock_display,
+			back_in_stock = EXCLUDED.back_in_stock,
 			updated_at = EXCLUDED.updated_at`
-	if _, err := r.db.ExecContext(ctx, q, s.ProductID, backorders, limit, display, time.Now().UTC()); err != nil {
+	if _, err := r.db.ExecContext(ctx, q, s.ProductID, backorders, limit, display, backInStock, time.Now().UTC()); err != nil {
 		return fmt.Errorf("product_stock_settings: save: %w", err)
 	}
 	return nil
@@ -149,13 +154,14 @@ func (r *ProductStockSettingsRepo) SaveProductStockSettings(ctx context.Context,
 
 func scanProductStockSettings(scan func(dest ...interface{}) error) (inventory.ProductStockSettings, error) {
 	var s inventory.ProductStockSettings
-	var mode, display string
+	var mode, display, backInStock string
 	var limit sql.NullInt64
-	if err := scan(&s.ProductID, &mode, &limit, &display); err != nil {
+	if err := scan(&s.ProductID, &mode, &limit, &display, &backInStock); err != nil {
 		return inventory.ProductStockSettings{}, err
 	}
 	s.Backorders = inventory.BackorderMode(mode)
 	s.ZeroStockDisplay = inventory.ZeroStockDisplay(display)
+	s.BackInStock = inventory.BackInStockMode(backInStock)
 	if limit.Valid {
 		n := int(limit.Int64)
 		s.BackorderLimit = &n

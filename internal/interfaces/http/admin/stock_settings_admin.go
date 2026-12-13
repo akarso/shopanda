@@ -24,11 +24,25 @@ type stockRulesService interface {
 }
 
 // StockSettingsAdminHandler serves the shop and product stock rules
-// (PR-1982: backorders; PR-1983: zero stock display).
+// (PR-1982: backorders; PR-1983: zero stock display; PR-1984: back-in-stock reminder).
 type StockSettingsAdminHandler struct {
 	rules    stockRulesService
 	products catalog.ProductRepository
 	auditor  *admin.Auditor
+	waiting  backInStockWaiting
+}
+
+// backInStockWaiting counts a product's open back-in-stock subscriptions
+// (PR-1984).
+type backInStockWaiting interface {
+	Waiting(ctx context.Context, productID string) (inventory.BackInStockWaiting, error)
+}
+
+// WithBackInStockWaiting adds the waiting subscription counts to the
+// product stock settings response. Nil leaves them out.
+func (h *StockSettingsAdminHandler) WithBackInStockWaiting(w backInStockWaiting) *StockSettingsAdminHandler {
+	h.waiting = w
+	return h
 }
 
 // NewStockSettingsAdminHandler returns the handler. All arguments are required.
@@ -44,6 +58,9 @@ type shopStockSettingsBody struct {
 	// ZeroStockDisplay is "hide", "out_of_stock" or "show_zero" (PR-1983).
 	// Empty on PUT keeps the stored value.
 	ZeroStockDisplay string `json:"zero_stock_display,omitempty"`
+	// BackInStock is the reminder switch (PR-1984). Omitted on PUT keeps
+	// the stored value.
+	BackInStock *bool `json:"back_in_stock,omitempty"`
 }
 
 type productStockSettingsBody struct {
@@ -53,6 +70,8 @@ type productStockSettingsBody struct {
 	// ZeroStockDisplay is "" (use shop setting), "hide", "out_of_stock" or
 	// "show_zero" (PR-1983). PUT replaces all fields: missing = use shop.
 	ZeroStockDisplay string `json:"zero_stock_display"`
+	// BackInStock is "" (use shop setting) or "off" (PR-1984).
+	BackInStock string `json:"back_in_stock"`
 }
 
 func shopStockSettingsJSON(s appinventory.ShopStockSettings) shopStockSettingsBody {
@@ -60,7 +79,8 @@ func shopStockSettingsJSON(s appinventory.ShopStockSettings) shopStockSettingsBo
 	if s.Backorders {
 		mode = inventory.BackorderAllow
 	}
-	return shopStockSettingsBody{Backorders: string(mode), ZeroStockDisplay: string(s.ZeroStockDisplay)}
+	bis := s.BackInStock
+	return shopStockSettingsBody{Backorders: string(mode), ZeroStockDisplay: string(s.ZeroStockDisplay), BackInStock: &bis}
 }
 
 // GetShop handles GET /api/v1/admin/stock-settings.
@@ -97,11 +117,20 @@ func (h *StockSettingsAdminHandler) UpdateShop() http.HandlerFunc {
 				return
 			}
 		}
-		shop := appinventory.ShopStockSettings{Backorders: mode == inventory.BackorderAllow, ZeroStockDisplay: display}
-		err := h.rules.SaveShop(r.Context(), shop)
+		current, err := h.rules.Shop(r.Context())
+		if err != nil {
+			httpshared.JSONError(w, err)
+			return
+		}
+		shop := appinventory.ShopStockSettings{Backorders: mode == inventory.BackorderAllow, ZeroStockDisplay: display, BackInStock: current.BackInStock}
+		if body.BackInStock != nil {
+			shop.BackInStock = *body.BackInStock
+		}
+		err = h.rules.SaveShop(r.Context(), shop)
 		h.audit(r, admin.AuditSettingsChange, "stock_settings", "", map[string]interface{}{
 			"backorders":         string(mode),
 			"zero_stock_display": string(display),
+			"back_in_stock":      shop.BackInStock,
 		}, err)
 		if err != nil {
 			httpshared.JSONError(w, err)
@@ -133,12 +162,22 @@ func (h *StockSettingsAdminHandler) GetProduct() http.HandlerFunc {
 			httpshared.JSONError(w, err)
 			return
 		}
-		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
+		out := map[string]interface{}{
 			"backorders":         string(own.Backorders),
 			"backorder_limit":    own.BackorderLimit,
 			"zero_stock_display": string(own.ZeroStockDisplay),
+			"back_in_stock":      string(own.BackInStock),
 			"shop":               shopStockSettingsJSON(shop),
-		})
+		}
+		if h.waiting != nil {
+			waiting, err := h.waiting.Waiting(r.Context(), productID)
+			if err != nil {
+				httpshared.JSONError(w, err)
+				return
+			}
+			out["back_in_stock_waiting"] = map[string]int{"confirmed": waiting.Confirmed, "pending": waiting.Pending}
+		}
+		httpshared.JSON(w, http.StatusOK, out)
 	}
 }
 
@@ -161,6 +200,7 @@ func (h *StockSettingsAdminHandler) UpdateProduct() http.HandlerFunc {
 			Backorders:       inventory.BackorderMode(strings.TrimSpace(body.Backorders)),
 			BackorderLimit:   body.BackorderLimit,
 			ZeroStockDisplay: inventory.ZeroStockDisplay(strings.TrimSpace(body.ZeroStockDisplay)),
+			BackInStock:      inventory.BackInStockMode(strings.TrimSpace(body.BackInStock)),
 		}
 		if err := settings.Validate(); err != nil {
 			httpshared.JSONError(w, apperror.Validation(err.Error()))
@@ -171,6 +211,7 @@ func (h *StockSettingsAdminHandler) UpdateProduct() http.HandlerFunc {
 			"backorders":         string(settings.Backorders),
 			"backorder_limit":    settings.BackorderLimit,
 			"zero_stock_display": string(settings.ZeroStockDisplay),
+			"back_in_stock":      string(settings.BackInStock),
 		}, err)
 		if err != nil {
 			httpshared.JSONError(w, err)
@@ -180,6 +221,7 @@ func (h *StockSettingsAdminHandler) UpdateProduct() http.HandlerFunc {
 			"backorders":         string(settings.Backorders),
 			"backorder_limit":    settings.BackorderLimit,
 			"zero_stock_display": string(settings.ZeroStockDisplay),
+			"back_in_stock":      string(settings.BackInStock),
 		})
 	}
 }

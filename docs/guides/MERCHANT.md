@@ -438,6 +438,19 @@ By default a product with no stock cannot be bought. To keep selling at zero sto
 
 Each product can follow the shop or choose its own in **Stock rules → When out of stock**. A product that allows backorders is never hidden. Grouped, virtual and downloadable products are never hidden. With Meilisearch search, run a search reindex after changing the shop setting.
 
+### Back-in-stock alerts
+
+Turn on **Settings → Inventory → Back-in-stock alerts** (off by default). A product with no stock that does not sell on backorder then shows a **Notify me** form on its page:
+
+- A signed-in shopper clicks **Notify me**; the alert uses the account email.
+- A guest gives an email address and ticks the consent text. They get an email with a confirmation link (valid 48 hours). The alert starts only after they confirm.
+
+When the product has stock again, each confirmed shopper gets one email with a link to the product, and the alert ends. Every email has an unsubscribe link. Stock changes made in the admin, order cancellations and returns send within a minute or so; stock imports and ERP sync are picked up by a check every 15 minutes.
+
+Each product can follow the shop or turn alerts off in **Stock rules → Back-in-stock alert**. The same section shows how many shoppers are waiting (and how many have not confirmed yet). Turning alerts off hides the form; shoppers who already signed up still get their email.
+
+The email text is editable under **Content → Email templates → Back in stock**. If an edited text drops the unsubscribe link, the shop adds one at the bottom. One address can sign up five times an hour at most.
+
 ### Shipping and compliance
 
 Open **Operations → Shipping** at `/admin/operations/shipping` to configure:

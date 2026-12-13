@@ -20,6 +20,7 @@ import (
 	assetsApp "github.com/akarso/shopanda/internal/application/assets"
 	assignmentApp "github.com/akarso/shopanda/internal/application/assignment"
 	authApp "github.com/akarso/shopanda/internal/application/auth"
+	"github.com/akarso/shopanda/internal/application/backinstock"
 	cacheApp "github.com/akarso/shopanda/internal/application/cache"
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	catalogApp "github.com/akarso/shopanda/internal/application/catalog"
@@ -221,6 +222,7 @@ type serveRuntime struct {
 	inventoryAdmin                 *admin.InventoryAdminHandler
 	stockSettingsAdmin             *admin.StockSettingsAdminHandler
 	stockRules                     *inventoryApp.StockRules
+	backInStock                    *backinstock.Service // PR-1984
 	storeAdmin                     *admin.StoreAdminHandler
 	storeIdentitySvc               *storeidentity.Service
 	storeIdentityAdmin             *admin.StoreIdentityAdminHandler
@@ -552,6 +554,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	// Email notifications (needs jobQueue from setupWorker).
 	mailTemplates := mail.NewTemplates()
 	notification.RegisterTemplates(mailTemplates)
+	backinstock.RegisterTemplates(mailTemplates) // PR-1984
 	emailLayout, err := loadFileEmailTemplates(mailTemplates, defaultEmailTemplatesDir, log)
 	if err != nil {
 		return nil, fmt.Errorf("email templates: %w", err)
@@ -1487,6 +1490,22 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		StoreURL: cfg.Server.PublicBaseURL,
 		Auditor:  sharedAuditor,
 	})
+	// PR-1984: back-in-stock alerts (storefront sign-up, admin counts,
+	// stock events → notify job; the worker sends).
+	backInStockSvc, backInStockRepo, err := newBackInStockService(backInStockDeps{
+		Conn: conn, Cfg: cfg, Log: log, Queue: jobQueue,
+		Templates: mailTemplates, Layout: emailLayout, Stores: repos.storeRepo,
+		Brand: storeidentity.EmailBrandSource{
+			Identity: storeIdentitySvc,
+			Stores:   repos.storeRepo,
+			Config:   repos.configRepo,
+			Site:     siteIdentitySvc,
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("back in stock: %w", err)
+	}
+	backinstock.NewStockSubscriber(backInStockRepo, jobQueue, log).Register(bus)
 	auditLogAdmin := admin.NewAuditLogAdminHandler(repos.auditLogRepo, sharedAuditor)
 	webhookService := webhookApp.NewService(repos.webhookEndpointRepo)
 	webhookEndpointAdmin := admin.NewWebhookEndpointAdminHandler(webhookService)
@@ -1653,7 +1672,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		extensionSlotAdmin:             extensionSlotAdmin,
 		extensionPortAdmin:             extensionPortAdmin,
 		inventoryAdmin:                 inventoryAdmin,
-		stockSettingsAdmin:             admin.NewStockSettingsAdminHandler(stockRules, repos.productRepo, sharedAuditor),
+		stockSettingsAdmin:             admin.NewStockSettingsAdminHandler(stockRules, repos.productRepo, sharedAuditor).WithBackInStockWaiting(backInStockSvc),
+		backInStock:                    backInStockSvc,
 		stockRules:                     stockRules,
 		storeAdmin:                     storeAdmin,
 		storeIdentitySvc:               storeIdentitySvc,

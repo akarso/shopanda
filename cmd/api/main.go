@@ -15,6 +15,7 @@ import (
 	adminApp "github.com/akarso/shopanda/internal/application/admin"
 	adminroleApp "github.com/akarso/shopanda/internal/application/adminrole"
 	adminuserApp "github.com/akarso/shopanda/internal/application/adminuser"
+	"github.com/akarso/shopanda/internal/application/backinstock"
 	cacheApp "github.com/akarso/shopanda/internal/application/cache"
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	extensionApp "github.com/akarso/shopanda/internal/application/extension"
@@ -338,6 +339,7 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		sched = cronSched
 		runtime.RegisterCacheCleanup(rt.jobQueue, cacheApp.JobType, log, sched)
 		runtime.RegisterCartRecovery(rt.jobQueue, log, sched)
+		runtime.RegisterBackInStock(rt.jobQueue, log, sched) // PR-1984
 		runtime.RegisterAuditRetention(rt.jobQueue, log, sched)
 		runtime.RegisterReservationExpiry(rt.jobQueue, log, sched)
 		if cfg.Queue.Driver == "postgres" {
@@ -1106,6 +1108,7 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 
 	mailTemplates := mail.NewTemplates()
 	notification.RegisterTemplates(mailTemplates)
+	backinstock.RegisterTemplates(mailTemplates) // PR-1984
 	emailLayout, err := loadFileEmailTemplates(mailTemplates, defaultEmailTemplatesDir, log)
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("email templates: %w", err)
@@ -1176,6 +1179,21 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 		},
 		Log: log,
 	}))
+	// PR-1984: back-in-stock alerts (sending runs here, on the worker).
+	backInStockSvc, _, err := newBackInStockService(backInStockDeps{
+		Conn: conn, Cfg: cfg, Log: log, Queue: jobQueue,
+		Templates: mailTemplates, Layout: emailLayout, Stores: storeRepo,
+		Brand: storeidentity.EmailBrandSource{
+			Identity: recoveryIdentity,
+			Stores:   storeRepo,
+			Config:   configRepo,
+			Site:     recoverySite,
+		},
+	})
+	if err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("back in stock: %w", err)
+	}
+	jobWorker.Register(backinstock.NewNotifyHandler(backInStockSvc))
 
 	auditLogRepo, err := postgres.NewAuditLogRepo(conn)
 	if err != nil {
@@ -1394,6 +1412,13 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 		fpcSub = fpcSub.WithZeroStockListingPurge(inventoryApp.NewStockRules(postgres.NewConfigRepo(conn), stockSettingsRepo).HidesAtZeroStock)
 	}
 	fpcSub.Register(bus)
+	// PR-1984: worker stock restores (reservation expiry) wake waiting
+	// back-in-stock alerts.
+	if bisRepo, bisErr := postgres.NewBackInStockRepo(conn); bisErr != nil {
+		log.Warn("worker.back_in_stock_unavailable", map[string]interface{}{"error": bisErr.Error()})
+	} else {
+		backinstock.NewStockSubscriber(bisRepo, jobQueue, log).Register(bus)
+	}
 	if reindexService, err := newWorkerReindexService(conn, cfg, log, jobQueue); err != nil {
 		log.Warn("worker.stock_sync_reindex_unavailable", map[string]interface{}{"error": err.Error()})
 	} else {

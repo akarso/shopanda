@@ -46,6 +46,8 @@ type ProductStockSettings struct {
 	// ZeroStockDisplay is how the product shows with no stock (PR-1983);
 	// empty follows the shop.
 	ZeroStockDisplay ZeroStockDisplay
+	// BackInStock is "" (follow the shop) or "off" (PR-1984).
+	BackInStock BackInStockMode
 }
 
 // Validate checks the mode and the limit range.
@@ -55,6 +57,9 @@ func (s ProductStockSettings) Validate() error {
 	}
 	if !s.Backorders.IsValid() {
 		return fmt.Errorf("stock settings: invalid backorders %q", s.Backorders)
+	}
+	if !s.BackInStock.IsValid() {
+		return fmt.Errorf("stock settings: invalid back in stock %q", s.BackInStock)
 	}
 	if !s.ZeroStockDisplay.IsValid() {
 		return fmt.Errorf("stock settings: invalid zero stock display %q", s.ZeroStockDisplay)

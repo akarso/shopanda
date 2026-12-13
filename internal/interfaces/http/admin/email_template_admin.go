@@ -189,6 +189,11 @@ func (h *EmailTemplateAdminHandler) sampleEmailData(ctx context.Context, name st
 		"Codes":          []string{"ABCD-EFGH-IJKL"},
 		"ItemCount":      1,
 		"Total":          "19.99",
+		// PR-1984 back-in-stock templates.
+		"ProductName":    "Sample Product",
+		"ProductURL":     base + "/products/sample-product",
+		"ConfirmURL":     base + "/back-in-stock/confirm?token=sample-confirm",
+		"UnsubscribeURL": base + "/back-in-stock/unsubscribe?token=sample-unsubscribe",
 	}
 	switch name {
 	case "cart_recovery":

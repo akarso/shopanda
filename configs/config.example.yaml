@@ -438,6 +438,13 @@ rate_limit:
       rate: 1.0
       burst: 2
       on_error: local
+    # PR-1984: back-in-stock sign-ups send a confirmation email; keep a
+    # tight per-IP ceiling (the service also caps 5 sign-ups per address
+    # per hour).
+    - path_prefix: "/back-in-stock"
+      rate: 0.2
+      burst: 5
+      on_error: local
   #   - path_prefix: "/api/v1/search"
   #     rate: 20.0
   #     burst: 40

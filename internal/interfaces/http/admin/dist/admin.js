@@ -10569,6 +10569,8 @@
         order_shipped: "Order shipped",
         invoice_created: "Invoice created",
         cart_recovery: "Cart recovery",
+        back_in_stock: "Back in stock",
+        back_in_stock_confirm: "Back-in-stock confirmation",
         password_reset: "Password reset",
         email_verification: "Email verification",
         security_verification: "Security verification",

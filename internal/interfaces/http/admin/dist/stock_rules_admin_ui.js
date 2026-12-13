@@ -1,5 +1,5 @@
 // stock_rules_admin_ui.js — shop and product stock rules (PR-1982:
-// backorders; PR-1983: zero stock display). Loaded before admin.js. CommonJS-exported for Node tests.
+// backorders; PR-1983: zero stock display; PR-1984: back-in-stock alerts). Loaded before admin.js. CommonJS-exported for Node tests.
 (function (root) {
     function esc(s) {
         return String(s == null ? "" : s)
@@ -60,6 +60,8 @@
             '<small class="admin-form-hint">When allowed, shoppers can buy a product at zero stock. Stock then goes below zero: a negative number is units you owe. A product can follow this setting or choose its own on the product page.</small>' +
             '<label>Products with no stock<select name="zero_stock_display">' + optionsHTML(SHOP_ZERO_STOCK_CHOICES, zeroStockValue(settings.zero_stock_display)) + "</select></label>" +
             '<small class="admin-form-hint">Hide keeps the product out of listings, search and product blocks; its own page still opens and says “Out of stock”. Products that allow backorders are never hidden. With Meilisearch search, run a search reindex after changing this.</small>' +
+            '<label><input type="checkbox" name="back_in_stock" value="1"' + (settings.back_in_stock === true ? " checked" : "") + "> Back-in-stock alerts</label>" +
+            '<small class="admin-form-hint">A product with no stock shows a “Notify me” form. Guests confirm their address by email first. Each shopper gets one email when the product is back, then the alert ends. The email text is under Content → Email templates (“Back in stock”).</small>' +
             '<button type="submit">Save</button>';
     }
 
@@ -67,6 +69,9 @@
         var out = { backorders: form.elements.backorders.value === "allow" ? "allow" : "refuse" };
         if (form.elements.zero_stock_display) {
             out.zero_stock_display = zeroStockValue(form.elements.zero_stock_display.value);
+        }
+        if (form.elements.back_in_stock) {
+            out.back_in_stock = !!form.elements.back_in_stock.checked;
         }
         return out;
     }
@@ -104,8 +109,30 @@
             '<small class="admin-form-hint">Most units the stock may go below zero, per variant. Leave empty for no limit. Does not apply to grouped products or bundles with dynamic stock.</small>' +
             '<label>When out of stock<select name="zero_stock_display">' + optionsHTML(PRODUCT_ZERO_STOCK_CHOICES, display) + "</select></label>" +
             '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop-display>' + esc(zeroStockLabel(shopDisplay)) + "</strong>. Hide does not apply while the product allows backorders.</small>" +
+            backInStockHTML(settings) +
             '<button type="submit">Save stock rules</button>' +
             "</form>";
+    }
+
+    var PRODUCT_BACK_IN_STOCK_CHOICES = [
+        ["", "Use shop setting"],
+        ["off", "Off"]
+    ];
+
+    // backInStockHTML is the back-in-stock part of the product section.
+    function backInStockHTML(settings) {
+        var mode = settings.back_in_stock === "off" ? "off" : "";
+        var shopOn = !!(settings.shop && settings.shop.back_in_stock === true);
+        var w = settings.back_in_stock_waiting;
+        var waiting = "";
+        if (w) {
+            waiting = '<small class="admin-form-hint">Waiting for this product: <strong data-stock-rules-waiting>' +
+                esc(String(Number(w.confirmed) || 0)) + " waiting</strong>" +
+                ((Number(w.pending) || 0) > 0 ? ", " + esc(String(Number(w.pending))) + " not confirmed yet" : "") + ".</small>";
+        }
+        return '<label>Back-in-stock alert<select name="back_in_stock">' + optionsHTML(PRODUCT_BACK_IN_STOCK_CHOICES, mode) + "</select></label>" +
+            '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop-bis>' + (shopOn ? "On" : "Off") + "</strong>. Off hides the “Notify me” form for this product.</small>" +
+            waiting;
     }
 
     function productPayloadFromForm(form) {
@@ -121,7 +148,8 @@
         if (display !== "hide" && display !== "show_zero" && display !== "out_of_stock") {
             display = "";
         }
-        return { payload: { backorders: mode, backorder_limit: limit.value, zero_stock_display: display } };
+        var bis = form.elements.back_in_stock && form.elements.back_in_stock.value === "off" ? "off" : "";
+        return { payload: { backorders: mode, backorder_limit: limit.value, zero_stock_display: display, back_in_stock: bis } };
     }
 
     function messageHTML(text, isError) {
