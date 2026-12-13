@@ -8,6 +8,7 @@ import (
 
 	adminApp "github.com/akarso/shopanda/internal/application/admin"
 	"github.com/akarso/shopanda/internal/domain/admin"
+	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/rbac"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/auth"
@@ -203,6 +204,11 @@ func toGridDTO(g admin.Grid) gridDTO {
 	return gridDTO{Name: g.Name, Columns: cols, Actions: acts}
 }
 
+// mergeProductAttributeFields appends one form field per attribute. Fields
+// follow attribute groups (groups by code, attributes in group order); an
+// attribute in several groups shows under the first. Ungrouped attributes
+// come last. Meta tells the admin UI which group section a field belongs to
+// (PR-1993).
 func (h *SchemaHandler) mergeProductAttributeFields(ctx context.Context, form admin.Form) (admin.Form, error) {
 	if h.attrStore == nil {
 		return form, nil
@@ -211,12 +217,53 @@ func (h *SchemaHandler) mergeProductAttributeFields(ctx context.Context, form ad
 	if err != nil {
 		return admin.Form{}, storeAPIError(err)
 	}
+	groups, err := h.attrStore.ListGroups(ctx)
+	if err != nil {
+		return admin.Form{}, storeAPIError(err)
+	}
+	byCode := make(map[string]catalog.Attribute, len(attrs))
 	for _, attr := range attrs {
+		byCode[attr.Code] = attr
+	}
+	placed := make(map[string]bool, len(attrs))
+	appendField := func(attr catalog.Attribute, group *catalog.AttributeGroup) error {
 		field, err := adminApp.AttributeToFormField(attr)
 		if err != nil {
-			return admin.Form{}, apperror.Wrap(apperror.CodeInternal, "attribute form field mapping failed", err)
+			return apperror.Wrap(apperror.CodeInternal, "attribute form field mapping failed", err)
 		}
+		meta := make(map[string]interface{}, len(field.Meta)+4)
+		for k, v := range field.Meta {
+			meta[k] = v
+		}
+		meta["attribute"] = true
+		if group != nil {
+			meta["attribute_group"] = group.Code
+			meta["attribute_group_label"] = group.Label
+			meta["attribute_group_hidden"] = group.Hidden
+		}
+		field.Meta = meta
 		form.Fields = append(form.Fields, field)
+		placed[attr.Code] = true
+		return nil
+	}
+	for i := range groups {
+		for _, code := range groups[i].Attributes {
+			attr, ok := byCode[code]
+			if !ok || placed[code] {
+				continue
+			}
+			if err := appendField(attr, &groups[i]); err != nil {
+				return admin.Form{}, err
+			}
+		}
+	}
+	for _, attr := range attrs {
+		if placed[attr.Code] {
+			continue
+		}
+		if err := appendField(attr, nil); err != nil {
+			return admin.Form{}, err
+		}
 	}
 	return form, nil
 }
