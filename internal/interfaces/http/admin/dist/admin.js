@@ -6905,6 +6905,10 @@
         if (!promotion) {
             return 'percentage_catalog';
         }
+        if (promotion.rules_format === 'tree') {
+            // Rules tree (PR-1981): no guided template can show it.
+            return 'advanced';
+        }
         var type = promotion.type || 'catalog';
         var conditionType = promotion.condition_type || 'always';
         var actionType = promotion.action_type || 'percentage';
