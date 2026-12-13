@@ -181,6 +181,7 @@
         "/admin/marketing/coupons": { title: "Coupons", render: renderCouponsGrid, auth: true },
         "/admin/marketing/vouchers": { title: "Vouchers", render: renderVouchersGrid, auth: true },
         "/admin/marketing/abandoned-cart": { title: "Abandoned Cart", render: renderAbandonedCartSettingsPage, auth: true },
+        "/admin/marketing/recommendations": { title: "Recommendations", render: renderRecommendationSettingsPage, auth: true },
         // Content
         "/admin/content/pages": { title: "Pages", render: renderPagesGrid, auth: true },
         "/admin/content/navigation": { title: "Navigation", render: renderNavigationGrid, auth: true },
@@ -11238,6 +11239,52 @@
             saveSettingsEntries('abandoned-cart-msg', {
                 'marketing.cart_recovery.enabled': !!form.elements.cart_recovery_enabled.checked,
                 'marketing.cart_recovery.delay_hours': delay
+            });
+        });
+    }
+
+    // PR-1979: storefront recommendation switches (Marketing → Recommendations).
+    function renderRecommendationSettingsPage(container) {
+        container.innerHTML =
+            '<h2>Recommendations</h2>' +
+            '<p class="admin-form-hint">Choose which product suggestions the storefront shows.</p>' +
+            '<div class="settings-grid">' +
+            '<section><h3>Product page</h3><div id="recommendations-msg"></div><form id="recommendations-form"></form></section>' +
+            '</div>';
+
+        api('/admin/config?group=marketing').then(function (body) {
+            if (body && body.error) {
+                if (body.error.code === 'forbidden') {
+                    container.innerHTML = '<h2>Recommendations</h2><p role="alert">Your account does not have settings access.</p>';
+                    return;
+                }
+                container.innerHTML = '<h2>Recommendations</h2><p role="alert">' + esc(extractErrorMessage(body, 'Failed to load recommendation settings.')) + '</p>';
+                return;
+            }
+            if (!body || !body.data || typeof body.data !== 'object') {
+                container.innerHTML = '<h2>Recommendations</h2><p role="alert">' + esc(extractErrorMessage(body, 'Failed to load recommendation settings.')) + '</p>';
+                return;
+            }
+            renderRecommendationSettingsForm(settingsPayloadFromResult(body).entries);
+        }).catch(function (err) {
+            container.innerHTML = '<h2>Recommendations</h2><p role="alert">' + esc(extractErrorMessage(err, 'Failed to load recommendation settings.')) + '</p>';
+        });
+    }
+
+    function renderRecommendationSettingsForm(settings) {
+        var form = document.getElementById('recommendations-form');
+        if (!form) {
+            return;
+        }
+        var similar = truthy(valueOf(settings, 'marketing.similar_products.enabled', true));
+        form.innerHTML = '' +
+            '<label><input type="checkbox" name="similar_products_enabled" ' + (similar ? 'checked' : '') + '> Show similar products on the product page</label>' +
+            '<small class="admin-form-hint">Up to 8 products from the same category, the ones sharing the most attribute values first. Hidden and not purchasable products are left out.</small>' +
+            '<button type="submit">Save</button>';
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            saveSettingsEntries('recommendations-msg', {
+                'marketing.similar_products.enabled': !!form.elements.similar_products_enabled.checked
             });
         });
     }

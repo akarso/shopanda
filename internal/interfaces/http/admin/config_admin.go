@@ -12,6 +12,7 @@ import (
 
 	"github.com/akarso/shopanda/internal/application/admin"
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
+	catalogApp "github.com/akarso/shopanda/internal/application/catalog"
 	domainCfg "github.com/akarso/shopanda/internal/domain/config"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	appconfig "github.com/akarso/shopanda/internal/platform/config"
@@ -38,6 +39,7 @@ type ConfigAdminHandler struct {
 	testEmailFunc SMTPTestFunc
 	auditor       *admin.Auditor
 	pluginConfigs *plugin.ConfigRegistry
+	afterSave     func(ctx context.Context, keys []string) error
 }
 
 const redactedSecretValue = "***"
@@ -81,6 +83,7 @@ var configGroupKeys = map[string][]string{
 	"marketing": {
 		"marketing.cart_recovery.enabled",
 		"marketing.cart_recovery.delay_hours",
+		catalogApp.ConfigKeySimilarProductsEnabled,
 	},
 	"legal": {
 		"legal.omnibus_enabled",
@@ -233,6 +236,11 @@ func (h *ConfigAdminHandler) Update() http.HandlerFunc {
 
 		if err := h.repo.SetMany(r.Context(), persisted); err != nil {
 			h.restorePluginRuntimeConfig(pluginSnapshot)
+			h.auditConfigError(r, admin.AuditSettingsChange, "config_group", "", map[string]interface{}{"entries_count": len(entries), "store_id": storeID}, err)
+			httpshared.JSONError(w, err)
+			return
+		}
+		if err := h.runAfterSave(r.Context(), entries); err != nil {
 			h.auditConfigError(r, admin.AuditSettingsChange, "config_group", "", map[string]interface{}{"entries_count": len(entries), "store_id": storeID}, err)
 			httpshared.JSONError(w, err)
 			return
@@ -392,7 +400,14 @@ func (h *ConfigAdminHandler) applyPluginRuntimeConfig(entries map[string]interfa
 	if h.pluginConfigs == nil || len(entries) == 0 {
 		return nil
 	}
-	return h.pluginConfigs.ApplyToConfig(h.cfg, entries)
+	// Core keys are not plugin fields; only plugin keys change runtime config.
+	pluginEntries := make(map[string]interface{}, len(entries))
+	for key, value := range entries {
+		if h.pluginConfigs.HasKey(key) {
+			pluginEntries[key] = value
+		}
+	}
+	return h.pluginConfigs.ApplyToConfig(h.cfg, pluginEntries)
 }
 
 func (h *ConfigAdminHandler) snapshotPluginRuntimeConfig(entries map[string]interface{}) map[string]interface{} {
@@ -435,6 +450,8 @@ func (h *ConfigAdminHandler) defaultValue(key string) interface{} {
 	case "legal.oss_enabled":
 		return false
 	case "marketing.cart_recovery.enabled":
+		return true
+	case catalogApp.ConfigKeySimilarProductsEnabled:
 		return true
 	case "marketing.cart_recovery.delay_hours":
 		return 24
@@ -569,6 +586,14 @@ func (h *ConfigAdminHandler) normalizeUpdateEntries(ctx context.Context, entries
 				return nil, apperror.Validation(err.Error())
 			}
 			normalized[key] = coerced
+			continue
+		}
+		if catalogApp.IsRecommendationSwitchKey(key) {
+			on, ok := value.(bool)
+			if !ok {
+				return nil, apperror.Validation(key + " must be a boolean")
+			}
+			normalized[key] = on
 			continue
 		}
 		if key == "marketing.cart_recovery.enabled" {
