@@ -26,5 +26,8 @@ func (p *Plugin) Init(h pluginsdk.Host) error {
 	if err := promo.RegisterCatalogCondition(RuleMinLineTotal, evalMinLineTotal); err != nil {
 		return err
 	}
-	return promo.RegisterCatalogAction(RuleLineBonusPercent, evalLineBonusPercent)
+	if err := promo.RegisterCatalogAction(RuleLineBonusPercent, evalLineBonusPercent); err != nil {
+		return err
+	}
+	return promo.RegisterConditionType(productNameCondition)
 }

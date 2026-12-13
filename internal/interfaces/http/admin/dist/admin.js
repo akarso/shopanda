@@ -181,6 +181,7 @@
         "/admin/marketing/coupons": { title: "Coupons", render: renderCouponsGrid, auth: true },
         "/admin/marketing/vouchers": { title: "Vouchers", render: renderVouchersGrid, auth: true },
         "/admin/marketing/abandoned-cart": { title: "Abandoned Cart", render: renderAbandonedCartSettingsPage, auth: true },
+        "/admin/marketing/recommendations": { title: "Recommendations", render: renderRecommendationSettingsPage, auth: true },
         // Content
         "/admin/content/pages": { title: "Pages", render: renderPagesGrid, auth: true },
         "/admin/content/navigation": { title: "Navigation", render: renderNavigationGrid, auth: true },
@@ -1489,9 +1490,7 @@
             }
 
             var html = "";
-            for (var i = 0; i < schema.fields.length; i++) {
-                html += renderSchemaField(schema.fields[i], product, translations, !!productID);
-            }
+            html += renderProductSchemaFields(schema.fields, product, translations, !!productID);
             html += renderProductMediaField(product);
             html += renderProductGalleryField(product);
             html += '<div class="admin-form-actions"><button type="submit">' + (productID ? 'Save Product' : 'Create Product') + '</button></div>';
@@ -2957,6 +2956,9 @@
             var opts = '<label>' + label + '<select name="' + esc(name) + '"' + (field.required ? ' required' : '') + '>';
             var selected = String(value);
             var options = field.options || [];
+            if (productAttributeSelectNeedsEmptyOption(field)) {
+                opts += '<option value=""' + (selected === "" ? ' selected' : '') + '>—</option>';
+            }
             if (name === "type" && productTypeSelectNeedsUnknownOption(options, selected)) {
                 // Preserve corrupt/legacy type on save instead of coercing to first option.
                 opts += '<option value="' + esc(selected) + '" selected>' + esc(selected) + ' (unknown)</option>';
@@ -2970,6 +2972,34 @@
             return opts;
         }
         return '<label>' + label + '<input type="text" name="' + esc(name) + '" value="' + esc(String(value)) + '" ' + (field.required ? 'required' : '') + '></label>';
+    }
+
+    // Product form attribute sections (PR-1993) — helpers in product_attribute_groups.js.
+    function productAttributeGroupsAPI() {
+        return (typeof ShopandaProductAttributeGroups !== "undefined") ? ShopandaProductAttributeGroups : null;
+    }
+
+    function renderProductSchemaFields(fields, product, translations, isEdit) {
+        var render = function (f) { return renderSchemaField(f, product, translations, isEdit); };
+        var groupsAPI = productAttributeGroupsAPI();
+        if (groupsAPI && groupsAPI.fieldsHTML) {
+            return groupsAPI.fieldsHTML(fields, render);
+        }
+        var html = "";
+        for (var i = 0; i < fields.length; i++) {
+            html += render(fields[i]);
+        }
+        return html;
+    }
+
+    function productAttributeSelectNeedsEmptyOption(field) {
+        var groupsAPI = productAttributeGroupsAPI();
+        return !!(groupsAPI && groupsAPI.needsEmptyOption && groupsAPI.needsEmptyOption(field));
+    }
+
+    // An empty optional attribute select is sent as null, not "".
+    function productAttributeEmptySelectValue(field, value) {
+        return (value === "" && productAttributeSelectNeedsEmptyOption(field)) ? null : value;
     }
 
     function collectProductPayload(fields, form, isEdit) {
@@ -2991,7 +3021,7 @@
             } else if (f.type === "number") {
                 v = el.value === "" ? null : parseFloat(el.value);
             } else {
-                v = el.value;
+                v = productAttributeEmptySelectValue(f, el.value);
             }
 
             var api = productTypeSectionsAPI();
@@ -6917,6 +6947,10 @@
         if (!promotion) {
             return 'percentage_catalog';
         }
+        if (promotion.rules_format === 'tree') {
+            // Rules tree (PR-1981): no guided template can show it.
+            return 'advanced';
+        }
         var type = promotion.type || 'catalog';
         var conditionType = promotion.condition_type || 'always';
         var actionType = promotion.action_type || 'percentage';
@@ -7036,6 +7070,8 @@
     }
 
     function applyPromotionTemplate(form, template) {
+        // A guided template replaces a rules tree (PR-1981).
+        delete form.dataset.keepRulesJson;
         var typeEl = form.elements.type;
         var conditionEl = form.elements.condition_type;
         var actionEl = form.elements.action_type;
@@ -7088,7 +7124,9 @@
             advancedPanel.style.display = isAdvanced ? '' : 'none';
         }
         if (isAdvanced) {
-            syncPromotionAdvancedJSON(form);
+            if (form.dataset.keepRulesJson !== '1') {
+                syncPromotionAdvancedJSON(form);
+            }
             return;
         }
 
@@ -7196,6 +7234,10 @@
 
     function setupPromotionFormInteractions(form, promotion) {
         var template = detectPromotionTemplate(promotion);
+        if (promotion && promotion.rules_format === 'tree') {
+            // Keep the stored tree JSON in the Advanced JSON fields (PR-1981).
+            form.dataset.keepRulesJson = '1';
+        }
         if (form.elements.promotion_template) {
             form.elements.promotion_template.value = template;
         }
@@ -7933,6 +7975,7 @@
                 }
             }
             html += '</fieldset>' +
+                renderAttributeGroupHiddenField(group) +
                 '<div style="margin-top:1rem"><button type="submit">Save</button>' +
                 (group ? ' <button type="button" id="delete-attribute-group-btn" class="danger">Delete</button>' : '') +
                 '</div>';
@@ -7952,7 +7995,8 @@
                 }
                 var payload = {
                     label: form.elements.label.value,
-                    attributes: attributes
+                    attributes: keepAttributeGroupOrder(group, attributes),
+                    hidden: !!(form.elements.hidden && form.elements.hidden.checked)
                 };
                 if (!groupCode) {
                     payload.code = form.elements.code.value;
@@ -8027,6 +8071,22 @@
         }).catch(function (err) {
             form.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load attribute group form.')) + '</p>';
         });
+    }
+
+    // PR-1993: "hide on product form" folds the group away; values are kept.
+    function renderAttributeGroupHiddenField(group) {
+        var checked = group && group.hidden ? ' checked' : '';
+        return '<label><input type="checkbox" name="hidden"' + checked + '> Hide on product form (fields are folded away, values are kept)</label>';
+    }
+
+    // Saving keeps the group's own attribute order (it is the product form
+    // order); newly ticked attributes go to the end.
+    function keepAttributeGroupOrder(group, checkedCodes) {
+        var groupsAPI = productAttributeGroupsAPI();
+        if (groupsAPI && groupsAPI.keepOrder) {
+            return groupsAPI.keepOrder(group && group.attributes, checkedCodes);
+        }
+        return checkedCodes;
     }
 
     // --- Stock rules (PR-1982) ---
@@ -11254,6 +11314,52 @@
             saveSettingsEntries('abandoned-cart-msg', {
                 'marketing.cart_recovery.enabled': !!form.elements.cart_recovery_enabled.checked,
                 'marketing.cart_recovery.delay_hours': delay
+            });
+        });
+    }
+
+    // PR-1979: storefront recommendation switches (Marketing → Recommendations).
+    function renderRecommendationSettingsPage(container) {
+        container.innerHTML =
+            '<h2>Recommendations</h2>' +
+            '<p class="admin-form-hint">Choose which product suggestions the storefront shows.</p>' +
+            '<div class="settings-grid">' +
+            '<section><h3>Product page</h3><div id="recommendations-msg"></div><form id="recommendations-form"></form></section>' +
+            '</div>';
+
+        api('/admin/config?group=marketing').then(function (body) {
+            if (body && body.error) {
+                if (body.error.code === 'forbidden') {
+                    container.innerHTML = '<h2>Recommendations</h2><p role="alert">Your account does not have settings access.</p>';
+                    return;
+                }
+                container.innerHTML = '<h2>Recommendations</h2><p role="alert">' + esc(extractErrorMessage(body, 'Failed to load recommendation settings.')) + '</p>';
+                return;
+            }
+            if (!body || !body.data || typeof body.data !== 'object') {
+                container.innerHTML = '<h2>Recommendations</h2><p role="alert">' + esc(extractErrorMessage(body, 'Failed to load recommendation settings.')) + '</p>';
+                return;
+            }
+            renderRecommendationSettingsForm(settingsPayloadFromResult(body).entries);
+        }).catch(function (err) {
+            container.innerHTML = '<h2>Recommendations</h2><p role="alert">' + esc(extractErrorMessage(err, 'Failed to load recommendation settings.')) + '</p>';
+        });
+    }
+
+    function renderRecommendationSettingsForm(settings) {
+        var form = document.getElementById('recommendations-form');
+        if (!form) {
+            return;
+        }
+        var similar = truthy(valueOf(settings, 'marketing.similar_products.enabled', true));
+        form.innerHTML = '' +
+            '<label><input type="checkbox" name="similar_products_enabled" ' + (similar ? 'checked' : '') + '> Show similar products on the product page</label>' +
+            '<small class="admin-form-hint">Up to 8 products from the same category, the ones sharing the most attribute values first. Hidden and not purchasable products are left out.</small>' +
+            '<button type="submit">Save</button>';
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            saveSettingsEntries('recommendations-msg', {
+                'marketing.similar_products.enabled': !!form.elements.similar_products_enabled.checked
             });
         });
     }

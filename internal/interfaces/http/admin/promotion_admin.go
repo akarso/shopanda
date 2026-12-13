@@ -19,6 +19,7 @@ import (
 type PromotionAdminHandler struct {
 	promotions promotion.PromotionRepository
 	auditor    *admin.Auditor
+	evaluators *promotion.EvaluatorRegistry
 }
 
 // NewPromotionAdminHandler creates a PromotionAdminHandler with a default auditor.
@@ -34,7 +35,17 @@ func NewPromotionAdminHandlerWithAuditor(promotions promotion.PromotionRepositor
 	if auditor == nil {
 		panic("PromotionAdminHandler: auditor must not be nil")
 	}
-	return &PromotionAdminHandler{promotions: promotions, auditor: auditor}
+	return &PromotionAdminHandler{promotions: promotions, auditor: auditor, evaluators: promotion.NewEvaluatorRegistry()}
+}
+
+// WithEvaluators sets the registry used to validate rules trees and list
+// condition types; pass the one the pricing steps use so plugin types count.
+func (h *PromotionAdminHandler) WithEvaluators(reg *promotion.EvaluatorRegistry) *PromotionAdminHandler {
+	if reg == nil {
+		panic("PromotionAdminHandler: evaluator registry must not be nil")
+	}
+	h.evaluators = reg
+	return h
 }
 
 type promotionWriteRequest struct {
@@ -82,6 +93,7 @@ type adminPromotionResponse struct {
 	ActionBuyQty     int                          `json:"action_buy_qty,omitempty"`
 	ActionGetQty     int                          `json:"action_get_qty,omitempty"`
 	Currency         string                       `json:"currency,omitempty"`
+	RulesFormat      string                       `json:"rules_format"`
 	Conditions       json.RawMessage              `json:"conditions,omitempty"`
 	Actions          json.RawMessage              `json:"actions,omitempty"`
 	CreatedAt        string                       `json:"created_at"`
@@ -131,9 +143,19 @@ func parseOptionalTime(raw *string) (*time.Time, error) {
 }
 
 func (h *PromotionAdminHandler) toResponse(p *promotion.Promotion) (adminPromotionResponse, error) {
-	rules, err := admin.DecodePromotionRules(p.Type, p.Conditions, p.Actions)
-	if err != nil {
-		return adminPromotionResponse{}, apperror.Validation(err.Error())
+	format := "legacy"
+	var rules admin.PromotionRuleForm
+	if admin.IsPromotionRuleTree(p.Conditions, p.Actions) {
+		// Rules tree (PR-1981): no guided condition; the action fields are
+		// filled for the list summary when the action is a core one.
+		format = "tree"
+		rules, _ = admin.DecodePromotionActionSummary(p.Type, p.Actions)
+	} else {
+		var err error
+		rules, err = admin.DecodePromotionRules(p.Type, p.Conditions, p.Actions)
+		if err != nil {
+			return adminPromotionResponse{}, apperror.Validation(err.Error())
+		}
 	}
 	return adminPromotionResponse{
 		ID:               p.ID,
@@ -153,6 +175,7 @@ func (h *PromotionAdminHandler) toResponse(p *promotion.Promotion) (adminPromoti
 		ActionBuyQty:     rules.ActionBuyQty,
 		ActionGetQty:     rules.ActionGetQty,
 		Currency:         rules.Currency,
+		RulesFormat:      format,
 		Conditions:       cloneRawJSON(p.Conditions),
 		Actions:          cloneRawJSON(p.Actions),
 		CreatedAt:        p.CreatedAt.UTC().Format(time.RFC3339),
@@ -183,12 +206,22 @@ func cloneRawJSON(data []byte) json.RawMessage {
 	return out
 }
 
-func applyAdvancedRules(p *promotion.Promotion, req promotionWriteRequest) error {
+func applyAdvancedRules(p *promotion.Promotion, req promotionWriteRequest, reg *promotion.EvaluatorRegistry) error {
 	if len(req.Conditions) == 0 || len(req.Actions) == 0 {
 		return apperror.Validation("advanced rules require conditions and actions JSON")
 	}
 	if !json.Valid(req.Conditions) || !json.Valid(req.Actions) {
 		return apperror.Validation("conditions and actions must be valid JSON")
+	}
+	if admin.IsPromotionRuleTree(req.Conditions, req.Actions) {
+		conditions, actions, err := admin.ValidatePromotionRuleTree(p.Type, req.Conditions, req.Actions, reg)
+		if err != nil {
+			return apperror.Validation(err.Error())
+		}
+		p.Conditions = conditions
+		p.Actions = actions
+		p.UpdatedAt = time.Now().UTC()
+		return nil
 	}
 	rules, err := admin.DecodePromotionRules(p.Type, req.Conditions, req.Actions)
 	if err != nil {
@@ -220,6 +253,9 @@ func applyGuidedRules(p *promotion.Promotion, req promotionWriteRequest, mergeRu
 		ActionBuyQty:     req.ActionBuyQty,
 		ActionGetQty:     req.ActionGetQty,
 		Currency:         req.Currency,
+	}
+	if mergeRules && admin.IsPromotionRuleTree(p.Conditions, p.Actions) && (req.ConditionType == "" || req.ActionType == "") {
+		return apperror.Validation("this promotion uses a rules tree: send both condition_type and action_type to replace it, or use rules_mode advanced")
 	}
 	if mergeRules {
 		existing, err := admin.DecodePromotionRules(p.Type, p.Conditions, p.Actions)
@@ -295,10 +331,59 @@ func (h *PromotionAdminHandler) applyWriteRequest(p *promotion.Promotion, req pr
 	}
 
 	if strings.EqualFold(strings.TrimSpace(req.RulesMode), "advanced") {
-		return applyAdvancedRules(p, req)
+		return applyAdvancedRules(p, req, h.evaluators)
 	}
 
 	return applyGuidedRules(p, req, mergeRules)
+}
+
+type adminConditionTypeResponse struct {
+	ID           string   `json:"id"`
+	Label        string   `json:"label"`
+	Scope        string   `json:"scope"`
+	Operand      string   `json:"operand"`
+	Operators    []string `json:"operators"`
+	KeyLabel     string   `json:"key_label,omitempty"`
+	NeedsCatalog bool     `json:"needs_catalog"`
+}
+
+type adminOperatorResponse struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// RuleTypes handles GET /api/v1/admin/promotions/rule-types: the condition
+// types (core and plugin) and operators a rules tree can use (PR-1981).
+func (h *PromotionAdminHandler) RuleTypes() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		defs := h.evaluators.ConditionTypes()
+		types := make([]adminConditionTypeResponse, 0, len(defs))
+		for _, def := range defs {
+			ops := make([]string, len(def.Operators))
+			for i, op := range def.Operators {
+				ops[i] = string(op)
+			}
+			types = append(types, adminConditionTypeResponse{
+				ID:           def.ID,
+				Label:        def.Label,
+				Scope:        string(def.Scope),
+				Operand:      string(def.Operand),
+				Operators:    ops,
+				KeyLabel:     def.KeyLabel,
+				NeedsCatalog: def.NeedsCatalog,
+			})
+		}
+		operators := make([]adminOperatorResponse, 0, len(promotion.OperatorLabels))
+		for _, o := range promotion.OperatorLabels {
+			operators = append(operators, adminOperatorResponse{ID: string(o.Op), Label: o.Label})
+		}
+		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
+			"condition_types": types,
+			"operators":       operators,
+			"max_depth":       promotion.MaxRuleDepth,
+			"max_nodes":       promotion.MaxRuleNodes,
+		})
+	}
 }
 
 // List handles GET /api/v1/admin/promotions.
