@@ -656,6 +656,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	// search fields stay accurate. Zero VisibilityOptions matches storefront.
 	searchProductSource.WithVisibility(adminVisibilityFacts, visibilityOpts)
 	blockResolver := cmsApp.NewBlockResolver(repos.productRepo)
+	blockResolver.WithZeroStockHide(repos.productStockSettingsRepo) // PR-1983
 	if visibilityFacts != nil {
 		blockResolver = blockResolver.WithVisibilityFacts(visibilityFacts)
 	}
@@ -746,6 +747,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	fpcInvalidation := cacheApp.NewFPCInvalidationSubscriber(appCache, log).
 		WithObserver(fpcObs).
 		WithVisibilityListingPurge(cfg.Catalog.Visibility.Enforce).
+		// PR-1983: stock changes of "hide at zero stock" products purge listings.
+		WithZeroStockListingPurge(inventoryApp.NewStockRules(repos.configRepo, repos.productStockSettingsRepo).HidesAtZeroStock).
 		WithBundleParents(repos.bundleComponentRepo). // PR-1080: leaf → parent kit PDP purge
 		WithMenus(repos.menuRepo)
 	fpcInvalidation.Register(bus)

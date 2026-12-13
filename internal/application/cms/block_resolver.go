@@ -21,6 +21,20 @@ type BlockResolver struct {
 	products        catalog.ProductRepository
 	visibilityFacts catalog.VisibilityFactsSource
 	visibilityOpts  catalog.VisibilityOptions
+	zeroStock       ZeroStockHidden
+}
+
+// ZeroStockHidden names, of the given product ids, those left out of
+// listings at zero stock (PR-1983).
+type ZeroStockHidden interface {
+	HiddenAtZeroStock(ctx context.Context, productIDs []string) (map[string]bool, error)
+}
+
+// WithZeroStockHide leaves products hidden at zero stock out of product
+// carousels (PR-1983). Nil keeps them.
+func (r *BlockResolver) WithZeroStockHide(h ZeroStockHidden) *BlockResolver {
+	r.zeroStock = h
+	return r
 }
 
 // NewBlockResolver creates a BlockResolver.
@@ -134,6 +148,19 @@ func (r *BlockResolver) loadProducts(ctx context.Context, blocks []*domaincms.Co
 			return nil, fmt.Errorf("block resolver: visibility: %w", err)
 		}
 		idList = allowed
+	}
+	if r.zeroStock != nil && len(idList) > 0 {
+		hidden, err := r.zeroStock.HiddenAtZeroStock(ctx, idList)
+		if err != nil {
+			return nil, fmt.Errorf("block resolver: zero stock: %w", err)
+		}
+		kept := idList[:0]
+		for _, productID := range idList {
+			if !hidden[productID] {
+				kept = append(kept, productID)
+			}
+		}
+		idList = kept
 	}
 	for _, productID := range idList {
 		product, err := r.products.FindByID(ctx, productID)

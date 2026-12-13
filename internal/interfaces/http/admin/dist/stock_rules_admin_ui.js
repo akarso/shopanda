@@ -1,5 +1,5 @@
 // stock_rules_admin_ui.js — shop and product stock rules (PR-1982:
-// backorders). Loaded before admin.js. CommonJS-exported for Node tests.
+// backorders; PR-1983: zero stock display). Loaded before admin.js. CommonJS-exported for Node tests.
 (function (root) {
     function esc(s) {
         return String(s == null ? "" : s)
@@ -26,6 +26,27 @@
         ["refuse", "Refuse"]
     ];
 
+    var SHOP_ZERO_STOCK_CHOICES = [
+        ["out_of_stock", "Show as out of stock"],
+        ["show_zero", "Show with quantity 0"],
+        ["hide", "Hide from listings, search and product blocks"]
+    ];
+
+    var PRODUCT_ZERO_STOCK_CHOICES = [
+        ["", "Use shop setting"],
+        ["out_of_stock", "Show as out of stock"],
+        ["show_zero", "Show with quantity 0"],
+        ["hide", "Hide"]
+    ];
+
+    function zeroStockValue(v) {
+        return v === "hide" || v === "show_zero" ? v : "out_of_stock";
+    }
+
+    function zeroStockLabel(v) {
+        return { hide: "Hide", show_zero: "Show with quantity 0" }[v] || "Show as out of stock";
+    }
+
     function shopLabel(mode) {
         return mode === "allow" ? "Allow" : "Refuse";
     }
@@ -37,11 +58,17 @@
         return '' +
             '<label>Backorders<select name="backorders">' + optionsHTML(SHOP_BACKORDER_CHOICES, mode) + "</select></label>" +
             '<small class="admin-form-hint">When allowed, shoppers can buy a product at zero stock. Stock then goes below zero: a negative number is units you owe. A product can follow this setting or choose its own on the product page.</small>' +
+            '<label>Products with no stock<select name="zero_stock_display">' + optionsHTML(SHOP_ZERO_STOCK_CHOICES, zeroStockValue(settings.zero_stock_display)) + "</select></label>" +
+            '<small class="admin-form-hint">Hide keeps the product out of listings, search and product blocks; its own page still opens and says “Out of stock”. Products that allow backorders are never hidden. With Meilisearch search, run a search reindex after changing this.</small>' +
             '<button type="submit">Save</button>';
     }
 
     function shopPayloadFromForm(form) {
-        return { backorders: form.elements.backorders.value === "allow" ? "allow" : "refuse" };
+        var out = { backorders: form.elements.backorders.value === "allow" ? "allow" : "refuse" };
+        if (form.elements.zero_stock_display) {
+            out.zero_stock_display = zeroStockValue(form.elements.zero_stock_display.value);
+        }
+        return out;
     }
 
     // parseLimit reads the backorder limit field: empty = no limit.
@@ -66,12 +93,17 @@
         var mode = settings.backorders === "allow" || settings.backorders === "refuse" ? settings.backorders : "";
         var limit = settings.backorder_limit == null ? "" : String(settings.backorder_limit);
         var shopMode = settings.shop && settings.shop.backorders;
+        var display = settings.zero_stock_display === "hide" || settings.zero_stock_display === "show_zero" ||
+            settings.zero_stock_display === "out_of_stock" ? settings.zero_stock_display : "";
+        var shopDisplay = settings.shop && settings.shop.zero_stock_display;
         return '' +
             '<form data-stock-rules-form>' +
             '<label>Backorders<select name="backorders">' + optionsHTML(PRODUCT_BACKORDER_CHOICES, mode) + "</select></label>" +
             '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop>' + esc(shopLabel(shopMode)) + "</strong>. Allowed means the product stays on sale at zero stock and shows “Available on backorder”.</small>" +
             '<label>Backorder limit<input name="backorder_limit" type="number" min="0" max="1000000" step="1" value="' + esc(limit) + '" placeholder="No limit"></label>' +
             '<small class="admin-form-hint">Most units the stock may go below zero, per variant. Leave empty for no limit. Does not apply to grouped products or bundles with dynamic stock.</small>' +
+            '<label>When out of stock<select name="zero_stock_display">' + optionsHTML(PRODUCT_ZERO_STOCK_CHOICES, display) + "</select></label>" +
+            '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop-display>' + esc(zeroStockLabel(shopDisplay)) + "</strong>. Hide does not apply while the product allows backorders.</small>" +
             '<button type="submit">Save stock rules</button>' +
             "</form>";
     }
@@ -85,7 +117,11 @@
         if (limit.error) {
             return { error: limit.error };
         }
-        return { payload: { backorders: mode, backorder_limit: limit.value } };
+        var display = form.elements.zero_stock_display ? form.elements.zero_stock_display.value : "";
+        if (display !== "hide" && display !== "show_zero" && display !== "out_of_stock") {
+            display = "";
+        }
+        return { payload: { backorders: mode, backorder_limit: limit.value, zero_stock_display: display } };
     }
 
     function messageHTML(text, isError) {

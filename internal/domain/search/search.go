@@ -96,6 +96,10 @@ type Product struct {
 	VisibleInSearch     bool
 	VisibleIndividually bool
 	Purchasable         bool
+	// HiddenAtZeroStock (PR-1983) is true when the zero stock display is
+	// "hide" and the product has nothing to sell. Resolved at index time
+	// for Meilisearch; the Postgres driver checks it at query time.
+	HiddenAtZeroStock bool
 }
 
 // Category is a lightweight search-index representation of a catalog

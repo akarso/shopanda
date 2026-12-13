@@ -133,6 +133,7 @@ func storefrontBlocksFromResolved(blocks []cmsApp.ResolvedContentBlock) ([]Store
 			// so restock / first-price purges refresh home and CMS pages.
 			tags = append(tags, carouselConfiguredProductTags(block.Data["product_ids"])...)
 			tags = append(tags, carouselProductTags(block.Data["products"])...)
+			tags = append(tags, cacheapp.StockRulesTag()) // PR-1983: zero stock "hide"
 		}
 		out = append(out, item)
 	}

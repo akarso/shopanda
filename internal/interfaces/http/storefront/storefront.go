@@ -250,11 +250,13 @@ type StorefrontProductCard struct {
 	Availability     string // display label only
 	StockKnown       bool
 	InStock          bool
+	Backorder        bool   // nothing on hand, sells on backorder (PR-1983)
 	TitleTag         string // "h3" under a section title; empty renders h2
 	OmnibusLowest30d string
 	OmnibusCurrency  string
 	ShowOmnibus      bool
 	image            imageAttachment
+	productID        string
 }
 
 type StorefrontPaginationLink struct {
@@ -939,6 +941,9 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		if backorder {
 			availability = storefrontBackorderLabel
 		}
+		if stockKnown && !inStock && !backorder && h.showsZeroQuantity(r.Context(), product.ID) {
+			availability = storefrontZeroQuantityLabel // PR-1983
+		}
 		gallery := h.storefrontProductGallery(r.Context(), product.Attributes)
 		imageZoomURL, imageSrcSet, imageSizes := "", "", ""
 		if len(gallery) > 0 {
@@ -1497,6 +1502,7 @@ func (h *StorefrontHandler) addProductCategoryTags(ctx context.Context, productI
 func (h *StorefrontHandler) addSearchResultTags(ctx context.Context, result search.SearchResult) {
 	if cacheapp.HasPageTagBag(ctx) {
 		cacheapp.AddPageTags(ctx, cacheapp.ListingTag())
+		cacheapp.AddPageTags(ctx, cacheapp.StockRulesTag()) // PR-1983: zero stock display
 	}
 	for i := range result.Products {
 		cacheapp.AddPageTags(ctx, cacheapp.ProductTag(result.Products[i].ID))
@@ -1954,7 +1960,7 @@ func (h *StorefrontHandler) buildListingPageData(r *http.Request, layout Storefr
 		Query:         params.Query,
 		ResultSummary: resultSummary,
 		EmptyMessage:  emptyMessage,
-		Products:      h.withCardImages(r.Context(), storefrontCards(ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta))),
+		Products:      h.withZeroStockLabels(r.Context(), h.withCardImages(r.Context(), storefrontCards(ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta)))),
 		Pagination:    storefrontPagination(r, params, result.Total),
 		SortOptions:   storefrontSortLinks(r, params),
 		Filters:       storefrontInteractiveFilters(r, params, result, allCategories, activeCategory, layeredNavAttrs, searchMode, advancedSearchAttrs, listingCurrency(r, ctx)),
@@ -2123,8 +2129,13 @@ func storefrontCards(products []*catalog.Product, indexed []search.Product, curr
 			Availability: availability,
 			StockKnown:   hasIndexedProduct,
 			InStock:      hasIndexedProduct && indexedProduct.InStock,
+			productID:    product.ID,
 		})
 		card := &out[len(out)-1]
+		if card.StockKnown && !card.InStock && offers[product.ID].Backorder {
+			card.Backorder = true
+			card.Availability = storefrontBackorderLabel
+		}
 		if indications != nil {
 			if data, ok := indications[product.ID]; ok && data != nil {
 				if lowest, ok := data["lowest_30d_price"].(string); ok && lowest != "" {

@@ -1386,6 +1386,13 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 	} else {
 		fpcSub = fpcSub.WithMenus(menuRepo)
 	}
+	// PR-1983: worker stock changes (expiry, imports) of "hide at zero
+	// stock" products purge listings too.
+	if stockSettingsRepo, ssErr := postgres.NewProductStockSettingsRepo(conn); ssErr != nil {
+		log.Warn("worker.stock_settings_unavailable", map[string]interface{}{"error": ssErr.Error()})
+	} else {
+		fpcSub = fpcSub.WithZeroStockListingPurge(inventoryApp.NewStockRules(postgres.NewConfigRepo(conn), stockSettingsRepo).HidesAtZeroStock)
+	}
 	fpcSub.Register(bus)
 	if reindexService, err := newWorkerReindexService(conn, cfg, log, jobQueue); err != nil {
 		log.Warn("worker.stock_sync_reindex_unavailable", map[string]interface{}{"error": err.Error()})

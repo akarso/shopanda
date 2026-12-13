@@ -30,3 +30,29 @@ func variantSellableSQL(productIDExpr, qtyExpr string) string {
 		string(inventory.BackorderRefuse), string(inventory.BackorderAllow),
 		-inventory.UnlimitedBackorderFloor)
 }
+
+// zeroStockHiddenSQL is true when the product at alias (needs alias.id,
+// alias.type, alias.stock_mode) is left out of listings at zero stock
+// (PR-1983): its zero stock display (product, then shop setting
+// inventory.zero_stock_display, then out_of_stock) is "hide", it does not
+// allow backorders (product, then shop), and search would show it out of
+// stock. Grouped, virtual and downloadable products are never hidden: they
+// are not sold from their own stock rows.
+func zeroStockHiddenSQL(alias string) string {
+	return fmt.Sprintf(`(%[1]s.type NOT IN ('grouped', 'virtual', 'downloadable')
+		AND EXISTS (
+			SELECT 1 FROM (SELECT 1) one
+			LEFT JOIN product_stock_settings zss ON zss.product_id = %[1]s.id
+			WHERE COALESCE(zss.zero_stock_display,
+					(SELECT c.value #>> '{}' FROM config c WHERE c.key = '%[2]s'),
+					'%[3]s') = '%[4]s'
+			  AND COALESCE(zss.backorders,
+					(SELECT c.value #>> '{}' FROM config c WHERE c.key = '%[5]s'),
+					'%[6]s') <> '%[7]s'
+		)
+		AND NOT (%[8]s))`,
+		alias,
+		inventory.ConfigKeyZeroStockDisplay, inventory.ZeroStockOutOfStock, inventory.ZeroStockHide,
+		inventory.ConfigKeyBackorders, inventory.BackorderRefuse, inventory.BackorderAllow,
+		searchInStockSQL(alias))
+}

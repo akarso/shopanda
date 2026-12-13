@@ -524,6 +524,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithContentBlocks(rt.repos.contentBlockRepo, rt.blockResolver, rt.repos.pageRepo).
 			WithCart(rt.repos.variantRepo, rt.cartService).
 			WithStockRules(rt.repos.stockRepo, rt.stockRules).
+			WithZeroStockDisplay(rt.stockRules).
 			WithBundleComponents(rt.repos.bundleComponentRepo).
 			WithConfigurable(rt.repos.configurableOptionRepo, rt.configurableBindingService).
 			WithConfigurablePrices(rt.repos.priceRepo).

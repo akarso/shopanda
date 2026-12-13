@@ -73,7 +73,7 @@
 | [PR-1980](PR-1980.md) | planned | Cross-sells and upsells, switchable from the admin |
 | [PR-1981](PR-1981.md) | planned | Promotion rules editor a merchant can use without JSON |
 | [PR-1982](PR-1982.md) | done | Backorders at shop level and product level |
-| [PR-1983](PR-1983.md) | planned | Zero-stock display at shop level and product level |
+| [PR-1983](PR-1983.md) | done | Zero-stock display at shop level and product level |
 | [PR-1984](PR-1984.md) | planned | Back-in-stock reminder at shop level and product level |
 | [PR-1985](PR-1985.md) | done | Batch attribute edit in the admin |
 | [PR-1986](PR-1986.md) | done | Create a store, or copy an existing store |

@@ -314,6 +314,14 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 - Not backorder-aware: dynamic-bundle components, and the late-payment revive (a payment arriving after the order failed still needs stock on hand, else it is refunded as before).
 - `catalog.visibility.enforce`: a product that sells on backorder counts as having stock (AutoBasis `no_stock` does not fire).
 
+## Zero-stock display (PR-1983)
+
+- Migration `146_zero_stock_display.sql` adds `product_stock_settings.zero_stock_display` (NULL = use shop setting).
+- Shop setting: config key `inventory.zero_stock_display` (`hide` / `out_of_stock` / `show_zero`, missing = `out_of_stock`), in **Settings → Inventory** and `PUT /api/v1/admin/stock-settings` (`zero_stock_display`, omitted = keep). Product: `zero_stock_display` on `PUT /api/v1/admin/products/{id}/stock-settings` (`""` = use shop; the PUT replaces all product fields).
+- *Hide* applies when the product has nothing in stock (search `in_stock` false) and does not allow backorders; grouped, virtual and downloadable products are never hidden. Storefront listings, search, suggest and product carousels leave it out; the product URL still opens.
+- Postgres search checks this live. **Meilisearch** stores `hidden_zero_stock` on the document (filterable): after changing the shop setting, or after the upgrade, run `search:reindex`. A product's own change and its stock changes reindex that product through the stock event. Documents without the field are shown (fail-open).
+- Page cache: listings and carousel pages carry `fpc:stock-rules` (purged on shop save and when a product's display changes). A stock change of a product set to *Hide* also purges `fpc:listing`.
+
 ## Changing a store currency with checkout method limits
 
 Checkout method order limits are stored in the store currency's minor units. Changing the store currency keeps the stored numbers and changes the currency they represent. Record the current shipping and payment limits before the currency change, then review and update them in the new currency before reopening checkout. A method with an order limit requires a subtotal in the store currency.

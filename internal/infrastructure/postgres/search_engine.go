@@ -197,6 +197,11 @@ func appendSharedProductFilters(
 	if search.FilterBoolTrue(filters[search.FilterPurchasable]) {
 		*wheres = append(*wheres, "p.search_purchasable = true")
 	}
+	// PR-1983: zero stock "hide" is resolved live (stock, product and shop
+	// settings), so no reindex is needed for the Postgres driver.
+	if search.FilterBoolTrue(filters[search.FilterHideZeroStock]) {
+		*wheres = append(*wheres, "NOT "+zeroStockHiddenSQL("p"))
+	}
 	if typeStr, ok := search.SanitizeFilterType(filters[search.FilterType]); ok {
 		*wheres = append(*wheres, fmt.Sprintf("p.type = %s", nextArg(typeStr)))
 	}

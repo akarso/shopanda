@@ -45,6 +45,7 @@ func (h *StorefrontHandler) SearchSuggestFragment() http.HandlerFunc {
 			if h.visibilityFacts != nil {
 				search.ApplySuggestVisibilityAxisFilter(&sq, search.VisibilityFilterSearch)
 			}
+			search.HideZeroStockSuggest(&sq) // PR-1983
 			suggestions, err := h.search.Suggest(r.Context(), sq)
 			if err != nil {
 				h.log.Warn("storefront.search_suggest.failed", map[string]interface{}{
