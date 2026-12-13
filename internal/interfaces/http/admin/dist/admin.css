@@ -2160,3 +2160,16 @@ button.password-toggle[aria-pressed="true"] {
     border-color: var(--pico-primary-border);
     color: var(--pico-primary);
 }
+
+/* PR-1993: product form attribute group sections */
+.product-attribute-group {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.75rem 1rem;
+    margin: 1rem 0;
+}
+
+.product-attribute-group > legend,
+.product-attribute-group > summary {
+    font-weight: 600;
+}

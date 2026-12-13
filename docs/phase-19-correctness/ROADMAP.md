@@ -184,9 +184,9 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1977](prs/PR-1977.md) | Drag menu items into a tree; a category item can show its tree | done |
 | [PR-1977b](prs/PR-1977b.md) | Drag categories into a tree (split from PR-1977) | done |
 | [PR-1978](prs/PR-1978.md) | Filters update the listing in place; the panel stays open | done |
-| [PR-1979](prs/PR-1979.md) | Similar products on the product page, with an admin on/off switch | planned |
+| [PR-1979](prs/PR-1979.md) | Similar products on the product page, with an admin on/off switch | done |
 | [PR-1980](prs/PR-1980.md) | Cross-sells and upsells, each with an admin on/off switch | planned |
-| [PR-1981](prs/PR-1981.md) | Promotion rules a merchant can edit without JSON | planned |
+| [PR-1981](prs/PR-1981.md) | Promotion rules engine: conditions tree, condition type registry, apply_to | done |
 | [PR-1982](prs/PR-1982.md) | Backorders, switchable for the shop and for a product | done |
 | [PR-1983](prs/PR-1983.md) | How a zero-stock product is shown, shop default and product override | planned |
 | [PR-1984](prs/PR-1984.md) | Back-in-stock reminder, switchable for the shop and for a product | planned |
@@ -197,7 +197,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1990](prs/PR-1990.md) | Product gallery with a zoom overlay | done |
 | [PR-1991](prs/PR-1991.md) | Serve resized images with srcset; the admin can pick a size or auto | done |
 | [PR-1992](prs/PR-1992.md) | "This item has weight": hard product field that shipping can price from | planned |
-| [PR-1993](prs/PR-1993.md) | A default attribute group in every new product | planned |
+| [PR-1993](prs/PR-1993.md) | A default attribute group in every new product | done |
 | [PR-1996](prs/PR-1996.md) | A guest order cannot be claimed into an existing account | done |
 | [PR-1997](prs/PR-1997.md) | An admin cannot be turned back into a customer | done |
 | [PR-1998](prs/PR-1998.md) | Storefront account pages show technical error prefixes | done |

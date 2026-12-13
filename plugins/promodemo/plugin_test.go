@@ -1,6 +1,7 @@
 package promodemo_test
 
 import (
+	"context"
 	"io"
 	"testing"
 
@@ -53,5 +54,35 @@ func TestPlugin_Init_RegistersRuleTypes(t *testing.T) {
 	}
 	if !reg.HasCatalogAction(promodemo.RuleLineBonusPercent) {
 		t.Fatal("expected line_bonus_percent action")
+	}
+	if _, ok := reg.ConditionType(promodemo.ConditionProductName); !ok {
+		t.Fatal("expected product_name condition type")
+	}
+}
+
+func TestPlugin_ProductNameConditionInRulesTree(t *testing.T) {
+	cfg := &config.Config{Plugins: config.PluginsConfig{
+		PromoDemo: config.PromoDemoPluginConfig{Enabled: true},
+	}}
+	app := testApp(cfg)
+	if err := promodemo.New().Init(pluginsdk.AsHost(app)); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	tree := `{"type":"combine","conditions":[{"type":"promodemo.product_name","operator":"contains","value":"boot"}]}`
+	n, err := promotion.ParseConditions([]byte(tree), app.PromotionEvaluatorRegistry())
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	rc := &promotion.RuleContext{
+		Currency: "EUR",
+		Lines:    []promotion.RuleLine{{VariantID: "v1", Quantity: 1}},
+		LoadCatalog: func(_ context.Context, lines []promotion.RuleLine) error {
+			lines[0].ProductName = "Winter Boots"
+			return nil
+		},
+	}
+	ok, err := n.Eval(context.Background(), rc)
+	if err != nil || !ok {
+		t.Fatalf("eval: ok=%v err=%v", ok, err)
 	}
 }
