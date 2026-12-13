@@ -165,6 +165,8 @@ type serveRuntime struct {
 	productBatchAttributesAdmin    *admin.ProductBatchAttributesHandler
 	productCompositionAdmin        *admin.ProductCompositionAdminHandler
 	linkedEligibilityAdmin         *admin.LinkedEligibilityAdminHandler
+	productRelations               *catalogApp.ProductRelations
+	productRelationsAdmin          *admin.ProductRelationsAdminHandler
 	downloadableFileAdmin          *admin.DownloadableFileAdminHandler
 	downloadGrantAdmin             *admin.DownloadGrantAdminHandler
 	voucherAdmin                   *admin.VoucherAdminHandler
@@ -1189,6 +1191,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	productCompositionAdmin.WithConfigurableVariantBindings(configurableBindingService)
 	productCompositionAdmin.SetBus(bus) // PR-1080: bundle component add/remove → search reindex
 	linkedEligibilityAdmin := admin.NewLinkedEligibilityAdminHandler(repos.productRepo, repos.categoryRepo, linkedEligibilityService, sharedAuditor)
+	productRelations := catalogApp.NewProductRelations(repos.productRelationRepo, repos.productRepo, repos.configRepo).WithVisibility(visibilityFacts, visibilityOpts)
+	productRelationsAdmin := admin.NewProductRelationsAdminHandler(productRelations, repos.productRepo, bus, sharedAuditor)
 	downloadableFileAdmin := admin.NewDownloadableFileAdminHandler(downloadableFileService, downloadGrantService, repos.assetRepo, sharedAuditor)
 	downloadableFileAdmin.SetProducts(repos.productRepo) // PR-1080: enrich ProductUpdatedData like composition
 	downloadableFileAdmin.SetBus(bus)                    // PR-1080: downloadable file attach/remove → search reindex
@@ -1583,6 +1587,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		productBatchAttributesAdmin:    productBatchAttributesAdmin,
 		productCompositionAdmin:        productCompositionAdmin,
 		linkedEligibilityAdmin:         linkedEligibilityAdmin,
+		productRelations:               productRelations,
+		productRelationsAdmin:          productRelationsAdmin,
 		downloadableFileAdmin:          downloadableFileAdmin,
 		downloadGrantAdmin:             downloadGrantAdmin,
 		voucherAdmin:                   voucherAdmin,

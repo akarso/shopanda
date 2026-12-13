@@ -70,7 +70,7 @@
 | [PR-1977b](PR-1977b.md) | done | Drag categories into a tree (stacked on PR-1977) |
 | [PR-1978](PR-1978.md) | done | Filtering reloads the page and closes the filter panel |
 | [PR-1979](PR-1979.md) | done | Similar products, switchable from the admin |
-| [PR-1980](PR-1980.md) | planned | Cross-sells and upsells, switchable from the admin |
+| [PR-1980](PR-1980.md) | done | Cross-sells and upsells, switchable from the admin |
 | [PR-1981](PR-1981.md) | planned | Promotion rules editor a merchant can use without JSON |
 | [PR-1982](PR-1982.md) | planned | Backorders at shop level and product level |
 | [PR-1983](PR-1983.md) | planned | Zero-stock display at shop level and product level |

@@ -54,7 +54,7 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Marketing | Coupons | `/admin/marketing/coupons` | Coupon codes |
 | Marketing | Vouchers | `/admin/marketing/vouchers` | Issued codes (PDF / staff redeem) |
 | Marketing | Abandoned Cart | `/admin/marketing/abandoned-cart` | Recovery email settings (PR-641) |
-| Marketing | Recommendations | `/admin/marketing/recommendations` | Similar-products block on the product page on/off (PR-1979) |
+| Marketing | Recommendations | `/admin/marketing/recommendations` | Similar products, upsells, and cross-sells on/off (PR-1979, PR-1980) |
 | Content | Pages | `/admin/content/pages` | CMS pages |
 | Content | Email Templates | `/admin/content/email-templates` | Default-store override for order confirmation, shipment, invoice, and cart recovery. Password reset, claim, and voucher stay view-only |
 | Content | Navigation | `/admin/content/navigation` | Menu builder (PR-600) |
@@ -393,6 +393,8 @@ Open **Marketing → Abandoned Cart** at `/admin/marketing/abandoned-cart` to en
 ### Recommendations
 
 Open **Marketing → Recommendations** at `/admin/marketing/recommendations`. **Show similar products on the product page** is on by default. The block lists up to 8 products from the product's categories, the deepest category first; inside a category, products that share more attribute values with the product (same brand, same color, …) come first. The product itself, products hidden from the catalog, and products that cannot be bought are left out. A product without a category shows no block. Saving the switch refreshes cached product pages.
+
+**Show upsells on the product page** and **Show cross-sells in the cart** are on by default. You pick both per product: open the product (`/admin/products/<id>`), go to **Related products**, type part of a product name or slug under **Upsells** or **Cross-sells**, click a result to add it, use the arrows to set the order, **Remove** to drop one, then **Save related products**. Up to 20 per list; the search covers the newest 1000 products. Upsells show on that product's page under "You may also like". Cross-sells show in the cart under "Complete your order": the cross-sells of every product in the cart, in cart order, without products already in the cart. Both show at most 8 products and leave out hidden and not purchasable ones; a draft product can stay on a list and shows once it is active. Deleting a product removes it from every list. Related products are not in product CSV import/export.
 
 ## Content and Storefront
 

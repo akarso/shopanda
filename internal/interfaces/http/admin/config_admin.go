@@ -84,6 +84,8 @@ var configGroupKeys = map[string][]string{
 		"marketing.cart_recovery.enabled",
 		"marketing.cart_recovery.delay_hours",
 		catalogApp.ConfigKeySimilarProductsEnabled,
+		catalogApp.ConfigKeyUpsellEnabled,
+		catalogApp.ConfigKeyCrossSellEnabled,
 	},
 	"legal": {
 		"legal.omnibus_enabled",
@@ -451,7 +453,7 @@ func (h *ConfigAdminHandler) defaultValue(key string) interface{} {
 		return false
 	case "marketing.cart_recovery.enabled":
 		return true
-	case catalogApp.ConfigKeySimilarProductsEnabled:
+	case catalogApp.ConfigKeySimilarProductsEnabled, catalogApp.ConfigKeyUpsellEnabled, catalogApp.ConfigKeyCrossSellEnabled:
 		return true
 	case "marketing.cart_recovery.delay_hours":
 		return 24

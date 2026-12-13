@@ -201,6 +201,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("PUT /api/v1/admin/products/{id}/configurable-options", requireProductsWrite(rt.productCompositionAdmin.ReplaceConfigurableOptions()))
 	router.Handle("GET /api/v1/admin/products/{id}/configurable-variant-bindings", requireProductsRead(rt.productCompositionAdmin.ListConfigurableVariantBindings()))
 	router.Handle("PUT /api/v1/admin/products/{id}/configurable-variant-bindings", requireProductsWrite(rt.productCompositionAdmin.ReplaceConfigurableVariantBindings()))
+	router.Handle("GET /api/v1/admin/products/{id}/relations", requireProductsRead(rt.productRelationsAdmin.Get()))
+	router.Handle("PUT /api/v1/admin/products/{id}/relations", requireProductsWrite(rt.productRelationsAdmin.Put()))
 	router.Handle("GET /api/v1/admin/products/{id}/linked-eligible-parents", requireProductsRead(rt.linkedEligibilityAdmin.ListParents()))
 	router.Handle("POST /api/v1/admin/products/{id}/linked-eligible-parents", requireProductsWrite(rt.linkedEligibilityAdmin.AddParent()))
 	router.Handle("DELETE /api/v1/admin/products/{id}/linked-eligible-parents/{parentId}", requireProductsWrite(rt.linkedEligibilityAdmin.RemoveParent()))
@@ -540,6 +542,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithProductAttributes(rt.attributeStore).
 			WithImageRenditions(rt.mediaService).
 			WithSimilarProducts(catalogApp.NewSimilarProducts(rt.repos.productRepo, rt.repos.configRepo).WithVisibility(rt.visibilityFacts, rt.visibilityOpts)).
+			WithProductRelations(rt.productRelations).
 			WithCSPEnabled(cfg.Frontend.CSPEnabled)
 		sfHandler = attachStorefrontClaimAPI(sfHandler, rt, cfg)
 		if cfg.Cache.FullPage.Enabled && rt.appCache != nil {

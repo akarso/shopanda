@@ -32,6 +32,7 @@ type serveRepos struct {
 	collectionRepo                 *postgres.CollectionRepo
 	bundleComponentRepo            *postgres.BundleComponentRepo
 	groupedMemberRepo              *postgres.GroupedMemberRepo
+	productRelationRepo            *postgres.ProductRelationRepo
 	configurableOptionRepo         *postgres.ConfigurableOptionRepo
 	configurableVariantBindingRepo *postgres.ConfigurableVariantBindingRepo
 	linkedEligibilityRepo          *postgres.LinkedEligibilityRepo
@@ -178,6 +179,11 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	// groupedMemberRepo: opened at serve start. wire_services passes it to
 	// ProductAdminHandler.WithGroupedMembers for type-change guards.
 	// Grouped admin HTTP remains PR-1066.
+
+	repos.productRelationRepo, err = postgres.NewProductRelationRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("productRelationRepo", err)
+	}
 
 	repos.configurableOptionRepo, err = postgres.NewConfigurableOptionRepo(conn)
 	if err != nil {
