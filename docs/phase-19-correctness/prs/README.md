@@ -74,8 +74,8 @@
 | [PR-1981](PR-1981.md) | done | Promotion rules engine: conditions tree, condition type registry, apply_to |
 | [PR-1982](PR-1982.md) | done | Backorders at shop level and product level |
 | [PR-1983](PR-1983.md) | done | Zero-stock display at shop level and product level |
+| [PR-1984](PR-1984.md) | done | Back-in-stock reminder at shop level and product level |
 | [PR-1981b](PR-1981b.md) | done | Visual promotion rules editor (stacked on PR-1981) |
-| [PR-1984](PR-1984.md) | planned | Back-in-stock reminder at shop level and product level |
 | [PR-1985](PR-1985.md) | done | Batch attribute edit in the admin |
 | [PR-1986](PR-1986.md) | done | Create a store, or copy an existing store |
 | [PR-1987](PR-1987.md) | done | A default store exists after install |

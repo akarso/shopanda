@@ -100,3 +100,27 @@ func TestStockRules_ZeroStockDisplay(t *testing.T) {
 		t.Fatalf("shop = %+v", shop)
 	}
 }
+
+// PR-1984: the reminder is offered when the shop switch is on and the
+// product did not turn it off; saving the shop keeps the switch.
+func TestStockRules_BackInStockOffered(t *testing.T) {
+	ctx := context.Background()
+	settings := memStockSettings{}
+	rules := appinventory.NewStockRules(memConfig{}, settings)
+	if on, _ := rules.BackInStockOffered(ctx, "p1"); on {
+		t.Fatal("default: want off")
+	}
+	if err := rules.SaveShop(ctx, appinventory.ShopStockSettings{BackInStock: true}); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := rules.BackInStockOffered(ctx, "p1"); !on {
+		t.Fatal("shop on: want offered")
+	}
+	settings["p1"] = inventory.ProductStockSettings{ProductID: "p1", BackInStock: inventory.BackInStockOff}
+	if on, _ := rules.BackInStockOffered(ctx, "p1"); on {
+		t.Fatal("product off: want not offered")
+	}
+	if shop, _ := rules.Shop(ctx); !shop.BackInStock {
+		t.Fatal("Shop().BackInStock = false")
+	}
+}

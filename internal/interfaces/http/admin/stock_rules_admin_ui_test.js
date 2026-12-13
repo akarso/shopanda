@@ -26,9 +26,9 @@ test("product section defaults to the shop setting", () => {
 
 test("product payload parses the limit", () => {
     assert.deepEqual(ui.productPayloadFromForm(fakeForm({ backorders: "allow", backorder_limit: " 5 " })),
-        { payload: { backorders: "allow", backorder_limit: 5, zero_stock_display: "" } });
+        { payload: { backorders: "allow", backorder_limit: 5, zero_stock_display: "", back_in_stock: "" } });
     assert.deepEqual(ui.productPayloadFromForm(fakeForm({ backorders: "", backorder_limit: "" })),
-        { payload: { backorders: "", backorder_limit: null, zero_stock_display: "" } });
+        { payload: { backorders: "", backorder_limit: null, zero_stock_display: "", back_in_stock: "" } });
     assert.ok(ui.productPayloadFromForm(fakeForm({ backorders: "allow", backorder_limit: "-1" })).error);
     assert.ok(ui.productPayloadFromForm(fakeForm({ backorders: "allow", backorder_limit: "1.5" })).error);
 });
@@ -55,5 +55,23 @@ test("zero stock display on the product section (PR-1983)", () => {
     assert.match(html, /<select name="zero_stock_display"><option value="" selected>Use shop setting/);
     assert.match(html, /data-stock-rules-shop-display>Hide</);
     assert.deepEqual(ui.productPayloadFromForm(fakeForm({ backorders: "", backorder_limit: "", zero_stock_display: "show_zero" })),
-        { payload: { backorders: "", backorder_limit: null, zero_stock_display: "show_zero" } });
+        { payload: { backorders: "", backorder_limit: null, zero_stock_display: "show_zero", back_in_stock: "" } });
+});
+
+test("back-in-stock switch on the shop form (PR-1984)", () => {
+    assert.match(ui.shopFormHTML({ back_in_stock: true }), /<input type="checkbox" name="back_in_stock" value="1" checked>/);
+    assert.doesNotMatch(ui.shopFormHTML({}), /name="back_in_stock" value="1" checked/);
+    const form = fakeForm({ backorders: "refuse", zero_stock_display: "hide" });
+    form.elements.back_in_stock = { checked: true };
+    assert.deepEqual(ui.shopPayloadFromForm(form), { backorders: "refuse", zero_stock_display: "hide", back_in_stock: true });
+});
+
+test("back-in-stock on the product section (PR-1984)", () => {
+    const html = ui.productSectionHTML({ back_in_stock: "off", shop: { back_in_stock: true }, back_in_stock_waiting: { confirmed: 4, pending: 2 } });
+    assert.match(html, /<select name="back_in_stock">.*<option value="off" selected>Off/);
+    assert.match(html, /data-stock-rules-waiting>4 waiting<\/strong>/);
+    assert.match(html, /2 not confirmed yet/);
+    assert.deepEqual(ui.productPayloadFromForm(fakeForm({ backorders: "", backorder_limit: "", zero_stock_display: "", back_in_stock: "off" })),
+        { payload: { backorders: "", backorder_limit: null, zero_stock_display: "", back_in_stock: "off" } });
+    assert.deepEqual(ui.productPayloadFromForm(fakeForm({ backorders: "", backorder_limit: "", zero_stock_display: "" })).payload.back_in_stock, "");
 });

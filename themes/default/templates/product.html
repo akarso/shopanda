@@ -74,6 +74,7 @@
             <p class="muted-note">This product is not for sale.</p>
             {{ else }}
             {{ template "_product_buy_form.html" . }}
+            {{ template "_product_notify_form.html" . }}
             {{ end }}
             {{ else }}
             <span class="muted-note">This product is not purchasable yet.</span>

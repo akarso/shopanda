@@ -31,6 +31,9 @@ var overridableTemplateNames = map[string]struct{}{
 	"order_shipped":   {},
 	"invoice_created": {},
 	"cart_recovery":   {},
+	// PR-1984: the sender appends an unsubscribe link when an edited
+	// body drops it.
+	"back_in_stock": {},
 }
 
 // IsOverridableName reports whether name may be stored or applied as a DB override.

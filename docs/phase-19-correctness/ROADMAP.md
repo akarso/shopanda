@@ -189,8 +189,8 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1981](prs/PR-1981.md) | Promotion rules engine: conditions tree, condition type registry, apply_to | done |
 | [PR-1982](prs/PR-1982.md) | Backorders, switchable for the shop and for a product | done |
 | [PR-1983](prs/PR-1983.md) | How a zero-stock product is shown, shop default and product override | done |
+| [PR-1984](prs/PR-1984.md) | Back-in-stock reminder, switchable for the shop and for a product | done |
 | [PR-1981b](prs/PR-1981b.md) | Visual promotion rules editor (split from PR-1981) | done |
-| [PR-1984](prs/PR-1984.md) | Back-in-stock reminder, switchable for the shop and for a product | planned |
 | [PR-1985](prs/PR-1985.md) | Change one attribute on many products at once | done |
 | [PR-1986](prs/PR-1986.md) | Create a store from scratch or by copying an existing one | done |
 | [PR-1987](prs/PR-1987.md) | Install always leaves a default store | done |

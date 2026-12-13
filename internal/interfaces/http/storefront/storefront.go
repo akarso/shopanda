@@ -54,6 +54,7 @@ import (
 // StorefrontHandler renders SSR pages using the theme engine.
 type StorefrontHandler struct {
 	stockRules           storefrontStockRules // PR-1982, storefront_stock_rules.go
+	backInStock          backInStockService   // PR-1984, storefront_back_in_stock.go
 	engine               *theme.Engine
 	engineMu             sync.RWMutex
 	repo                 catalog.ProductRepository
@@ -231,7 +232,8 @@ type StorefrontProductPageData struct {
 	Availability              string // display label only
 	StockKnown                bool
 	InStock                   bool
-	Backorder                 bool // nothing on hand, but sold on backorder (PR-1982)
+	Backorder                 bool                  // nothing on hand, but sold on backorder (PR-1982)
+	NotifyForm                *StorefrontNotifyForm // "Notify me" at zero stock (PR-1984)
 	NeedsAssignmentStamp      bool
 	AssignmentAssignLaterOnly bool
 	AssignmentLeaves          []StorefrontAssignmentLeaf
@@ -978,6 +980,7 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			StockKnown:                stockKnown,
 			InStock:                   inStock,
 			Backorder:                 backorder,
+			NotifyForm:                h.notifyForm(r, product.ID, stockKnown, inStock, backorder),
 			NeedsAssignmentStamp:      needsStamp,
 			AssignmentAssignLaterOnly: assignLaterOnly,
 			AssignmentLeaves:          assignmentLeaves,

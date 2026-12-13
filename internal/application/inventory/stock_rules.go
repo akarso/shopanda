@@ -23,7 +23,12 @@ type ShopStockSettings struct {
 	// ZeroStockDisplay is never empty once read (missing = out_of_stock).
 	// On save, empty keeps the stored value.
 	ZeroStockDisplay inventory.ZeroStockDisplay
+	// BackInStock is the back-in-stock reminder switch (PR-1984), default off.
+	BackInStock bool
 }
+
+// ConfigKeyBackInStock is the shop switch for back-in-stock reminders.
+const ConfigKeyBackInStock = inventory.ConfigKeyBackInStock
 
 // BackorderPolicyReader resolves the backorder rule of products. A nil
 // reader means backorders are refused everywhere (the behaviour before
@@ -86,10 +91,26 @@ func (s *StockRules) Shop(ctx context.Context) (ShopStockSettings, error) {
 		return ShopStockSettings{}, fmt.Errorf("stock rules: read %s: %w", ConfigKeyZeroStockDisplay, err)
 	}
 	display, _ := rawDisplay.(string)
+	rawBIS, err := s.config.Get(ctx, ConfigKeyBackInStock)
+	if err != nil {
+		return ShopStockSettings{}, fmt.Errorf("stock rules: read %s: %w", ConfigKeyBackInStock, err)
+	}
 	return ShopStockSettings{
 		Backorders:       strings.TrimSpace(mode) == string(inventory.BackorderAllow),
 		ZeroStockDisplay: inventory.ResolveZeroStockDisplay(inventory.ZeroStockDisplay(strings.TrimSpace(display)), ""),
+		BackInStock:      configTrue(rawBIS),
 	}, nil
+}
+
+// configTrue reads a stored boolean (JSON true or the string "true").
+func configTrue(v interface{}) bool {
+	switch b := v.(type) {
+	case bool:
+		return b
+	case string:
+		return strings.EqualFold(strings.TrimSpace(b), "true")
+	}
+	return false
 }
 
 // SaveShop stores the shop-wide stock settings.
@@ -98,7 +119,7 @@ func (s *StockRules) SaveShop(ctx context.Context, shop ShopStockSettings) error
 	if shop.Backorders {
 		mode = inventory.BackorderAllow
 	}
-	values := map[string]interface{}{ConfigKeyBackorders: string(mode)}
+	values := map[string]interface{}{ConfigKeyBackorders: string(mode), ConfigKeyBackInStock: shop.BackInStock}
 	if shop.ZeroStockDisplay != inventory.ZeroStockInherit {
 		if err := inventory.ValidateShopZeroStockDisplay(shop.ZeroStockDisplay); err != nil {
 			return err
@@ -172,6 +193,23 @@ func (s *StockRules) BackorderPolicies(ctx context.Context, productIDs []string)
 		out[pid] = inventory.ResolveBackorderPolicy(shop.Backorders, own[pid])
 	}
 	return out, nil
+}
+
+// BackInStockOffered reports whether the product offers the back-in-stock
+// reminder (PR-1984): shop switch on and the product did not turn it off.
+func (s *StockRules) BackInStockOffered(ctx context.Context, productID string) (bool, error) {
+	shop, err := s.Shop(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !shop.BackInStock {
+		return false, nil
+	}
+	own, err := s.products.GetProductStockSettings(ctx, productID)
+	if err != nil {
+		return false, err
+	}
+	return inventory.BackInStockOffered(shop.BackInStock, own), nil
 }
 
 // ZeroStockDisplays resolves how each product shows with no stock

@@ -3349,3 +3349,15 @@ code {
         order: 1;
     }
 }
+
+/* PR-1984: back-in-stock "Notify me" form */
+.product-notify {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-subtle);
+}
+.product-notify__title { margin: 0; }
+.product-notify label:not(.product-notify__consent) { display: grid; gap: 0.25rem; }
+.product-notify__consent { display: flex; gap: 0.5rem; align-items: flex-start; font-size: 0.875rem; }

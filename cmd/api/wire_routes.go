@@ -529,6 +529,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithCart(rt.repos.variantRepo, rt.cartService).
 			WithStockRules(rt.repos.stockRepo, rt.stockRules).
 			WithZeroStockDisplay(rt.stockRules).
+			WithBackInStock(rt.backInStock).
 			WithBundleComponents(rt.repos.bundleComponentRepo).
 			WithConfigurable(rt.repos.configurableOptionRepo, rt.configurableBindingService).
 			WithConfigurablePrices(rt.repos.priceRepo).
@@ -733,6 +734,12 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 		router.HandleFunc("PUT /storefront/cart/items/{variantId}", sfHandler.UpdateStorefrontCartJSON())
 		router.HandleFunc("DELETE /storefront/cart/items/{variantId}", sfHandler.RemoveStorefrontCartJSON())
 		router.HandleFunc("POST /cart/add", sfHandler.AddToCart())
+		// PR-1984: back-in-stock alerts (plain forms, no JS).
+		router.HandleFunc("POST /back-in-stock", sfHandler.BackInStockSubscribe())
+		router.HandleFunc("GET /back-in-stock/confirm", sfHandler.BackInStockConfirm())
+		router.HandleFunc("POST /back-in-stock/confirm", sfHandler.BackInStockConfirm())
+		router.HandleFunc("GET /back-in-stock/unsubscribe", sfHandler.BackInStockUnsubscribe())
+		router.HandleFunc("POST /back-in-stock/unsubscribe", sfHandler.BackInStockUnsubscribe())
 		router.HandleFunc("POST /cart/update", sfHandler.UpdateCart())
 		router.HandleFunc("POST /cart/remove", sfHandler.RemoveCartItem())
 		router.HandleFunc("POST /fragments/cart/add", sfHandler.AddToCart())

@@ -323,6 +323,15 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 - Postgres search checks this live. **Meilisearch** stores `hidden_zero_stock` on the document (filterable): after changing the shop setting, or after the upgrade, run `search:reindex`. A product's own change and its stock changes reindex that product through the stock event. Documents without the field are shown (fail-open).
 - Page cache: listings and carousel pages carry `fpc:stock-rules` (purged on shop save and when a product's display changes). A stock change of a product set to *Hide* also purges `fpc:listing`.
 
+## Back-in-stock alerts (PR-1984)
+
+- Migration `147_back_in_stock.sql` adds `product_stock_settings.back_in_stock` (NULL = use shop, `off`) and table `back_in_stock_subscriptions` (`pending` → `confirmed` → `notified`, or `unsubscribed`; the email and consent text are stored per sign-up; rows go with their product or customer).
+- Shop switch: config key `inventory.back_in_stock` (`true`/`false`, default off), **Settings → Inventory** and `PUT /api/v1/admin/stock-settings` (`back_in_stock`, omitted = keep). Product: `back_in_stock` (`""` / `"off"`) on the product stock-settings API; its GET also returns `back_in_stock_waiting` (`confirmed`, `pending`).
+- Storefront routes: `POST /back-in-stock` (sign-up), `GET|POST /back-in-stock/confirm` and `/back-in-stock/unsubscribe` (GET shows a button, POST acts, so mail scanners do not confirm). Links carry an HMAC token signed with the JWT secret key material; the confirm token expires after 48 h, the unsubscribe token does not. **Rotating `auth.jwt_secret` breaks links in emails already sent.** `server.public_base_url` must be an absolute http(s) URL or sign-ups fail.
+- Limits: 5 sign-ups per address per hour (service). Add a `per_route` entry for `/back-in-stock` (see `configs/config.example.yaml`) for a per-IP ceiling.
+- Sending: job `inventory.back_in_stock.notify` (worker). A stock event (`inventory.stock.updated`) for a product with confirmed sign-ups queues it for that product; the scheduler task `inventory.back_in_stock` (every 15 min) queues a run over all products, which covers stock CSV imports and ERP sync (they publish no stock event). A run marks each ready sign-up `notified` before it queues an `email.send` job with a stable id, so a rerun never sends twice; a queue failure puts the sign-up back. "Ready" uses the search `in_stock` rule on an active product. Sign-ups already confirmed are sent even if the merchant later turns alerts off.
+- Email templates: `back_in_stock` (editable, an unsubscribe link is appended if an edit removes it) and `back_in_stock_confirm` (not editable).
+
 ## Changing a store currency with checkout method limits
 
 Checkout method order limits are stored in the store currency's minor units. Changing the store currency keeps the stored numbers and changes the currency they represent. Record the current shipping and payment limits before the currency change, then review and update them in the new currency before reopening checkout. A method with an order limit requires a subtotal in the store currency.
