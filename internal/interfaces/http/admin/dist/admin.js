@@ -1488,9 +1488,7 @@
             }
 
             var html = "";
-            for (var i = 0; i < schema.fields.length; i++) {
-                html += renderSchemaField(schema.fields[i], product, translations, !!productID);
-            }
+            html += renderProductSchemaFields(schema.fields, product, translations, !!productID);
             html += renderProductMediaField(product);
             html += renderProductGalleryField(product);
             html += '<div class="admin-form-actions"><button type="submit">' + (productID ? 'Save Product' : 'Create Product') + '</button></div>';
@@ -2955,6 +2953,9 @@
             var opts = '<label>' + label + '<select name="' + esc(name) + '"' + (field.required ? ' required' : '') + '>';
             var selected = String(value);
             var options = field.options || [];
+            if (productAttributeSelectNeedsEmptyOption(field)) {
+                opts += '<option value=""' + (selected === "" ? ' selected' : '') + '>—</option>';
+            }
             if (name === "type" && productTypeSelectNeedsUnknownOption(options, selected)) {
                 // Preserve corrupt/legacy type on save instead of coercing to first option.
                 opts += '<option value="' + esc(selected) + '" selected>' + esc(selected) + ' (unknown)</option>';
@@ -2968,6 +2969,34 @@
             return opts;
         }
         return '<label>' + label + '<input type="text" name="' + esc(name) + '" value="' + esc(String(value)) + '" ' + (field.required ? 'required' : '') + '></label>';
+    }
+
+    // Product form attribute sections (PR-1993) — helpers in product_attribute_groups.js.
+    function productAttributeGroupsAPI() {
+        return (typeof ShopandaProductAttributeGroups !== "undefined") ? ShopandaProductAttributeGroups : null;
+    }
+
+    function renderProductSchemaFields(fields, product, translations, isEdit) {
+        var render = function (f) { return renderSchemaField(f, product, translations, isEdit); };
+        var groupsAPI = productAttributeGroupsAPI();
+        if (groupsAPI && groupsAPI.fieldsHTML) {
+            return groupsAPI.fieldsHTML(fields, render);
+        }
+        var html = "";
+        for (var i = 0; i < fields.length; i++) {
+            html += render(fields[i]);
+        }
+        return html;
+    }
+
+    function productAttributeSelectNeedsEmptyOption(field) {
+        var groupsAPI = productAttributeGroupsAPI();
+        return !!(groupsAPI && groupsAPI.needsEmptyOption && groupsAPI.needsEmptyOption(field));
+    }
+
+    // An empty optional attribute select is sent as null, not "".
+    function productAttributeEmptySelectValue(field, value) {
+        return (value === "" && productAttributeSelectNeedsEmptyOption(field)) ? null : value;
     }
 
     function collectProductPayload(fields, form, isEdit) {
@@ -2989,7 +3018,7 @@
             } else if (f.type === "number") {
                 v = el.value === "" ? null : parseFloat(el.value);
             } else {
-                v = el.value;
+                v = productAttributeEmptySelectValue(f, el.value);
             }
 
             var api = productTypeSectionsAPI();
@@ -7921,6 +7950,7 @@
                 }
             }
             html += '</fieldset>' +
+                renderAttributeGroupHiddenField(group) +
                 '<div style="margin-top:1rem"><button type="submit">Save</button>' +
                 (group ? ' <button type="button" id="delete-attribute-group-btn" class="danger">Delete</button>' : '') +
                 '</div>';
@@ -7940,7 +7970,8 @@
                 }
                 var payload = {
                     label: form.elements.label.value,
-                    attributes: attributes
+                    attributes: keepAttributeGroupOrder(group, attributes),
+                    hidden: !!(form.elements.hidden && form.elements.hidden.checked)
                 };
                 if (!groupCode) {
                     payload.code = form.elements.code.value;
@@ -8015,6 +8046,22 @@
         }).catch(function (err) {
             form.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load attribute group form.')) + '</p>';
         });
+    }
+
+    // PR-1993: "hide on product form" folds the group away; values are kept.
+    function renderAttributeGroupHiddenField(group) {
+        var checked = group && group.hidden ? ' checked' : '';
+        return '<label><input type="checkbox" name="hidden"' + checked + '> Hide on product form (fields are folded away, values are kept)</label>';
+    }
+
+    // Saving keeps the group's own attribute order (it is the product form
+    // order); newly ticked attributes go to the end.
+    function keepAttributeGroupOrder(group, checkedCodes) {
+        var groupsAPI = productAttributeGroupsAPI();
+        if (groupsAPI && groupsAPI.keepOrder) {
+            return groupsAPI.keepOrder(group && group.attributes, checkedCodes);
+        }
+        return checkedCodes;
     }
 
     function renderInventoryGrid(container) {
