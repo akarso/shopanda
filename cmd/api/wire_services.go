@@ -219,6 +219,8 @@ type serveRuntime struct {
 	extensionSlotAdmin             *admin.ExtensionSlotAdminHandler
 	extensionPortAdmin             *admin.ExtensionPortAdminHandler
 	inventoryAdmin                 *admin.InventoryAdminHandler
+	stockSettingsAdmin             *admin.StockSettingsAdminHandler
+	stockRules                     *inventoryApp.StockRules
 	storeAdmin                     *admin.StoreAdminHandler
 	storeIdentitySvc               *storeidentity.Service
 	storeIdentityAdmin             *admin.StoreIdentityAdminHandler
@@ -881,6 +883,22 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		repos.paymentRepo,
 	).WithLinkedLeaves(repos.productRepo, repos.bundleComponentRepo)
 	reviewService := reviewsApp.NewService(repos.reviewRepo, repos.productRepo)
+	// PR-1982: shop + product stock rules (backorders).
+	stockRules := inventoryApp.NewStockRules(repos.configRepo, repos.productStockSettingsRepo).
+		WithBus(bus).
+		WithAfterShopSave(func(ctx context.Context) {
+			if appCache == nil {
+				return
+			}
+			n, err := cacheApp.DeleteTagRetry(ctx, appCache, cacheApp.StockRulesTag())
+			if err != nil {
+				log.Error("stock_rules.fpc_purge_failed", err, nil)
+				return
+			}
+			if n > 0 && fpcObs != nil {
+				fpcObs.Purge(metrics.FPCPurgeTagInvalidation, n)
+			}
+		})
 	catalogOffers := composition.OfferSources{
 		Variants:   repos.variantRepo,
 		Prices:     repos.priceRepo,
@@ -889,6 +907,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		Products:   repos.productRepo,
 		Components: repos.bundleComponentRepo,
 		Log:        log,
+		Backorders: stockRules,
 	}
 	if err := catalogOffers.Validate(); err != nil {
 		return nil, err
@@ -972,7 +991,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	cartService := cartApp.NewService(repos.cartRepo, repos.priceRepo, repos.promotionRepo, repos.couponRepo, repos.variantRepo, repos.productRepo, repos.bundleComponentRepo, repos.stockRepo, pricingPipeline, log, bus, extensionValueService, hookRegistry).
 		WithVisibilityFacts(visibilityFacts, visibilityOpts).
 		WithAssignmentFlow(assignmentFlow).
-		WithDownloadableFiles(repos.downloadableFileRepo)
+		WithDownloadableFiles(repos.downloadableFileRepo).
+		WithBackorders(stockRules)
 	if err := pluginApp.BindCartPort(pluginsdk.NewCartPort(cartService)); err != nil {
 		return nil, err
 	}
@@ -983,12 +1003,13 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	validateCartStep := checkoutApp.NewValidateCartStep(repos.variantRepo, repos.productRepo, repos.bundleComponentRepo, repos.stockRepo).
 		WithVisibilityFacts(visibilityFacts, visibilityOpts).
 		WithAssignmentFlow(assignmentFlow).
-		WithDownloadableFiles(repos.downloadableFileRepo)
+		WithDownloadableFiles(repos.downloadableFileRepo).
+		WithBackorders(stockRules)
 	recalculatePricingStep := checkoutApp.NewRecalculatePricingStep(pricingPipeline)
 	// PR-1913: price shipping + VAT before create_order so the order charges it.
 	quoteShippingStep := checkoutApp.NewQuoteShippingStep(methodAvailability)
 	reserveInventoryStep := checkoutApp.NewReserveInventoryStep(repos.reservationRepo, repos.productRepo, repos.variantRepo, repos.bundleComponentRepo,
-		checkoutApp.WithStockEventPublishing(bus), checkoutApp.WithLogger(log))
+		checkoutApp.WithStockEventPublishing(bus), checkoutApp.WithLogger(log), checkoutApp.WithBackorders(stockRules))
 	createOrderStep := checkoutApp.NewCreateOrderStep(repos.orderRepo, repos.variantRepo, storeCreditService, extensionValueService, repos.productRepo, repos.bundleComponentRepo, repos.priceRepo).
 		WithReservations(repos.reservationRepo).
 		WithOrderReservations(repos.reservationRepo).
@@ -1629,6 +1650,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		extensionSlotAdmin:             extensionSlotAdmin,
 		extensionPortAdmin:             extensionPortAdmin,
 		inventoryAdmin:                 inventoryAdmin,
+		stockSettingsAdmin:             admin.NewStockSettingsAdminHandler(stockRules, repos.productRepo, sharedAuditor),
+		stockRules:                     stockRules,
 		storeAdmin:                     storeAdmin,
 		storeIdentitySvc:               storeIdentitySvc,
 		storeIdentityAdmin:             storeIdentityAdmin,

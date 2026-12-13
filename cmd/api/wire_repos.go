@@ -19,6 +19,7 @@ type serveRepos struct {
 	resetTokenRepo                 *postgres.ResetTokenRepo
 	reservationRepo                *postgres.ReservationRepo
 	stockRepo                      *postgres.StockRepo
+	productStockSettingsRepo       *postgres.ProductStockSettingsRepo
 	orderRepo                      *postgres.OrderRepo
 	storeCreditRepo                *postgres.StoreCreditRepo
 	returnRepo                     *postgres.ReturnRepo
@@ -119,6 +120,10 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	repos.stockRepo, err = postgres.NewStockRepo(conn)
 	if err != nil {
 		return nil, wrapRepoOpen("stockRepo", err)
+	}
+	repos.productStockSettingsRepo, err = postgres.NewProductStockSettingsRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("productStockSettingsRepo", err)
 	}
 	repos.orderRepo, err = postgres.NewOrderRepo(conn)
 	if err != nil {

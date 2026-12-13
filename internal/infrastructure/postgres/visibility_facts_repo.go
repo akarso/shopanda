@@ -29,7 +29,9 @@ import (
 // components are ignored. The bundle's own stock row does not count. A missing
 // simple stock row, a non-leaf, an inactive component, or more than one
 // variant fails closed. Grouped parents are never QuantityPositive. Fixed
-// products use their own variant stock (PR-1063). Search in_stock uses the
+// products use their own variant stock (PR-1063); a variant at or below zero
+// still counts when the product's backorder rule sells it (PR-1982,
+// variantSellableSQL). Search in_stock uses the
 // same dynamic expression (dynamicBundleQuantityPositiveSQL).
 //
 // HasStoreAssignment is always true: there is no product↔store assignment table
@@ -105,8 +107,8 @@ func (r *VisibilityFactsRepo) loadMany(ctx context.Context, productIDs []string,
 					EXISTS (
 						SELECT 1
 						FROM variants v
-						JOIN stock s ON s.variant_id = v.id
-						WHERE v.product_id = p.id AND s.quantity > 0
+						LEFT JOIN stock s ON s.variant_id = v.id
+						WHERE v.product_id = p.id AND %s
 					)
 			END AS quantity_positive,
 			CASE
@@ -149,7 +151,7 @@ func (r *VisibilityFactsRepo) loadMany(ctx context.Context, productIDs []string,
 			)) AS missing_downloadable_file
 		FROM products p
 		WHERE p.id = ANY($1)
-			AND ($2::bool = false OR p.status = 'active')`, dynamicBundleQuantityPositiveSQL("p.id"), catalog.MaxBundleRequiredComponents)
+			AND ($2::bool = false OR p.status = 'active')`, dynamicBundleQuantityPositiveSQL("p.id"), variantSellableSQL("p.id", "COALESCE(s.quantity, 0)"), catalog.MaxBundleRequiredComponents)
 
 	rows, err := r.db.QueryContext(ctx, query, ids, activeOnly)
 	if err != nil {

@@ -39,3 +39,16 @@ type HeldStockWriter interface {
 type HeldStockReader interface {
 	HeldByVariantIDs(ctx context.Context, variantIDs []string) (map[string]int, error)
 }
+
+// ProductStockSettingsRepository stores a product's own stock rules
+// (PR-1982). A product without stored rules follows the shop.
+type ProductStockSettingsRepository interface {
+	// GetProductStockSettings returns the product's rules, or the zero
+	// settings (with ProductID set) when none are stored.
+	GetProductStockSettings(ctx context.Context, productID string) (ProductStockSettings, error)
+	// ListProductStockSettings returns stored rules by product id. Products
+	// without stored rules are absent from the map.
+	ListProductStockSettings(ctx context.Context, productIDs []string) (map[string]ProductStockSettings, error)
+	// SaveProductStockSettings stores the product's rules (upsert).
+	SaveProductStockSettings(ctx context.Context, s ProductStockSettings) error
+}

@@ -31,6 +31,9 @@ type Item struct {
 	// non-exploded dynamic-stock bundle parent (stock was reserved on the
 	// leaves). Receive trusts this flag and does not re-read the live product.
 	Restockable bool
+	// BackorderedQty is how many units of the line were sold below zero
+	// stock (PR-1982), set by checkout. Zero means none.
+	BackorderedQty int
 	// VoucherCodesPerUnit / VoucherMaxRedemptions snapshot entitlement at
 	// checkout for virtual voucher lines. Nil means not a voucher line;
 	// order.paid issues from this snapshot, not live product settings.

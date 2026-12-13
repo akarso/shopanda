@@ -1,0 +1,39 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const ui = require("./dist/stock_rules_admin_ui.js");
+
+function fakeForm(values) {
+    const elements = {};
+    for (const k of Object.keys(values)) {
+        elements[k] = { value: values[k] };
+    }
+    return { elements };
+}
+
+test("shop form selects the saved mode", () => {
+    assert.match(ui.shopFormHTML({ backorders: "allow" }), /<option value="allow" selected>/);
+    assert.match(ui.shopFormHTML({}), /<option value="refuse" selected>/);
+    assert.deepEqual(ui.shopPayloadFromForm(fakeForm({ backorders: "allow" })), { backorders: "allow" });
+    assert.deepEqual(ui.shopPayloadFromForm(fakeForm({ backorders: "x" })), { backorders: "refuse" });
+});
+
+test("product section defaults to the shop setting", () => {
+    const html = ui.productSectionHTML({ backorders: "", backorder_limit: null, shop: { backorders: "allow" } });
+    assert.match(html, /<option value="" selected>Use shop setting/);
+    assert.match(html, /data-stock-rules-shop>Allow</);
+    assert.match(html, /placeholder="No limit"/);
+});
+
+test("product payload parses the limit", () => {
+    assert.deepEqual(ui.productPayloadFromForm(fakeForm({ backorders: "allow", backorder_limit: " 5 " })),
+        { payload: { backorders: "allow", backorder_limit: 5 } });
+    assert.deepEqual(ui.productPayloadFromForm(fakeForm({ backorders: "", backorder_limit: "" })),
+        { payload: { backorders: "", backorder_limit: null } });
+    assert.ok(ui.productPayloadFromForm(fakeForm({ backorders: "allow", backorder_limit: "-1" })).error);
+    assert.ok(ui.productPayloadFromForm(fakeForm({ backorders: "allow", backorder_limit: "1.5" })).error);
+});
+
+test("negative quantity is marked as owed", () => {
+    assert.match(ui.quantityCellHTML(-3), /badge-danger.*-3 \(owed\)/);
+    assert.equal(ui.quantityCellHTML(4), "4");
+});

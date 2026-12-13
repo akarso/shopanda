@@ -15,12 +15,14 @@ import (
 
 // AvailableQtySources are the reads ResolveAvailableQty needs.
 // Stock, Variants, and Products are required. Components is required when the
-// product is a dynamic-stock bundle.
+// product is a dynamic-stock bundle. Backorders is optional: nil refuses
+// backorders (PR-1982).
 type AvailableQtySources struct {
 	Stock      inventory.StockRepository
 	Variants   catalog.VariantRepository
 	Products   catalog.ProductRepository
 	Components catalog.BundleComponentRepository
+	Backorders BackorderPolicyReader
 }
 
 // RejectQtyAboveAvailable returns a validation error when lineQty is above
@@ -67,6 +69,9 @@ func RejectQtyAboveAvailable(ctx context.Context, src AvailableQtySources, produ
 //
 // Fixed products and non-bundles return that variant's stock quantity. A
 // missing stock row is 0, matching GetStock. Grouped parents return 0.
+// When the product allows backorders (PR-1982) the result is the units the
+// backorder rule still sells (BackorderPolicy.Sellable); a dynamic bundle
+// does not use backorders.
 //
 // A dynamic bundle returns min(floor(componentStock / required quantity))
 // across required components. Optional components are ignored. The bundle's
@@ -135,7 +140,11 @@ func ResolveAvailableQty(ctx context.Context, src AvailableQtySources, productID
 	if err != nil {
 		return 0, fmt.Errorf("variant %s stock: %w", stockVariantID, err)
 	}
-	return entry.Quantity, nil
+	policy, err := ResolveBackorderPolicy(ctx, src.Backorders, product.ID)
+	if err != nil {
+		return 0, err
+	}
+	return policy.Sellable(entry.Quantity), nil
 }
 
 func dynamicBundleAvailableQty(ctx context.Context, src AvailableQtySources, bundleProductID string) (int, error) {

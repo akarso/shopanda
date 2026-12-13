@@ -2,7 +2,7 @@
      choice (PR-1334). Override this partial to restyle the buy box. Keep the
      data-assignment-* hooks, #product-cart-status, and the pdp-assignment.js
      script tag; the script drives Add to cart for linked products. */}}
-<form class="product-detail-card__cart"{{ if and .StockKnown (not .InStock) }} data-out-of-stock="1"{{ end }} action="{{ .CartForm.Action }}" method="post" hx-post="{{ .CartForm.Action }}" hx-target="#product-cart-status" hx-swap="innerHTML" hx-on::before-request="document.getElementById('product-cart-status').textContent = ''" hx-on::before-swap="if (event.detail.xhr.status >= 200 && event.detail.xhr.status < 300) { event.detail.shouldSwap = false; } else { event.detail.shouldSwap = true; event.detail.target = document.getElementById('product-cart-status'); }" hx-on::after-request="if (this.shopandaFinishAssignmentAdd) { this.shopandaFinishAssignmentAdd(event.detail.xhr.status); } if (event.detail.xhr.status >= 200 && event.detail.xhr.status < 300) { document.getElementById('product-cart-status').textContent = 'Added to cart.'; htmx.trigger(document.body, 'cart-updated'); }">
+<form class="product-detail-card__cart"{{ if and .StockKnown (not .InStock) (not .Backorder) }} data-out-of-stock="1"{{ end }} action="{{ .CartForm.Action }}" method="post" hx-post="{{ .CartForm.Action }}" hx-target="#product-cart-status" hx-swap="innerHTML" hx-on::before-request="document.getElementById('product-cart-status').textContent = ''" hx-on::before-swap="if (event.detail.xhr.status >= 200 && event.detail.xhr.status < 300) { event.detail.shouldSwap = false; } else { event.detail.shouldSwap = true; event.detail.target = document.getElementById('product-cart-status'); }" hx-on::after-request="if (this.shopandaFinishAssignmentAdd) { this.shopandaFinishAssignmentAdd(event.detail.xhr.status); } if (event.detail.xhr.status >= 200 && event.detail.xhr.status < 300) { document.getElementById('product-cart-status').textContent = 'Added to cart.'; htmx.trigger(document.body, 'cart-updated'); }">
     {{ if or .CartForm.Options .CartForm.Combinations }}
     <input type="hidden" name="product_id" value="{{ .CartForm.ProductID }}">
     {{ end }}
@@ -103,7 +103,7 @@
         <p class="muted-note" data-assignment-list-status role="status"></p>
     </fieldset>
     {{ end }}
-    <button type="submit"{{ if or $needsStamp (and .StockKnown (not .InStock)) }} disabled{{ end }}>Add to cart</button>
+    <button type="submit"{{ if or $needsStamp (and .StockKnown (not .InStock) (not .Backorder)) }} disabled{{ end }}>Add to cart</button>
     <span id="product-cart-status" class="muted-note product-detail-card__cart-status" role="status" aria-live="polite"></span>
     {{ if $needsStamp }}
     <script src="{{ static_url "js/pdp-assignment.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
