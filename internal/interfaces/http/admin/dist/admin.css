@@ -2160,3 +2160,19 @@ button.password-toggle[aria-pressed="true"] {
     border-color: var(--pico-primary-border);
     color: var(--pico-primary);
 }
+
+/* Promotion rules editor (PR-1981b) */
+.promo-rules-editor { margin: 0.5rem 0 1rem; }
+.promo-rule-group { display: block; border: 1px solid var(--border, #d0d4da); border-radius: 6px; padding: 0.5rem 0.75rem; margin: 0.25rem 0; }
+.promo-rule-group--lines { border-style: dashed; }
+.promo-rule-head, .promo-rule-leaf, .promo-rule-add { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.promo-rule-children { list-style: none; margin: 0.5rem 0 0.5rem 1rem; padding: 0; display: grid; gap: 0.4rem; }
+.promo-rule-label { font-weight: 600; }
+.promo-rule-check { display: inline-flex; align-items: center; gap: 0.2rem; margin: 0; }
+.promo-rule-leaf input[type="number"] { width: 8rem; }
+.promo-rule-leaf select, .promo-rule-leaf input, .promo-rule-head select, .promo-rule-head input, .promo-rule-add select { width: auto; margin: 0; }
+.promo-rule-children > li { list-style: none; }
+.promo-rule-head input[type="number"] { width: 6rem; }
+.promo-rule-days { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; border: 0; padding: 0; margin: 0; }
+.promo-rule-leaf .promo-rule-check input[type="checkbox"] { width: 1.25em; height: 1.25em; flex: none; margin: 0; }
+.promo-rule-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

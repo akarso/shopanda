@@ -187,6 +187,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1979](prs/PR-1979.md) | Similar products on the product page, with an admin on/off switch | planned |
 | [PR-1980](prs/PR-1980.md) | Cross-sells and upsells, each with an admin on/off switch | planned |
 | [PR-1981](prs/PR-1981.md) | Promotion rules engine: conditions tree, condition type registry, apply_to | done |
+| [PR-1981b](prs/PR-1981b.md) | Visual promotion rules editor (split from PR-1981) | done |
 | [PR-1982](prs/PR-1982.md) | Backorders, switchable for the shop and for a product | planned |
 | [PR-1983](prs/PR-1983.md) | How a zero-stock product is shown, shop default and product override | planned |
 | [PR-1984](prs/PR-1984.md) | Back-in-stock reminder, switchable for the shop and for a product | planned |
