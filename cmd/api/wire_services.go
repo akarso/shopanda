@@ -1325,7 +1325,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	ossReportAdmin := admin.NewOssReportHandler(ossExporter)
 	paymentAdmin := admin.NewPaymentAdminHandler(repos.paymentRepo, sharedAuditor)
 
-	shippingRates := storefront.NewShippingRatesHandler(methodAvailability)
+	shippingRates := storefront.NewShippingRatesHandler(methodAvailability).
+		WithCartWeight(cartService, repos.productRepo, repos.variantRepo)
 	categoryHandler := storefront.NewCategoryHandler(repos.categoryRepo, repos.productRepo).
 		WithVisibilityFacts(visibilityFacts).
 		WithOffers(catalogOffers)

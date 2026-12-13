@@ -343,6 +343,10 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 		return fmt.Errorf("validate_cart: shipping requirement: %w", err)
 	}
 	cctx.SetMeta(ShippingRequiredMetaKey, needsShipping)
+	cctx.SetMeta(CartWeightMetaKey, catalogapp.CartWeight(ctx, cctx.Cart, s.products, s.variants,
+		func(variantID string) *catalog.Variant { return variants[variantID] },
+		func(productID string) *catalog.Product { return productsByID[productID] },
+	))
 
 	cctx.SetMeta("validated", true)
 	return nil

@@ -910,6 +910,14 @@ Orders charge the selected shipping rate (before PR-1913 it was shown but not ch
 - Orders placed before migration 130 have `shipping_amount = 0` (shipping was not charged).
 - Check an order: `SELECT total_amount, shipping_amount, shipping_tax_amount, tax_amount, store_credit_amount FROM orders WHERE id = '<order id>';`
 
+### Product weight for shipping (PR-1992)
+
+Products have **This item has weight** (`products.has_weight`) and a weight in whole grams (`products.weight_grams`, NULL = not entered); a variant may override it (`variants.weight_grams`, NULL = use the product weight).
+
+- Migration 143 sets `has_weight = true` on existing products, `false` on virtual and downloadable ones, leaves `weight_grams` empty (the admin shows **Weight missing**), and copies old `variants.weight` (kg, 0 = unset) into `variants.weight_grams`. The old `variants.weight` column is no longer read or written; it stays so an older binary keeps working during a rolling deploy.
+- Shipping methods get the cart weight with each quote (`WeightGrams` + `WeightKnown`; `GET /api/v1/shipping/rates` returns `weight_grams` + `weight_unknown` for the caller's own cart). A line whose product ships by weight but has no weight makes the weight unknown; it is never counted as 0.
+- Products that still miss a weight: `SELECT p.slug FROM products p WHERE p.has_weight AND p.type NOT IN ('virtual','downloadable') AND p.weight_grams IS NULL AND EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id AND v.weight_grams IS NULL);`
+
 ### Countries the shop sells to
 
 Checkout and saved addresses list countries from **active** shipping zones (**Operations → Shipping**). A country that is not on an active zone is refused at checkout (`this shop does not sell to that country`). Migration 137 inserts one zone, `Default`, with `DE`, `FR`, `IT`, `NL`, `ES`, and `US` only when `shipping_zones` is empty. Add `PL` on an active zone to offer Poland. With no active zone, the country menu is empty and checkout cannot continue.

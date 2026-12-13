@@ -1549,7 +1549,7 @@ paths:
       operationId: listShippingRates
       tags: [Shipping]
       summary: Get shipping rate quotes
-      description: Returns enabled shipping methods for the current store. Without a country or subtotal, destination restrictions and order limits are checked when checkout has that information. A settings or zone lookup failure returns 500.
+      description: Returns enabled shipping methods for the current store. Without a country or subtotal, destination restrictions and order limits are checked when checkout has that information. A settings or zone lookup failure returns 500. When order_id is the caller's own cart, the response carries the cart shipping weight in grams (`weight_grams`) and `weight_unknown`; lines whose product has "this item has weight" off are skipped, and `weight_unknown` is true when a line that should count has no weight or the cart is not the caller's (then `weight_grams` is not the total).
       security:
         - bearerAuth: []
       parameters:
@@ -1590,6 +1590,8 @@ paths:
                       cost: 500
                       currency: USD
                       label: Flat Rate Shipping
+                  weight_grams: 2500
+                  weight_unknown: false
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"

@@ -70,7 +70,13 @@ type ShippingQuoteRequest struct {
 	Country       string
 	SubtotalMinor int64
 	SubtotalKnown bool
-	Fields        map[string]any
+	// WeightGrams is the cart shipping weight in grams; lines marked "no
+	// weight" (and virtual/downloadable products) are skipped. Trust it only
+	// when WeightKnown is true: false means a line has no weight or the quote
+	// has no cart (rate preview). Do not price an unknown weight as zero.
+	WeightGrams int64
+	WeightKnown bool
+	Fields      map[string]any
 }
 
 // ShippingQuote is a plugin's rate. AmountMinor is the net charge in minor units

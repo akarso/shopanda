@@ -237,7 +237,7 @@ modules and their own sibling packages) — never `internal/*`. `plugins/plugin_
 - `Logger()`, `Context()`
 - `RegisterPricingStep`, `RegisterCheckoutStep`, `RegisterCompositionStep` (accept `extapi.*Step`
   implementations)
-- `RegisterShippingMethod`, `RegisterPaymentMethod` — add a checkout method with admin-editable settings (`extapi.MethodSchema`); the quote/initiate callback receives resolved settings in `Fields`; money is minor units; payment `Approved` and `Pending` are exclusive; async settling arrives in PR-2009. See `plugins/extref`
+- `RegisterShippingMethod`, `RegisterPaymentMethod` — add a checkout method with admin-editable settings (`extapi.MethodSchema`); the quote/initiate callback receives resolved settings in `Fields`; money is minor units; payment `Approved` and `Pending` are exclusive; async settling arrives in PR-2009. See `plugins/extref`. A shipping quote also gets the cart weight: `WeightGrams` with `WeightKnown` (PR-1992). Lines with "this item has weight" off (and virtual/downloadable products) are skipped; `WeightKnown` is false when a counted line has no weight or there is no cart (rate preview), so never price an unknown weight as zero
 - `RegisterTaxCalculator`, `RegisterMailSender` — replace the matching core port
 - `RegisterTaxIdentifierType` — extend the store tax/company ID catalog (PR-1201; duplicate codes fail closed; registry freezes after `InitAll`). For every EU store pass `Countries: extapi.EUMemberCountries()` (`Region` is grouping only)
 - `RegisterPublicRoute`, `RegisterAdminRoute`, `RegisterPermission`

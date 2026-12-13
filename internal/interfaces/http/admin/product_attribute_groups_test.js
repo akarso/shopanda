@@ -60,3 +60,19 @@ test("keepOrder keeps the group order and appends new codes", () => {
     assert.deepEqual(g.keepOrder(null, ["a", "b"]), ["a", "b"]);
     assert.deepEqual(g.keepOrder(["a"], []), []);
 });
+
+test("fieldsHTML puts extra html right after the named group", () => {
+    const g = load();
+    const fields = [{ name: "name", type: "text" }, attr("brand", "basic"), attr("gpsr_x", "gpsr")];
+    const html = g.fieldsHTML(fields, (f) => "[" + f.name + "]", { afterGroup: "basic", html: "<W>" });
+    assert.equal(html.replace(/<fieldset[^>]*><legend>[^<]*<\/legend>/g, "{").replace(/<\/fieldset>/g, "}"), "[name]{[brand]}<W>{[gpsr_x]}");
+});
+
+test("fieldsHTML falls back before the first group, or to the end", () => {
+    const g = load();
+    const extra = { afterGroup: "basic", html: "<W>" };
+    const strip = (h) => h.replace(/<fieldset[^>]*><legend>[^<]*<\/legend>/g, "{").replace(/<\/fieldset>/g, "}");
+    assert.equal(strip(g.fieldsHTML([{ name: "name" }, attr("gpsr_x", "gpsr")], (f) => "[" + f.name + "]", extra)), "[name]<W>{[gpsr_x]}");
+    assert.equal(strip(g.fieldsHTML([{ name: "name" }], (f) => "[" + f.name + "]", extra)), "[name]<W>");
+    assert.equal(strip(g.fieldsHTML([attr("brand", "basic")], (f) => "[" + f.name + "]", extra)), "{[brand]}<W>");
+});

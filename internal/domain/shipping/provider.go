@@ -25,7 +25,15 @@ type QuoteRequest struct {
 	// SubtotalKnown is false when the caller has no cart total (rate preview) or in
 	// another currency; SubtotalMinor is then meaningless, not a real zero.
 	SubtotalKnown bool
-	Fields        map[string]any
+	// WeightGrams is the cart shipping weight in grams (PR-1992): lines whose
+	// product has "this item has weight" off, or is virtual/downloadable, are
+	// skipped. WeightKnown is false when a line that should count has no
+	// weight (or the caller has no cart); WeightGrams is then only the part
+	// that is known, never a real total. Weight-based rates must not price an
+	// unknown weight as zero.
+	WeightGrams int64
+	WeightKnown bool
+	Fields      map[string]any
 }
 
 // Provider defines the interface for shipping rate calculation.

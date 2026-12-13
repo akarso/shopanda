@@ -82,7 +82,7 @@
 | [PR-1988](PR-1988.md) | done | Product import price follows the store; blank store is the default |
 | [PR-1990](PR-1990.md) | done | Product gallery with a zoom overlay |
 | [PR-1991](PR-1991.md) | done | Resized images, srcset, and an admin size choice |
-| [PR-1992](PR-1992.md) | planned | "This item has weight": hard product field for shipping |
+| [PR-1992](PR-1992.md) | done | "This item has weight": hard product field for shipping |
 | [PR-1993](PR-1993.md) | done | Default attribute group in every new product |
 | [PR-1996](PR-1996.md) | done | Claim a guest order into an existing account |
 | [PR-1997](PR-1997.md) | done | Demote an admin to customer |

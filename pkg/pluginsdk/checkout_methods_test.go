@@ -170,7 +170,7 @@ func TestShippingBridge_GuardsAndContext(t *testing.T) {
 		return p
 	}
 	ctx := context.Background()
-	q := shipping.QuoteRequest{Currency: "PLN", Country: "PL", SubtotalMinor: 9900, SubtotalKnown: true}
+	q := shipping.QuoteRequest{Currency: "PLN", Country: "PL", SubtotalMinor: 9900, SubtotalKnown: true, WeightGrams: 1250, WeightKnown: true}
 
 	ok := reg("acme_ok", func(c context.Context, r extapi.ShippingQuoteRequest) (extapi.ShippingQuote, error) {
 		_, hasDeadline = c.Deadline()
@@ -180,7 +180,7 @@ func TestShippingBridge_GuardsAndContext(t *testing.T) {
 	if _, err := ok.CalculateRate(ctx, q); err != nil {
 		t.Fatal(err)
 	}
-	if req.Country != "PL" || req.SubtotalMinor != 9900 || !req.SubtotalKnown || !hasDeadline {
+	if req.Country != "PL" || req.SubtotalMinor != 9900 || !req.SubtotalKnown || req.WeightGrams != 1250 || !req.WeightKnown || !hasDeadline {
 		t.Fatalf("req=%+v deadline=%v", req, hasDeadline)
 	}
 

@@ -1,19 +1,52 @@
 package storefront
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
+	catalogapp "github.com/akarso/shopanda/internal/application/catalog"
 	"github.com/akarso/shopanda/internal/application/checkoutmethod"
+	"github.com/akarso/shopanda/internal/domain/cart"
+	catalogDomain "github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/platform/apperror"
+	"github.com/akarso/shopanda/internal/platform/auth"
 )
 
 // ShippingRatesHandler serves shipping rate quote endpoints.
 type ShippingRatesHandler struct {
 	availability *checkoutmethod.Availability
+	carts        cartReader
+	products     catalogDomain.ProductRepository
+	variants     catalogDomain.VariantRepository
+}
+
+// cartReader loads a cart owned by the caller (PR-1992 cart weight).
+type cartReader interface {
+	GetCart(ctx context.Context, cartID, customerID string) (*cart.Cart, error)
+}
+
+// WithCartWeight lets the endpoint read the caller's cart (order_id is the
+// cart id before the order exists) to send its weight to the shipping
+// methods and return it. Without it, or when the cart is not the caller's,
+// the weight is unknown.
+func (h *ShippingRatesHandler) WithCartWeight(carts cartReader, products catalogDomain.ProductRepository, variants catalogDomain.VariantRepository) *ShippingRatesHandler {
+	h.carts, h.products, h.variants = carts, products, variants
+	return h
+}
+
+func (h *ShippingRatesHandler) cartWeight(r *http.Request, cartID string) catalogDomain.CartWeight {
+	if h.carts == nil {
+		return catalogDomain.CartWeight{Unknown: true}
+	}
+	c, err := h.carts.GetCart(r.Context(), cartID, auth.IdentityFrom(r.Context()).UserID)
+	if err != nil || c == nil {
+		return catalogDomain.CartWeight{Unknown: true}
+	}
+	return catalogapp.CartWeight(r.Context(), c, h.products, h.variants, nil, nil)
 }
 
 // NewShippingRatesHandler resolves registered shipping methods for each request.
@@ -69,9 +102,12 @@ func (h *ShippingRatesHandler) List() http.HandlerFunc {
 			httpshared.JSONError(w, err)
 			return
 		}
+		weight := h.cartWeight(r, orderID)
+		quoteReq := shipping.QuoteRequest{CartID: orderID, Currency: currency, ItemCount: itemCount,
+			WeightGrams: weight.Grams, WeightKnown: !weight.Unknown}
 		rates := make([]rateResponse, 0, len(options))
 		for _, option := range options {
-			rate, err := h.availability.Quote(ctx, q, option, shipping.QuoteRequest{CartID: orderID, Currency: currency, ItemCount: itemCount})
+			rate, err := h.availability.Quote(ctx, q, option, quoteReq)
 			if err != nil {
 				continue
 			}
@@ -84,8 +120,12 @@ func (h *ShippingRatesHandler) List() http.HandlerFunc {
 			})
 		}
 
+		// weight_grams counts only lines with a known weight; when
+		// weight_unknown is true it is not the cart total (PR-1992).
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
-			"rates": rates,
+			"rates":          rates,
+			"weight_grams":   weight.Grams,
+			"weight_unknown": weight.Unknown,
 		})
 	}
 }

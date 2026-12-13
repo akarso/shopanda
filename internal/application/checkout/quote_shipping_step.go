@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/akarso/shopanda/internal/application/checkoutmethod"
+	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
@@ -82,8 +83,9 @@ func (s *QuoteShippingStep) Execute(ctx context.Context, cctx *Context) error {
 	}
 	query := checkoutmethod.QueryFromContext(ctx, cctx.Input.Address.Country, cctx.Currency, &subtotal)
 	// Checkout quotes with the cart id because the order does not exist yet.
-	option, rate, err := s.availability.SelectShipping(ctx, query, cctx.Input.ShippingMethod,
-		shipping.QuoteRequest{CartID: cctx.CartID, Currency: cctx.Currency, ItemCount: cctx.Cart.TotalQuantity()})
+	req := shipping.QuoteRequest{CartID: cctx.CartID, Currency: cctx.Currency, ItemCount: cctx.Cart.TotalQuantity()}
+	req.WeightGrams, req.WeightKnown = cartWeightFromMeta(cctx)
+	option, rate, err := s.availability.SelectShipping(ctx, query, cctx.Input.ShippingMethod, req)
 	if err != nil {
 		return err
 	}
@@ -157,4 +159,18 @@ func pricingFromMeta(cctx *Context) (*pricing.PricingContext, error) {
 		return nil, fmt.Errorf("invalid pricing context type")
 	}
 	return pctx, nil
+}
+
+// cartWeightFromMeta returns the cart weight ValidateCartStep stored, or an
+// unknown weight when it is missing (PR-1992).
+func cartWeightFromMeta(cctx *Context) (int64, bool) {
+	raw, ok := cctx.GetMeta(CartWeightMetaKey)
+	if !ok {
+		return 0, false
+	}
+	w, ok := raw.(catalog.CartWeight)
+	if !ok {
+		return 0, false
+	}
+	return w.Grams, !w.Unknown
 }

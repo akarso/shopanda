@@ -172,6 +172,8 @@ func (b *shippingMethodBridge) CalculateRate(ctx context.Context, req shipping.Q
 			Country:       req.Country,
 			SubtotalMinor: req.SubtotalMinor,
 			SubtotalKnown: req.SubtotalKnown,
+			WeightGrams:   req.WeightGrams,
+			WeightKnown:   req.WeightKnown,
 			// Settings are scalars (schema-validated), so a shallow copy isolates them.
 			Fields: maps.Clone(req.Fields),
 		})
