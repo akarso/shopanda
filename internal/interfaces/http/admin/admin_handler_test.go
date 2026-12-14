@@ -1074,6 +1074,20 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 			t.Fatalf("expected abandoned cart wiring %q in JS", expected)
 		}
 	}
+	expectedPromotionTimeZoneWiring := []string{
+		"renderPromotionTimeZoneSettings",
+		"marketing.promotions.time_zone",
+		"promotion-time-zone-form",
+		"Dates and times are in the shop time zone",
+	}
+	for _, expected := range expectedPromotionTimeZoneWiring {
+		if !strings.Contains(normalizedBody, expected) {
+			t.Fatalf("expected promotion time zone wiring %q in JS", expected)
+		}
+	}
+	if strings.Contains(normalizedBody, "Dates and times are UTC") {
+		t.Fatalf("rule builder hint still says dates and times are UTC")
+	}
 	if !strings.Contains(normalizedBody, "Customer not found.") || !strings.Contains(normalizedBody, "Failed to load customer.") {
 		t.Fatalf("expected customer detail error messages in JS")
 	}

@@ -32,6 +32,7 @@ type CatalogPromotionStep struct {
 	coupons    promotion.CouponRepository
 	evaluators *promotion.EvaluatorRegistry
 	facts      promotion.CatalogLoader
+	zone       TimeZoneFunc
 }
 
 // NewCatalogPromotionStep returns a new CatalogPromotionStep.
@@ -54,6 +55,13 @@ func NewCatalogPromotionStep(
 // conditions (SKU, category, attribute). Without it such conditions fail.
 func (s *CatalogPromotionStep) WithCatalogFacts(loader promotion.CatalogLoader) *CatalogPromotionStep {
 	s.facts = loader
+	return s
+}
+
+// WithTimeZone sets the shop time zone of date, weekday and time of day
+// conditions. Without it they use UTC.
+func (s *CatalogPromotionStep) WithTimeZone(zone TimeZoneFunc) *CatalogPromotionStep {
+	s.zone = zone
 	return s
 }
 
@@ -106,7 +114,11 @@ func (s *CatalogPromotionStep) Apply(ctx context.Context, pctx *domain.PricingCo
 			if err != nil {
 				return fmt.Errorf("catalog promotions: subtotal: %w", err)
 			}
-			rc = newRuleContext(ctx, pctx, subtotal, s.facts)
+			loc, err := s.zone.location(ctx)
+			if err != nil {
+				return fmt.Errorf("catalog promotions: %w", err)
+			}
+			rc = newRuleContext(ctx, pctx, subtotal, s.facts, loc)
 		}
 		if conditions != nil {
 			ok, err := conditions.Eval(ctx, rc)

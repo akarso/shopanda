@@ -7,7 +7,7 @@
 | PR-2102 | planned | Pending plugin payments expire; order fails and stock returns (FU02) |
 | PR-2103 | planned | Staff settle or fail a pending payment by hand (FU03) |
 | [PR-2104](PR-2104.md) | done | Admin full refund gives store credit back (FU04) |
-| PR-2105 | planned | Shop time zone for promotion rules (FU05) |
+| [PR-2105](PR-2105.md) | done | Shop time zone for promotion rules (FU05) |
 | [PR-2106](PR-2106.md) | done | Manual payment instructions in the order email (FU06) |
 | [PR-2110](PR-2110.md) | done | Admin users: all admins, not the first 50 customers (FU07) |
 | [PR-2111](PR-2111.md) | done | Bulk attribute edit beyond the first page (FU08) |
