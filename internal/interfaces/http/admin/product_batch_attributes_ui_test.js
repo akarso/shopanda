@@ -74,3 +74,137 @@ test("readEntries and selectedIDs read the DOM state", () => {
     const grid = { querySelectorAll: () => [box("a", true), box("b", false), box("c", true)] };
     assert.deepEqual(ui.selectedIDs(grid), ["a", "c"]);
 });
+
+function fakeEl(extra) {
+    const listeners = {};
+    return Object.assign({
+        listeners,
+        innerHTML: "",
+        textContent: "",
+        disabled: false,
+        checked: false,
+        addEventListener(type, fn) { listeners[type] = fn; },
+        fire(type) { return listeners[type] && listeners[type].call(this, { preventDefault() {} }); }
+    }, extra);
+}
+
+function fakePage(rowIDs) {
+    const openBtn = fakeEl();
+    const countEl = fakeEl();
+    const panel = fakeEl();
+    const host = fakeEl({
+        querySelector(sel) {
+            return { "[data-batch-open]": openBtn, "[data-batch-count]": countEl, "[data-batch-panel]": panel }[sel] || null;
+        }
+    });
+    const rows = rowIDs.map((id) => fakeEl({ getAttribute: () => id }));
+    const selectAll = fakeEl();
+    const gridBox = fakeEl({
+        querySelector: (sel) => (sel === "[data-batch-select-all]" ? selectAll : null),
+        querySelectorAll: () => rows
+    });
+    return { host, gridBox, openBtn, countEl, panel, rows, selectAll };
+}
+
+function sharedSelection(ids) {
+    const list = ids.slice();
+    return {
+        has: (id) => list.includes(id),
+        set(id, on) {
+            const i = list.indexOf(id);
+            if (on && i < 0) list.push(id);
+            if (!on && i >= 0) list.splice(i, 1);
+        },
+        list: () => list.slice(),
+        size: () => list.length,
+        clear() { list.length = 0; }
+    };
+}
+
+test("mount with a selection keeps picks from other pages and sends them all", async () => {
+    const page = fakePage(["c", "d"]);
+    const selection = sharedSelection(["a", "b", "c"]);
+    const posts = [];
+    ui.mount({
+        host: page.host,
+        gridBox: page.gridBox,
+        selection,
+        api: (url, options) => {
+            if (options && options.method === "POST") {
+                posts.push(JSON.parse(options.body));
+                return Promise.resolve({ data: { updated: 4 } });
+            }
+            return Promise.resolve({ data: { attributes: [], max_products: 500 } });
+        },
+        errorMessage: (_, fallback) => fallback
+    });
+    assert.equal(page.rows[0].checked, true, "row picked on another visit is ticked");
+    assert.equal(page.rows[1].checked, false);
+    assert.equal(page.countEl.textContent, "3 selected");
+    assert.equal(page.openBtn.disabled, false);
+
+    page.rows[1].checked = true;
+    page.rows[1].fire("change");
+    assert.deepEqual(selection.list(), ["a", "b", "c", "d"]);
+    assert.equal(page.countEl.textContent, "4 selected");
+
+    page.selectAll.checked = false;
+    page.selectAll.fire("change");
+    assert.deepEqual(selection.list(), ["a", "b"], "select-all off drops only this page");
+    page.selectAll.checked = true;
+    page.selectAll.fire("change");
+    assert.deepEqual(selection.list(), ["a", "b", "c", "d"]);
+    assert.equal(posts.length, 0);
+});
+
+test("mount with a selection sends every selected id and clears after a save", async () => {
+    const page = fakePage(["c"]);
+    const selection = sharedSelection(["a", "c"]);
+    const posts = [];
+    const attrs = [{ code: "eco", label: "Eco", type: "boolean" }];
+    ui.mount({
+        host: page.host,
+        gridBox: page.gridBox,
+        selection,
+        api: (url, options) => {
+            if (options && options.method === "POST") {
+                posts.push(JSON.parse(options.body));
+                return Promise.resolve({ data: { updated: 2 } });
+            }
+            return Promise.resolve({ data: { attributes: attrs, max_products: 500 } });
+        },
+        errorMessage: (_, fallback) => fallback
+    });
+    const fields = {
+        '[data-batch-change="eco"]': { checked: true },
+        '[data-batch-value="eco"]': { value: "true" },
+        'button[type="submit"]': fakeEl()
+    };
+    const form = fakeEl({
+        querySelector: (sel) => fields[sel] || fakeEl(),
+        querySelectorAll: () => []
+    });
+    page.panel.querySelector = () => form;
+    await page.openBtn.fire("click");
+    await form.fire("submit");
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(posts, [{ product_ids: ["a", "c"], attributes: { eco: true } }]);
+    assert.equal(selection.size(), 0);
+    assert.equal(page.rows[0].checked, false);
+    assert.equal(page.countEl.textContent, "0 selected");
+});
+
+test("mount refuses more than max_products selected across pages", async () => {
+    const page = fakePage(["x"]);
+    const ids = Array.from({ length: 3 }, (_, i) => "id" + i);
+    ui.mount({
+        host: page.host,
+        gridBox: page.gridBox,
+        selection: sharedSelection(ids),
+        api: () => Promise.resolve({ data: { attributes: [], max_products: 2 } }),
+        errorMessage: (_, fallback) => fallback
+    });
+    await page.openBtn.fire("click");
+    await new Promise((r) => setImmediate(r));
+    assert.match(page.panel.innerHTML, /Select at most 2 products at once/);
+});

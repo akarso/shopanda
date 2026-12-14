@@ -10,7 +10,7 @@
 | PR-2105 | planned | Shop time zone for promotion rules (FU05) |
 | PR-2106 | planned | Manual payment instructions in the order email (FU06) |
 | PR-2110 | planned | Admin users: all admins, not the first 50 customers (FU07) |
-| PR-2111 | planned | Bulk attribute edit beyond the first page (FU08) |
+| [PR-2111](PR-2111.md) | done | Bulk attribute edit beyond the first page (FU08) |
 | PR-2112 | planned | Server-side product search in pickers (FU09) |
 | PR-2113 | planned | Image picker paging and search (FU10) |
 | PR-2114 | planned | Back-in-stock sign-ups list and export (FU11) |

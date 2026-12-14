@@ -30,7 +30,7 @@ Asked before the PR that needs the answer starts.
 | PR | Gap | Source | What goes wrong today | Status |
 | --- | --- | --- | --- | --- |
 | PR-2110 | FU07 | PR-1997 | Admin users lists the first 50 customers filtered to admin roles; in a shop with more customers some admins are not shown. Evidence: `admin.js` asks `/admin/customers?offset=0&limit=50`. | planned |
-| PR-2111 | FU08 | PR-1985 | Bulk attribute edit selects only the 20 rows on the first page of the product list. | planned |
+| PR-2111 | FU08 | PR-1985 | Bulk attribute edit selects only the 20 rows on the first page of the product list. | [done](prs/PR-2111.md) |
 | PR-2112 | FU09 | PR-1981b, PR-1980 | Product pickers load products into the browser: the promotion rule editor the first 100, upsell and cross-sell search the newest 1000. No server-side search. | planned |
 | PR-2113 | FU10 | PR-1974 | The image picker lists the first 100 media files; no paging or search. | planned |
 | PR-2114 | FU11 | PR-1984 | No admin list or CSV export of back-in-stock sign-ups (also needed for a GDPR request). | planned |
