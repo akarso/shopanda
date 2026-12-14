@@ -18,6 +18,30 @@ test("formatKg shows grams as kg", () => {
     assert.equal(w.formatKg(null), "");
 });
 
+test("formatKgNumber shows an API kg number like formatKg (rate tiers, PR-2117)", () => {
+    const w = load();
+    assert.equal(w.formatKgNumber(1.25), "1.25");
+    assert.equal(w.formatKgNumber(2), "2");
+    assert.equal(w.formatKgNumber(0.001), "0.001");
+    assert.equal(w.formatKgNumber(0.1 + 0.2), "0.3", "float noise is rounded to whole grams");
+    assert.equal(w.formatKgNumber(0), "0");
+    assert.equal(w.formatKgNumber(null), "");
+    assert.equal(w.formatKgNumber("x"), "");
+});
+
+test("rate tier form takes kg as text and sends it as typed", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const admin = fs.readFileSync(path.join(__dirname, "dist", "admin.js"), "utf8");
+    const start = admin.indexOf("function renderShippingZoneRatesPanel");
+    const panel = admin.slice(start, admin.indexOf("\n    function ", start + 10));
+    assert.match(panel, /name="min_weight" type="text" inputmode="decimal"/);
+    assert.match(panel, /name="max_weight" type="text" inputmode="decimal"/);
+    assert.doesNotMatch(panel, /parseFloat\(createForm\.elements\.(min|max)_weight/, "a comma must not become 0 kg");
+    assert.match(panel, /min_weight: createForm\.elements\.min_weight\.value\.trim\(\)/);
+    assert.match(panel, /ShopandaProductWeightField\.formatKgNumber\(rate\.min_weight\)/);
+});
+
 test("pickWeight reads both JSON spellings and defaults a new product to has weight", () => {
     const w = load();
     assert.deepEqual(w.pickWeight({ HasWeight: false, WeightGrams: 500 }), { hasWeight: false, grams: 500 });

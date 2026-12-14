@@ -36,7 +36,7 @@ Asked before the PR that needs the answer starts.
 | PR-2114 | FU11 | PR-1984 | No admin list or CSV export of back-in-stock sign-ups (also needed for a GDPR request). | planned |
 | PR-2115 | FU12 | PR-1992 | No "weight missing" filter or column on the product list. | [done](prs/PR-2115.md) |
 | PR-2116 | FU13 | PR-2010 | Free shipping with no minimum and no country limit is free for everyone; the admin gives no warning. | [done](prs/PR-2116.md) |
-| PR-2117 | FU14 | PR-2011 | The rate tier table shows raw kg from the API (`1.25`), not in the admin's number format. | planned |
+| PR-2117 | FU14 | PR-2011 | The rate tier table shows raw kg from the API (`1.25`), not in the admin's number format. | [done](prs/PR-2117.md) |
 
 ## Track C — Storefront and email
 

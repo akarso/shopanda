@@ -16,7 +16,7 @@
 | PR-2114 | planned | Back-in-stock sign-ups list and export (FU11) |
 | [PR-2115](PR-2115.md) | done | "Weight missing" filter on the product list (FU12) |
 | [PR-2116](PR-2116.md) | done | Warning for free shipping without limits (FU13) |
-| PR-2117 | planned | Rate tier weights in the admin number format (FU14) |
+| [PR-2117](PR-2117.md) | done | Rate tier weights in the admin number format (FU14) |
 | PR-2120 | planned | Header menu save purges cached pages (FU15) |
 | PR-2121 | planned | Account page errors in the shop language (FU16) |
 | PR-2122 | planned | Submenu opens on touch tablets (FU17) |
