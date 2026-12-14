@@ -209,3 +209,43 @@ func TestMenuResolverShowCategoryTree(t *testing.T) {
 		t.Fatalf("FindAll calls = %d, want 1", repo.findAllN)
 	}
 }
+
+// PR-2123: a subcategory added by hand under a "show category tree" item is
+// not listed a second time by the tree. The hand-added entry keeps its label
+// and position; without children of its own it takes the tree's subcategories.
+func TestMenuResolverCategoryTreeSkipsHandAddedChildren(t *testing.T) {
+	all := []catalog.Category{
+		childCategory("c0", "", "Shop", "shop", 0),
+		childCategory("c1a", "c0", "Shoes", "shoes", 1),
+		childCategory("c1b", "c0", "Bags", "bags", 2),
+		childCategory("c1c", "c0", "Hats", "hats", 3),
+		childCategory("c2", "c1a", "Boots", "boots", 0),
+		childCategory("c2b", "c1b", "Totes", "totes", 0),
+	}
+	repo := &treeCategoryRepo{
+		stubCategoryRepo: stubCategoryRepo{byID: map[string]*catalog.Category{"c0": &all[0], "c1a": &all[1]}},
+		all:              all,
+	}
+	resolver := cmsApp.NewMenuResolver(repo, stubPageRepo{})
+
+	item, _ := cms.NewMenuItem("m1", "menu-1", "", "Shop", cms.LinkTypeCategory, "c0", 0)
+	item.SetShowCategoryTree(true)
+	ourShoes, _ := cms.NewMenuItem("m2", "menu-1", "m1", "Our shoes", cms.LinkTypeCategory, "c1a", 0)
+	bags, _ := cms.NewMenuItem("m3", "menu-1", "m1", "Bags", cms.LinkTypeURL, "/categories/bags/", 1)
+	bagSale, _ := cms.NewMenuItem("m4", "menu-1", "m3", "Bag sale", cms.LinkTypeURL, "/sale/bags", 0)
+
+	tree, err := resolver.ResolveTree(context.Background(), []*cms.MenuItem{item, ourShoes, bags, bagSale})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	got := tree[0].Children
+	if len(got) != 3 || got[0].Label != "Our shoes" || got[1].Label != "Bags" || got[2].Label != "Hats" {
+		t.Fatalf("children = %+v, want Our shoes, Bags, Hats (no tree duplicates)", got)
+	}
+	if len(got[0].Children) != 1 || got[0].Children[0].Label != "Boots" {
+		t.Fatalf("hand-added Shoes without children takes the tree's subcategories: %+v", got[0])
+	}
+	if len(got[1].Children) != 1 || got[1].Children[0].Label != "Bag sale" {
+		t.Fatalf("hand-added Bags keeps its own children: %+v", got[1])
+	}
+}

@@ -155,9 +155,37 @@ func (r *MenuResolver) resolveItem(item *domaincms.MenuItem, children map[string
 		}
 	}
 	if item.ShowCategoryTree() {
-		resolved.Children = append(resolved.Children, categoryTree(targets.childCategories, item.LinkTarget(), MaxCategoryTreeDepth)...)
+		resolved.Children = mergeCategoryTree(resolved.Children, categoryTree(targets.childCategories, item.LinkTarget(), MaxCategoryTreeDepth))
 	}
 	return &resolved, nil
+}
+
+// mergeCategoryTree appends the tree entries no hand-added child already
+// links to. A hand-added duplicate keeps its label and position and, when it
+// has no children of its own, takes the tree entry's subcategories.
+func mergeCategoryTree(manual, tree []ResolvedMenuItem) []ResolvedMenuItem {
+	byURL := make(map[string]int, len(manual))
+	for i, child := range manual {
+		key := menuURLKey(child.URL)
+		if _, seen := byURL[key]; !seen {
+			byURL[key] = i
+		}
+	}
+	for _, entry := range tree {
+		i, dup := byURL[menuURLKey(entry.URL)]
+		if !dup {
+			manual = append(manual, entry)
+			continue
+		}
+		if len(manual[i].Children) == 0 {
+			manual[i].Children = entry.Children
+		}
+	}
+	return manual
+}
+
+func menuURLKey(url string) string {
+	return strings.TrimSuffix(strings.TrimSpace(url), "/")
 }
 
 func anyShowsCategoryTree(items []*domaincms.MenuItem) bool {
