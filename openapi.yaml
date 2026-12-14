@@ -1683,6 +1683,15 @@ paths:
           schema:
             type: string
             enum: ["true", "false", "1", "0"]
+        - name: q
+          in: query
+          required: false
+          description: >-
+            Text search, case-insensitive: product name, slug or any variant SKU
+            contains it (trimmed; empty = no filter). At most 100 characters, else 422.
+          schema:
+            type: string
+            maxLength: 100
       responses:
         "200":
           description: OK

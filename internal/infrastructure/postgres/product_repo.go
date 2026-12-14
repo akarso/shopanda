@@ -221,7 +221,6 @@ func (r *ProductRepo) FindBySlug(ctx context.Context, slug string) (*catalog.Pro
 	return p, nil
 }
 
-// List returns a page of products ordered by created_at desc.
 // productWeightMissingSQL mirrors catalog.Product.ShipsByWeight and
 // CartWeight: virtual and downloadable never ship by weight.
 const productWeightMissingSQL = `has_weight
@@ -230,6 +229,13 @@ const productWeightMissingSQL = `has_weight
 		AND (NOT EXISTS (SELECT 1 FROM variants v WHERE v.product_id = products.id)
 			OR EXISTS (SELECT 1 FROM variants v WHERE v.product_id = products.id AND v.weight_grams IS NULL))`
 
+// productSearchSQL matches name, slug or a variant SKU; %s is the pattern
+// placeholder, already wrapped in % and LIKE-escaped.
+const productSearchSQL = `(name ILIKE %[1]s ESCAPE '\'
+		OR slug ILIKE %[1]s ESCAPE '\'
+		OR EXISTS (SELECT 1 FROM variants v WHERE v.product_id = products.id AND v.sku ILIKE %[1]s ESCAPE '\'))`
+
+// List returns a page of products ordered by created_at desc.
 func (r *ProductRepo) List(ctx context.Context, filter catalog.ListFilter) ([]catalog.Product, error) {
 	if filter.Offset < 0 {
 		return nil, apperror.Validation("offset must be >= 0")
@@ -259,6 +265,10 @@ func (r *ProductRepo) List(ctx context.Context, filter catalog.ListFilter) ([]ca
 	}
 	if filter.WeightMissing {
 		where = append(where, productWeightMissingSQL)
+	}
+	if s := strings.TrimSpace(filter.Search); s != "" {
+		where = append(where, fmt.Sprintf(productSearchSQL, fmt.Sprintf("$%d", len(args)+1)))
+		args = append(args, "%"+escapeLike(s)+"%")
 	}
 	limitArg := len(args) + 1
 	offsetArg := len(args) + 2

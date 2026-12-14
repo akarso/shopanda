@@ -17,6 +17,9 @@ type ListFilter struct {
 	// no product weight, and no variant or some variant without its own
 	// weight (PR-2115). Same rule as CartWeight.
 	WeightMissing bool
+	// Search keeps products whose name, slug or a variant SKU contains the
+	// text, case-insensitive (admin pickers, PR-2112). Empty = no filter.
+	Search string
 }
 
 // ProductRepository defines persistence operations for products.
