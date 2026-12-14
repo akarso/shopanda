@@ -171,6 +171,8 @@ The media library shows a thumbnail, file name, file size, public URL, and delet
 
 You do not have to visit `/admin/media` first. The **Select Image** dialog (opened by **Choose From Library** on products and categories, and **Choose from media** on Site Identity) has **Upload new**: pick one file, and after the upload it is selected right away. It accepts the same file types as the Media screen and the server checks it the same way. Files uploaded there also appear in the media library.
 
+The dialog shows 24 files at a time, newest first, with **Previous** / **Next** to reach older ones. Type part of a file name in **Search file names** and press Enter (or **Search**) to narrow the list; capital letters do not matter. Clear the box and search again to see all files.
+
 ### Organize products into categories
 
 1. Open **Catalog → Categories** at `/admin/catalog/categories`.

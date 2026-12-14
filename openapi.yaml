@@ -3077,6 +3077,38 @@ paths:
           $ref: "#/components/responses/NotFound"
 
   # ── Admin: Media ───────────────────────────────────────
+  /api/v1/admin/media:
+    get:
+      operationId: adminListMedia
+      tags: ["Admin: Media"]
+      summary: List media files, newest first
+      description: >-
+        `q` matches part of the file name, ignoring case (`%` and `_` match
+        literally). Requires `media.read`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "200":
+          description: "`data.assets`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
   /api/v1/admin/media/upload:
     post:
       operationId: adminUploadMedia

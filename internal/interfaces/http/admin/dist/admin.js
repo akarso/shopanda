@@ -14908,15 +14908,20 @@
         }
     }
 
+    var MEDIA_PICKER_PAGE_SIZE = 24;
+
     function openMediaPicker(onSelect) {
+        var paging = ShopandaMediaPickerPaging;
         var overlay = document.createElement("div");
         overlay.className = "media-modal-overlay";
         overlay.innerHTML = '' +
             '<div class="media-modal">' +
             '<header><h3>Select Image</h3><button type="button" id="close-media-modal" class="secondary">Close</button></header>' +
             '<div id="media-picker-upload"></div>' +
+            '<div id="media-picker-search"></div>' +
             '<div id="media-picker-msg"></div>' +
             '<div id="media-picker-grid" class="media-grid"></div>' +
+            '<div id="media-picker-pager"></div>' +
             '</div>';
         document.body.appendChild(overlay);
 
@@ -14933,30 +14938,63 @@
 
         var msg = document.getElementById("media-picker-msg");
         var grid = document.getElementById("media-picker-grid");
-        mountMediaPickerUpload(document.getElementById("media-picker-upload"), msg, function (asset) {
+        var pager = document.getElementById("media-picker-pager");
+        var searchBox = document.getElementById("media-picker-search");
+        var state = { search: "", offset: 0 };
+
+        function choose(asset) {
             onSelect(asset);
             close();
+        }
+
+        function showMessage(text, isError) {
+            msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
+        }
+
+        mountMediaPickerUpload(document.getElementById("media-picker-upload"), msg, choose);
+
+        searchBox.innerHTML = paging.searchHTML(state.search);
+        var searchForm = searchBox.querySelector("[data-media-picker-search]");
+        searchForm.addEventListener("submit", function (e) {
+            e.preventDefault();
+            state.search = searchForm.elements.q.value.trim();
+            state.offset = 0;
+            showMessage("", false);
+            load();
         });
-        api("/admin/media?offset=0&limit=100").then(function (body) {
-            var assets = normalizeAssets(body && body.data && body.data.assets ? body.data.assets : []);
-            renderMediaAssets(grid, assets, function (asset) {
-                onSelect(asset);
-                close();
-            }, function () {
-                api("/admin/media?offset=0&limit=100").then(function (refreshBody) {
-                    renderMediaAssets(grid, normalizeAssets(refreshBody && refreshBody.data && refreshBody.data.assets ? refreshBody.data.assets : []), function (asset) {
-                        onSelect(asset);
-                        close();
-                    }, function () {}, function (text, isError) {
-                        msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
+
+        function load() {
+            pager.innerHTML = "";
+            api(paging.listURL(state.search, state.offset, MEDIA_PICKER_PAGE_SIZE)).then(function (body) {
+                if (body && body.error) {
+                    grid.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to load media library.') + '</p>';
+                    return;
+                }
+                var page = paging.pageSlice(normalizeAssets(body && body.data && body.data.assets ? body.data.assets : []), MEDIA_PICKER_PAGE_SIZE);
+                if (page.rows.length === 0 && state.offset > 0) {
+                    state.offset = Math.max(0, state.offset - MEDIA_PICKER_PAGE_SIZE);
+                    load();
+                    return;
+                }
+                if (page.rows.length === 0) {
+                    grid.innerHTML = '<p>' + esc(paging.emptyText(state.search)) + '</p>';
+                } else {
+                    renderMediaAssets(grid, page.rows, choose, load, showMessage);
+                }
+                pager.innerHTML = paging.pagerHTML(state.offset, MEDIA_PICKER_PAGE_SIZE, page.rows.length, page.hasNext);
+                var buttons = pager.querySelectorAll("[data-media-picker-page]");
+                for (var i = 0; i < buttons.length; i++) {
+                    buttons[i].addEventListener("click", function () {
+                        var step = this.getAttribute("data-media-picker-page") === "next" ? MEDIA_PICKER_PAGE_SIZE : -MEDIA_PICKER_PAGE_SIZE;
+                        state.offset = Math.max(0, state.offset + step);
+                        load();
                     });
-                });
-            }, function (text, isError) {
-                msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
+                }
+            }).catch(function () {
+                grid.innerHTML = '<p role="alert">Failed to load media library.</p>';
             });
-        }).catch(function () {
-            grid.innerHTML = '<p role="alert">Failed to load media library.</p>';
-        });
+        }
+        load();
     }
 
     // mountMediaPickerUpload adds "Upload new" to the media picker (PR-1974).

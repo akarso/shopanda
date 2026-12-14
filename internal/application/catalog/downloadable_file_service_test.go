@@ -124,7 +124,7 @@ func (s *stubDLAssetRepo) Save(context.Context, *media.Asset) error { return nil
 func (s *stubDLAssetRepo) FindByID(_ context.Context, id string) (*media.Asset, error) {
 	return s.byID[id], nil
 }
-func (s *stubDLAssetRepo) List(context.Context, int, int) ([]media.Asset, error) { return nil, nil }
+func (s *stubDLAssetRepo) List(context.Context, media.ListFilter) ([]media.Asset, error) { return nil, nil }
 func (s *stubDLAssetRepo) Delete(context.Context, string) error                  { return nil }
 func (s *stubDLAssetRepo) WithTx(*sql.Tx) media.AssetRepository                  { return s }
 func (s *stubDLAssetRepo) LockForUpdate(_ context.Context, id string) (*media.Asset, error) {

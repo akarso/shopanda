@@ -75,7 +75,7 @@ func (m *mockAssetRepo) FindByID(_ context.Context, id string) (*domainMedia.Ass
 	return m.findByID[id], nil
 }
 
-func (m *mockAssetRepo) List(_ context.Context, _ int, _ int) ([]domainMedia.Asset, error) {
+func (m *mockAssetRepo) List(_ context.Context, _ domainMedia.ListFilter) ([]domainMedia.Asset, error) {
 	return m.assets, nil
 }
 
@@ -368,7 +368,7 @@ func TestList(t *testing.T) {
 	bus := event.NewBus(mockLogger{})
 	svc := NewService(storage, repo, bus, mockLogger{})
 
-	views, err := svc.List(context.Background(), 0, 20)
+	views, err := svc.List(context.Background(), domainMedia.ListFilter{Limit: 20})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
