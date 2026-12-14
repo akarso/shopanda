@@ -372,3 +372,60 @@ Not in the approved design; proposed so a shop has more than one core shipping m
 - Flat rate field `price_type` (select `per_order` | `per_item`, store scope, default `per_order`): `per_item` = `amount × ItemCount`.
 - Tests: free shipping visible only above min; per-item math; defaults keep today's behavior (free shipping disabled).
 - Follow-up candidates (not planned): weight-based rates from zone tiers (`ZoneRateCalculator`, code `weight_based`), store pickup with addresses, encrypted secrets in DB, manual instructions in order email.
+
+## PR-2011 — Shipping by weight from zone rate tiers
+
+Branch `pr-20-2011-weight-based-shipping`. Depends on PR-2010 (core method helper) and phase 19 PR-1992 (cart weight in `QuoteRequest`). Approved 2026-12-14: tiers come from the existing shipping zones, not from a new method-settings table.
+
+**Outcome.** A merchant turns on "Shipping by weight" and the price comes from the rate tiers of the shipping zone that contains the destination country, matched by cart weight. Off by default, so nothing changes for an upgrading shop.
+
+### Decisions (my calls unless marked)
+
+- Tiers stay on zones (user). They are global, not per store; a store switches the method on/off, renames it and limits countries/totals through the common method settings.
+- Tier weights move from kg `NUMERIC` to whole grams, matching PR-1992. Admin API and UI keep showing and accepting kg (`catalog.ParseWeightKg` / format helper).
+- A tier matches when `min_grams ≤ weight` and (`max_grams = 0` or `weight ≤ max_grams`); among matches the highest `min_grams` wins (today's `matchTier` rule, in grams). Only tiers priced in the order currency are considered, so one zone may hold tiers per currency.
+- The zone is the highest-priority active zone listing the country (today's `resolveZone`).
+- The method is **unavailable** (not an error) when: weight unknown (`WeightKnown=false`), no country, no zone, no tier for the weight, or no tier in the order currency. Never price an unknown weight as 0.
+- Zone `free_shipping_threshold` is not used by this method: free shipping is its own method since PR-2010. The admin zone form gets a hint saying so; removing the column is a later cleanup.
+- No schema fields of its own. Title "Shipping by weight", sort order 30, disabled by default.
+
+### Task 1: Tiers in grams (domain + migration + repo + admin API)
+
+**Files:** `migrations/148_rate_tiers_grams.sql`, `internal/domain/shipping/zone.go` (`RateTier`), `internal/infrastructure/postgres/zone_repo.go`, `internal/interfaces/http/admin/shipping_zone_admin.go`, tests next to each.
+
+- Migration: add `min_grams BIGINT NOT NULL DEFAULT 0 CHECK (min_grams >= 0)`, `max_grams BIGINT NOT NULL DEFAULT 0 CHECK (max_grams >= 0)`, `CHECK (max_grams = 0 OR max_grams >= min_grams)`; copy `ROUND(min_weight*1000)`, `ROUND(max_weight*1000)`. Keep the kg columns for rolling deploys (PR-1992 pattern); the repo writes both, reads grams. Re-check the next free migration number on `dev` before starting.
+- Domain: `RateTier{ID, ZoneID string; MinGrams, MaxGrams int64; Price shared.Money}`; `NewRateTier(id, zoneID string, minGrams, maxGrams int64, price shared.Money)` with the same validation in grams (≤ `catalog.MaxWeightGrams` is not needed in domain shipping — use a local max of 1 000 000 000 to avoid a catalog import, or move the constant to `shared`; builder picks, say which).
+- Admin API: request `min_weight` / `max_weight` accept a number or kg string (reuse `httpshared.WeightField`), response keeps `min_weight` / `max_weight` in kg (from grams) so the UI needs no change.
+- Tests: `TestNewRateTier_Grams` (max < min refused, negative refused); repo round trip in grams and migration copy (`1.25` kg → `1250`); admin create with `"1,5"` → 1500 g, list returns `1.5`.
+
+### Task 2: Weight quote in the domain
+
+**Files:** `internal/domain/shipping/zone_rate.go` (replace the unwired `ZoneRateCalculator`), `zone_rate_test.go`.
+
+```go
+// ErrNoRate means this method does not apply to the cart (no zone, tier, weight or currency match).
+var ErrNoRate = errors.New("shipping: no rate for this cart")
+func WeightRate(zones []Zone, tiers []RateTier, country, currency string, grams int64) (Zone, RateTier, error)
+```
+
+- Drop `RateRequest`, `RateRequestItem`, `sumWeights`, the zone free-shipping rate and `NewZoneRateCalculator` (no callers; confirm with grep).
+- Tests: tier boundaries (exactly `max_grams` matches, `max+1` goes to next tier), open-ended last tier (`max_grams=0`), overlapping tiers pick highest min, inactive zone skipped, priority wins, currency filter (EUR tier ignored for PLN order), each `ErrNoRate` case.
+
+### Task 3: `weight_based` core method + checkout wiring
+
+**Files:** `internal/infrastructure/weightrate/provider.go` (+ test), `cmd/api/providers.go` (register next to flat rate / free shipping via `registerCoreShippingMethod`), `internal/application/checkoutmethod/availability.go`, `internal/application/checkout/quote_shipping_step.go`.
+
+- `weightrate.NewProvider(zones shipping.ZoneRepository) *Provider`; `Schema()`; `CalculateRate`: `WeightKnown` false or `Country` empty → `ErrNoRate`; else list zones + the chosen zone's tiers, `WeightRate`, return `ShippingRate{ProviderRef: "weight_based:<zoneID>:<tierID>", Cost: tier.Price, Label: "Shipping by weight"}`. Repo errors are real errors.
+- Registration order: flat rate, free shipping, weight-based — the first-method default does not change.
+- `Availability.Quote`: `errors.Is(err, shipping.ErrNoRate)` → drop the option without the `checkout_method.quote_failed` warn (debug log only). Other errors keep the warn.
+- `QuoteShippingStep`: a requested method whose quote returns `ErrNoRate` → `apperror.Validation("selected shipping method is unavailable")` (422), not 500.
+- Tests: provider unknown weight / no country → `ErrNoRate`; 1500 g to `PL` → tier price; checkout with weight method selected and an unknown-weight line → 422; listing drops the method silently when no tier; boot registers it disabled and flat rate stays the default.
+
+### Task 4: Admin hint + docs
+
+- Zone form (`admin.js` shipping zones panel): hint next to the free-shipping threshold — "Not used at checkout. Use the Free shipping method." Rate tier column headers keep "kg".
+- Docs: `prs/PR-2011.md`, index + roadmap rows, phase README "next", `MERCHANT.md` (set up zones → tiers → switch on "Shipping by weight"; products need a weight or the method hides), C4 component (weight-based provider reads `ZoneRepository`), RUNBOOK (method missing at checkout: product without weight, no tier for weight/currency). No config change.
+
+### Validation
+
+`go vet ./...`, `go test -count=1 ./...`, Postgres tests with `SHOPANDA_TEST_DSN` for the migration and zone repo, manual check of the zone tier form in the admin (kg in, kg out).
