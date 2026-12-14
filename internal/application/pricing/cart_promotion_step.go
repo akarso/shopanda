@@ -22,7 +22,9 @@ import (
 //
 // Rules-tree conditions (PR-1981) are evaluated on the same cart value. With
 // an action apply_to tree, the discount is computed on the matching lines'
-// value after line discounts, capped at the cart value left.
+// value after line discounts, capped at the cart value left, and the
+// adjustment's Lines name those lines so the discount split (and the VAT
+// base) keeps it on them.
 type CartPromotionStep struct {
 	promotions promotion.PromotionRepository
 	coupons    promotion.CouponRepository
@@ -120,8 +122,9 @@ func (s *CartPromotionStep) Apply(ctx context.Context, pctx *domain.PricingConte
 		if err != nil {
 			return fmt.Errorf("cart promotions: %q: remaining: %w", p.Name, err)
 		}
+		var lines []int
 		if filter != nil {
-			remaining, err = s.matchingRemaining(ctx, rc, filter, pctx, remaining)
+			remaining, lines, err = s.matchingRemaining(ctx, rc, filter, pctx, remaining)
 			if err != nil {
 				return fmt.Errorf("cart promotions: %q: apply_to: %w", p.Name, err)
 			}
@@ -146,6 +149,7 @@ func (s *CartPromotionStep) Apply(ctx context.Context, pctx *domain.PricingConte
 			return fmt.Errorf("cart promotions: %q: adjustment: %w", p.Name, err)
 		}
 		adj.Description = p.Name
+		adj.Lines = lines
 		pctx.Adjustments = append(pctx.Adjustments, adj)
 	}
 	return nil
@@ -178,29 +182,32 @@ func (s *CartPromotionStep) compileRules(p promotion.Promotion, afterLines share
 }
 
 // matchingRemaining returns the value after line discounts of the lines
-// matching filter, capped at remaining.
-func (s *CartPromotionStep) matchingRemaining(ctx context.Context, rc *promotion.RuleContext, filter *promotion.Node, pctx *domain.PricingContext, remaining shared.Money) (shared.Money, error) {
+// matching filter, capped at remaining, and those lines' indexes (never
+// nil, so the discount split keeps the discount on them).
+func (s *CartPromotionStep) matchingRemaining(ctx context.Context, rc *promotion.RuleContext, filter *promotion.Node, pctx *domain.PricingContext, remaining shared.Money) (shared.Money, []int, error) {
 	matched := shared.MustZero(pctx.Currency)
+	lines := []int{}
 	for i := range pctx.Items {
 		ok, err := filter.EvalLine(ctx, rc, &rc.Lines[i])
 		if err != nil {
-			return shared.Money{}, err
+			return shared.Money{}, nil, err
 		}
 		if !ok {
 			continue
 		}
+		lines = append(lines, i)
 		net, err := lineRemaining(pctx.Items[i])
 		if err != nil {
-			return shared.Money{}, err
+			return shared.Money{}, nil, err
 		}
 		if matched, err = matched.Add(net); err != nil {
-			return shared.Money{}, err
+			return shared.Money{}, nil, err
 		}
 	}
 	if matched.Amount() > remaining.Amount() {
-		return remaining, nil
+		return remaining, lines, nil
 	}
-	return matched, nil
+	return matched, lines, nil
 }
 
 type cartCondition struct {
