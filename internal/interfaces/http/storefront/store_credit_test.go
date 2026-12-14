@@ -55,9 +55,14 @@ func (noopStoreCreditCustomerRepo) Create(_ context.Context, _ *customer.Custome
 	return nil
 }
 
-func (noopStoreCreditCustomerRepo) Update(_ context.Context, _ *customer.Customer) error {
+func (noopStoreCreditCustomerRepo) UpdateProfile(_ context.Context, _, _, _ string) error { return nil }
+func (noopStoreCreditCustomerRepo) SetPendingEmailNonce(_ context.Context, _, _ string) error {
 	return nil
 }
+func (noopStoreCreditCustomerRepo) ConfirmEmailChange(_ context.Context, _, _, _ string) error {
+	return nil
+}
+func (noopStoreCreditCustomerRepo) MarkEmailVerified(_ context.Context, _ string) error { return nil }
 
 func (noopStoreCreditCustomerRepo) ListCustomers(_ context.Context, _, _ int) ([]customer.Customer, error) {
 	return nil, nil

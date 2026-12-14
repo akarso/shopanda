@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -649,6 +650,124 @@ func TestProductAdminHandler_List_InvalidTypeFilter(t *testing.T) {
 	}
 }
 
+func TestProductAdminHandler_List_WeightMissingFilter(t *testing.T) {
+	for _, tc := range []struct {
+		query string
+		want  bool
+	}{
+		{"", false},
+		{"?weight_missing=true", true},
+		{"?weight_missing=1", true},
+		{"?weight_missing=false", false},
+		{"?weight_missing=0", false},
+		{"?weight_missing=", false},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			called := false
+			repo := &mockAdminProductRepo{
+				listFn: func(_ context.Context, filter catalog.ListFilter) ([]catalog.Product, error) {
+					called = true
+					if filter.WeightMissing != tc.want {
+						t.Errorf("WeightMissing = %v, want %v", filter.WeightMissing, tc.want)
+					}
+					return nil, nil
+				},
+			}
+			h := admin.NewProductAdminHandler(repo, testAdminBus())
+			rec := httptest.NewRecorder()
+			newAdminRouter(h).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/products"+tc.query, nil))
+			if rec.Code != http.StatusOK || !called {
+				t.Fatalf("status = %d, called = %v; body: %s", rec.Code, called, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestProductAdminHandler_List_WeightMissingInvalid(t *testing.T) {
+	repo := &mockAdminProductRepo{
+		listFn: func(_ context.Context, _ catalog.ListFilter) ([]catalog.Product, error) {
+			t.Fatal("List must not be called for an invalid weight_missing value")
+			return nil, nil
+		},
+	}
+	h := admin.NewProductAdminHandler(repo, testAdminBus())
+	rec := httptest.NewRecorder()
+	newAdminRouter(h).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/products?weight_missing=maybe", nil))
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422; body: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "weight_missing") {
+		t.Fatalf("body = %s, want weight_missing in the message", rec.Body.String())
+	}
+}
+
+func TestProductAdminHandler_List_WeightMissingAuditDetails(t *testing.T) {
+	sink := &auditSink{}
+	repo := &mockAdminProductRepo{
+		listFn: func(_ context.Context, _ catalog.ListFilter) ([]catalog.Product, error) {
+			return []catalog.Product{}, nil
+		},
+	}
+	h := admin.NewProductAdminHandlerWithAuditor(repo, testAdminBus(), adminapp.NewAuditor(sink), logger.NewWithWriter(io.Discard, "info"))
+	rec := httptest.NewRecorder()
+	req := testhelper.AdminRequest(httptest.NewRequest("GET", "/api/v1/admin/products?weight_missing=true", nil), "admin-1")
+	newAdminRouterWithAudit(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	if got := sink.Last(t).context["detail_weight_missing"]; got != true {
+		t.Errorf("detail_weight_missing = %v, want true", got)
+	}
+}
+
+func TestProductAdminHandler_List_Search(t *testing.T) {
+	var got catalog.ListFilter
+	repo := &mockAdminProductRepo{
+		listFn: func(_ context.Context, filter catalog.ListFilter) ([]catalog.Product, error) {
+			got = filter
+			return nil, nil
+		},
+	}
+	sink := &auditSink{}
+	h := admin.NewProductAdminHandlerWithAuditor(repo, testAdminBus(), adminapp.NewAuditor(sink), logger.NewWithWriter(io.Discard, "info"))
+	rec := httptest.NewRecorder()
+	req := testhelper.AdminRequest(httptest.NewRequest("GET", "/api/v1/admin/products?q=+Boot+&limit=50", nil), "admin-1")
+	newAdminRouterWithAudit(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	if got.Search != "Boot" || got.Limit != 50 {
+		t.Errorf("filter = %+v, want Search Boot, Limit 50", got)
+	}
+	if d := sink.Last(t).context["detail_search"]; d != "Boot" {
+		t.Errorf("detail_search = %v, want Boot", d)
+	}
+}
+
+func TestProductAdminHandler_List_SearchTooLong(t *testing.T) {
+	repo := &mockAdminProductRepo{
+		listFn: func(_ context.Context, _ catalog.ListFilter) ([]catalog.Product, error) {
+			t.Fatal("List must not be called for a search over 100 characters")
+			return nil, nil
+		},
+	}
+	h := admin.NewProductAdminHandler(repo, testAdminBus())
+	rec := httptest.NewRecorder()
+	q := strings.Repeat("ż", 101)
+	newAdminRouter(h).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/products?q="+url.QueryEscape(q), nil))
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422; body: %s", rec.Code, rec.Body.String())
+	}
+
+	ok := strings.Repeat("ż", 100)
+	repo.listFn = func(_ context.Context, f catalog.ListFilter) ([]catalog.Product, error) { return nil, nil }
+	rec = httptest.NewRecorder()
+	newAdminRouter(h).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/products?q="+url.QueryEscape(ok), nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("100 characters: status = %d, want 200", rec.Code)
+	}
+}
+
 func TestProductAdminHandler_List_EmptyTypeQueryIgnored(t *testing.T) {
 	repo := &mockAdminProductRepo{
 		listFn: func(_ context.Context, filter catalog.ListFilter) ([]catalog.Product, error) {
@@ -1008,8 +1127,7 @@ type adminOwnStock struct {
 func (m adminOwnStock) GetStock(_ context.Context, variantID string) (inventory.StockEntry, error) {
 	return inventory.StockEntry{VariantID: variantID, Quantity: m.qty[variantID]}, nil
 }
-func (adminOwnStock) SetStock(context.Context, *inventory.StockEntry) error   { return nil }
-func (adminOwnStock) SetStocks(context.Context, []inventory.StockEntry) error { return nil }
+func (adminOwnStock) SetStock(context.Context, *inventory.StockEntry) error { return nil }
 func (adminOwnStock) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }
@@ -1085,8 +1203,7 @@ type txVisibleStock struct {
 func (txVisibleStock) GetStock(context.Context, string) (inventory.StockEntry, error) {
 	return inventory.StockEntry{Quantity: 0}, nil
 }
-func (txVisibleStock) SetStock(context.Context, *inventory.StockEntry) error   { return nil }
-func (txVisibleStock) SetStocks(context.Context, []inventory.StockEntry) error { return nil }
+func (txVisibleStock) SetStock(context.Context, *inventory.StockEntry) error { return nil }
 func (txVisibleStock) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }
@@ -1115,9 +1232,6 @@ func (b *txVisibleStockBound) GetStockForUpdate(context.Context, string) (invent
 	return inventory.StockEntry{Quantity: b.src.inTx}, nil
 }
 func (txVisibleStockBound) SetStock(context.Context, *inventory.StockEntry) error { return nil }
-func (txVisibleStockBound) SetStocks(context.Context, []inventory.StockEntry) error {
-	return nil
-}
 func (txVisibleStockBound) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }

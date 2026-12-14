@@ -38,6 +38,7 @@ func (p *QueuePlugin) Init(app *plugin.App) error {
 		URL:         url,
 		QueuePrefix: app.Config.Queue.RabbitMQ.QueuePrefix,
 		Context:     app.Context(),
+		Logger:      app.Logger,
 	})
 	if err != nil {
 		return fmt.Errorf("rabbitmq queue: init client: %w", err)

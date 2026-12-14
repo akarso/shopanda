@@ -267,6 +267,9 @@ func bootExtrefCartHost(t *testing.T) (pluginsdk.Host, string) {
 	if err := app.BindCartPort(pluginsdk.NewCartPort(svc)); err != nil {
 		t.Fatal(err)
 	}
+	if err := app.BindPaymentsPort(struct{}{}); err != nil { // extref Needs CapPayments; these tests do not settle payments
+		t.Fatal(err)
+	}
 	if err := app.AssertNeedsMet(); err != nil {
 		t.Fatal(err)
 	}

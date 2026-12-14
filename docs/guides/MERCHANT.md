@@ -50,10 +50,11 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Catalog | Reviews | `/admin/catalog/reviews` | Moderation (PR-640) |
 | Customers | Customers | `/admin/customers` | Profile + store credit panel |
 | Customers | Groups | `/admin/customers/groups` | **B2B license required** (PR-610) |
-| Marketing | Promotions | `/admin/marketing/promotions` | Guided + advanced rules (PR-642) |
+| Marketing | Promotions | `/admin/marketing/promotions` | Guided templates, rules editor (PR-1981b) + advanced JSON (PR-642) |
 | Marketing | Coupons | `/admin/marketing/coupons` | Coupon codes |
 | Marketing | Vouchers | `/admin/marketing/vouchers` | Issued codes (PDF / staff redeem) |
 | Marketing | Abandoned Cart | `/admin/marketing/abandoned-cart` | Recovery email settings (PR-641) |
+| Marketing | Recommendations | `/admin/marketing/recommendations` | Similar products, upsells, and cross-sells on/off (PR-1979, PR-1980) |
 | Content | Pages | `/admin/content/pages` | CMS pages |
 | Content | Email Templates | `/admin/content/email-templates` | Default-store override for order confirmation, shipment, invoice, and cart recovery. Password reset, claim, and voucher stay view-only |
 | Content | Navigation | `/admin/content/navigation` | Menu builder (PR-600) |
@@ -70,6 +71,7 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Settings | General | `/admin/settings` | Store code, SMTP, media |
 | Settings | Store Information | `/admin/settings/store-information` | Legal name, phone, hours, contact emails, tax IDs |
 | Settings | Store Addresses | `/admin/settings/store-addresses` | General, invoice, shipping origin, returns |
+| Settings | Inventory | `/admin/settings/inventory` | Backorders (PR-1982) |
 | Settings | Localization | `/admin/settings/localization` | Currency + store languages |
 | Settings | Users & Roles | `/admin/settings/users` | Admin users (PR-520) |
 | Settings | Audit Log | `/admin/settings/audit` | Admin action history |
@@ -109,13 +111,27 @@ app export:downloadable-grant-settings grant-settings.csv
 app import:downloadable-grant-settings grant-settings.csv
 ```
 
+### Product weight
+
+The product form has a **Weight** section next to the **Basic** attribute group (PR-1992):
+
+- **This item has weight** — on for physical items. Turn it off for downloads, services and other items without weight: weight-based shipping then skips the product. Virtual and downloadable products are always skipped. A new product starts with it on, except virtual and downloadable products.
+- **Weight (kg)** — type it with a comma or a dot, e.g. `1,25` or `1.25` (up to 3 decimals, stored in whole grams). Leave it empty to clear it.
+- With the box on and no weight, the form shows **Weight missing**. Shipping then gets the cart weight as "unknown" instead of zero.
+- A variant can have its own weight in the **Variants** table (kg, same format). Empty means "use the product weight".
+- When a weight is entered, the product page lists it under **Specifications** (e.g. `1.25 kg`).
+
+After the upgrade, existing physical products have the box on and no weight, so they show **Weight missing** until you fill it in. Variant weights entered before stay (converted to grams). Product CSV carries the weight too (see **Product CSV** below): `has_weight`, `weight_kg` and `variant_weight_kg`, set when a product is created.
+
+To find them, tick **Only products missing a weight** above the **Products** list. It lists the products shipping cannot weigh: **This item has weight** on, not virtual or downloadable, no product weight, and either no variants yet or at least one variant without its own weight. A product with no product weight but a weight on every variant is not listed, though its form still shows **Weight missing**. Paging and bulk selection work as usual with the filter on.
+
 ### Add or update variants
 
 Variants are managed on the product edit page.
 
 1. Open an existing product.
 2. Scroll to the **Variants** section.
-3. Add a new variant with SKU, name, and weight.
+3. Add a new variant with SKU, name, and an optional weight in kg (empty = the product weight).
 4. Update existing variant rows as needed.
 
 Use variants for sellable options such as size, pack size, or material when each option needs its own SKU or stock tracking.
@@ -139,18 +155,46 @@ Use price export before large edits so you have a clean rollback file.
 2. Upload images with the file picker or drag-and-drop.
 3. Return to a product edit page.
 4. In **Featured Image**, choose an asset from the media library.
+5. Optional: in **Gallery Images**, add more pictures with **Add From Library**. **Earlier**/**Later** set the order, **Remove** takes one out. Save the product.
+
+The product page shows the featured image first, then the gallery images as thumbnails. Clicking the large image opens it full screen: click or tap to zoom 2x, drag to move, pinch on touch, arrows or swipe for the next picture, Esc to close. A product with only a featured image looks as before.
+
+A media file used as a featured or gallery image cannot be deleted from `/admin/media`: **Delete** names the products that use it (up to 10). Remove it from those products first, then delete it. Category images and page blocks are not checked yet. Product CSV carries both too (`image_url` and `gallery_images`, see **Product CSV** below). Upload the pictures to the media library first, then put their URLs in the CSV.
+
+**Size shown in the store** (under the featured image, the category image, and the hero block image) picks which stored size the storefront uses:
+
+- **Auto** (default): the browser picks the best stored size for the screen (small, medium, large, or the original).
+- **Small / Medium / Large**: always that size.
+- **Full size**: always the original file.
+
+The hero block's **Choose From Library** keeps the link to the media file so Auto can work; a typed Image URL is shown as it is. Gallery images always use Auto. The Site Identity logo and images inside page text are shown as uploaded.
 
 The media library shows a thumbnail, file name, file size, public URL, and delete action for each asset.
+
+You do not have to visit `/admin/media` first. The **Select Image** dialog (opened by **Choose From Library** on products and categories, and **Choose from media** on Site Identity) has **Upload new**: pick one file, and after the upload it is selected right away. It accepts the same file types as the Media screen and the server checks it the same way. Files uploaded there also appear in the media library.
+
+The dialog shows 24 files at a time, newest first, with **Previous** / **Next** to reach older ones. Type part of a file name in **Search file names** and press Enter (or **Search**) to narrow the list; capital letters do not matter. Clear the box and search again to see all files.
 
 ### Organize products into categories
 
 1. Open **Catalog → Categories** at `/admin/catalog/categories`.
 2. Create or edit categories in the tree. **Image** picks a media-library file. The home page category tile crops it to the tile (`object-fit: cover`). The URL is stored as `image_url` in the category meta.
+   - **Arrange the tree:** drag a category by its handle (⋮). Drop it on the top or bottom edge of another category to place it before or after; drop it on the middle to make it a subcategory. **Move up**, **Move down**, **Move in** (under the category above), and **Move out** (after its parent) do the same from the keyboard. Each move is saved at once; the storefront menu and category pages follow the new order.
 3. On a product edit page, use the **Categories** checkbox tree to assign the product.
 
 For very large catalog migrations, CSV workflows remain available.
 
-**On the storefront:** with the **PostgreSQL** search engine (default), category pages and the product listing show clickable category facet chips when search returns facet counts. Shoppers can refine by category without leaving the catalog (PR-900). The first filter is a price range when the current result set has more than one price (`price_min` and `price_max` are the major-unit bounds). A number attribute flagged for layered navigation uses the same minimum and maximum control (`range_min_<code>` and `range_max_<code>`). Other flagged attributes show facet chips (e.g. color, size) via `?attr_<code>=<value>` on PostgreSQL and Meilisearch (PR-904, PR-906). The header search box shows product name suggestions while typing (PR-901). On `/search`, attributes flagged for advanced search appear as additional filter chips on both engines (PR-905). PostgreSQL picks up discovery-flag changes on the next request. **Meilisearch** syncs filterable fields when you change flags in admin (PR-907) or import attributes via CSV (PR-908); reindex products so facet counts reflect existing catalog data.
+**On the storefront:** with the **PostgreSQL** search engine (default), category pages and the product listing show clickable category facet chips when search returns facet counts. Shoppers can refine by category without leaving the catalog (PR-900). Choosing a category, as a facet chip or a sub-category chip, opens that category page and keeps the selected filters, sort, and view (PR-1976). With JavaScript, a filter click updates the product list without reloading the page; the address bar shows the same link, the filter panel and the groups the shopper opened stay open, and Back returns to the previous filters (PR-1978). The first filter is a price range when the current result set has more than one price (`price_min` and `price_max` are the major-unit bounds). A number attribute flagged for layered navigation uses the same minimum and maximum control (`range_min_<code>` and `range_max_<code>`). Other flagged attributes show facet chips (e.g. color, size) via `?attr_<code>=<value>` on PostgreSQL and Meilisearch (PR-904, PR-906). The header search box shows product name suggestions while typing (PR-901). On `/search`, attributes flagged for advanced search appear as additional filter chips on both engines (PR-905). PostgreSQL picks up discovery-flag changes on the next request. **Meilisearch** syncs filterable fields when you change flags in admin (PR-907) or import attributes via CSV (PR-908); reindex products so facet counts reflect existing catalog data.
+
+### Basic attribute group
+
+`app setup` (and `app seed` on an existing shop) adds an optional attribute group **Basic**: Brand (select; add your brands as its options), EAN / GTIN, Manufacturer part number, Country of origin, Length / Width / Height (cm), Warranty (months), Condition (new / used). No field is required and nothing in the shop depends on them. It is offered once: if you edit, rename or delete the group or its attributes, a later `app seed` leaves them as they are. To filter the catalog by brand, tick **Use in layered navigation** on Brand (PR-1993).
+
+The product form shows attribute fields in one section per attribute group, in the group's order; attributes in no group are under **Other attributes**. On **Catalog → Attributes → (group)**, **Hide on product form** folds the group away on the product form; its values are kept when the product is saved. Attribute CSV (`export:attributes` / `import:attributes`) carries it as `group_hidden` (`true` / `false`, PR-2133); a file without that column, or a blank cell, keeps each group's current setting. An optional select now offers an empty choice (—), so saving a product no longer stores the first option by accident. A select may be created without options and accepts no value until you add some.
+
+### Change attributes on many products
+
+**Products** lists 20 products per page, newest first; **Previous** and **Next** below the table move between pages. Tick the products to change (or the header box for the whole page). Ticks stay when you move to another page, so you can pick products from several pages; the count next to **Update attributes** is the total. Leaving the Products screen clears the selection. Then click **Update attributes**. The form lists every attribute with a **Change** box. Tick **Change** next to each attribute to write and pick its value; unticked attributes stay as they are on each product. **Apply to selected** writes all values to all selected products, or nothing when one value is invalid or a product was deleted meanwhile. Values are checked like on the product form (type, allowed options, required). Up to 500 products per run; you need product edit rights. Each run leaves one entry in the audit log, and search and caches refresh per product (PR-1985).
 
 ### Attribute discovery flags
 
@@ -160,7 +204,7 @@ On **Catalog → Attributes**, each attribute has optional flags under **Discove
 | --- | --- |
 | Use in advanced search | Include in storefront `/search` filters and `GET /api/v1/search` attribute params — PostgreSQL and Meilisearch (PR-905, PR-906); Meilisearch admin/CSV import changes sync filterable fields (PR-907, PR-908); reindex for existing product counts |
 | Use in layered navigation | Include as a PLP facet candidate — chips for text and select attributes, a min/max range for number attributes, on `/products`, `/search`, and category pages. PostgreSQL computes the range. Meilisearch still lists exact values as chips (PR-904, PR-906); Meilisearch admin/CSV import changes sync filterable fields (PR-907, PR-908); reindex for existing product counts |
-| Use in promotion rules | Allow in promotion condition builders (future) |
+| Use in promotion rules | Offered in the promotion rules editor (PR-1981b) |
 
 All flags default to off for existing attributes.
 
@@ -184,6 +228,7 @@ Shopanda includes CLI-based CSV workflows for bulk operations.
 Common commands:
 
 ```bash
+app import:catalog products_full.csv
 app import:products products.csv
 app export:products products.csv
 app import:stock stock.csv
@@ -194,7 +239,27 @@ app import:categories categories.csv
 app export:categories categories.csv
 ```
 
-Product CSV includes create-only `status` (`draft|active|archived`) and visibility columns `visibility_catalog` / `visibility_search` / `visibility_individually` / `visibility_purchasable` (`auto|visible|hidden`). Empty cells on create mean draft / auto×4. Those fields are not updated on an existing product — a mismatch skips the whole slug. **Downloadable products** cannot be created as `active` via CSV (same rule as admin: at least one file must be attached first). Import them as `draft`, attach files with `import:downloadable-files`, then activate in the admin product form.
+Stock CSV `quantity` is units not yet sold, the same number as in the admin inventory form: on import the store keeps that number minus the units held by carts and unpaid orders. Export writes the same number (stock plus held units), so you can export, edit and import back.
+
+**One file for a whole catalog** (`import:catalog`). Columns: `category_name`, `category_slug`, `name`, `slug`, `sku`, `quantity`, `price` (required), and `description`, `type`, `status`, `variant_name`, `store` (optional). Each row is one variant:
+
+```csv
+category_name,category_slug,name,slug,sku,description,type,status,variant_name,quantity,price,store
+Shirts,shirts,Tee,tee,TEE-S,Cotton tee,simple,active,Small,5,12.50,
+Shirts,shirts,Tee,tee,TEE-L,Cotton tee,simple,active,Large,7,"12,50",
+Mugs,mugs,Mug,mug,MUG-1,,,active,,3,49.99,pl
+```
+
+- A missing category is created; an existing one (same `category_slug`) is used as is.
+- Rows with the same `slug` are variants of one product. The product is put in the row's category.
+- `quantity` is the stock, as in `import:stock`.
+- `price` is the price in the currency of the row's store, with a dot or a comma: `12.50` or `12,50` (a comma value must be in quotes in CSV). No thousands separator (`1 200,00` and `1,200.00` are errors) and no more decimals than the currency has (none for JPY). There is no currency column. A blank price leaves the price as it is.
+- `store` is a store code. Blank means the default store: the price is saved for the default store only. An unknown code is a row error. One row per SKU, so a file sets one store's price per variant; use `import:prices` for the other stores.
+- Running the same file again creates nothing new: it sets the stock and prices again. Products, variants and categories that already exist are not changed (change them in the admin or with the per-entity commands).
+- A bad row is reported with its line number and skipped, with the other rows of the same product; the other rows are imported.
+- Attributes, downloadable files and bundle links use their own commands.
+
+Product CSV includes create-only `status` (`draft|active|archived`) and visibility columns `visibility_catalog` / `visibility_search` / `visibility_individually` / `visibility_purchasable` (`auto|visible|hidden`). Empty cells on create mean draft / auto×4. Those fields are not updated on an existing product — a mismatch skips the whole slug. Weight columns (PR-2130): `has_weight` (`true|false`; empty → on for physical types, off for virtual and downloadable), `weight_kg` (the product weight in kg, `1,25` or `1.25`, at most 3 decimals; empty → no weight) and `variant_weight_kg` (that row's variant weight; empty → the product weight). `has_weight` and `weight_kg` must be the same on every row of a product and, like `status`, are only set when the product is created — fill in weights of existing products in the admin (**Only products missing a weight**). `variant_weight_kg` is set on every new variant. Export writes kg with a dot. Image columns (PR-2131): `image_url` (the featured image) and `gallery_images` (the extra images in order, URLs separated by `|`, at most 19). Each URL must be the address of an image in the media library, as shown in `/admin/media` or written by export — upload pictures there first; another address is an error and the product is not created. Like weight, the images must be the same on every row of a product and are only set when the product is created; change images of existing products in the admin product form. Related product columns (PR-2132): `upsells` and `cross_sells` — product slugs separated by `|`, in the order shown, at most 20 each, e.g. `cup|saucer`. A slug can be a product already in the shop or one further down the same file. A slug that is neither, the product's own slug or a slug listed twice is an error and the product is not created. Like weight, the lists must be the same on every row of a product and are only set when the product is created; change lists of existing products in **Related products** on the product page. If a listed product of the same file fails to import, the new product is still created without that list and the import reports it. **Downloadable products** cannot be created as `active` via CSV (same rule as admin: at least one file must be attached first). Import them as `draft`, attach files with `import:downloadable-files`, then activate in the admin product form.
 
 Use these when:
 
@@ -223,6 +288,16 @@ The order detail page shows:
 - derived payment status
 - **Invoices** panel (when issued)
 - **Refund** panel (when eligible)
+- **Settle by hand** (pending plugin payments)
+
+### Settle a pending plugin payment by hand (PR-2103)
+
+A payment of a plugin payment method (invoice, bank link, wallet…) stays **pending** until the provider tells the shop. When the provider or your bank confirmed the money some other way, or the plugin was renamed or removed, settle it on the order detail page under **Settle by hand** (needs `orders.write`):
+
+- **Mark payment paid:** enter the reference of the payment (provider or bank transaction id, up to 128 characters). The payment is completed for its stored amount and the order becomes `paid` with everything that follows (stock kept, emails, downloads, vouchers). Refused unless the order is `pending` or `confirmed` (for example already paid, cancelled or failed).
+- **Mark payment failed:** optional reason (kept in the audit log). The order fails and its stock, coupon use and store credit go back.
+- Only **pending** plugin payments. Manual (bank transfer) and Stripe payments are not settled here; a payment that already completed, failed or was refunded cannot be changed.
+- Audit log: `payment.mark_paid` (with the reference) and `payment.mark_failed` (with the reason).
 
 ### Update order status
 
@@ -243,6 +318,28 @@ Use these transitions consistently:
 Online checkout payments (manual payment, Stripe, and free orders) move the order to `paid` automatically once the payment settles. A payment that settles on a `cancelled` order does not reopen it; the server logs `order.settle_payment.order_not_payable` for follow-up.
 
 A declined card fails the order (stock, store credit and the coupon use are given back). If the shopper then retries and the payment succeeds, the order comes back: it takes its stock and store credit again and becomes `paid` as usual. If the stock or the store credit is no longer there, the payment is refunded in full automatically and the order stays `failed`; the server logs `checkout.late_payment.refunded`. Orders with ticket/unit assignment lines are always refunded in this case. If the coupon has been used up meanwhile, the order is still revived at the price the shopper paid.
+
+### Payment methods at checkout
+
+Shoppers see enabled payment methods for their store and destination. Payment minimums and maximums use the goods subtotal after discounts, before shipping, fees, tax, and store credit. Manual payment instructions appear when shoppers choose the method, on the confirmation page, and in the order confirmation email. Turning off Stripe for checkout leaves refunds and webhook settlement available for existing payments.
+
+### Shipping methods at checkout
+
+Checkout displays enabled shipping methods for the current store and delivery country in their configured order. Store overrides can change the name or rate and can set minimum or maximum order subtotals in the store currency. Checkout checks the subtotal after discounts before reserving inventory. Existing orders keep their stored shipping charge.
+
+The shipping page uses checkout pricing, including discounts, to estimate eligibility. If pricing or a promotion changes before confirmation, checkout refreshes the available methods. Stored shipping rate overrides apply in the store currency. 
+**Managing shipping methods.** Open **Operations → Shipping**. The first section, *Shipping methods*, lists every method with a switch, its title, code and sort order. Methods whose plugin is no longer installed show a *not installed* badge and cannot be changed.
+
+**Core shipping methods.** Three methods ship with the shop. *Flat rate* has an *Amount* and a *Price type*: *per_order* charges the amount once (the default, and what a shop had before the field existed); *per_item* charges it for every unit in the cart (a cart of 3 pieces at 5.00 costs 15.00). *Free shipping* costs nothing and is **off until you switch it on**. To offer it only above a value, set a *minimum order total* on it, and use *allowed countries* to limit where; leave flat rate enabled next to it so smaller orders still have a method. **Free shipping with no minimum and no country limit is free for every order**, so set at least one condition before you switch it on. The admin warns about this: with a store selected, switching it on without either limit asks first, and while it is on that way the method list shows a **free for every order** badge and a note. In *Edit default settings for all stores* the minimum is unknown (it is set per store), so switching it on there with no country list adds a sentence to the confirmation instead. In the shop frontend, the rates API shows methods with a minimum only when it is sent the cart subtotal (`subtotal`); checkout always enforces the minimum.
+
+**Shipping by weight.** *Shipping by weight* is **off until you switch it on**. Its price comes from your shipping zones: open a zone, add rate tiers (weight from–to in kg, price and currency), then switch the method on. Type kg with a comma or a dot, like on the product form (`1,25` or `1.25`, up to 3 decimals); a value the shop cannot read is refused with a message, never saved as 0. The tier table shows kg the same way (`1.25`, `2`) and *no limit* for a tier with max 0. Checkout picks the zone that lists the delivery country (highest priority wins) and, in it, the tier whose weight range holds the cart weight, in the order currency. A tier with *max 0* has no upper limit; when ranges overlap, the tier with the higher *from* wins. The method is not offered when the cart weight is unknown (a product with *This item has weight* on and no weight entered), when no zone lists the country, or when no tier fits the weight or currency. Products without weight (downloads, services) do not count. The zone's *Free shipping threshold* is not used at checkout; use the *Free shipping* method instead.
+
+- The switch saves immediately. With a store selected in the header, it changes that store only and the row shows *store override*; without a store it changes the default for all stores. Close the editor first: switches are locked while it is open.
+- **Edit** opens the settings: enabled, title, sort order, *Only these countries* (two-letter codes; empty means all countries you sell to; a code outside your shipping zones only triggers a warning), and the settings of that method.
+- Minimum and maximum order total appear only with a store selected and are entered in that store's currency, for example `7,00`. Amounts are checked against the subtotal after discounts.
+- With a store selected, *Use default* next to a setting keeps the default scope's value; unchecking it saves the current value for this store, and it then no longer follows later changes to the default. Settings that exist only in the default scope are read-only in a store; use *Edit default settings for all stores* above the table to change them (*Back to this store* returns). In that mode a banner reminds you the change applies to every store without its own setting, and the on/off switch asks for confirmation. A country outside your shipping zones only triggers a warning; use *Save anyway* to keep it.
+- Secrets such as API keys are never edited here. The page shows whether the environment variable is set.
+- If someone else changed the same method meanwhile, your save is refused, the list reloads, and you can apply the change again. Other errors keep the form open with what you typed.
 
 ### Update shipment / tracking
 
@@ -285,7 +382,7 @@ The refund also gives back the VAT paid on the returned units (shared the same w
 
 **Refund** sends the money through the payment provider (Stripe) first; the return becomes **refunded** only when the provider has accepted it. If the provider fails, the return stays **received** and you can press **Refund** again; a retry never pays twice. A refund larger than what is left of the card payment is refused. For manual payments nothing is sent: the return is marked refunded and you return the money yourself.
 
-When the customer paid part of the order with store credit, a return is refunded the same way: the card share goes back to the card and the store credit share goes back to the customer's store credit balance (for example, an order of 10.00 paid with 4.00 store credit and 6.00 by card: a full return gives 6.00 to the card and 4.00 as store credit). All returns of an order together give back exactly what each was paid with. The return page shows "Refunded to card" and "Refunded as store credit" once refunded. An order paid entirely with store credit is refunded entirely as store credit. A full refund of the order outside returns (order page **Refund**) refunds only the card payment.
+When the customer paid part of the order with store credit, a return is refunded the same way: the card share goes back to the card and the store credit share goes back to the customer's store credit balance (for example, an order of 10.00 paid with 4.00 store credit and 6.00 by card: a full return gives 6.00 to the card and 4.00 as store credit). All returns of an order together give back exactly what each was paid with. The return page shows "Refunded to card" and "Refunded as store credit" once refunded. An order paid entirely with store credit is refunded entirely as store credit. A full refund of the order outside returns (order page **Issue full refund**) refunds the card payment and gives the store credit used on the order back to the customer's balance, less what refunded returns already gave back (PR-2104). A full refund made in the Stripe dashboard gives no store credit back; issue it by hand if needed.
 
 ### Payment transactions
 
@@ -301,7 +398,7 @@ Open **Customers → Customers** at `/admin/customers` to browse accounts and op
 
 On a customer detail page, use the **Store Credit** panel to view balance and issue credit in the selected currency (PR-611).
 
-Select a currency in the header switcher if the panel asks for one.
+Select a currency in the header switcher if the panel asks for one. Store credit covers goods, shipping, and fees. A checkout with VAT still needs a payment method for the tax.
 
 ### Customer groups (B2B)
 
@@ -322,6 +419,9 @@ Without a license, the groups screen shows setup instructions instead of the gri
 - **Promotions** (`/admin/marketing/promotions`): create catalog or cart promotions using templates (percentage, tiered quantity, buy-X-get-Y, fixed cart discount) or the **Advanced JSON** tab for power users.
 - **Stacking:** several promotions can apply to the same line or cart. They run in priority order (lower number first). Each one is taken from what is left after the earlier ones, so percentages compound and the total discount never exceeds the line or cart value. Example: two 60% catalog promotions on a 10.00 line give 6.00 + 2.40 = 8.40 off (1.60 left), not 12.00. Two fixed 7.00 promotions on a 10.00 line give 7.00 + 3.00. Cart promotions work the same way on the cart value after line discounts.
 - **Minimum cart total** is checked against the cart value after line (catalog) discounts, before any cart promotion.
+- **Rules editor (PR-1981b):** pick **Rules editor (any conditions)** in Template. Name, type and discount are the usual fields. Under **Conditions** choose "all" or "any" and "true" or "false", then add conditions from the list (cart, product in the cart line) or a **Group of conditions** to nest; each condition has its own operator and value (lists of categories and stores to pick from; products by search — type part of a name, slug or SKU and click a match, **Remove** takes one off; weekdays as boxes; amounts in minor units with a currency). **Cart lines matching…** counts lines or items that meet their own conditions (e.g. at least 2 items of category Shoes). Tick **Only cart lines matching these conditions** to limit the discount to some lines. A template's condition is carried over when you switch to the rules editor; **Advanced JSON** shows the same rules as JSON. Only attributes with **Use in promotion rules** are offered. The product search covers the whole catalogue (PR-2112b) and needs product read access; saved products are shown by name.
+- **Rules tree (PR-1981):** in **Advanced JSON** the conditions can be a tree instead of one condition. A group is `{"type":"combine","aggregator":"all"|"any","value":true|false,"conditions":[…]}` ("all/any of these are true/false"); groups nest. Conditions: cart subtotal (needs a currency), total quantity, product SKU, product, category (subcategories count), product attribute (`key` = attribute code), line quantity, customer signed in, date, weekday, time of day, store, currency. Date, weekday and time of day are in the shop time zone (below). A product condition at the top means "at least one line"; to require several things of the same line, or N lines / N items, use `{"type":"cart_lines","measure":"lines"|"quantity","operator":"gte","count":N,"conditions":[…]}`. The action may add `"apply_to"` (a group): a catalog promotion then discounts only matching lines; a cart promotion takes its percentage or fixed amount from the matching lines' value, and the discount lowers the VAT base of those lines only (PR-2101). Example — 10% off shoes when the cart is at least 100.00 EUR: conditions `{"type":"combine","conditions":[{"type":"cart_subtotal","operator":"gte","value":10000,"currency":"EUR"}]}`, actions `{"type":"percentage","percentage":10,"apply_to":{"type":"combine","conditions":[{"type":"product_category","operator":"in","value":["<shoes category id>"]}]}}`. Promotions saved before keep working as they are.
+- **Shop time zone (PR-2105):** the date, day of the week and time of day conditions use one shop time zone, set at the bottom of **Marketing → Promotions** (default `Europe/Warsaw`; an IANA name such as `Europe/Berlin`). A rule "from 00:00" starts at midnight in that zone, summer and winter time included. It is one setting for the whole shop, not per store. The promotion's own start and end dates are exact moments and do not depend on it.
 - **Currency:** a fixed amount and a minimum cart total need a currency (e.g. EUR). The promotion then applies only to carts in that currency; a 10.00 EUR promotion does nothing in a JPY cart. Promotions saved before this rule have no currency and do not apply until you edit them and set one.
 - **Coupons** (`/admin/marketing/coupons`): attach coupon codes to promotions. A coupon works with a catalog or a cart promotion that is marked coupon-bound and is active. Codes are stored in upper case; shoppers can type them in any case, with or without surrounding spaces ("save10" finds "SAVE10"). A code that differs from an existing one only by case is refused. A coupon applied to the cart is also used when checkout re-prices the cart. **Usage limit:** one use is counted for each order placed with the coupon (0 = unlimited). When the limit is reached, checkout with that coupon is refused ("coupon is no longer available") and no order is created. An order that fails (payment declined or checkout not completed) gives its use back. Editing a coupon does not reset its usage count.
 - Discounts reach the order: each order line keeps its discount (cart discounts are shared across lines by value), and the shopper pays the discounted amount plus VAT on it. The order view, confirmation email and invoice show subtotal, discount, shipping, tax and total.
@@ -332,13 +432,21 @@ Without a license, the groups screen shows setup instructions instead of the gri
 
 Open **Marketing → Abandoned Cart** at `/admin/marketing/abandoned-cart` to enable or disable recovery emails and set the delay (hours) before the first reminder is sent. Configure SMTP under **Settings → General** so emails can be delivered.
 
+### Recommendations
+
+Open **Marketing → Recommendations** at `/admin/marketing/recommendations`. **Show similar products on the product page** is on by default. The block lists up to 8 products from the product's categories, the deepest category first; inside a category, products that share more attribute values with the product (same brand, same color, …) come first. The product itself, products hidden from the catalog, and products that cannot be bought are left out. A product without a category shows no block. Saving the switch refreshes cached product pages.
+
+**Show upsells on the product page** and **Show cross-sells in the cart** are on by default. You pick both per product: open the product (`/admin/products/<id>`), go to **Related products**, type part of a product name, slug or SKU under **Upsells** or **Cross-sells**, click a result to add it, use the arrows to set the order, **Remove** to drop one, then **Save related products**. Up to 20 per list. The search runs on the server over the whole catalogue (draft products included) and shows the first 20 matches, newest first; type more of the name to narrow it. Upsells show on that product's page under "You may also like". Cross-sells show in the cart under "Complete your order": the cross-sells of every product in the cart, in cart order, without products already in the cart. Both show at most 8 products and leave out hidden and not purchasable ones; a draft product can stay on a list and shows once it is active. Deleting a product removes it from every list. Product CSV carries both lists for new products (`upsells` and `cross_sells`, see **Product CSV** below); change lists of existing products here.
+
 ## Content and Storefront
 
 ### Pages, navigation, and blocks
 
 - **Pages** (`/admin/content/pages`): CMS pages for legal text, landing pages, etc. `shopanda seed` can insert About, Privacy, Terms, and Imprint inactive, plus matching footer links. Mark the page **Active** before its footer link appears.
-- **Email Templates** (`/admin/content/email-templates`): save, delete, preview, and test send always use the **default** store, including when the header switcher shows another store. The screen says so. Writable templates are order confirmation, order shipped, invoice created, and cart recovery. Password reset, claim, and voucher stay on the file or builtin. A blank locale replaces the file for every locale that has no row of its own. A locale row is used only for that locale. If a saved body fails while a real email is rendered, that send fails until the row is deleted. Test send is SMTP from the web process: it does not use the worker, and the invoice test omits the PDF.
+- **Email Templates** (`/admin/content/email-templates`): save, delete, preview, and test send always use the **default** store, including when the header switcher shows another store. The screen says so. Writable templates are order confirmation, order shipped, invoice created, and cart recovery. Password reset, claim, and voucher stay on the file or builtin. A blank locale replaces the file for every locale that has no row of its own. A locale row is used only for that locale. The order confirmation file shows manual payment instructions (`{{range .Data.PaymentInstructions}}`, one paragraph each) when the order was paid that way. A saved body replaces the file, so keep that range if the email should still include them. If a saved body fails while a real email is rendered, that send fails until the row is deleted. Test send is SMTP from the web process: it does not use the worker, and the invoice test omits the PDF.
 - **Navigation** (`/admin/content/navigation`): edit the header and footer menus. Add links from the page list, the category list, or a custom URL. The first choice under Categories is the categories page itself (`/categories`); the categories below the divider are individual ones. The header shows that menu only; it does not add every category beside it. Put a category in the top nav by adding it here. The storefront footer renders the **footer** menu as links, plus the legal name, general address, phone, and imprint tax IDs from **Settings → Store Information**. An empty footer menu omits that column. Mark the linked page **Active** before the link appears. An inactive menu item, and a child of an inactive item, stay off the footer.
+  - **Arrange the menu:** drag a row by its handle (⋮) to reorder it. Drop it on the top or bottom edge of another row to place it before or after; drop it on the middle to nest it under that row. **Move up**, **Move down**, **Move in** (under the row above), and **Move out** (after its parent) do the same from the keyboard. Click **Save menu** to keep the change. With the full-page cache on, saving the header or the footer menu clears the cached pages that show it, so shoppers see the new menu on their next page load.
+  - **Show category tree:** a category item has this checkbox. When it is on, the storefront lists that category's subcategories under the item, up to 3 levels deep, in the category order from **Catalog → Categories**. A subcategory without a slug is skipped. Items you add by hand under it come first; a subcategory you also added by hand (same link) is shown once, with your label and position — and, if your item has no sub-items of its own, with that subcategory's own subcategories. On desktop a nested menu opens on hover or keyboard focus. On a touch tablet the first tap on the parent opens its menu and a second tap opens the parent page; a tap elsewhere closes it. On phones it is an indented list.
 - **Blocks** (`/admin/content/blocks`): reusable content sections; use **Home page blocks** from the blocks grid to manage homepage placements.
 - **Media** (`/admin/media`): shared asset library.
 
@@ -358,6 +466,41 @@ The default theme follows the shopper’s system light or dark setting. Shoppers
 
 Open **Operations → Inventory** at `/admin/operations/inventory` to view and adjust stock by variant SKU.
 
+### Backorders
+
+By default a product with no stock cannot be bought. To keep selling at zero stock, open **Settings → Inventory** (`/admin/settings/inventory`) and set **Backorders** to *Allow*. Each product can follow that setting or choose its own in the **Stock rules** section of the product page (*Use shop setting*, *Allow*, *Refuse*), with an optional **Backorder limit**: the most units the stock may go below zero, per variant (empty = no limit).
+
+- On the product page and in the cart the shopper sees **Available on backorder**, and Add to cart stays on.
+- Stock then goes below zero. In **Operations → Inventory** a negative number is marked *owed*: units sold that you still have to deliver. When new stock arrives, enter the units received minus the units owed.
+- The order line shows how many units were sold on backorder.
+- Listing and search cards show the same **Available on backorder** badge.
+- Not covered: bundles with dynamic stock (their components are never backordered).
+
+### Products with no stock
+
+**Settings → Inventory → Products with no stock** chooses how a product with nothing to sell is shown:
+
+- *Show as out of stock* (default): listed with an **Out of stock** badge.
+- *Show with quantity 0*: listed with **0 in stock**.
+- *Hide*: left out of category pages, search (including suggestions) and product blocks. The product page itself still opens and says **Out of stock**. It comes back as soon as it has stock.
+
+Each product can follow the shop or choose its own in **Stock rules → When out of stock**. A product that allows backorders is never hidden. Grouped, virtual and downloadable products are never hidden. With Meilisearch search, run a search reindex after changing the shop setting.
+
+### Back-in-stock alerts
+
+Turn on **Settings → Inventory → Back-in-stock alerts** (off by default). A product with no stock that does not sell on backorder then shows a **Notify me** form on its page:
+
+- A signed-in shopper clicks **Notify me**; the alert uses the account email.
+- A guest gives an email address and ticks the consent text. They get an email with a confirmation link (valid 48 hours). The alert starts only after they confirm.
+
+When the product has stock again, each confirmed shopper gets one email with a link to the product, and the alert ends. Every email has an unsubscribe link. Stock changes made in the admin, order cancellations and returns send within a minute or so; stock imports and ERP sync are picked up by a check every 15 minutes.
+
+Each product can follow the shop or turn alerts off in **Stock rules → Back-in-stock alert**. The same section shows how many shoppers are waiting (and how many have not confirmed yet). Turning alerts off hides the form; shoppers who already signed up still get their email.
+
+The emails use the name, logo and address of the store where the shopper signed up, and the language of the page they signed up on (else that store's language). The email text is editable under **Content → Email templates → Back in stock**, per store and language. If an edited text drops the unsubscribe link, the shop adds one at the bottom. One address can sign up five times an hour at most.
+
+**Customers → Back in stock** lists every sign-up, newest first: when, the address (with a link to the account if the shopper was signed in), the product, and the last step (pending, confirmed, notified or unsubscribed, with its date). Filter by status or by a whole email address — for example to answer a shopper who asks what data you hold. **Export CSV** downloads every sign-up that matches the filters, including the consent text the shopper accepted. You need customer access (`customers.read`) to open the page; each view and export is recorded in the audit log without the searched address.
+
 ### Shipping and compliance
 
 Open **Operations → Shipping** at `/admin/operations/shipping` to configure:
@@ -369,9 +512,17 @@ Open **Operations → Shipping** at `/admin/operations/shipping` to configure:
 
 The shipping rate the shopper picks is charged on the order, net, plus VAT at the order's main rate: the VAT rate of the products with the highest value in the cart (a tie takes the higher rate). The order total, the charge, the invoice (a "Shipping" line) and the confirmation email all include shipping and its VAT. Store credit can pay for shipping. Orders that contain only virtual or downloadable products have no shipping charge.
 
-### Payments display
+### Payment methods and display
 
-Open **Operations → Payments** at `/admin/operations/payments` for currency display format. Payment **provider credentials** (Stripe keys, etc.) remain deployment-level configuration—coordinate with your technical operator.
+Open **Operations → Payments** at `/admin/operations/payments`. The first section, *Payment methods*, works like *Shipping methods* (see *Managing shipping methods* above): a switch per method, *Edit* for title, sort order, countries, minimum and maximum order total (with a store selected), and the method's own settings, with *Use default* per store and *Edit default settings for all stores*.
+
+- **Bank transfer / manual payment:** the *Instructions* text shoppers see at checkout, on the confirmation page, and in the order confirmation email is a multi-line field here. The email uses the default store's text, the same store as email templates. Changing the text later changes the next email; it does not rewrite an email already sent.
+- **Card payments (Stripe):** the switch controls whether shoppers can choose Stripe at checkout. The page shows whether the secret key and webhook secret are set in the server environment (and which variable) but never lets you type them. Stripe must still be installed and keyed by your technical operator; turning it off here keeps refunds and webhook settlement working for existing payments.
+- A method that is not installed shows *not installed* and cannot be changed. A secret that is not set is flagged in the form; fix it in the server environment before turning the method on.
+- If you switch off every payment method for a store, shoppers see "No payment method is available for this cart right now" at checkout and cannot order. Keep at least one on.
+- Online refunds from the order page depend on Stripe being installed and keyed in the server environment, not on the checkout switch.
+
+Below that, *Currency & Display* sets the currency display format. Payment **provider credentials** (Stripe keys, etc.) remain deployment-level configuration—coordinate with your technical operator.
 
 ### Jobs
 
@@ -423,6 +574,8 @@ Open **Settings → General** at `/admin/settings` for:
 - **Email** — SMTP host, port, credentials, sender. A test email from this page only proves SMTP from the web process. Customer mail is the queued job.
 - **Media** — storage backend settings (local or S3, depending on deployment)
 
+**Prices in another currency (PR-1972):** the Store section warns when price rows are not in the store currency, with a count per currency. For the default store this includes global prices. Add to cart refuses such a price. **Move these prices to <currency>** changes only the currency code after you confirm the number of rows: the amount stays the same, no exchange rate is applied. A row is skipped when the same variant already has another price for that store (for example one already in the store currency). The result names a few skipped SKUs; fix those on the product. You need product write access. The action is in the audit log as `price.currency_relabel`.
+
 Legal name, phone, opening hours, sales/support/general emails, and tax IDs are **Settings → Store Information** (`/admin/settings/store-information`). The four structured addresses (general, invoice, shipping origin, returns) are **Settings → Store Addresses** (`/admin/settings/store-addresses`). Invoice seller details and the storefront footer read these, not the old free-text address.
 
 ### Appearance
@@ -436,13 +589,17 @@ Open **Settings → Localization** at `/admin/settings/localization` for currenc
 
 ### Admin users and audit
 
-- **Users & Roles** (`/admin/settings/users`): manage admin accounts and roles.
+- **Users & Roles** (`/admin/settings/users`): manage admin accounts and roles. The list shows every account with an admin role, sorted by email, however many customers the shop has. It needs settings access (the Admin role by default). Role **Customer** removes admin access and signs the person out (not for your own account or the last active admin).
 - **Audit Log** (`/admin/settings/audit`): review admin actions.
 - **Extension Fields** (`/admin/settings/extension-fields`): define custom field schemas for products, variants, cart lines, and other entities (PR-866). Product-scoped values are edited in the product **Extensions** panel; variant-scoped values are edited per row in the **Variants** panel on product edit (PR-867).
 
 ### Multi-store usage
 
 Use **Store Management → Stores** at `/admin/store` for store entities, plus **Domains**, **Languages**, and **Currencies** sub-screens. Confirm which store is default before editing scope-sensitive catalog or settings.
+
+To add a store, click **Add store** on the Stores screen. The form has the same fields as **Settings → Store**: code, name, domain, country, language, currency, and default. A saved store appears in the list and in the header store switcher. To change a store, click **Edit** on its row. Domains, Languages, and Currencies have the same **Edit** link; it opens the store on the Stores screen.
+
+To start a store from an existing one, click **Copy** on its row and type a new code (and optionally a name). The copy takes the store settings: country, language, currency, store information (legal name, contacts, addresses, tax IDs), site identity, email templates, shipping and payment method settings, and store-scoped settings. Prices, products, and tax rates are not copied. The copy has no domain and is not the default store. It opens in the editor so you can change the country, language, currency, or domain. Check shipping and payment minimum and maximum order totals if you change the currency.
 
 ## Integrations
 
@@ -534,7 +691,7 @@ Phases 4–6 delivered merchant-complete admin coverage for catalog, sales, mark
 | Customer groups | B2B plugin + license — PR-610 |
 | Store credit | Customer detail panel — PR-611 |
 | Webhooks | Integrations → Webhooks — PR-620 |
-| Payment provider setup | Deployment-level (Stripe keys, etc.) |
+| Payment provider keys | Deployment-level (Stripe keys, etc.); on/off and texts in Operations → Payments |
 | Non-English admin UI | Not available |
 
 EU directive overview: [Compliance Reference](COMPLIANCE_EU.md).

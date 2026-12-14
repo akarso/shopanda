@@ -32,6 +32,7 @@ type InventoryAdminHandler struct {
 	products  txProductRepo
 	txStarter txStarter
 	auditor   *admin.Auditor
+	log       logger.Logger
 	bus       *event.Bus // optional; nil (the default) skips publishing — see SetBus.
 }
 
@@ -51,7 +52,16 @@ func NewInventoryAdminHandlerWithAuditor(stock inventory.StockRepository, varian
 	if auditor == nil {
 		panic("InventoryAdminHandler: auditor must not be nil")
 	}
-	return &InventoryAdminHandler{stock: stock, variants: variants, auditor: auditor}
+	return &InventoryAdminHandler{stock: stock, variants: variants, auditor: auditor, log: logger.New("info")}
+}
+
+// WithLogger sets the logger for the inventory.set_below_held warning.
+// Nil keeps the default stdout logger.
+func (h *InventoryAdminHandler) WithLogger(log logger.Logger) *InventoryAdminHandler {
+	if log != nil {
+		h.log = log
+	}
+	return h
 }
 
 // WithTxStarter wires the transaction beginner used by Adjust. The handler
@@ -121,53 +131,58 @@ func (h *InventoryAdminHandler) audit(r *http.Request, action admin.AuditAction,
 
 // adjustStock locks the product row, rejects a dynamic bundle, and writes
 // stock on that same transaction. Product row first, then the stock row,
-// matching the mode-flip lock order.
-func (h *InventoryAdminHandler) adjustStock(ctx context.Context, variant *catalog.Variant, entry inventory.StockEntry) (before int, err error) {
+// matching the mode-flip lock order. The entered number is units not yet
+// sold; the store subtracts the units held at that moment (D4).
+func (h *InventoryAdminHandler) adjustStock(ctx context.Context, variant *catalog.Variant, entry inventory.StockEntry) (inventory.HeldStockSet, error) {
 	if h.txStarter == nil {
-		return 0, apperror.Internal("inventory admin: transaction starter is not configured")
+		return inventory.HeldStockSet{}, apperror.Internal("inventory admin: transaction starter is not configured")
 	}
 	if h.products == nil {
-		return 0, apperror.Internal("inventory admin: product repository is not configured")
+		return inventory.HeldStockSet{}, apperror.Internal("inventory admin: product repository is not configured")
 	}
 	txStock, ok := h.stock.(txStockRepo)
 	if !ok {
-		return 0, fmt.Errorf("inventory admin: stock repository does not support transactions")
+		return inventory.HeldStockSet{}, fmt.Errorf("inventory admin: stock repository does not support transactions")
 	}
 
 	tx, err := h.txStarter.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, fmt.Errorf("inventory admin: begin tx: %w", err)
+		return inventory.HeldStockSet{}, fmt.Errorf("inventory admin: begin tx: %w", err)
 	}
 	defer tx.Rollback()
 
 	locker, ok := h.products.WithTx(tx).(lockingProductRepo)
 	if !ok {
-		return 0, fmt.Errorf("inventory admin: product repository does not support row locks")
+		return inventory.HeldStockSet{}, fmt.Errorf("inventory admin: product repository does not support row locks")
 	}
 	productType, _, stockMode, _, _, err := locker.LockTypeAndModes(ctx, variant.ProductID)
 	if err != nil {
-		return 0, err
+		return inventory.HeldStockSet{}, err
 	}
 	if productType == catalog.TypeBundle && stockMode == catalog.StockModeDynamic {
-		return 0, apperror.Validation(catalog.DynamicBundleStockRejectedMessage)
+		return inventory.HeldStockSet{}, apperror.Validation(catalog.DynamicBundleStockRejectedMessage)
 	}
 
-	boundStock := txStock.WithTx(tx)
-	current, err := boundStock.GetStock(ctx, variant.ID)
-	if err != nil {
-		return 0, fmt.Errorf("inventory admin: get stock: %w", err)
+	writer, ok := txStock.WithTx(tx).(inventory.HeldStockWriter)
+	if !ok {
+		return inventory.HeldStockSet{}, fmt.Errorf("inventory admin: stock repository cannot set stock net of holds")
 	}
-	if err := boundStock.SetStock(ctx, &entry); err != nil {
-		return current.Quantity, fmt.Errorf("inventory admin: set stock: %w", err)
+	sets, err := writer.SetStocksNetOfHolds(ctx, []inventory.StockEntry{entry})
+	if err != nil {
+		return inventory.HeldStockSet{}, fmt.Errorf("inventory admin: set stock: %w", err)
+	}
+	if len(sets) != 1 {
+		return inventory.HeldStockSet{}, fmt.Errorf("inventory admin: set stock: got %d results, want 1", len(sets))
 	}
 	if err := tx.Commit(); err != nil {
-		return current.Quantity, fmt.Errorf("inventory admin: commit: %w", err)
+		return inventory.HeldStockSet{}, fmt.Errorf("inventory admin: commit: %w", err)
 	}
-	return current.Quantity, nil
+	return sets[0], nil
 }
 
 func toInventoryItemResponse(item inventory.InventoryListItem) adminInventoryItemResponse {
-	lowStock := item.Quantity > 0 && item.Quantity < admin.LowStockThreshold
+	available := item.Available()
+	lowStock := available > 0 && available < admin.LowStockThreshold
 	resp := adminInventoryItemResponse{
 		VariantID:   item.VariantID,
 		ProductID:   item.ProductID,
@@ -176,7 +191,7 @@ func toInventoryItemResponse(item inventory.InventoryListItem) adminInventoryIte
 		VariantName: item.VariantName,
 		Quantity:    item.Quantity,
 		Reserved:    item.Reserved,
-		Available:   item.Available(),
+		Available:   available,
 		LowStock:    lowStock,
 	}
 	if !item.UpdatedAt.IsZero() {
@@ -221,7 +236,9 @@ func (h *InventoryAdminHandler) List() http.HandlerFunc {
 }
 
 // Adjust handles PUT /api/v1/admin/inventory/{variantId}.
-// Sets the absolute on-hand quantity for the variant.
+// The quantity is the units not yet sold; the store subtracts the units held
+// by active reservations (D4). Audit quantity_before/after use that same
+// admin-facing number (stock plus held).
 func (h *InventoryAdminHandler) Adjust() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		variantID := strings.TrimSpace(r.PathValue("variantId"))
@@ -271,7 +288,7 @@ func (h *InventoryAdminHandler) Adjust() http.HandlerFunc {
 			return
 		}
 
-		beforeQty, err := h.adjustStock(r.Context(), variant, entry)
+		set, err := h.adjustStock(r.Context(), variant, entry)
 		if err != nil {
 			details := map[string]interface{}{"quantity_after": quantity}
 			if apperror.Is(err, apperror.CodeValidation) || apperror.Is(err, apperror.CodeNotFound) {
@@ -280,36 +297,42 @@ func (h *InventoryAdminHandler) Adjust() http.HandlerFunc {
 				return
 			}
 			h.audit(r, admin.AuditStockUpdate, variantID, details, err)
-			if strings.Contains(err.Error(), "get stock") {
-				httpshared.JSONError(w, apperror.Internal("inventory read failed"))
-				return
-			}
 			httpshared.JSONError(w, apperror.Internal("inventory update failed"))
 			return
 		}
+		if set.BelowHeld() {
+			h.log.Warn("inventory.set_below_held", map[string]interface{}{
+				"variant_id": variantID,
+				"sku":        variant.SKU,
+				"entered":    set.Entered,
+				"held":       set.Held,
+				"source":     "admin",
+			})
+		}
 
-		h.audit(r, admin.AuditStockUpdate, variantID, map[string]interface{}{
+		auditDetails := map[string]interface{}{
 			"sku":             variant.SKU,
-			"quantity_before": beforeQty,
-			"quantity_after":  entry.Quantity,
-		}, nil)
+			"quantity_before": set.Before + set.Held,
+			"quantity_after":  set.Quantity + set.Held,
+			"held":            set.Held,
+		}
+		if set.BelowHeld() {
+			auditDetails["quantity_entered"] = set.Entered
+		}
+		h.audit(r, admin.AuditStockUpdate, variantID, auditDetails, nil)
 
 		if h.bus != nil {
 			_ = h.bus.Publish(r.Context(), event.New(inventory.EventStockUpdated, "inventory.admin", inventory.StockUpdatedData{
 				ProductID: variant.ProductID,
 				VariantID: variant.ID,
 				SKU:       variant.SKU,
-				OnHand:    inventory.Qty(entry.Quantity),
+				OnHand:    inventory.Qty(set.Quantity),
 			}))
 		}
 
 		item, err := h.stock.GetInventoryItem(r.Context(), variantID)
 		if err != nil {
-			h.audit(r, admin.AuditStockUpdate, variantID, map[string]interface{}{
-				"sku":             variant.SKU,
-				"quantity_before": beforeQty,
-				"quantity_after":  entry.Quantity,
-			}, err)
+			h.audit(r, admin.AuditStockUpdate, variantID, auditDetails, err)
 			httpshared.JSONError(w, apperror.Internal("inventory read failed"))
 			return
 		}

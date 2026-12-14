@@ -3,6 +3,9 @@ package inventory
 import "time"
 
 // InventoryListItem is an admin inventory row enriched with catalog labels.
+// Quantity is the units not yet sold (the number an admin enters: stock
+// plus held units), Reserved the units in active reservations, and
+// Available the sellable stock (D4).
 type InventoryListItem struct {
 	VariantID   string
 	ProductID   string
@@ -14,11 +17,8 @@ type InventoryListItem struct {
 	UpdatedAt   time.Time
 }
 
-// Available returns on-hand quantity minus active reservations.
+// Available returns the sellable quantity: units not yet sold minus held
+// units. It is negative when units are owed on backorder (PR-1982).
 func (i InventoryListItem) Available() int {
-	available := i.Quantity - i.Reserved
-	if available < 0 {
-		return 0
-	}
-	return available
+	return i.Quantity - i.Reserved
 }

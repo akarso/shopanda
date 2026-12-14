@@ -23,7 +23,9 @@ func workerNeedsSkip() []plugin.Capability {
 	// Use after CapJobs / CapMedia are bound (worker, scheduler, search-reindex,
 	// jobs CLI, schedule CLI). CapJobs needs a Reader-backed queue; CapMedia
 	// needs BindMediaStorage.
-	return []plugin.Capability{plugin.CapCart, plugin.CapCatalogSeed}
+	// CapPayments is serve-only too: only serve builds the settle service and the
+	// event subscribers that must see order.paid.
+	return []plugin.Capability{plugin.CapCart, plugin.CapCatalogSeed, plugin.CapPayments}
 }
 
 func workerLiteNeedsSkip() []plugin.Capability {
@@ -33,6 +35,7 @@ func workerLiteNeedsSkip() []plugin.Capability {
 	return []plugin.Capability{
 		plugin.CapCart,
 		plugin.CapCatalogSeed,
+		plugin.CapPayments,
 		plugin.CapJobs,
 		plugin.CapMedia,
 	}
@@ -68,6 +71,7 @@ func assertWorkerLiteNeedsMet(app *plugin.App) error {
 func seedCLINeedsSkip() []plugin.Capability {
 	return []plugin.Capability{
 		plugin.CapCart,
+		plugin.CapPayments,
 		plugin.CapIntegrationOrder,
 		plugin.CapIntegrationShipment,
 		plugin.CapIntegrationStock,

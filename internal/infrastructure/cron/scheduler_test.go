@@ -17,6 +17,7 @@ type testLogger struct{}
 
 func (testLogger) Info(_ string, _ map[string]interface{})           {}
 func (testLogger) Error(_ string, _ error, _ map[string]interface{}) {}
+func (testLogger) Warn(_ string, _ map[string]interface{})           {}
 
 // fakeStore is an in-memory scheduler.Store for testing WithStore
 // integration without a real Postgres connection.

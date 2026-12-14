@@ -135,8 +135,8 @@ func TestExport_BasicCSV(t *testing.T) {
 		t.Fatalf("rows = %d, want 4", len(records))
 	}
 	header := records[0]
-	if strings.Join(header, ",") != "name,slug,sku,description,type,status,pricing_mode,stock_mode,explode_order_lines,requires_linked_parent,visibility_catalog,visibility_search,visibility_individually,visibility_purchasable,variant_name" {
-		t.Errorf("header = %v, want [name slug sku description type status pricing_mode stock_mode explode_order_lines requires_linked_parent visibility_catalog visibility_search visibility_individually visibility_purchasable variant_name]", header)
+	if strings.Join(header, ",") != "name,slug,sku,description,type,status,pricing_mode,stock_mode,explode_order_lines,requires_linked_parent,visibility_catalog,visibility_search,visibility_individually,visibility_purchasable,has_weight,weight_kg,image_url,gallery_images,upsells,cross_sells,variant_name,variant_weight_kg" {
+		t.Errorf("header = %v, want [name slug sku description type status pricing_mode stock_mode explode_order_lines requires_linked_parent visibility_catalog visibility_search visibility_individually visibility_purchasable has_weight weight_kg variant_name variant_weight_kg]", header)
 	}
 	colIdx := make(map[string]int)
 	for i, h := range header {
@@ -180,7 +180,7 @@ func TestExport_WithAttributes(t *testing.T) {
 	records := parseCSV(t, &buf)
 	header := records[0]
 	// Attribute columns should be sorted: active, color, weight
-	expected := "name,slug,sku,description,type,status,pricing_mode,stock_mode,explode_order_lines,requires_linked_parent,visibility_catalog,visibility_search,visibility_individually,visibility_purchasable,variant_name,active,color,weight"
+	expected := "name,slug,sku,description,type,status,pricing_mode,stock_mode,explode_order_lines,requires_linked_parent,visibility_catalog,visibility_search,visibility_individually,visibility_purchasable,has_weight,weight_kg,image_url,gallery_images,upsells,cross_sells,variant_name,variant_weight_kg,active,color,weight"
 	if strings.Join(header, ",") != expected {
 		t.Errorf("header = %q, want %q", strings.Join(header, ","), expected)
 	}
@@ -218,7 +218,7 @@ func TestExport_EmptyDatabase(t *testing.T) {
 	if len(records) != 1 { // header only
 		t.Errorf("rows = %d, want 1 (header only)", len(records))
 	}
-	if strings.Join(records[0], ",") != "name,slug,sku,description,type,status,pricing_mode,stock_mode,explode_order_lines,requires_linked_parent,visibility_catalog,visibility_search,visibility_individually,visibility_purchasable,variant_name" {
+	if strings.Join(records[0], ",") != "name,slug,sku,description,type,status,pricing_mode,stock_mode,explode_order_lines,requires_linked_parent,visibility_catalog,visibility_search,visibility_individually,visibility_purchasable,has_weight,weight_kg,image_url,gallery_images,upsells,cross_sells,variant_name,variant_weight_kg" {
 		t.Errorf("header = %v, want type column present", records[0])
 	}
 }

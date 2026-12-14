@@ -5,6 +5,15 @@
     <div class="account-nav-slot">{{ template "_account_nav.html" . }}</div>
     <div class="account-main">
         <h1>Orders</h1>
+        {{ if .SuccessMessage }}<p class="account-notice" role="status">{{ .SuccessMessage }}</p>{{ end }}
+        {{ if .ErrorMessage }}<p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>{{ end }}
+        {{ if .GuestOrderCount }}
+        <form class="account-notice" action="/account/orders/attach-guest" method="post">
+            <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+            <p>{{ if eq .GuestOrderCount 1 }}1 order was{{ else }}{{ .GuestOrderCount }} orders were{{ end }} placed as a guest with your email address.</p>
+            <button type="submit">Attach them to my account</button>
+        </form>
+        {{ end }}
         <section class="account-panel">
             {{ if .Orders }}
             <div class="account-orders-table" role="table" aria-label="Order history">

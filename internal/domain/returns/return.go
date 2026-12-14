@@ -2,6 +2,7 @@ package returns
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/akarso/shopanda/internal/domain/shared"
@@ -67,6 +68,20 @@ type Return struct {
 	RefundedAt        *time.Time
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+}
+
+// Clone returns an independent snapshot for staging return changes.
+func (r Return) Clone() Return {
+	r.items = slices.Clone(r.items)
+	if r.RestockedAt != nil {
+		at := *r.RestockedAt
+		r.RestockedAt = &at
+	}
+	if r.RefundedAt != nil {
+		at := *r.RefundedAt
+		r.RefundedAt = &at
+	}
+	return r
 }
 
 // NewReturn creates a return in requested status.

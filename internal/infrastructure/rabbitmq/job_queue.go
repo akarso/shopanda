@@ -21,6 +21,8 @@ const (
 	queueBackoffMax    = 5 * time.Minute
 	queueJitterRatio   = 0.25
 	amqpConnectTimeout = 30 * time.Second // matches amqp.DefaultDial
+	// reconnectMinInterval spaces redials after a closed connection/channel.
+	reconnectMinInterval = time.Second
 )
 
 // JobQueue implements jobs.Queue using RabbitMQ durable queues.
@@ -30,18 +32,69 @@ const (
 // use the same mechanism. Permanently failed jobs are published to a separate
 // durable failed queue for observability.
 type JobQueue struct {
-	conn        *amqp.Connection
-	ch          *amqp.Channel
 	mainQueue   string
 	delayQueue  string
 	failedQueue string
-	mu          sync.Mutex
-	inflight    map[string]inflightEntry
+	log         Logger
+
+	// connMu guards the connection state below. A closed connection or
+	// channel is replaced by channel() before the next operation.
+	connMu   sync.Mutex
+	conn     amqpConn
+	ch       amqpChannel
+	dial     dialFunc
+	now      func() time.Time
+	lastDial time.Time
+	dialErr  error
+
+	mu       sync.Mutex
+	inflight map[string]inflightEntry
 }
 
+// inflightEntry keeps the channel the delivery came from: its tag is only
+// valid there.
 type inflightEntry struct {
+	ch  amqpChannel
 	tag uint64
 	job jobMessage
+}
+
+// Logger is the optional structured logger for reconnect events. Nil is a no-op.
+type Logger interface {
+	Info(event string, fields map[string]interface{})
+	Warn(event string, fields map[string]interface{})
+}
+
+// amqpChannel is the part of *amqp.Channel the queue uses (test seam).
+type amqpChannel interface {
+	QueueDeclare(name string, durable, autoDelete, exclusive, noWait bool, args amqp.Table) (amqp.Queue, error)
+	Publish(exchange, key string, mandatory, immediate bool, msg amqp.Publishing) error
+	Get(queue string, autoAck bool) (amqp.Delivery, bool, error)
+	Ack(tag uint64, multiple bool) error
+	Nack(tag uint64, multiple, requeue bool) error
+	IsClosed() bool
+	Close() error
+}
+
+// amqpConn is the part of *amqp.Connection the queue uses (test seam).
+type amqpConn interface {
+	Channel() (amqpChannel, error)
+	IsClosed() bool
+	Close() error
+}
+
+// dialFunc opens a new broker connection. ctx cancels the dial only.
+type dialFunc func(ctx context.Context) (amqpConn, error)
+
+// amqpConnection adapts *amqp.Connection to amqpConn.
+type amqpConnection struct{ *amqp.Connection }
+
+func (c amqpConnection) Channel() (amqpChannel, error) {
+	ch, err := c.Connection.Channel()
+	if err != nil {
+		return nil, err
+	}
+	return ch, nil
 }
 
 // QueueConfig holds RabbitMQ job queue connection settings.
@@ -49,9 +102,11 @@ type QueueConfig struct {
 	URL         string
 	QueuePrefix string
 	// Context cancels the initial connect only. It is not stored on the AMQP
-	// connection (recovery uses DefaultDial with a 30s timeout). Nil means
-	// context.Background().
+	// connection (reconnects use context.Background() and DefaultDial with a
+	// 30s timeout). Nil means context.Background().
 	Context context.Context
+	// Logger receives reconnect events. Nil disables them.
+	Logger Logger
 }
 
 // NewJobQueue connects to RabbitMQ and declares durable job queues.
@@ -59,53 +114,109 @@ func NewJobQueue(cfg QueueConfig) (*JobQueue, error) {
 	if cfg.URL == "" {
 		return nil, fmt.Errorf("NewJobQueue: empty url")
 	}
-	conn, err := dialAMQP(cfg.URL, cfg.Context)
-	if err != nil {
-		return nil, fmt.Errorf("NewJobQueue: dial: %w", err)
-	}
+	return newJobQueue(cfg, func(ctx context.Context) (amqpConn, error) {
+		conn, err := dialAMQP(cfg.URL, ctx)
+		if err != nil {
+			return nil, err
+		}
+		return amqpConnection{conn}, nil
+	})
+}
 
-	ch, err := conn.Channel()
-	if err != nil {
-		_ = conn.Close()
-		return nil, fmt.Errorf("NewJobQueue: channel: %w", err)
-	}
-
+func newJobQueue(cfg QueueConfig, dial dialFunc) (*JobQueue, error) {
 	prefix := cfg.QueuePrefix
 	if prefix == "" {
 		prefix = "shopanda"
 	}
-	mainQueue := prefix + ".jobs"
-	delayQueue := prefix + ".jobs.delay"
-	failedQueue := prefix + ".jobs.failed"
+	q := &JobQueue{
+		mainQueue:   prefix + ".jobs",
+		delayQueue:  prefix + ".jobs.delay",
+		failedQueue: prefix + ".jobs.failed",
+		log:         cfg.Logger,
+		dial:        dial,
+		now:         time.Now,
+		inflight:    make(map[string]inflightEntry),
+	}
+	conn, ch, err := q.connect(cfg.Context)
+	if err != nil {
+		return nil, fmt.Errorf("NewJobQueue: %w", err)
+	}
+	q.conn, q.ch = conn, ch
+	return q, nil
+}
 
+// connect dials, opens a channel and declares the three job queues.
+func (q *JobQueue) connect(ctx context.Context) (amqpConn, amqpChannel, error) {
+	conn, err := q.dial(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("dial: %w", err)
+	}
+	ch, err := conn.Channel()
+	if err != nil {
+		_ = conn.Close()
+		return nil, nil, fmt.Errorf("channel: %w", err)
+	}
 	delayArgs := amqp.Table{
 		"x-dead-letter-exchange":    "",
-		"x-dead-letter-routing-key": mainQueue,
+		"x-dead-letter-routing-key": q.mainQueue,
 	}
-
 	for _, spec := range []struct {
 		name string
 		args amqp.Table
 	}{
-		{mainQueue, nil},
-		{delayQueue, delayArgs},
-		{failedQueue, nil},
+		{q.mainQueue, nil},
+		{q.delayQueue, delayArgs},
+		{q.failedQueue, nil},
 	} {
 		if _, err := ch.QueueDeclare(spec.name, true, false, false, false, spec.args); err != nil {
 			_ = ch.Close()
 			_ = conn.Close()
-			return nil, fmt.Errorf("NewJobQueue: declare queue %q: %w", spec.name, err)
+			return nil, nil, fmt.Errorf("declare queue %q: %w", spec.name, err)
 		}
 	}
+	return conn, ch, nil
+}
 
-	return &JobQueue{
-		conn:        conn,
-		ch:          ch,
-		mainQueue:   mainQueue,
-		delayQueue:  delayQueue,
-		failedQueue: failedQueue,
-		inflight:    make(map[string]inflightEntry),
-	}, nil
+// channel returns an open channel. When the connection or channel is closed
+// it dials again (at most once per reconnectMinInterval), declares the queues
+// and drops in-flight entries of the old channel: the broker requeues their
+// unacked messages itself.
+func (q *JobQueue) channel() (amqpChannel, error) {
+	q.connMu.Lock()
+	defer q.connMu.Unlock()
+	if !q.conn.IsClosed() && !q.ch.IsClosed() {
+		return q.ch, nil
+	}
+	now := q.now()
+	if !q.lastDial.IsZero() && now.Sub(q.lastDial) < reconnectMinInterval {
+		if q.dialErr != nil {
+			return nil, q.dialErr
+		}
+		return nil, fmt.Errorf("job_queue: reconnect: %w", amqp.ErrClosed)
+	}
+	q.lastDial = now
+	_ = q.ch.Close()
+	_ = q.conn.Close()
+
+	conn, ch, err := q.connect(context.Background())
+	if err != nil {
+		q.dialErr = fmt.Errorf("job_queue: reconnect: %w", err)
+		if q.log != nil {
+			q.log.Warn("job_queue.rabbitmq.reconnect_failed", map[string]interface{}{"error": err.Error()})
+		}
+		return nil, q.dialErr
+	}
+	q.conn, q.ch, q.dialErr = conn, ch, nil
+
+	q.mu.Lock()
+	dropped := len(q.inflight)
+	q.inflight = make(map[string]inflightEntry)
+	q.mu.Unlock()
+
+	if q.log != nil {
+		q.log.Info("job_queue.rabbitmq.reconnected", map[string]interface{}{"dropped_inflight": dropped})
+	}
+	return ch, nil
 }
 
 // dialAMQP connects with amqp.DefaultDial (30s TCP + handshake deadline) so a
@@ -142,8 +253,7 @@ func dialAMQP(url string, cancelCtx context.Context) (*amqp.Connection, error) {
 	}
 }
 
-func (q *JobQueue) publishTo(ctx context.Context, queue string, msg jobMessage, delay time.Duration) error {
-	_ = ctx
+func (q *JobQueue) publishTo(ch amqpChannel, queue string, msg jobMessage, delay time.Duration) error {
 	body, err := jsonMarshalJobMessage(msg)
 	if err != nil {
 		return err
@@ -156,7 +266,7 @@ func (q *JobQueue) publishTo(ctx context.Context, queue string, msg jobMessage, 
 	if delay > 0 {
 		pub.Expiration = strconv.FormatInt(delay.Milliseconds(), 10)
 	}
-	if err := q.ch.Publish("", queue, false, false, pub); err != nil {
+	if err := ch.Publish("", queue, false, false, pub); err != nil {
 		return fmt.Errorf("job_queue: publish: %w", err)
 	}
 	return nil
@@ -164,6 +274,7 @@ func (q *JobQueue) publishTo(ctx context.Context, queue string, msg jobMessage, 
 
 // Enqueue inserts a new job into the queue.
 func (q *JobQueue) Enqueue(ctx context.Context, job jobs.Job) error {
+	_ = ctx
 	msg := toJobMessage(job)
 	if msg.Status == "" {
 		msg.Status = jobs.StatusPending
@@ -171,16 +282,24 @@ func (q *JobQueue) Enqueue(ctx context.Context, job jobs.Job) error {
 	if msg.MaxRetries == 0 {
 		msg.MaxRetries = jobs.DefaultMaxRetries
 	}
-	if delay := time.Until(msg.RunAt); delay > 0 {
-		return q.publishTo(ctx, q.delayQueue, msg, delay)
+	ch, err := q.channel()
+	if err != nil {
+		return err
 	}
-	return q.publishTo(ctx, q.mainQueue, msg, 0)
+	if delay := time.Until(msg.RunAt); delay > 0 {
+		return q.publishTo(ch, q.delayQueue, msg, delay)
+	}
+	return q.publishTo(ch, q.mainQueue, msg, 0)
 }
 
 // Dequeue atomically claims the next pending job.
 func (q *JobQueue) Dequeue(ctx context.Context) (*jobs.Job, error) {
 	_ = ctx
-	delivery, ok, err := q.ch.Get(q.mainQueue, false)
+	ch, err := q.channel()
+	if err != nil {
+		return nil, fmt.Errorf("job_queue: dequeue: %w", err)
+	}
+	delivery, ok, err := ch.Get(q.mainQueue, false)
 	if err != nil {
 		return nil, fmt.Errorf("job_queue: dequeue: %w", err)
 	}
@@ -190,12 +309,12 @@ func (q *JobQueue) Dequeue(ctx context.Context) (*jobs.Job, error) {
 
 	msg, err := decodeJobMessageBytes(delivery.Body)
 	if err != nil {
-		_ = q.ch.Publish("", q.failedQueue, false, false, amqp.Publishing{
+		_ = ch.Publish("", q.failedQueue, false, false, amqp.Publishing{
 			ContentType:  "application/octet-stream",
 			Body:         delivery.Body,
 			DeliveryMode: amqp.Persistent,
 		})
-		_ = delivery.Nack(false, false)
+		_ = ch.Nack(delivery.DeliveryTag, false, false)
 		return nil, err
 	}
 
@@ -204,7 +323,7 @@ func (q *JobQueue) Dequeue(ctx context.Context) (*jobs.Job, error) {
 	msg.UpdatedAt = time.Now().UTC()
 
 	q.mu.Lock()
-	q.inflight[msg.ID] = inflightEntry{tag: delivery.DeliveryTag, job: msg}
+	q.inflight[msg.ID] = inflightEntry{ch: ch, tag: delivery.DeliveryTag, job: msg}
 	q.mu.Unlock()
 
 	job := msg.toJob()
@@ -220,6 +339,10 @@ func (q *JobQueue) takeInflight(id string, attempt int) (inflightEntry, error) {
 		return inflightEntry{}, fmt.Errorf("job_queue: %s attempt %d: %w", id, attempt, jobs.ErrOutcomeNotApplied)
 	}
 	delete(q.inflight, id)
+	if entry.ch.IsClosed() {
+		// The broker requeues the delivery; it runs again (at-least-once).
+		return inflightEntry{}, fmt.Errorf("job_queue: %s attempt %d: channel closed: %w", id, attempt, jobs.ErrOutcomeNotApplied)
+	}
 	return entry, nil
 }
 
@@ -237,7 +360,7 @@ func (q *JobQueue) Complete(ctx context.Context, id string, attempt int) error {
 	if err != nil {
 		return err
 	}
-	if err := q.ch.Ack(entry.tag, false); err != nil {
+	if err := entry.ch.Ack(entry.tag, false); err != nil {
 		q.restoreInflight(id, entry)
 		return fmt.Errorf("job_queue: complete ack: %w", err)
 	}
@@ -256,6 +379,7 @@ func queueRetryDelay(attempt int) time.Duration {
 
 // Fail re-queues a job for retry or marks it as permanently failed.
 func (q *JobQueue) Fail(ctx context.Context, id string, attempt int, jobErr error) error {
+	_ = ctx
 	entry, err := q.takeInflight(id, attempt)
 	if err != nil {
 		return err
@@ -271,19 +395,19 @@ func (q *JobQueue) Fail(ctx context.Context, id string, attempt int, jobErr erro
 	var publishErr error
 	if msg.Attempts >= msg.MaxRetries {
 		msg.Status = jobs.StatusFailed
-		publishErr = q.publishTo(ctx, q.failedQueue, msg, 0)
+		publishErr = q.publishTo(entry.ch, q.failedQueue, msg, 0)
 	} else {
 		delay := queueRetryDelay(msg.Attempts - 1)
 		msg.Status = jobs.StatusPending
 		msg.RunAt = now.Add(delay)
-		publishErr = q.publishTo(ctx, q.delayQueue, msg, delay)
+		publishErr = q.publishTo(entry.ch, q.delayQueue, msg, delay)
 	}
 	if publishErr != nil {
 		q.restoreInflight(id, entry)
 		return publishErr
 	}
 
-	if err := q.ch.Ack(entry.tag, false); err != nil {
+	if err := entry.ch.Ack(entry.tag, false); err != nil {
 		q.restoreInflight(id, entry)
 		return fmt.Errorf("job_queue: fail ack: %w", err)
 	}
@@ -294,7 +418,6 @@ func (q *JobQueue) Fail(ctx context.Context, id string, attempt int, jobErr erro
 func (q *JobQueue) Requeue(context.Context, string, int, ...jobs.RequeueOption) error {
 	return jobs.ErrRequeueUnsupported
 }
-
 
 func jsonMarshalJobMessage(msg jobMessage) ([]byte, error) {
 	data, err := json.Marshal(msg)

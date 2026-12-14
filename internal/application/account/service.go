@@ -73,7 +73,18 @@ func NewService(
 // transaction, then emits a customer.deleted event. The consents table has
 // ON DELETE CASCADE so the explicit consent delete is a safety-net for non-DB
 // backends.
+//
+// Accounts with an admin role are refused with a validation error (D12); the
+// repository delete re-checks the role in the same statement.
 func (s *Service) DeleteAccount(ctx context.Context, customerID string) error {
+	c, err := s.customers.FindByID(ctx, customerID)
+	if err != nil {
+		return fmt.Errorf("account service: find customer: %w", err)
+	}
+	if c != nil && customer.IsAdminRole(c.Role) {
+		return customer.AdminRoleDeleteRefused()
+	}
+
 	if err := s.deleteInTx(ctx, customerID); err != nil {
 		return err
 	}

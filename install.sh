@@ -29,6 +29,7 @@ KNOWN_ENV_KEYS=(
   SHOPANDA_MEDIA_STORAGE
   SHOPANDA_MEDIA_LOCAL_BASE_PATH
   SHOPANDA_MEDIA_LOCAL_BASE_URL
+  SHOPANDA_MEDIA_LOCAL_SIGN_SECRET
   SHOPANDA_CACHE_DRIVER
   SHOPANDA_FRONTEND_ENABLED
   SHOPANDA_FRONTEND_MODE
@@ -506,6 +507,7 @@ write_env_file() {
     write_env_line SHOPANDA_MEDIA_STORAGE "$SHOPANDA_MEDIA_STORAGE"
     write_env_line SHOPANDA_MEDIA_LOCAL_BASE_PATH "$SHOPANDA_MEDIA_LOCAL_BASE_PATH"
     write_env_line SHOPANDA_MEDIA_LOCAL_BASE_URL "$SHOPANDA_MEDIA_LOCAL_BASE_URL"
+    write_env_line SHOPANDA_MEDIA_LOCAL_SIGN_SECRET "$SHOPANDA_MEDIA_LOCAL_SIGN_SECRET"
     printf '\n'
 
     printf '# === Cache ===\n'
@@ -557,6 +559,7 @@ write_env_file() {
   fi
 
   mv "$tmp_file" "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
 
   if [[ -n "$backup_file" ]]; then
     printf 'Backed up existing env file to %s\n' "$backup_file"
@@ -579,9 +582,18 @@ esac
 load_existing_env "$ENV_FILE"
 
 SHOPANDA_AUTH_JWT_SECRET=${SHOPANDA_AUTH_JWT_SECRET:-$(generate_secret)}
+SIGN_SECRET_GENERATED=false
+if [[ -z "${SHOPANDA_MEDIA_LOCAL_SIGN_SECRET:-}" ]]; then
+  if command -v openssl >/dev/null 2>&1; then
+    SHOPANDA_MEDIA_LOCAL_SIGN_SECRET=$(openssl rand -base64 32)
+  else
+    SHOPANDA_MEDIA_LOCAL_SIGN_SECRET=$(generate_secret)
+  fi
+  SIGN_SECRET_GENERATED=true
+fi
 SHOPANDA_SERVER_HOST=${SHOPANDA_SERVER_HOST:-0.0.0.0}
 SHOPANDA_SERVER_PORT=${SHOPANDA_SERVER_PORT:-8080}
-SHOPANDA_SERVER_PUBLIC_BASE_URL=${SHOPANDA_SERVER_PUBLIC_BASE_URL:-http://localhost:8080}
+SHOPANDA_SERVER_PUBLIC_BASE_URL=${SHOPANDA_SERVER_PUBLIC_BASE_URL:-}
 DATABASE_URL=${DATABASE_URL:-}
 SHOPANDA_DATABASE_HOST=${SHOPANDA_DATABASE_HOST:-localhost}
 SHOPANDA_DATABASE_PORT=${SHOPANDA_DATABASE_PORT:-5432}
@@ -605,7 +617,7 @@ SHOPANDA_MEDIA_STORAGE=${SHOPANDA_MEDIA_STORAGE:-local}
 SHOPANDA_MEDIA_LOCAL_BASE_PATH=${SHOPANDA_MEDIA_LOCAL_BASE_PATH:-./var/media}
 SHOPANDA_MEDIA_LOCAL_BASE_URL=${SHOPANDA_MEDIA_LOCAL_BASE_URL:-/media}
 SHOPANDA_CACHE_DRIVER=${SHOPANDA_CACHE_DRIVER:-postgres}
-SHOPANDA_FRONTEND_ENABLED=${SHOPANDA_FRONTEND_ENABLED:-false}
+SHOPANDA_FRONTEND_ENABLED=${SHOPANDA_FRONTEND_ENABLED:-true}
 SHOPANDA_FRONTEND_MODE=${SHOPANDA_FRONTEND_MODE:-ssr}
 SHOPANDA_FRONTEND_THEME_PATH=${SHOPANDA_FRONTEND_THEME_PATH:-themes/default}
 SHOPANDA_CDN_BASE_URL=${SHOPANDA_CDN_BASE_URL:-}
@@ -618,10 +630,44 @@ SHOPANDA_SEED_ADMIN_PASSWORD=${SHOPANDA_SEED_ADMIN_PASSWORD:-}
 SHOPANDA_DEV_EMBED_SCHEDULER=${SHOPANDA_DEV_EMBED_SCHEDULER:-true}
 SHOPANDA_TEST_DSN=${SHOPANDA_TEST_DSN:-}
 
-printf 'Server configuration\n'
+printf 'Where is this running?\n'
+prompt_choice SHOPANDA_INSTALL_KIND 'Local development machine, or a server? (dev/server)' server dev server
+if [[ "$SHOPANDA_INSTALL_KIND" == "dev" ]]; then
+  SHOPANDA_DEV_MODE=true
+  SHOPANDA_SERVER_HOST=127.0.0.1
+  SHOPANDA_SERVER_PUBLIC_BASE_URL=${SHOPANDA_SERVER_PUBLIC_BASE_URL:-http://127.0.0.1:${SHOPANDA_SERVER_PORT}}
+else
+  SHOPANDA_DEV_MODE=
+  if [[ "$SHOPANDA_SERVER_PUBLIC_BASE_URL" == http://localhost:* || "$SHOPANDA_SERVER_PUBLIC_BASE_URL" == http://127.0.0.1:* ]]; then
+    SHOPANDA_SERVER_PUBLIC_BASE_URL=
+  fi
+  prompt_choice SHOPANDA_INSTALL_REACH 'Shoppers reach the process through a reverse proxy, or directly? (proxy/direct)' proxy proxy direct
+  if [[ "$SHOPANDA_INSTALL_REACH" == "proxy" ]]; then
+    SHOPANDA_SERVER_HOST=127.0.0.1
+  else
+    SHOPANDA_SERVER_HOST=0.0.0.0
+  fi
+fi
+
+printf '\nServer configuration\n'
 prompt_value SHOPANDA_SERVER_HOST 'Bind host' "$SHOPANDA_SERVER_HOST"
 prompt_value SHOPANDA_SERVER_PORT 'Bind port' "$SHOPANDA_SERVER_PORT"
-prompt_value SHOPANDA_SERVER_PUBLIC_BASE_URL 'Public base URL' "$SHOPANDA_SERVER_PUBLIC_BASE_URL"
+if [[ "$SHOPANDA_INSTALL_KIND" == "server" && "$SHOPANDA_INSTALL_REACH" == "proxy" ]]; then
+  printf 'Public URL is the https address nginx or Apache serves, not the bind address.\n'
+fi
+while true; do
+  prompt_value SHOPANDA_SERVER_PUBLIC_BASE_URL 'Public base URL' "$SHOPANDA_SERVER_PUBLIC_BASE_URL"
+  if [[ "$SHOPANDA_INSTALL_KIND" == "server" && ( -z "$SHOPANDA_SERVER_PUBLIC_BASE_URL" || "$SHOPANDA_SERVER_PUBLIC_BASE_URL" == http://localhost:* || "$SHOPANDA_SERVER_PUBLIC_BASE_URL" == http://127.0.0.1:* ) ]]; then
+    printf 'A server needs the public URL shoppers use, for example https://shop.example.\n'
+    SHOPANDA_SERVER_PUBLIC_BASE_URL=
+    continue
+  fi
+  if [[ -z "$SHOPANDA_SERVER_PUBLIC_BASE_URL" ]]; then
+    printf 'Public base URL is required.\n'
+    continue
+  fi
+  break
+done
 
 printf '\nDatabase configuration\n'
 prompt_value DATABASE_URL 'Full DATABASE_URL (leave empty to use individual fields)' "$DATABASE_URL" true
@@ -643,7 +689,13 @@ if [[ -z "$DATABASE_URL" ]]; then
     DB_PASSWORD_GENERATED=true
   fi
   prompt_value SHOPANDA_DATABASE_NAME 'Database name' "$SHOPANDA_DATABASE_NAME"
-  prompt_choice SHOPANDA_DATABASE_SSLMODE 'Database sslmode' "$SHOPANDA_DATABASE_SSLMODE" require verify-ca verify-full disable prefer allow
+  if [[ "$SHOPANDA_INSTALL_KIND" == "dev" ]] && is_local_db_host "$SHOPANDA_DATABASE_HOST"; then
+    SHOPANDA_DATABASE_SSLMODE=disable
+    printf 'Local development database uses sslmode=disable.\n'
+  else
+    SHOPANDA_DATABASE_SSLMODE=require
+    printf 'Database sslmode is require.\n'
+  fi
 else
   # DATABASE_URL is authoritative at runtime; clear sample individual fields so refuse
   # checks below do not fail a strong URL because of leftover example password/sslmode.
@@ -694,7 +746,6 @@ if [[ -z "$SHOPANDA_SEED_ADMIN_PASSWORD" ]]; then
   SEED_ADMIN_PASSWORD_GENERATED=true
 fi
 prompt_choice SHOPANDA_DEV_EMBED_SCHEDULER 'Embed scheduler in app dev' "$SHOPANDA_DEV_EMBED_SCHEDULER" true false
-prompt_value SHOPANDA_DEV_MODE 'Development mode (1/true/yes relaxes DB password and sslmode checks on local hosts; leave empty for production)' "$SHOPANDA_DEV_MODE"
 prompt_value SHOPANDA_TEST_DSN 'Test DSN (optional)' "$SHOPANDA_TEST_DSN"
 
 # Refuse to write an env that fails secure-by-default startup (bare metal).
@@ -732,7 +783,74 @@ if [[ "$SEED_ADMIN_PASSWORD_GENERATED" == "true" ]]; then
   printf '=============================================================================\n'
 fi
 
-printf 'Next steps:\n'
-printf '  1. Review .env\n'
-printf '  2. Run ./shopanda setup or start the server and open /setup in your browser\n'
-printf '  3. Start the server with ./shopanda dev or ./app dev (HTTP + worker + scheduler)\n'
+if [[ "$SIGN_SECRET_GENERATED" == "true" ]]; then
+  printf '\n'
+  printf '=============================================================================\n'
+  printf 'Generated media sign secret (shown once — store it securely now):\n\n'
+  printf '  %s\n\n' "$SHOPANDA_MEDIA_LOCAL_SIGN_SECRET"
+  printf 'Saved in %s as SHOPANDA_MEDIA_LOCAL_SIGN_SECRET.\n' "$ENV_FILE"
+  printf 'Keep this value stable. Downloads and media URLs break if it changes.\n'
+  printf '=============================================================================\n'
+fi
+
+check_media_dir() {
+  [[ "$SHOPANDA_MEDIA_STORAGE" == "local" ]] || return 0
+  local path="$SHOPANDA_MEDIA_LOCAL_BASE_PATH"
+  if [[ "$path" != /* ]]; then
+    path="$SCRIPT_DIR/$path"
+  fi
+  if mkdir -p "$path" 2>/dev/null && touch "$path/.shopanda-install-write-test" 2>/dev/null; then
+    rm -f "$path/.shopanda-install-write-test"
+    printf '\nMedia directory is writable by this user: %s\n' "$path"
+    printf 'If the service runs as a different user, that user must own this directory.\n'
+  else
+    printf '\nMedia directory is not writable by this user: %s\n' "$path"
+    printf 'Create one outside the web root for the service user, then set SHOPANDA_MEDIA_LOCAL_BASE_PATH:\n'
+    printf '  sudo mkdir -p /var/lib/shopanda/media\n'
+    printf '  sudo chown shopanda:shopanda /var/lib/shopanda/media\n'
+  fi
+}
+
+check_postgres() {
+  printf '\nThis script does not install PostgreSQL. Use the server from your distribution.\n'
+  if [[ -n "$DATABASE_URL" ]]; then
+    printf 'Create the role and database from DATABASE_URL before setup, if they do not exist yet.\n'
+    return 0
+  fi
+  if command -v pg_isready >/dev/null 2>&1; then
+    if pg_isready -h "$SHOPANDA_DATABASE_HOST" -p "$SHOPANDA_DATABASE_PORT" >/dev/null 2>&1; then
+      printf 'PostgreSQL is accepting connections on %s:%s.\n' "$SHOPANDA_DATABASE_HOST" "$SHOPANDA_DATABASE_PORT"
+      printf 'The role %s and database %s still have to exist.\n' "$SHOPANDA_DATABASE_USER" "$SHOPANDA_DATABASE_NAME"
+    else
+      printf 'PostgreSQL is not accepting connections on %s:%s yet.\n' "$SHOPANDA_DATABASE_HOST" "$SHOPANDA_DATABASE_PORT"
+    fi
+  else
+    printf 'pg_isready is not installed, so the database port was not checked.\n'
+  fi
+}
+
+check_media_dir
+check_postgres
+
+if [[ ! -d "$SCRIPT_DIR/themes/default" ]]; then
+  printf '\nthemes/default is not next to this script. The storefront reads it from the process working directory.\n'
+fi
+if [[ ! -d "$SCRIPT_DIR/migrations" ]]; then
+  printf '\nmigrations/ is not next to this script. setup and migrate read it from the process working directory.\n'
+fi
+if [[ ! -x "$SCRIPT_DIR/shopanda" ]]; then
+  printf '\nNo shopanda binary here yet. From this directory:\n'
+  printf '  go build -o shopanda ./cmd/api\n'
+fi
+
+printf '\nThis script does not start the process. On a server, run it under systemd\n'
+printf '(docs/guides/DEPLOYMENT.md). Copy %s to /etc/shopanda/shopanda.env\n' "$ENV_FILE"
+printf 'as root:shopanda mode 0640, and do not leave a .env in the working directory\n'
+printf 'that the service user cannot read. A .env that exists but cannot be opened\n'
+printf 'stops startup. A foreground ./shopanda serve is only for a first look.\n'
+printf '\nNext steps:\n'
+printf '  1. Review %s\n' "$ENV_FILE"
+printf '  2. Create the database role and database if needed\n'
+printf '  3. ./shopanda setup    or start the server and open /setup\n'
+printf '  4. ./shopanda serve\n'
+printf '  5. Put that serve command in a service before you leave it running\n'

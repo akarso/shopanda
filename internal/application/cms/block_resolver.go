@@ -21,6 +21,20 @@ type BlockResolver struct {
 	products        catalog.ProductRepository
 	visibilityFacts catalog.VisibilityFactsSource
 	visibilityOpts  catalog.VisibilityOptions
+	zeroStock       ZeroStockHidden
+}
+
+// ZeroStockHidden names, of the given product ids, those left out of
+// listings at zero stock (PR-1983).
+type ZeroStockHidden interface {
+	HiddenAtZeroStock(ctx context.Context, productIDs []string) (map[string]bool, error)
+}
+
+// WithZeroStockHide leaves products hidden at zero stock out of product
+// carousels (PR-1983). Nil keeps them.
+func (r *BlockResolver) WithZeroStockHide(h ZeroStockHidden) *BlockResolver {
+	r.zeroStock = h
+	return r
 }
 
 // NewBlockResolver creates a BlockResolver.
@@ -67,6 +81,8 @@ func (r *BlockResolver) resolveBlock(block *domaincms.ContentBlock, products map
 		data["cta_label"] = config["cta_label"]
 		data["cta_url"] = config["cta_url"]
 		data["image_url"] = config["image_url"]
+		data["image_asset_id"] = config["image_asset_id"]
+		data["image_size"] = config["image_size"]
 	case domaincms.BlockTypeRichText:
 		data["body"] = config["body"]
 	case domaincms.BlockTypeProductCarousel:
@@ -100,6 +116,9 @@ func (r *BlockResolver) carouselProducts(raw interface{}, products map[string]*c
 			"slug":        product.Slug,
 			"description": product.Description,
 			"image_url":   imageURLFromProduct(product),
+			// PR-1991: stored sizes of the product image for srcset.
+			"image_asset_id": productAttrString(product, "image_asset_id"),
+			"image_size":     productAttrString(product, "image_size"),
 		})
 	}
 	return out
@@ -130,6 +149,19 @@ func (r *BlockResolver) loadProducts(ctx context.Context, blocks []*domaincms.Co
 		}
 		idList = allowed
 	}
+	if r.zeroStock != nil && len(idList) > 0 {
+		hidden, err := r.zeroStock.HiddenAtZeroStock(ctx, idList)
+		if err != nil {
+			return nil, fmt.Errorf("block resolver: zero stock: %w", err)
+		}
+		kept := idList[:0]
+		for _, productID := range idList {
+			if !hidden[productID] {
+				kept = append(kept, productID)
+			}
+		}
+		idList = kept
+	}
 	for _, productID := range idList {
 		product, err := r.products.FindByID(ctx, productID)
 		if err != nil {
@@ -157,6 +189,14 @@ func stringSliceFromAny(raw interface{}) []string {
 	default:
 		return nil
 	}
+}
+
+func productAttrString(product *catalog.Product, key string) string {
+	if product == nil || product.Attributes == nil {
+		return ""
+	}
+	s, _ := product.Attributes[key].(string)
+	return s
 }
 
 func imageURLFromProduct(product *catalog.Product) string {

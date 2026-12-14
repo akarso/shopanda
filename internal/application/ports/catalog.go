@@ -36,7 +36,7 @@ func Catalog() []CatalogEntry {
 		},
 		{
 			Name:        "payment",
-			RegisterAPI: "RegisterPaymentProvider",
+			RegisterAPI: "RegisterPaymentMethod",
 			ConfigKey:   "payment.providers",
 			Notes:       "Payment providers by method (manual, stripe, …); multiple may register",
 			Shipped:     true,
@@ -57,7 +57,7 @@ func Catalog() []CatalogEntry {
 		},
 		{
 			Name:        "shipping_rate",
-			RegisterAPI: "RegisterShippingRateProvider",
+			RegisterAPI: "RegisterShippingMethod",
 			ConfigKey:   "",
 			Notes:       "Carrier rate lookup; zone tables remain core",
 			Shipped:     true,

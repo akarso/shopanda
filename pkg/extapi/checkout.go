@@ -4,6 +4,7 @@ package extapi
 const (
 	CheckoutStepValidateCart       = "validate_cart"
 	CheckoutStepRecalculatePricing = "recalculate_pricing"
+	CheckoutStepCheckPaymentMethod = "check_payment_method"
 	CheckoutStepQuoteShipping      = "quote_shipping" // prices shipping + VAT before create_order (PR-1913)
 	CheckoutStepReserveInventory   = "reserve_inventory"
 	CheckoutStepCreateOrder        = "create_order"
@@ -20,6 +21,7 @@ const (
 var checkoutStepCatalog = []string{
 	CheckoutStepValidateCart,
 	CheckoutStepRecalculatePricing,
+	CheckoutStepCheckPaymentMethod,
 	CheckoutStepQuoteShipping,
 	CheckoutStepReserveInventory,
 	CheckoutStepCreateOrder,

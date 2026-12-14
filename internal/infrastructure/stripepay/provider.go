@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/payment"
 )
 
@@ -21,6 +22,8 @@ const maxResponseSize = 1 << 20
 
 // Compile-time check that Provider implements payment.Provider.
 var _ payment.Provider = (*Provider)(nil)
+
+var _ payment.PublishableKeyModeChecker = (*Provider)(nil)
 
 // Provider implements payment.Provider using the Stripe PaymentIntents API.
 // It creates a PaymentIntent and returns a client secret for frontend
@@ -56,6 +59,16 @@ func NewProvider(secretKey string, opts ...Option) (*Provider, error) {
 	return p, nil
 }
 
+// PublishableKeyMatchesMode compares the key modes without exposing the API key.
+func (p *Provider) PublishableKeyMatchesMode(key string) bool {
+	for _, mode := range []string{"test_", "live_"} {
+		if strings.HasPrefix(p.secretKey, "sk_"+mode) || strings.HasPrefix(p.secretKey, "rk_"+mode) {
+			return strings.HasPrefix(key, "pk_"+mode)
+		}
+	}
+	return false
+}
+
 // Method returns payment.MethodStripe.
 func (p *Provider) Method() payment.PaymentMethod {
 	return payment.MethodStripe
@@ -81,7 +94,7 @@ type stripeErrorResponse struct {
 // The payment stays pending; the frontend uses the returned ClientSecret
 // with Stripe.js to confirm the payment. A webhook later completes or
 // fails the payment.
-func (p *Provider) Initiate(ctx context.Context, py *payment.Payment) (payment.ProviderResult, error) {
+func (p *Provider) Initiate(ctx context.Context, py *payment.Payment, _ map[string]any) (payment.ProviderResult, error) {
 	if py == nil {
 		return payment.ProviderResult{}, fmt.Errorf("stripepay: payment must not be nil")
 	}
@@ -215,4 +228,13 @@ func (p *Provider) Refund(ctx context.Context, providerRef string, amount int64,
 	default:
 		return payment.RefundResult{}, fmt.Errorf("stripepay: refund %s has unexpected status %q", ref.ID, ref.Status)
 	}
+}
+
+func Schema(enabled bool, publishableKey string) checkoutmethod.Schema {
+	return checkoutmethod.Schema{DefaultTitle: "Stripe", DefaultSortOrder: 20, DefaultEnabled: enabled,
+		Fields: []checkoutmethod.FieldSpec{
+			{Key: "publishable_key", Label: "Publishable key", Type: checkoutmethod.FieldTypeString, Scope: checkoutmethod.FieldScopeGlobal, Default: publishableKey},
+			{Key: "secret_key", Type: checkoutmethod.FieldTypeString, Scope: checkoutmethod.FieldScopeGlobal, Secret: true, EnvVar: "SHOPANDA_PAYMENT_STRIPE_SECRET_KEY"},
+			{Key: "webhook_secret", Type: checkoutmethod.FieldTypeString, Scope: checkoutmethod.FieldScopeGlobal, Secret: true, EnvVar: "SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET"},
+		}}
 }

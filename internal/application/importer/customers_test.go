@@ -38,10 +38,16 @@ func (m *mockCustomerRepoForImport) Create(_ context.Context, c *customer.Custom
 	m.customers[c.Email] = c
 	return nil
 }
-func (m *mockCustomerRepoForImport) Update(_ context.Context, c *customer.Customer) error {
-	m.customers[c.Email] = c
+func (m *mockCustomerRepoForImport) UpdateProfile(_ context.Context, _, _, _ string) error {
 	return nil
 }
+func (m *mockCustomerRepoForImport) SetPendingEmailNonce(_ context.Context, _, _ string) error {
+	return nil
+}
+func (m *mockCustomerRepoForImport) ConfirmEmailChange(_ context.Context, _, _, _ string) error {
+	return nil
+}
+func (m *mockCustomerRepoForImport) MarkEmailVerified(_ context.Context, _ string) error { return nil }
 func (m *mockCustomerRepoForImport) ListCustomers(_ context.Context, _, _ int) ([]customer.Customer, error) {
 	return nil, nil
 }

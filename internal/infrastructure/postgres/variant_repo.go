@@ -38,7 +38,7 @@ func (r *VariantRepo) WithTx(tx *sql.Tx) catalog.VariantRepository {
 // FindByID returns a variant by its ID.
 // Returns (nil, nil) when the variant does not exist.
 func (r *VariantRepo) FindByID(ctx context.Context, id string) (*catalog.Variant, error) {
-	const q = `SELECT id, product_id, sku, name, weight, attributes, created_at, updated_at
+	const q = `SELECT id, product_id, sku, name, weight_grams, attributes, created_at, updated_at
 		FROM variants WHERE id = $1`
 
 	var querier interface {
@@ -65,7 +65,7 @@ func (r *VariantRepo) FindByID(ctx context.Context, id string) (*catalog.Variant
 // FindBySKU returns a variant by its SKU.
 // Returns (nil, nil) when no variant matches the SKU.
 func (r *VariantRepo) FindBySKU(ctx context.Context, sku string) (*catalog.Variant, error) {
-	const q = `SELECT id, product_id, sku, name, weight, attributes, created_at, updated_at
+	const q = `SELECT id, product_id, sku, name, weight_grams, attributes, created_at, updated_at
 		FROM variants WHERE sku = $1`
 
 	var querier interface {
@@ -91,7 +91,7 @@ func (r *VariantRepo) FindByIDs(ctx context.Context, ids []string) (map[string]*
 	if len(ids) == 0 {
 		return map[string]*catalog.Variant{}, nil
 	}
-	const q = `SELECT id, product_id, sku, name, weight, attributes, created_at, updated_at
+	const q = `SELECT id, product_id, sku, name, weight_grams, attributes, created_at, updated_at
 		FROM variants WHERE id = ANY($1)`
 
 	var querier interface {
@@ -131,7 +131,7 @@ func (r *VariantRepo) FindBySKUs(ctx context.Context, skus []string) (map[string
 	if len(skus) == 0 {
 		return map[string]*catalog.Variant{}, nil
 	}
-	const q = `SELECT id, product_id, sku, name, weight, attributes, created_at, updated_at
+	const q = `SELECT id, product_id, sku, name, weight_grams, attributes, created_at, updated_at
 		FROM variants WHERE sku = ANY($1)`
 
 	var querier interface {
@@ -177,7 +177,7 @@ func (r *VariantRepo) ListByProductID(ctx context.Context, productID string, off
 		limit = maxVariantListLimit
 	}
 
-	const q = `SELECT id, product_id, sku, name, weight, attributes, created_at, updated_at
+	const q = `SELECT id, product_id, sku, name, weight_grams, attributes, created_at, updated_at
 		FROM variants WHERE product_id = $1 ORDER BY created_at ASC LIMIT $2 OFFSET $3`
 
 	var rows *sql.Rows
@@ -218,9 +218,9 @@ func (r *VariantRepo) ListByProductIDs(ctx context.Context, productIDs []string,
 		limitPerProduct = maxVariantListLimit
 	}
 
-	const q = `SELECT id, product_id, sku, name, weight, attributes, created_at, updated_at
+	const q = `SELECT id, product_id, sku, name, weight_grams, attributes, created_at, updated_at
 		FROM (
-			SELECT id, product_id, sku, name, weight, attributes, created_at, updated_at,
+			SELECT id, product_id, sku, name, weight_grams, attributes, created_at, updated_at,
 				ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY created_at ASC) AS rn
 			FROM variants
 			WHERE product_id = ANY($1)
@@ -275,7 +275,7 @@ func (r *VariantRepo) Create(ctx context.Context, v *catalog.Variant) error {
 		return fmt.Errorf("variant_repo: marshal attributes: %w", err)
 	}
 
-	const q = `INSERT INTO variants (id, product_id, sku, name, weight, attributes, created_at, updated_at)
+	const q = `INSERT INTO variants (id, product_id, sku, name, weight_grams, attributes, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 
 	var execer interface {
@@ -287,7 +287,7 @@ func (r *VariantRepo) Create(ctx context.Context, v *catalog.Variant) error {
 		execer = r.db
 	}
 	_, err = execer.ExecContext(ctx, q,
-		v.ID, v.ProductID, v.SKU, v.Name, v.Weight,
+		v.ID, v.ProductID, v.SKU, v.Name, nullableWeight(v.WeightGrams),
 		attrs, v.CreatedAt, v.UpdatedAt,
 	)
 	if err != nil {
@@ -313,7 +313,7 @@ func (r *VariantRepo) Update(ctx context.Context, v *catalog.Variant) error {
 	updatedAt := time.Now().UTC()
 
 	const q = `UPDATE variants
-		SET sku = $1, name = $2, weight = $3, attributes = $4, updated_at = $5
+		SET sku = $1, name = $2, weight_grams = $3, attributes = $4, updated_at = $5
 		WHERE id = $6`
 
 	var execer interface {
@@ -325,7 +325,7 @@ func (r *VariantRepo) Update(ctx context.Context, v *catalog.Variant) error {
 		execer = r.db
 	}
 	result, err := execer.ExecContext(ctx, q,
-		v.SKU, v.Name, v.Weight, attrs, updatedAt, v.ID,
+		v.SKU, v.Name, nullableWeight(v.WeightGrams), attrs, updatedAt, v.ID,
 	)
 	if err != nil {
 		if ce := skuConflict(err); ce != nil {
@@ -349,14 +349,16 @@ func (r *VariantRepo) Update(ctx context.Context, v *catalog.Variant) error {
 func (r *VariantRepo) scanVariant(s scanner) (*catalog.Variant, error) {
 	var v catalog.Variant
 	var attrsJSON []byte
+	var weightGrams sql.NullInt64
 
 	err := s.Scan(
-		&v.ID, &v.ProductID, &v.SKU, &v.Name, &v.Weight,
+		&v.ID, &v.ProductID, &v.SKU, &v.Name, &weightGrams,
 		&attrsJSON, &v.CreatedAt, &v.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
+	v.WeightGrams = weightFromNull(weightGrams)
 
 	if len(attrsJSON) > 0 {
 		if err := json.Unmarshal(attrsJSON, &v.Attributes); err != nil {

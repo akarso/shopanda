@@ -469,8 +469,14 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if !strings.Contains(normalizedBody, "renderCategoriesPage") || !strings.Contains(normalizedBody, "/admin/catalog/categories") || !strings.Contains(normalizedBody, "/admin/categories") {
 		t.Fatalf("expected categories admin surface wiring in JS")
 	}
-	if !strings.Contains(normalizedBody, "renderCategoryForm") || !strings.Contains(normalizedBody, "/admin/categories/new") || !strings.Contains(normalizedBody, "Delete Category") || !strings.Contains(normalizedBody, "Move up") || !strings.Contains(normalizedBody, "Move down") || !strings.Contains(normalizedBody, "aria-label=\"Move category") || !strings.Contains(normalizedBody, "aria-label=\"Delete category") {
+	if !strings.Contains(normalizedBody, "renderCategoryForm") || !strings.Contains(normalizedBody, "/admin/categories/new") || !strings.Contains(normalizedBody, "Delete Category") || !strings.Contains(normalizedBody, "Move up") || !strings.Contains(normalizedBody, "Move down") || !strings.Contains(normalizedBody, "'category ' + categoryLabel") || !strings.Contains(normalizedBody, "aria-label=\"Delete category") {
 		t.Fatalf("expected category CRUD routing in JS")
+	}
+	// PR-1977b: categories are dragged into a tree; Move in/out are the keyboard alternative.
+	for _, expected := range []string{"bindCategoryTreeMoves", "saveCategoryTreeMove", "ShopandaTreeDrag.flattenTree", `data-tree-id="' + esc(String(node.id`} {
+		if !strings.Contains(normalizedBody, expected) {
+			t.Fatalf("expected category drag wiring %q in JS", expected)
+		}
 	}
 	if !strings.Contains(normalizedBody, "renderProductsGrid") || !strings.Contains(normalizedBody, "renderVariants") || !strings.Contains(normalizedBody, "renderOrdersGrid") {
 		t.Fatalf("expected product, variant, and orders admin surface wiring in JS")
@@ -494,8 +500,16 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 		"renderNavigationEdit",
 		"/admin/content/navigation/",
 		"menu-items-editor",
-		"add-menu-item-btn",
+		// PR-1961 replaced the single "Add item" button with source lists.
+		"menu-source-add",
+		"add-custom-link",
 		"menu-item-remove-btn",
+		// PR-1977: drag tree, keyboard moves, and the category tree checkbox.
+		"bindMenuItemMoves",
+		"window.ShopandaTreeDrag",
+		"data-tree-handle",
+		`name="show_category_tree"`,
+		"Show category tree",
 		"Failed to load menus.",
 		"Failed to load menu form.",
 		"Menu not found.",
@@ -703,7 +717,7 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if !strings.Contains(normalizedBody, "Your account does not have stores access.") || !strings.Contains(normalizedBody, "Failed to load store currencies.") {
 		t.Fatalf("expected store currencies admin error messages in JS")
 	}
-	if !strings.Contains(normalizedBody, "renderUsersRolesPage") || !strings.Contains(normalizedBody, "/admin/customers?offset=0&limit=50") {
+	if !strings.Contains(normalizedBody, "renderUsersRolesPage") || !strings.Contains(normalizedBody, "usersRolesUI.loadAll(api)") {
 		t.Fatalf("expected users and roles admin surface wiring in JS")
 	}
 	if !strings.Contains(normalizedBody, "renderAuditLogPage") || !strings.Contains(normalizedBody, "/admin/audit?offset=0&limit=50") {
@@ -1059,6 +1073,37 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 		if !strings.Contains(normalizedBody, expected) {
 			t.Fatalf("expected abandoned cart wiring %q in JS", expected)
 		}
+	}
+	expectedPaymentSettleWiring := []string{
+		"/admin/payments?order_id=",
+		"settle_by_hand",
+		`send("mark-paid"`,
+		`send("mark-failed"`,
+		"order-settle-reference",
+		"Mark payment paid",
+		"Mark payment failed",
+	}
+	for _, expected := range expectedPaymentSettleWiring {
+		if !strings.Contains(normalizedBody, expected) {
+			t.Fatalf("expected payment settle wiring %q in JS", expected)
+		}
+	}
+	if strings.Contains(normalizedBody, `api("/admin/payments?offset=0&limit=200")`) {
+		t.Fatalf("order page still scans the newest 200 payments for the order's payment")
+	}
+	expectedPromotionTimeZoneWiring := []string{
+		"renderPromotionTimeZoneSettings",
+		"marketing.promotions.time_zone",
+		"promotion-time-zone-form",
+		"Dates and times are in the shop time zone",
+	}
+	for _, expected := range expectedPromotionTimeZoneWiring {
+		if !strings.Contains(normalizedBody, expected) {
+			t.Fatalf("expected promotion time zone wiring %q in JS", expected)
+		}
+	}
+	if strings.Contains(normalizedBody, "Dates and times are UTC") {
+		t.Fatalf("rule builder hint still says dates and times are UTC")
 	}
 	if !strings.Contains(normalizedBody, "Customer not found.") || !strings.Contains(normalizedBody, "Failed to load customer.") {
 		t.Fatalf("expected customer detail error messages in JS")

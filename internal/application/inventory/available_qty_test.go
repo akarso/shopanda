@@ -95,8 +95,7 @@ type qtyStock struct {
 func (m qtyStock) GetStock(_ context.Context, variantID string) (inventory.StockEntry, error) {
 	return inventory.StockEntry{VariantID: variantID, Quantity: m.qty[variantID]}, nil
 }
-func (qtyStock) SetStock(context.Context, *inventory.StockEntry) error   { return nil }
-func (qtyStock) SetStocks(context.Context, []inventory.StockEntry) error { return nil }
+func (qtyStock) SetStock(context.Context, *inventory.StockEntry) error { return nil }
 func (qtyStock) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }

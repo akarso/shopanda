@@ -129,6 +129,10 @@ type StorefrontCartItem struct {
 	UnitPriceText string
 	LineTotalText string
 	Extensions    []StorefrontCartExtensionDisplay
+	// Backorder is set when the line is above stock on hand and the rest
+	// is sold on backorder (PR-1982).
+	Backorder bool
+	productID string // cross-sell lookup (PR-1980)
 }
 
 type StorefrontCartExtensionDisplay struct {
@@ -140,6 +144,7 @@ type StorefrontCartSummary struct {
 	ItemCount     int
 	TotalQuantity int
 	SubtotalText  string
+	subtotal      shared.Money
 }
 
 type StorefrontCartPageData struct {
@@ -149,6 +154,7 @@ type StorefrontCartPageData struct {
 	Summary      StorefrontCartSummary
 	EmptyMessage string
 	ClaimNotice  string
+	CrossSells   []StorefrontProductCard // empty hides the block (PR-1980)
 }
 
 type storefrontMiniCartData struct {
@@ -170,6 +176,7 @@ func (h *StorefrontHandler) Cart() http.HandlerFunc {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
+		page.CrossSells = h.crossSellCards(r, page.Items)
 		h.renderPage(w, "cart", page)
 	}
 }
@@ -354,6 +361,7 @@ func (h *StorefrontHandler) writeCartMutationResponse(w http.ResponseWriter, r *
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
+		page.CrossSells = h.crossSellCards(r, page.Items)
 		h.renderPage(w, "cart", page)
 		return
 	}
@@ -415,6 +423,7 @@ func (h *StorefrontHandler) buildCartPageData(r *http.Request, layout Storefront
 		ItemCount:     len(currentCart.Items),
 		TotalQuantity: currentCart.TotalQuantity(),
 		SubtotalText:  formatStorefrontMoney(subtotal.Amount(), subtotal.Currency()),
+		subtotal:      subtotal,
 	}
 	return page, nil
 }
@@ -446,6 +455,7 @@ func (h *StorefrontHandler) storefrontCartItem(r *http.Request, cartID string, i
 	}
 	view.VariantName = variant.Name
 	view.VariantSKU = variant.SKU
+	view.productID = variant.ProductID
 	if h.repo == nil {
 		return view, nil
 	}
@@ -458,6 +468,7 @@ func (h *StorefrontHandler) storefrontCartItem(r *http.Request, cartID string, i
 	}
 	view.ProductName = product.Name
 	view.ProductSlug = product.Slug
+	view.Backorder = h.cartLineOnBackorder(r.Context(), product.ID, item.VariantID, item.Quantity)
 	return view, nil
 }
 

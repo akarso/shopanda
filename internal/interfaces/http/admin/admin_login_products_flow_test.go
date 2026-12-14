@@ -84,8 +84,8 @@ func TestAdminLoginToProductsFlow_EndToEnd(t *testing.T) {
 			if filter.Offset != 0 {
 				t.Errorf("offset = %d, want 0", filter.Offset)
 			}
-			if filter.Limit != 20 {
-				t.Errorf("limit = %d, want 20", filter.Limit)
+			if filter.Limit != 21 {
+				t.Errorf("limit = %d, want 21 (page of 20 + next-page probe)", filter.Limit)
 			}
 			return []catalog.Product{{ID: "prod-1", Name: "Widget", Slug: "widget", Status: catalog.StatusActive}}, nil
 		},
@@ -170,7 +170,7 @@ func TestAdminLoginToProductsFlow_EndToEnd(t *testing.T) {
 		t.Fatalf("grid name = %q, want %q", gridData.Grid.Name, "product.grid")
 	}
 
-	productsReq := httptest.NewRequest("GET", "/api/v1/admin/products?page=1&per_page=20&sort=created_at&order=desc", nil)
+	productsReq := httptest.NewRequest("GET", "/api/v1/admin/products?offset=0&limit=21", nil)
 	productsReq.Header.Set("Authorization", "Bearer "+loginData.Token)
 	productsRec := httptest.NewRecorder()
 	router.ServeHTTP(productsRec, productsReq)

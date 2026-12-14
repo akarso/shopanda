@@ -151,3 +151,25 @@ func sanitizeAdminScopeValue(raw string) string {
 func isAdminAPIPath(path string) bool {
 	return path == "/api/v1/admin" || strings.HasPrefix(path, "/api/v1/admin/")
 }
+
+// RequireKindPermission picks the permission by checkout method kind: shippingPerm
+// for "shipping", paymentPerm for "payment". Any other kind needs paymentPerm, the
+// stricter one, so probing unknown kinds reveals nothing to shipping-only roles.
+func RequireKindPermission(kind func(*http.Request) string, shippingPerm, paymentPerm rbac.Permission) httpshared.Middleware {
+	return requireKindPermission(rbac.HasPermission, kind, shippingPerm, paymentPerm)
+}
+
+func requireKindPermission(has func(identity.Role, rbac.Permission) bool, kind func(*http.Request) string, shippingPerm, paymentPerm rbac.Permission) httpshared.Middleware {
+	shipping := requirePermission(has, shippingPerm)
+	other := requirePermission(has, paymentPerm)
+	return func(next http.Handler) http.Handler {
+		onShipping, onOther := shipping(next), other(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if kind(r) == "shipping" {
+				onShipping.ServeHTTP(w, r)
+				return
+			}
+			onOther.ServeHTTP(w, r)
+		})
+	}
+}

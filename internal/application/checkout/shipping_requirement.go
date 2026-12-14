@@ -13,6 +13,11 @@ import (
 // and must not re-query the catalog (avoids orphaning an order on lookup failure).
 const ShippingRequiredMetaKey = "shipping_required"
 
+// CartWeightMetaKey holds a catalog.CartWeight set by ValidateCartStep from
+// the variants and products it loaded (PR-1992). QuoteShippingStep passes it
+// to the shipping method; when it is missing the weight is unknown.
+const CartWeightMetaKey = "cart_weight"
+
 // CartRequiresPhysicalShipping reports whether checkout must collect a shipping
 // method for the given cart lines (PR-1050).
 //

@@ -196,10 +196,10 @@ func TestApp_RegisterCache_DoubleRegistrationPanics(t *testing.T) {
 
 type stubQueue struct{}
 
-func (stubQueue) Enqueue(context.Context, jobs.Job) error    { return nil }
-func (stubQueue) Dequeue(context.Context) (*jobs.Job, error) { return nil, nil }
-func (stubQueue) Complete(context.Context, string, int) error     { return nil }
-func (stubQueue) Fail(context.Context, string, int, error) error { return nil }
+func (stubQueue) Enqueue(context.Context, jobs.Job) error                           { return nil }
+func (stubQueue) Dequeue(context.Context) (*jobs.Job, error)                        { return nil, nil }
+func (stubQueue) Complete(context.Context, string, int) error                       { return nil }
+func (stubQueue) Fail(context.Context, string, int, error) error                    { return nil }
 func (stubQueue) Requeue(context.Context, string, int, ...jobs.RequeueOption) error { return nil }
 
 var _ jobs.Queue = stubQueue{}
@@ -354,7 +354,7 @@ type stubShipping struct{}
 func (stubShipping) Method() shipping.ShippingMethod {
 	return shipping.MethodFreeShipping
 }
-func (stubShipping) CalculateRate(context.Context, string, string, int) (shipping.ShippingRate, error) {
+func (stubShipping) CalculateRate(context.Context, shipping.QuoteRequest) (shipping.ShippingRate, error) {
 	return shipping.ShippingRate{Cost: shared.MustNewMoney(0, "USD")}, nil
 }
 
@@ -372,7 +372,7 @@ func TestApp_RegisterShippingRateProvider(t *testing.T) {
 func TestApp_RegisterShippingRateProvider_NilPanics(t *testing.T) {
 	defer func() {
 		if recover() == nil {
-			t.Fatal("expected panic")
+			t.Fatal("nil shipping provider accepted")
 		}
 	}()
 	(&plugin.App{}).RegisterShippingRateProvider(nil)

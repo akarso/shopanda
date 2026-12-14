@@ -113,8 +113,55 @@ func (r *AssetRepo) FindByID(ctx context.Context, id string) (*media.Asset, erro
 	return a, nil
 }
 
-// List returns a page of assets ordered by created_at desc.
-func (r *AssetRepo) List(ctx context.Context, offset, limit int) ([]media.Asset, error) {
+// FindByPath returns the asset stored at path (exact match), or nil. Product
+// CSV import uses it to match image URLs to the media library (PR-2131).
+func (r *AssetRepo) FindByPath(ctx context.Context, path string) (*media.Asset, error) {
+	if path == "" {
+		return nil, nil
+	}
+	const q = `SELECT id, path, filename, mime_type, size, meta, thumbnails, created_at
+		FROM assets WHERE path = $1 ORDER BY created_at, id LIMIT 1`
+	a, err := r.scanAsset(r.queryer().QueryRowContext(ctx, q, path))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("asset_repo: find by path: %w", err)
+	}
+	return a, nil
+}
+
+// FindByIDs returns the assets with the given ids, in no fixed order.
+// Missing ids are left out; an empty list does not query (PR-1991).
+func (r *AssetRepo) FindByIDs(ctx context.Context, ids []string) ([]media.Asset, error) {
+	if len(ids) == 0 {
+		return []media.Asset{}, nil
+	}
+	const q = `SELECT id, path, filename, mime_type, size, meta, thumbnails, created_at
+		FROM assets WHERE id = ANY($1)`
+	rows, err := r.queryer().QueryContext(ctx, q, ids)
+	if err != nil {
+		return nil, fmt.Errorf("asset_repo: find by ids: %w", err)
+	}
+	defer rows.Close()
+	assets := make([]media.Asset, 0, len(ids))
+	for rows.Next() {
+		a, scanErr := r.scanAsset(rows)
+		if scanErr != nil {
+			return nil, fmt.Errorf("asset_repo: find by ids scan: %w", scanErr)
+		}
+		assets = append(assets, *a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("asset_repo: find by ids rows: %w", err)
+	}
+	return assets, nil
+}
+
+// List returns a page of assets, newest first. f.Search matches part of the
+// filename, ignoring case; LIKE wildcards in it match literally.
+func (r *AssetRepo) List(ctx context.Context, f media.ListFilter) ([]media.Asset, error) {
+	limit, offset := f.Limit, f.Offset
 	if limit <= 0 {
 		limit = 20
 	}
@@ -126,8 +173,10 @@ func (r *AssetRepo) List(ctx context.Context, offset, limit int) ([]media.Asset,
 	}
 
 	const q = `SELECT id, path, filename, mime_type, size, meta, thumbnails, created_at
-		FROM assets ORDER BY created_at DESC LIMIT $1 OFFSET $2`
-	rows, err := r.queryer().QueryContext(ctx, q, limit, offset)
+		FROM assets
+		WHERE $3 = '' OR filename ILIKE '%' || $3 || '%' ESCAPE '\'
+		ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2`
+	rows, err := r.queryer().QueryContext(ctx, q, limit, offset, escapeLike(f.Search))
 	if err != nil {
 		return nil, fmt.Errorf("asset_repo: list: %w", err)
 	}

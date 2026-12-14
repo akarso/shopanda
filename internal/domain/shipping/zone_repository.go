@@ -19,7 +19,7 @@ type ZoneRepository interface {
 	// DeleteZone removes a zone and its rate tiers.
 	DeleteZone(ctx context.Context, id string) error
 
-	// ListRateTiers returns all rate tiers for a zone ordered by min_weight.
+	// ListRateTiers returns all rate tiers for a zone ordered by min_grams.
 	ListRateTiers(ctx context.Context, zoneID string) ([]RateTier, error)
 
 	// CreateRateTier persists a new rate tier.

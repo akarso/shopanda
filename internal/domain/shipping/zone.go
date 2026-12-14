@@ -51,41 +51,38 @@ func NewZone(id, name string, countries []string, priority int) (Zone, error) {
 	}, nil
 }
 
-// RateTier represents a weight-based shipping rate within a zone.
+// maxTierGrams caps a tier boundary at 1000 t, the same limit as product weight.
+const maxTierGrams int64 = 1_000_000_000
+
+// RateTier is a weight band within a zone and its shipping price (PR-2011).
+// Weights are whole grams, like product weight (PR-1992).
 type RateTier struct {
-	ID        string
-	ZoneID    string
-	MinWeight float64 // kg, 0 = no minimum
-	MaxWeight float64 // kg, 0 = no maximum (unlimited)
-	Price     shared.Money
+	ID       string
+	ZoneID   string
+	MinGrams int64 // 0 = no minimum
+	MaxGrams int64 // 0 = no maximum (unlimited); inclusive otherwise
+	Price    shared.Money
 }
 
 // NewRateTier creates a new rate tier for a zone.
-func NewRateTier(id, zoneID string, minWeight, maxWeight float64, price shared.Money) (RateTier, error) {
+func NewRateTier(id, zoneID string, minGrams, maxGrams int64, price shared.Money) (RateTier, error) {
 	if id == "" {
 		return RateTier{}, errors.New("shipping: rate tier id must not be empty")
 	}
 	if zoneID == "" {
 		return RateTier{}, errors.New("shipping: rate tier zone id must not be empty")
 	}
-	if minWeight < 0 {
-		return RateTier{}, errors.New("shipping: min weight must not be negative")
+	if minGrams < 0 || minGrams > maxTierGrams {
+		return RateTier{}, errors.New("shipping: min weight must be between 0 and 1000000 kg")
 	}
-	if maxWeight < 0 {
-		return RateTier{}, errors.New("shipping: max weight must not be negative")
+	if maxGrams < 0 || maxGrams > maxTierGrams {
+		return RateTier{}, errors.New("shipping: max weight must be between 0 and 1000000 kg")
 	}
-	if maxWeight > 0 && maxWeight < minWeight {
+	if maxGrams > 0 && maxGrams < minGrams {
 		return RateTier{}, errors.New("shipping: max weight must be >= min weight")
 	}
 	if price.Amount() < 0 {
 		return RateTier{}, errors.New("shipping: price must not be negative")
 	}
-
-	return RateTier{
-		ID:        id,
-		ZoneID:    zoneID,
-		MinWeight: minWeight,
-		MaxWeight: maxWeight,
-		Price:     price,
-	}, nil
+	return RateTier{ID: id, ZoneID: zoneID, MinGrams: minGrams, MaxGrams: maxGrams, Price: price}, nil
 }

@@ -32,11 +32,15 @@ const (
 // VariantID is set only when Amount is set. InStock is on-hand quantity > 0
 // for a fixed product (checkout reservations already reduced that quantity),
 // or a dynamic-stock bundle rollup. It is not the cart purchasable-axis gate.
+//
+// Backorder is true when nothing is on hand but the product's backorder rule
+// still sells it (PR-1982). It is never set together with InStock.
 type PublicOffer struct {
 	VariantID string `json:"variant_id,omitempty"`
 	Amount    *int64 `json:"amount"`
 	Currency  string `json:"currency,omitempty"`
 	InStock   bool   `json:"in_stock"`
+	Backorder bool   `json:"backorder,omitempty"`
 }
 
 // StockBatch loads on-hand quantities for many variants in one read.
@@ -50,7 +54,8 @@ type StockBatch interface {
 // Variants, Prices, Stock, Stocks, and Products are required. Components is
 // required when a product is a dynamic-price or dynamic-stock bundle.
 // Log is optional; a per-product resolve failure is logged and that product
-// is returned with a null amount and in_stock false.
+// is returned with a null amount and in_stock false. Backorders is optional:
+// nil never sets PublicOffer.Backorder (PR-1982).
 type OfferSources struct {
 	Variants   catalog.VariantRepository
 	Prices     pricing.PriceRepository
@@ -59,6 +64,7 @@ type OfferSources struct {
 	Products   catalog.ProductRepository
 	Components catalog.BundleComponentRepository
 	Log        logger.Logger
+	Backorders appinventory.BackorderPolicyReader
 }
 
 func (s OfferSources) ready() bool {
@@ -133,6 +139,10 @@ func (s OfferSources) ProductOffers(ctx context.Context, products []*catalog.Pro
 	if err != nil {
 		return nil, err
 	}
+	policies, err := s.loadBackorderPolicies(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 
 	for _, product := range indexed {
 		offer, err := s.productOffer(ctx, product, byProduct[product.ID], prices, stocks, storeID, currency)
@@ -144,6 +154,7 @@ func (s OfferSources) ProductOffers(ctx context.Context, products []*catalog.Pro
 			out[product.ID] = PublicOffer{}
 			continue
 		}
+		offer.Backorder = offerOnBackorder(product, byProduct[product.ID], stocks, policies[product.ID], offer.InStock)
 		out[product.ID] = offer
 	}
 	return out, nil
@@ -184,6 +195,10 @@ func (s OfferSources) VariantOffers(ctx context.Context, product *catalog.Produc
 		prices = map[string]*pricing.Price{}
 	}
 	stocks, err := s.loadVariantStock(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	policies, err := s.loadBackorderPolicies(ctx, []string{product.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -228,6 +243,7 @@ func (s OfferSources) VariantOffers(ctx context.Context, product *catalog.Produc
 			offer.InStock = sharedInStock
 		} else {
 			offer.InStock = stocks[variant.ID].Quantity > 0
+			offer.Backorder = !offer.InStock && policies[product.ID].OnBackorder(stocks[variant.ID].Quantity)
 		}
 		out[variant.ID] = offer
 	}
@@ -367,6 +383,36 @@ func (s OfferSources) loadVariantStock(ctx context.Context, variantIDs []string)
 		return map[string]inventory.StockEntry{}, nil
 	}
 	return entries, nil
+}
+
+// loadBackorderPolicies resolves backorder rules; nil Backorders returns an
+// empty map (every product refuses).
+func (s OfferSources) loadBackorderPolicies(ctx context.Context, productIDs []string) (map[string]inventory.BackorderPolicy, error) {
+	if s.Backorders == nil || len(productIDs) == 0 {
+		return map[string]inventory.BackorderPolicy{}, nil
+	}
+	policies, err := s.Backorders.BackorderPolicies(ctx, productIDs)
+	if err != nil {
+		return nil, apperror.Wrap(apperror.CodeInternal, "catalog offer", err)
+	}
+	return policies, nil
+}
+
+// offerOnBackorder reports a card that has nothing on hand but sells on
+// backorder: a fixed-stock product with a variant the rule still sells.
+func offerOnBackorder(product *catalog.Product, variants []catalog.Variant, stocks map[string]inventory.StockEntry, policy inventory.BackorderPolicy, inStock bool) bool {
+	if inStock || !policy.Allowed || product.Type == catalog.TypeGrouped {
+		return false
+	}
+	if product.Type == catalog.TypeBundle && product.StockMode == catalog.StockModeDynamic {
+		return false
+	}
+	for _, variant := range variants {
+		if policy.OnBackorder(stocks[variant.ID].Quantity) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s OfferSources) note(ctx context.Context, err error, productID string) {

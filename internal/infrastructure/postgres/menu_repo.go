@@ -28,7 +28,7 @@ func NewMenuRepo(db *sql.DB) (*MenuRepo, error) {
 
 const menuColumns = `id, code, title, is_active, created_at, updated_at`
 
-const menuItemColumns = `id, menu_id, parent_id, label, link_type, link_target, position, is_active, created_at, updated_at`
+const menuItemColumns = `id, menu_id, parent_id, label, link_type, link_target, position, is_active, show_category_tree, created_at, updated_at`
 
 func hydrateMenu(scan func(dest ...interface{}) error) (*cms.Menu, error) {
 	var id, code, title string
@@ -44,16 +44,16 @@ func hydrateMenuItem(scan func(dest ...interface{}) error) (*cms.MenuItem, error
 	var id, menuID, label, linkType, linkTarget string
 	var parentID sql.NullString
 	var position int
-	var isActive bool
+	var isActive, showCategoryTree bool
 	var createdAt, updatedAt time.Time
-	if err := scan(&id, &menuID, &parentID, &label, &linkType, &linkTarget, &position, &isActive, &createdAt, &updatedAt); err != nil {
+	if err := scan(&id, &menuID, &parentID, &label, &linkType, &linkTarget, &position, &isActive, &showCategoryTree, &createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
 	parent := ""
 	if parentID.Valid {
 		parent = parentID.String
 	}
-	return cms.NewMenuItemFromDB(
+	item := cms.NewMenuItemFromDB(
 		id, menuID, parent, label,
 		cms.LinkType(linkType),
 		linkTarget,
@@ -61,7 +61,9 @@ func hydrateMenuItem(scan func(dest ...interface{}) error) (*cms.MenuItem, error
 		isActive,
 		createdAt,
 		updatedAt,
-	), nil
+	)
+	item.SetShowCategoryTree(showCategoryTree)
+	return item, nil
 }
 
 // List returns all menus ordered by code.
@@ -213,8 +215,8 @@ func (r *MenuRepo) Save(ctx context.Context, data *cms.MenuWithItems) error {
 			}
 			_, err := tx.ExecContext(ctx, `
 				INSERT INTO menu_items (
-					id, menu_id, parent_id, label, link_type, link_target, position, is_active, created_at, updated_at
-				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())`,
+					id, menu_id, parent_id, label, link_type, link_target, position, is_active, show_category_tree, created_at, updated_at
+				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), now())`,
 				item.ID(),
 				menu.ID(),
 				parentArg,
@@ -223,6 +225,7 @@ func (r *MenuRepo) Save(ctx context.Context, data *cms.MenuWithItems) error {
 				item.LinkTarget(),
 				item.Position(),
 				item.IsActive(),
+				item.ShowCategoryTree(),
 			)
 			if err != nil {
 				return fmt.Errorf("menu_repo: save insert item %q: %w", item.ID(), err)

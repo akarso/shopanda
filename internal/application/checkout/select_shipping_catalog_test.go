@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/akarso/shopanda/internal/application/checkout"
+	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shipping"
@@ -128,7 +129,7 @@ func newSelectShippingStep047(
 ) *quoteThenSelect047 {
 	reg := shippingRegistryWith(provider)
 	return &quoteThenSelect047{
-		quote: checkout.NewQuoteShippingStep(reg),
+		quote: checkout.NewQuoteShippingStep(checkoutmethod.NewAvailability(reg, nil, nil)),
 		sel:   checkout.NewSelectShippingStep(reg, shipments),
 	}
 }

@@ -169,6 +169,7 @@ func ToOrderResponseWithFieldErrors(ctx context.Context, extensions extensionapp
 			Quantity:       item.Quantity,
 			UnitPrice:      item.UnitPrice.Amount(),
 			DiscountAmount: item.Discount().Amount(),
+			BackorderedQty: item.BackorderedQty,
 			Currency:       item.UnitPrice.Currency(),
 			Extensions:     orderItemExtensionsFromMap(extByVariant, item.VariantID),
 		})

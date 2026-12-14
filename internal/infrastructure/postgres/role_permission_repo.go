@@ -73,13 +73,37 @@ func (r *RolePermissionRepo) ReplaceForRole(ctx context.Context, role identity.R
 	return nil
 }
 
-// EnsurePermissions inserts missing role/permission pairs.
-func (r *RolePermissionRepo) EnsurePermissions(ctx context.Context, role identity.Role, perms []rbac.Permission) error {
-	const q = `INSERT INTO role_permissions (role, permission) VALUES ($1, $2) ON CONFLICT DO NOTHING`
+// ApplyDefaultsOnce grants each role/permission pair the first time it is
+// applied and records it in role_permission_defaults_applied (PR-1938). A pair
+// already recorded is skipped, so a default an admin revoked stays revoked.
+func (r *RolePermissionRepo) ApplyDefaultsOnce(ctx context.Context, role identity.Role, perms []rbac.Permission) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("role_permission_repo: begin tx: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck
+
+	const markQ = `INSERT INTO role_permission_defaults_applied (role, permission) VALUES ($1, $2) ON CONFLICT DO NOTHING`
+	const grantQ = `INSERT INTO role_permissions (role, permission) VALUES ($1, $2) ON CONFLICT DO NOTHING`
 	for _, perm := range perms {
-		if _, err := r.db.ExecContext(ctx, q, string(role), string(perm)); err != nil {
-			return fmt.Errorf("role_permission_repo: ensure permission: %w", err)
+		res, err := tx.ExecContext(ctx, markQ, string(role), string(perm))
+		if err != nil {
+			return fmt.Errorf("role_permission_repo: mark default applied: %w", err)
 		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("role_permission_repo: mark default applied: %w", err)
+		}
+		if n == 0 {
+			continue // applied before; respect any later revoke
+		}
+		if _, err := tx.ExecContext(ctx, grantQ, string(role), string(perm)); err != nil {
+			return fmt.Errorf("role_permission_repo: grant default: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("role_permission_repo: commit: %w", err)
 	}
 	return nil
 }

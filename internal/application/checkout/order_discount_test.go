@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/akarso/shopanda/internal/application/checkout"
+	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	appPricing "github.com/akarso/shopanda/internal/application/pricing"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/payment"
@@ -67,7 +68,11 @@ func newDiscountEnv(t *testing.T, shippingCost int64, discounts cartDiscountStep
 		pricing.NewFinalizeStep(),
 	)
 	shipReg := shipping.NewProviderRegistry()
-	shipReg.Register(flatrate.NewProvider(shared.MustNewMoney(shippingCost, "EUR")))
+	schema := flatrate.Schema(true)
+	schema.Fields[0].Default = int64(shippingCost)
+	if err := shipReg.Register(flatrate.NewProvider(), schema); err != nil {
+		t.Fatal(err)
+	}
 
 	env := &shippingChargeEnv{
 		orders:    &mockOrderRepo{},
@@ -77,7 +82,7 @@ func newDiscountEnv(t *testing.T, shippingCost int64, discounts cartDiscountStep
 	}
 	env.steps = []checkout.Step{
 		checkout.NewRecalculatePricingStep(pipeline),
-		checkout.NewQuoteShippingStep(shipReg),
+		checkout.NewQuoteShippingStep(checkoutmethod.NewAvailability(shipReg, nil, nil)),
 		checkout.NewCreateOrderStep(env.orders, &mockVariantRepo037{variants: variantMap037(variantIDs...)}, env.credits, nil, idleProducts(), idleComponents(), idlePrices()),
 		checkout.NewSelectShippingStep(shipReg, env.shipments),
 		checkout.NewInitiatePaymentStep(paymentRegistryWith(&mockPaymentProvider047{

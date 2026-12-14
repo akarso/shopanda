@@ -283,6 +283,7 @@ func (s *CreateOrderStep) Execute(ctx context.Context, cctx *Context) (err error
 	if err != nil {
 		return err
 	}
+	markBackorderedLines(cctx, items)
 	if err := s.assertExplodedReservations(ctx, cctx, anyExploded, explodedReserved, kept); err != nil {
 		return err
 	}
@@ -329,6 +330,16 @@ func (s *CreateOrderStep) Execute(ctx context.Context, cctx *Context) (err error
 	appliedCredit, err := s.applyStoreCredit(ctx, cctx, &o)
 	if err != nil {
 		return err
+	}
+
+	if cctx.requiresZeroPayable {
+		payable, err := o.PayableAmount()
+		if err == nil && !payable.IsZero() {
+			err = apperror.Validation(unavailablePayment)
+		}
+		if err != nil {
+			return s.rollbackAppliedCredit(ctx, cctx, &o, appliedCredit, err)
+		}
 	}
 
 	if err := s.persistOrder(ctx, cctx, &o, appliedCredit); err != nil {
@@ -1114,6 +1125,28 @@ func orderLineRestockable(productType catalog.Type) bool {
 	}
 }
 
+// markBackorderedLines copies the units ReserveInventoryStep held below
+// zero stock onto the order lines (PR-1982). Lines are merged per variant.
+func markBackorderedLines(cctx *Context, items []order.Item) {
+	raw, ok := cctx.GetMeta(BackorderedVariantQtyMeta)
+	if !ok {
+		return
+	}
+	byVariant, ok := raw.(map[string]int)
+	if !ok || len(byVariant) == 0 {
+		return
+	}
+	for i := range items {
+		n := byVariant[items[i].VariantID]
+		if n > items[i].Quantity {
+			n = items[i].Quantity
+		}
+		if n > 0 {
+			items[i].BackorderedQty = n
+		}
+	}
+}
+
 func orderLinesValidation(detail string) error {
 	return apperror.Wrap(apperror.CodeValidation, OrderLinesCouldNotBeCreatedMessage, errors.New(detail))
 }
@@ -1417,6 +1450,15 @@ func (s *CreateOrderStep) applyStoreCredit(ctx context.Context, cctx *Context, o
 	}
 	if limit.Amount() < applyAmount {
 		applyAmount = limit.Amount()
+	}
+	if cctx.requiresZeroPayable {
+		due, err := o.GrandTotal()
+		if err != nil {
+			return nil, err
+		}
+		if applyAmount < due.Amount() {
+			return nil, apperror.Validation(unavailablePayment)
+		}
 	}
 	if applyAmount <= 0 {
 		return nil, nil

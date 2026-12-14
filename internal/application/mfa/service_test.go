@@ -86,8 +86,13 @@ func (s *stubCustomerRepo) FindByID(_ context.Context, id string) (*customer.Cus
 func (s *stubCustomerRepo) FindByEmail(context.Context, string) (*customer.Customer, error) {
 	return nil, nil
 }
-func (s *stubCustomerRepo) Create(context.Context, *customer.Customer) error { return nil }
-func (s *stubCustomerRepo) Update(context.Context, *customer.Customer) error { return nil }
+func (s *stubCustomerRepo) Create(context.Context, *customer.Customer) error            { return nil }
+func (s *stubCustomerRepo) UpdateProfile(context.Context, string, string, string) error { return nil }
+func (s *stubCustomerRepo) SetPendingEmailNonce(context.Context, string, string) error  { return nil }
+func (s *stubCustomerRepo) ConfirmEmailChange(context.Context, string, string, string) error {
+	return nil
+}
+func (s *stubCustomerRepo) MarkEmailVerified(context.Context, string) error { return nil }
 func (s *stubCustomerRepo) ListCustomers(context.Context, int, int) ([]customer.Customer, error) {
 	return nil, nil
 }

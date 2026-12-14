@@ -116,6 +116,47 @@ func TestCartDiscountSplitStep_SumsAllCartDiscounts(t *testing.T) {
 	assertShares(t, shares(pctx), []int64{100, 300})
 }
 
+func TestCartDiscountSplitStep_LineLimitedDiscount(t *testing.T) {
+	// 300 off lines 1 and 3 only: split 100/200 by their value; line 2 gets none.
+	pctx := splitCtx(t, []int64{1000, 5000, 2000}, 300)
+	pctx.Adjustments[0].Lines = []int{0, 2}
+	applySplit(t, pctx)
+	assertShares(t, shares(pctx), []int64{100, 0, 200})
+}
+
+func TestCartDiscountSplitStep_LineLimitedBeforeWholeCart(t *testing.T) {
+	// Whole-cart 1000 comes first in order, then 1000 off line 1 only. The
+	// line-limited discount takes line 1 first; the whole-cart discount is
+	// split over the value left (line 2).
+	pctx := splitCtx(t, []int64{1000, 1000}, 1000, 1000)
+	pctx.Adjustments[1].Lines = []int{0}
+	applySplit(t, pctx)
+	assertShares(t, shares(pctx), []int64{1000, 1000})
+	if pctx.Adjustments[0].Amount.Amount() != 1000 || pctx.Adjustments[1].Amount.Amount() != 1000 {
+		t.Errorf("adjustments = %d, %d; want 1000, 1000 (none capped)",
+			pctx.Adjustments[0].Amount.Amount(), pctx.Adjustments[1].Amount.Amount())
+	}
+}
+
+func TestCartDiscountSplitStep_LineLimitedCappedAtLines(t *testing.T) {
+	// 800 off line 1 (value 500): capped at 500, line 2 untouched.
+	pctx := splitCtx(t, []int64{500, 2000}, 800)
+	pctx.Adjustments[0].Lines = []int{0}
+	applySplit(t, pctx)
+	assertShares(t, shares(pctx), []int64{500, 0})
+	if got := pctx.Adjustments[0].Amount.Amount(); got != 500 {
+		t.Errorf("adjustment = %d, want 500 (capped)", got)
+	}
+}
+
+func TestCartDiscountSplitStep_LineLimitedBadIndex(t *testing.T) {
+	pctx := splitCtx(t, []int64{500}, 100)
+	pctx.Adjustments[0].Lines = []int{1}
+	if err := pricing.NewCartDiscountSplitStep().Apply(context.Background(), pctx); err == nil {
+		t.Fatal("line index out of range must fail")
+	}
+}
+
 func TestCartDiscountSplitStep_IgnoresNonDiscountAdjustments(t *testing.T) {
 	pctx := splitCtx(t, []int64{1000})
 	fee, _ := pricing.NewAdjustment(pricing.AdjustmentFee, "fee", shared.MustNewMoney(50, "EUR"))

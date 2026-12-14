@@ -33,6 +33,8 @@ func NewCheckoutHandler(svc *checkoutApp.Service, extensions extensionapp.ValueA
 type checkoutRequest struct {
 	CartID            string                 `json:"cart_id"`
 	ContactEmail      string                 `json:"contact_email"`
+	PaymentMethod     string                 `json:"payment_method"`
+	ShippingMethod    string                 `json:"shipping_method"`
 	Address           checkoutAddressRequest `json:"address"`
 	StoreCreditAmount int64                  `json:"store_credit_amount"`
 }
@@ -76,6 +78,9 @@ type orderItemResp struct {
 	DiscountAmount int64                       `json:"discount_amount"`
 	Currency       string                      `json:"currency"`
 	Extensions     []cartItemExtensionResponse `json:"extensions,omitempty"`
+	// BackorderedQty is how many units were sold below zero stock
+	// (PR-1982). Omitted when none.
+	BackorderedQty int `json:"backordered_qty,omitempty"`
 }
 
 // ── handler ─────────────────────────────────────────────────────────────
@@ -99,6 +104,8 @@ func (h *CheckoutHandler) StartCheckout() http.HandlerFunc {
 		// Guest contact_email rules are enforced in checkout.Service.StartCheckout.
 		cctx, err := h.svc.StartCheckout(r.Context(), req.CartID, customerID, checkoutApp.Input{
 			ContactEmail:      req.ContactEmail,
+			PaymentMethod:     req.PaymentMethod,
+			ShippingMethod:    req.ShippingMethod,
 			StoreCreditAmount: req.StoreCreditAmount,
 			Address: checkoutApp.Address{
 				FirstName: req.Address.FirstName,

@@ -29,6 +29,8 @@ If you want an interactive setup flow that writes `.env` for you, run:
 ./install.sh
 ```
 
+The script asks whether this is a development machine or a server, and on a server whether shoppers arrive through a reverse proxy. It writes `sslmode=require` for a server and `sslmode=disable` for local development, turns the storefront on, and generates the media sign secret. It does not install PostgreSQL, build the binary, or start a service.
+
 If you prefer manual configuration, copy the example file instead:
 
 ```bash
@@ -90,6 +92,8 @@ If you prefer explicit CLI commands instead of `setup`:
 ./shopanda migrate   # core migrations/ then every plugin.Migrator FS (no InitAll)
 ./shopanda seed
 ```
+
+When the `stores` table is empty, `migrate` (and `setup`, also with `--skip-seed`) leaves one default store: code `default`, name `Sklep Domyslny`, currency PLN, country PL, language pl. A shop that already has any store is left alone. `seed` then skips the store, and the web installer can rename it.
 
 `seed` also inserts inactive legal pages and footer links. See [RUNBOOK.md](../../RUNBOOK.md#legal-page-seed-shopanda-seed).
 
@@ -191,6 +195,7 @@ Responses always include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DE
 | --- | --- | --- | --- |
 | `SHOPANDA_AUTH_JWT_SECRET` | Yes | none | JWT HMAC secret: ≥32 bytes after trim (installer `openssl rand -hex 32` / 64 hex chars accepted as-is). Required; weak/empty values refuse startup |
 | `SHOPANDA_AUTH_JWT_TTL` | No | `24h` | Token lifetime |
+| `SHOPANDA_AUTH_MFA_ENABLED` | No | `false` | Deploys admin TOTP MFA. When on, an admin who enrolled TOTP always enters a code at login (admin panel code step, `POST /api/v1/auth/login/mfa`). The database flag `security.admin_mfa_required` additionally challenges admins without TOTP, who then cannot log in (enroll every admin first). Off: nobody is challenged. |
 
 ### Mail
 
@@ -226,7 +231,7 @@ Responses always include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DE
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `SHOPANDA_FRONTEND_ENABLED` | No | `false` | Enable the built-in SSR storefront |
+| `SHOPANDA_FRONTEND_ENABLED` | No | `true` | Built-in SSR storefront. Set `false` for a headless API; then `GET /` is a 404 whose message says the storefront is switched off and names this variable (`mode: headless` keeps the plain 404) |
 | `SHOPANDA_FRONTEND_MODE` | No | `ssr` | `ssr` mounts HTML when enabled; `headless` skips HTML even if enabled |
 | `SHOPANDA_FRONTEND_THEME_PATH` | No | `themes/default` | Fallback theme path when the default store has no activation |
 | `SHOPANDA_FRONTEND_THEMES_DIR` | No | `themes` | Catalog root scanned for `*/theme.yaml` (admin activate) |
@@ -246,10 +251,10 @@ Admin `PUT /api/v1/admin/themes/active` persists a store-scoped code. This proce
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `SHOPANDA_PAYMENT_STRIPE_ENABLED` | No | `false` | Enable the Stripe core plugin |
+| `SHOPANDA_PAYMENT_STRIPE_ENABLED` | No | `false` | Enable the Stripe core plugin (merchants switch it on or off for checkout in Operations → Payments) |
 | `SHOPANDA_PAYMENT_STRIPE_SECRET_KEY` | When enabled | empty | Stripe secret key (`sk_…`) |
 | `SHOPANDA_PAYMENT_STRIPE_PUBLISHABLE_KEY` | For SSR card confirm | empty | Stripe publishable key (`pk_…`) for Stripe.js on `/checkout/confirm` |
-| `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` | When enabled | empty | Stripe webhook signing secret (`whsec_…`). Stripe enabled without it: the API refuses to start |
+| `SHOPANDA_PAYMENT_STRIPE_WEBHOOK_SECRET` | When enabled | empty | Stripe webhook signing secret (`whsec_…`). The Stripe webhook route is mounted whenever the secret is configured, independently of checkout availability. Retain the Stripe API secret for refunds while checkout is disabled. Stripe enabled without the signing secret: the API refuses to start |
 
 ### Webhooks
 
@@ -302,7 +307,7 @@ Metrics are served on a **separate listener** from the main app port, and are **
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `SHOPANDA_SEED_ADMIN_PASSWORD` | Optional | none | When set and `admin@example.com` does not yet exist, `setup` or `seed` creates the seeded admin user with this password. When unset, admin creation is skipped. |
+| `SHOPANDA_SEED_ADMIN_PASSWORD` | Optional | none | When set and `admin@example.com` does not yet exist, `setup` or `seed` creates the seeded admin user with this password. When unset, admin creation is skipped. A later seed does not change the password: use `app admin:set-password` (PR-1969). |
 
 ### Development and Testing
 
@@ -495,6 +500,10 @@ Scale `app` horizontally for HTTP capacity; each replica also runs an embedded w
 
 For bare-metal or custom orchestration without Compose, run the same three commands as separate processes — see [Example systemd units](#example-systemd-units).
 
+### Kafka job queue
+
+With `queue.driver=kafka` (`SHOPANDA_QUEUE_KAFKA_BROKERS`, `SHOPANDA_QUEUE_KAFKA_TOPIC_PREFIX`), retries and future-dated jobs wait in the delay topic `<prefix>.jobs.delay`. Set that topic's retention longer than the longest retry delay (backoff caps at 5 minutes plus jitter) and longer than any planned worker downtime; the Kafka default of 7 days is enough. A waiting job is rewritten to the delay topic every few seconds, so the topic grows with the number of waiting jobs until retention removes old copies. See RUNBOOK "Kafka job queue: delayed jobs".
+
 ## Deploy To Cloud Platforms
 
 These examples are intentionally minimal and use the current runtime contract: one image, commands for `serve`, `worker`, and `scheduler`, plus PostgreSQL.
@@ -627,7 +636,7 @@ If you already ran `./install.sh`, you can copy the generated repo-root `.env` i
 
 Use the same `/etc/shopanda/shopanda.env` for `serve`, `worker`, and `scheduler` unless you intentionally need per-process overrides. Separate env files are usually unnecessary.
 
-The `shopanda` service account must be able to read `/etc/shopanda/shopanda.env` and write to `/srv/shopanda/var/media` (or your configured `SHOPANDA_MEDIA_LOCAL_BASE_PATH`) when local media storage is enabled.
+The `shopanda` service account must be able to read `/etc/shopanda/shopanda.env` and write to `/srv/shopanda/var/media` (or your configured `SHOPANDA_MEDIA_LOCAL_BASE_PATH`) when local media storage is enabled. With local storage, `serve` and `worker` create that directory at startup if it is missing and write a test file there; if they cannot, they exit with `media storage: localfs: media.local.base_path <absolute path> is not writable by user <user>`. A relative path is resolved from the process working directory, so a root-owned install directory fails here.
 
 ### First-time setup
 
@@ -900,6 +909,10 @@ When an order is paid, downloadable lines receive `DownloadGrant` rows. Global d
 Migration `123_delete_nondownloadable_grant_settings.sql` deletes an override stored on a product that is not downloadable. Run it only after every serving process rejects a non-downloadable grant-settings `PUT`. Stop the previous `serve` and `worker` processes, then run `migrate`, then start this release. A previous process still running can insert a row after that `DELETE`. A rolling restart that migrates on the first new process is too early.
 
 ## Search Index Maintenance
+
+### Meilisearch: full reindex after upgrading past PR-1955
+
+Before PR-1955, Meilisearch product documents were written with `price` 0 and `in_stock` false, so an "in stock" filter hid every product and price filters and sorting did nothing. Documents now carry the same price and stock the Postgres driver shows: price in the **default store's** currency (that store's price before the global one; any currency when no store is default) and `in_stock` from sellable stock (`stock.quantity > 0`, holds already subtracted) or the dynamic-bundle rule. With `search.engine: meilisearch`, run one full `search:reindex` after upgrading. Admin price edits and stock changes (admin, checkout holds, stock import/sync) reindex the product on their own. Two cases do **not**: `import:prices` (it publishes no events, to avoid one reindex job per row) and changing the default store or its currency. Run a full `search:reindex` after either. One index holds one price per product; per-store prices in Meilisearch are not supported.
 
 ### Meilisearch: full reindex required after upgrading past PR-1037
 

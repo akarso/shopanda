@@ -28,6 +28,8 @@ type CategoryResult struct {
 type CategoryImporter struct {
 	categories catalog.CategoryRepository
 	rowHooks   *RowHookRunner
+	// sourceLines is set by CatalogImporter (see sourceLine).
+	sourceLines []int
 }
 
 // NewCategoryImporter creates a CategoryImporter.
@@ -84,7 +86,7 @@ func (imp *CategoryImporter) Import(ctx context.Context, r io.Reader) (*Category
 
 	// Parse all rows.
 	var rows []catRow
-	lineNum := 1 // header is line 1
+	csvLine := 1 // header is line 1
 
 	result := &CategoryResult{}
 	var parseErrors []string
@@ -92,7 +94,8 @@ func (imp *CategoryImporter) Import(ctx context.Context, r io.Reader) (*Category
 	var parseWarnings []string
 
 	for {
-		lineNum++
+		csvLine++
+		lineNum := sourceLine(imp.sourceLines, csvLine)
 		record, err := reader.Read()
 		if err == io.EOF {
 			break

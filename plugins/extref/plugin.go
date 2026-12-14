@@ -25,7 +25,7 @@ func New() pluginsdk.Plugin { return &Plugin{} }
 
 // Needs declares CapCart; serve binds CartPort late (see EXTENSION_POINTS pitfalls).
 func (p *Plugin) Needs() []pluginsdk.Capability {
-	return []pluginsdk.Capability{pluginsdk.CapCart}
+	return []pluginsdk.Capability{pluginsdk.CapCart, pluginsdk.CapPayments}
 }
 
 func (p *Plugin) Name() string { return PluginName }
@@ -35,6 +35,7 @@ func (p *Plugin) Init(h pluginsdk.Host) error {
 		return fmt.Errorf("extref: host not configured")
 	}
 	h.Require(pluginsdk.CapCart)
+	h.Require(pluginsdk.CapPayments)
 
 	// Fail-closed: CapCart is declared, but the port may still be unbound until
 	// serve wires it. Public design-line registration requires Cart() now when
@@ -72,7 +73,7 @@ func (p *Plugin) Init(h pluginsdk.Host) error {
 		return fmt.Errorf("extref: register cart.validate: %w", err)
 	}
 
-	if err := h.RegisterPublicRoute("/extref/health", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	if err := h.RegisterPublicRoute("GET /extref/health", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("extref ok\n"))
@@ -80,11 +81,15 @@ func (p *Plugin) Init(h pluginsdk.Host) error {
 		return fmt.Errorf("extref: public route: %w", err)
 	}
 
+	if err := registerMethods(h); err != nil {
+		return fmt.Errorf("extref: checkout methods: %w", err)
+	}
+
 	handler, err := newDesignLineHandler(h)
 	if err != nil {
 		return err
 	}
-	if err := h.RegisterPublicRoute("/extref/design-line", handler); err != nil {
+	if err := h.RegisterPublicRoute("POST /extref/design-line", handler); err != nil {
 		return fmt.Errorf("extref: design-line route: %w", err)
 	}
 	return nil

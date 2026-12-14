@@ -290,7 +290,7 @@ func (h *StorefrontHandler) AccountPreferences() http.HandlerFunc {
 		consent.Update(analytics, marketing)
 		if err := h.consents.Upsert(r.Context(), &consent); err != nil {
 			page.Marketing = marketing
-			page.ErrorMessage = storefrontAccountErrorMessage(err)
+			page.ErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_preferences", page, storefrontAccountErrorStatus(err))
 			return
 		}
@@ -354,7 +354,7 @@ func (h *StorefrontHandler) renderAddressFormError(w http.ResponseWriter, r *htt
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
-	page.ErrorMessage = storefrontAccountErrorMessage(cause)
+	page.ErrorMessage = h.accountErrorMessage(r, cause)
 	h.renderPageStatus(w, "account_addresses", page, storefrontAccountErrorStatus(cause))
 }
 

@@ -44,6 +44,7 @@ type LinkOrderService struct {
 	jwt       *jwt.Issuer
 	vouchers  voucherCustomerLinker
 	txStarter linkTxStarter
+	customers customerFinder
 }
 
 // NewLinkOrderService creates a LinkOrderService.

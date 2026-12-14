@@ -20,9 +20,12 @@ type StorefrontContentBlock struct {
 	CTALabel      string
 	CTAURL        string
 	ImageURL      string
+	ImageSrcSet   string // hero image sizes for srcset (PR-1991); empty without
+	ImageSizes    string
 	Body          template.HTML
 	CarouselTitle string
 	Products      []StorefrontProductCard
+	image         imageAttachment
 }
 
 // StorefrontCMSPageData is SSR data for a CMS page.
@@ -98,6 +101,7 @@ func (h *StorefrontHandler) loadStorefrontBlocks(ctx context.Context, targetType
 		return nil, nil, err
 	}
 	out, tags := storefrontBlocksFromResolved(resolved)
+	h.withBlockImages(ctx, out)
 	return out, tags, nil
 }
 
@@ -119,6 +123,7 @@ func storefrontBlocksFromResolved(blocks []cmsApp.ResolvedContentBlock) ([]Store
 			item.CTALabel = stringValue(block.Data, "cta_label")
 			item.CTAURL = stringValue(block.Data, "cta_url")
 			item.ImageURL = stringValue(block.Data, "image_url")
+			item.image = imageAttachment{url: item.ImageURL, assetID: stringValue(block.Data, "image_asset_id"), size: stringValue(block.Data, imageSizeKey)}
 		case string(cms.BlockTypeRichText):
 			item.Body = cms.SanitizeHTML(stringValue(block.Data, "body"))
 		case string(cms.BlockTypeProductCarousel):
@@ -128,6 +133,7 @@ func storefrontBlocksFromResolved(blocks []cmsApp.ResolvedContentBlock) ([]Store
 			// so restock / first-price purges refresh home and CMS pages.
 			tags = append(tags, carouselConfiguredProductTags(block.Data["product_ids"])...)
 			tags = append(tags, carouselProductTags(block.Data["products"])...)
+			tags = append(tags, cacheapp.StockRulesTag()) // PR-1983: zero stock "hide"
 		}
 		out = append(out, item)
 	}
@@ -174,6 +180,7 @@ func storefrontCarouselProducts(raw interface{}) []StorefrontProductCard {
 			Slug:     stringValue(item, "slug"),
 			ImageURL: stringValue(item, "image_url"),
 			TitleTag: "h3",
+			image:    imageAttachment{url: stringValue(item, "image_url"), assetID: stringValue(item, "image_asset_id"), size: stringValue(item, imageSizeKey)},
 		})
 	}
 	return out

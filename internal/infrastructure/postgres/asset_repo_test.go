@@ -160,7 +160,7 @@ func TestAssetRepo_List(t *testing.T) {
 		t.Fatalf("Save a2: %v", err)
 	}
 
-	items, err := repo.List(ctx, 0, 20)
+	items, err := repo.List(ctx, media.ListFilter{Offset: 0, Limit: 20})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -172,6 +172,57 @@ func TestAssetRepo_List(t *testing.T) {
 	}
 	if items[1].ID != a1.ID {
 		t.Fatalf("items[1].ID = %q, want %q", items[1].ID, a1.ID)
+	}
+}
+
+// PR-2113: filename search (case-insensitive, LIKE characters literal) and paging.
+func TestAssetRepo_List_Search(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	mustExec(t, db, "DELETE FROM assets")
+	t.Cleanup(func() { mustExec(t, db, "DELETE FROM assets") })
+
+	repo, err := postgres.NewAssetRepo(db)
+	if err != nil {
+		t.Fatalf("NewAssetRepo: %v", err)
+	}
+	ctx := context.Background()
+	now := time.Now().UTC()
+	names := []string{"Boot-Red.png", "boot_blue.png", "bootXblue.png", "hat.png"}
+	for i, n := range names {
+		a := mustNewAsset(t, n)
+		a.CreatedAt = now.Add(time.Duration(i) * time.Minute)
+		if err := repo.Save(ctx, a); err != nil {
+			t.Fatalf("Save %s: %v", n, err)
+		}
+	}
+	filenames := func(f media.ListFilter) []string {
+		t.Helper()
+		items, err := repo.List(ctx, f)
+		if err != nil {
+			t.Fatalf("List %+v: %v", f, err)
+		}
+		out := make([]string, 0, len(items))
+		for _, a := range items {
+			out = append(out, a.Filename)
+		}
+		return out
+	}
+
+	if got := strings.Join(filenames(media.ListFilter{Search: "BOOT", Limit: 10}), ","); got != "bootXblue.png,boot_blue.png,Boot-Red.png" {
+		t.Fatalf("search BOOT = %s", got)
+	}
+	if got := strings.Join(filenames(media.ListFilter{Search: "boot_", Limit: 10}), ","); got != "boot_blue.png" {
+		t.Fatalf("underscore must match literally: %s", got)
+	}
+	if got := strings.Join(filenames(media.ListFilter{Search: "boot", Offset: 1, Limit: 1}), ","); got != "boot_blue.png" {
+		t.Fatalf("page 2 = %s", got)
+	}
+	if got := filenames(media.ListFilter{Search: "%", Limit: 10}); len(got) != 0 {
+		t.Fatalf("percent must match literally: %v", got)
+	}
+	if got := filenames(media.ListFilter{Limit: 10}); len(got) != 4 {
+		t.Fatalf("no search = %v", got)
 	}
 }
 
@@ -290,5 +341,69 @@ func TestAssetRepo_LockForUpdate(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToLower(err.Error()), "lock") {
 		t.Fatalf("LockForUpdate = %v, want lock timeout", err)
+	}
+}
+
+// PR-1991: storefront image sizes for a page of cards in one query.
+func TestAssetRepo_FindByIDs(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	mustExec(t, db, "DELETE FROM assets")
+	t.Cleanup(func() { mustExec(t, db, "DELETE FROM assets") })
+
+	repo, err := postgres.NewAssetRepo(db)
+	if err != nil {
+		t.Fatalf("NewAssetRepo: %v", err)
+	}
+	ctx := context.Background()
+	a := mustNewAsset(t, "a.png")
+	a.Thumbnails = map[string]string{"small": "/uploads/small/a.png"}
+	b := mustNewAsset(t, "b.png")
+	for _, asset := range []*media.Asset{a, b, mustNewAsset(t, "c.png")} {
+		if err := repo.Save(ctx, asset); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+	}
+
+	got, err := repo.FindByIDs(ctx, []string{a.ID, "missing", b.ID})
+	if err != nil {
+		t.Fatalf("FindByIDs: %v", err)
+	}
+	byID := map[string]media.Asset{}
+	for _, asset := range got {
+		byID[asset.ID] = asset
+	}
+	if len(got) != 2 || byID[a.ID].Thumbnails["small"] != "/uploads/small/a.png" || byID[b.ID].Filename != "b.png" {
+		t.Fatalf("FindByIDs = %+v", got)
+	}
+	empty, err := repo.FindByIDs(ctx, nil)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("FindByIDs(nil) = %v, %v", empty, err)
+	}
+}
+
+// PR-2131: product CSV matches image URLs to assets by storage path.
+func TestAssetRepo_FindByPath(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	mustExec(t, db, "DELETE FROM assets")
+	t.Cleanup(func() { mustExec(t, db, "DELETE FROM assets") })
+	repo, err := postgres.NewAssetRepo(db)
+	if err != nil {
+		t.Fatalf("NewAssetRepo: %v", err)
+	}
+	ctx := context.Background()
+	a := mustNewAsset(t, "mug-front.png")
+	if err := repo.Save(ctx, a); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := repo.FindByPath(ctx, a.Path)
+	if err != nil || got == nil || got.ID != a.ID {
+		t.Fatalf("FindByPath = %+v, %v", got, err)
+	}
+	for _, p := range []string{"", "/uploads/missing.png", "/uploads/MUG-FRONT.png"} {
+		if got, err := repo.FindByPath(ctx, p); err != nil || got != nil {
+			t.Fatalf("FindByPath(%q) = %+v, %v; want nil", p, got, err)
+		}
 	}
 }

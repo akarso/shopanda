@@ -14,6 +14,7 @@ const (
 	CapDB                  = plugin.CapDB
 	CapJobs                = plugin.CapJobs
 	CapMedia               = plugin.CapMedia
+	CapPayments            = plugin.CapPayments
 	CapIntegrationOrder    = plugin.CapIntegrationOrder
 	CapIntegrationShipment = plugin.CapIntegrationShipment
 	CapIntegrationStock    = plugin.CapIntegrationStock

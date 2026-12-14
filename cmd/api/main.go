@@ -11,9 +11,13 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	// Promotion time zones must load on images without /usr/share/zoneinfo.
+	_ "time/tzdata"
 
 	adminApp "github.com/akarso/shopanda/internal/application/admin"
+	adminroleApp "github.com/akarso/shopanda/internal/application/adminrole"
 	adminuserApp "github.com/akarso/shopanda/internal/application/adminuser"
+	"github.com/akarso/shopanda/internal/application/backinstock"
 	cacheApp "github.com/akarso/shopanda/internal/application/cache"
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	extensionApp "github.com/akarso/shopanda/internal/application/extension"
@@ -21,6 +25,7 @@ import (
 	inventoryApp "github.com/akarso/shopanda/internal/application/inventory"
 	mediaApp "github.com/akarso/shopanda/internal/application/media"
 	"github.com/akarso/shopanda/internal/application/notification"
+	"github.com/akarso/shopanda/internal/application/paymentsettle"
 	searchApp "github.com/akarso/shopanda/internal/application/search"
 	setupApp "github.com/akarso/shopanda/internal/application/setup"
 	"github.com/akarso/shopanda/internal/application/siteidentity"
@@ -150,6 +155,8 @@ func run() error {
 			return runImportDownloadableGrantSettings(cfg, log)
 		case "export:downloadable-grant-settings":
 			return runExportDownloadableGrantSettings(cfg, log)
+		case "import:catalog":
+			return runImportCatalog(cfg, log)
 		case "import:stock":
 			return runImportStock(cfg, log)
 		case "export:stock":
@@ -192,6 +199,12 @@ func run() error {
 			return runCachePurgeURL(os.Stdout, cfg, log, os.Args[2:])
 		case "theme:init":
 			return runThemeInit(cfg, log, os.Args[2:])
+		case "admin:create":
+			return runAdminCreate(os.Stdout, cfg, log, os.Args[2:])
+		case "admin:disable":
+			return runAdminDisable(os.Stdout, cfg, log, os.Args[2:])
+		case "admin:set-password":
+			return runAdminSetPassword(os.Stdout, cfg, log, os.Args[2:])
 		case "schedule:list":
 			return runScheduleList(os.Stdout, cfg, log, os.Args[2:])
 		case "schedule:trigger":
@@ -329,6 +342,7 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		sched = cronSched
 		runtime.RegisterCacheCleanup(rt.jobQueue, cacheApp.JobType, log, sched)
 		runtime.RegisterCartRecovery(rt.jobQueue, log, sched)
+		runtime.RegisterBackInStock(rt.jobQueue, log, sched) // PR-1984
 		runtime.RegisterAuditRetention(rt.jobQueue, log, sched)
 		runtime.RegisterReservationExpiry(rt.jobQueue, log, sched)
 		if cfg.Queue.Driver == "postgres" {
@@ -361,6 +375,33 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		close(workerDone)
 	}()
 
+	// Reload role permissions so changes made on another replica apply
+	// here within adminroleApp.ReloadInterval (PR-1936, D13).
+	roleReloadCtx, roleReloadCancel := context.WithCancel(serveCtx)
+	roleReloadDone := make(chan struct{})
+	go func() {
+		defer close(roleReloadDone)
+		rt.adminRoleService.RunReload(roleReloadCtx, adminroleApp.ReloadInterval, log)
+	}()
+
+	// Reload extension field definitions so changes made by another
+	// process apply here within extensionApp.FieldReloadInterval (PR-1937, D13).
+	fieldReloadCtx, fieldReloadCancel := context.WithCancel(serveCtx)
+	fieldReloadDone := make(chan struct{})
+	go func() {
+		defer close(fieldReloadDone)
+		rt.extensionFieldService.RunReload(fieldReloadCtx, extensionApp.FieldReloadInterval, log)
+	}()
+
+	// Fail plugin payments still pending after the 24 h payment window
+	// (PR-2102). Serve only: payment.failed handlers live on this bus.
+	paymentExpiryCtx, paymentExpiryCancel := context.WithCancel(serveCtx)
+	paymentExpiryDone := make(chan struct{})
+	go func() {
+		defer close(paymentExpiryDone)
+		rt.pendingPaymentExpiry.Run(paymentExpiryCtx, paymentsettle.PendingExpiryInterval)
+	}()
+
 	// Metrics: dedicated listener, only started when metrics.enabled (see
 	// configs/config.example.yaml). Scrapes are stateless, so an abrupt
 	// Close() on shutdown is sufficient — no drain grace needed.
@@ -369,8 +410,8 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		// Scheduler/worker are already running goroutines at this point —
 		// cancel and wait for them (bounded) instead of leaking them into a
 		// process that returns an error but doesn't necessarily exit.
-		earlyCancels := []func(){workerCancel}
-		earlyDones := []<-chan struct{}{workerDone}
+		earlyCancels := []func(){workerCancel, roleReloadCancel, fieldReloadCancel, paymentExpiryCancel}
+		earlyDones := []<-chan struct{}{workerDone, roleReloadDone, fieldReloadDone, paymentExpiryDone}
 		if schedulerCancel != nil {
 			earlyCancels = append(earlyCancels, schedulerCancel)
 			earlyDones = append(earlyDones, schedulerDone)
@@ -390,8 +431,8 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		cancels = append(cancels, schedulerCancel)
 		dones = append(dones, schedulerDone)
 	}
-	cancels = append(cancels, workerCancel)
-	dones = append(dones, workerDone)
+	cancels = append(cancels, workerCancel, roleReloadCancel, fieldReloadCancel, paymentExpiryCancel)
+	dones = append(dones, workerDone, roleReloadDone, fieldReloadDone, paymentExpiryDone)
 	if metricsSrv != nil {
 		cancels = append(cancels, func() { metricsSrv.Close() })
 		dones = append(dones, metricsDone)
@@ -479,6 +520,10 @@ Flags:
 		}
 		return fmt.Errorf("setup: %w", err)
 	}
+	// Same as migrate: a shop with no store gets the default one, even with --skip-seed.
+	if err := ensureDefaultStore(context.Background(), log, conn); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
 	if applied > 0 {
 		fmt.Printf("✓ %d core migrations applied\n", applied)
 	} else {
@@ -540,10 +585,14 @@ func runMigrate(cfg *config.Config, log logger.Logger) error {
 	}
 	defer conn.Close()
 
+	return migrateDatabase(context.Background(), cfg, log, conn, "migrations")
+}
+
+// migrateDatabase applies core then plugin migrations on conn.
+func migrateDatabase(ctx context.Context, cfg *config.Config, log logger.Logger, conn *sql.DB, migrationsDir string) error {
 	log.Info("migrate.start", nil)
 
-	ctx := context.Background()
-	applied, err := migrate.Run(conn, "migrations")
+	applied, err := migrate.Run(conn, migrationsDir)
 	if err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
@@ -556,11 +605,31 @@ func runMigrate(cfg *config.Config, log logger.Logger) error {
 		return err
 	}
 
+	if err := ensureDefaultStore(ctx, log, conn); err != nil {
+		return err
+	}
+
 	log.Info("migrate.complete", map[string]interface{}{
 		"applied":        applied,
 		"plugin_applied": pluginRes.Applied,
 		"plugin_adopted": pluginRes.Adopted,
 	})
+	return nil
+}
+
+// ensureDefaultStore leaves one default store after migrations when the
+// shop has none (same values as the seed). Existing stores are untouched.
+func ensureDefaultStore(ctx context.Context, log logger.Logger, conn *sql.DB) error {
+	st, _, err := seed.EnsureDefaultStore(ctx, conn)
+	if err != nil {
+		return fmt.Errorf("migrate: default store: %w", err)
+	}
+	if st != nil {
+		log.Info("migrate.default_store.created", map[string]interface{}{
+			"code":     st.Code,
+			"currency": st.Currency,
+		})
+	}
 	return nil
 }
 
@@ -796,6 +865,7 @@ func registerDefaultSeeders(reg *seed.Registry) {
 	reg.Register(&seed.WeeeAttributesSeeder{})
 	reg.Register(&seed.EprAttributesSeeder{})
 	reg.Register(&seed.GpsrAttributesSeeder{})
+	reg.Register(&seed.BasicAttributesSeeder{})
 }
 
 func printHelp(cfg *config.Config, log logger.Logger, pluginCLIRegistryFn func() (*pluginCLIRuntime, error)) {
@@ -828,6 +898,7 @@ Commands:
   export:downloadable-files <f>  Export downloadable file attachment metadata CSV
   import:downloadable-grant-settings <f>  Import per-product download grant overrides CSV
   export:downloadable-grant-settings <f>  Export per-product download grant overrides CSV
+  import:catalog <f>   Import categories, products, variants, stock and prices from one CSV file
   import:stock <f>     Import stock from a CSV file
   export:stock <f>     Export stock to a CSV file
   import:customers <f> Import customers from a CSV file
@@ -856,6 +927,13 @@ Commands:
   extension-field retire <code>
                        Soft-delete a plugin-only field; purge values with [--purge-values --confirm-idle]
   theme:init <name>    Create a child theme directory; does not activate it
+  admin:create --email <e> [--name <n>] [--password-stdin]
+                       Create an active admin (role admin); password is prompted twice
+                       without echo, or read as one line from stdin with --password-stdin
+  admin:disable --email <e>
+                       Disable an admin account and end its sessions (not the last active admin)
+  admin:set-password --email <e> [--password-stdin]
+                       Set an admin's password (min 8 characters) and end its older sessions
   help                 Show this help message
 `))
 }
@@ -1020,6 +1098,9 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
+	if err := checkLocalMediaWritable(mediaStorage); err != nil {
+		return nil, nil, nil, nil, err
+	}
 	jobWorker := jobs.NewWorker(jobQueue, log, time.Second).WithMetrics(metricsRecorder)
 
 	mailer, err := resolveMailer(app, cfg)
@@ -1040,6 +1121,7 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 
 	mailTemplates := mail.NewTemplates()
 	notification.RegisterTemplates(mailTemplates)
+	backinstock.RegisterTemplates(mailTemplates) // PR-1984
 	emailLayout, err := loadFileEmailTemplates(mailTemplates, defaultEmailTemplatesDir, log)
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("email templates: %w", err)
@@ -1110,6 +1192,21 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 		},
 		Log: log,
 	}))
+	// PR-1984: back-in-stock alerts (sending runs here, on the worker).
+	backInStockSvc, _, err := newBackInStockService(backInStockDeps{
+		Conn: conn, Cfg: cfg, Log: log, Queue: jobQueue,
+		Templates: mailTemplates, Layout: emailLayout, Stores: storeRepo,
+		Brand: storeidentity.EmailBrandSource{
+			Identity: recoveryIdentity,
+			Stores:   storeRepo,
+			Config:   configRepo,
+			Site:     recoverySite,
+		},
+	})
+	if err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("back in stock: %w", err)
+	}
+	jobWorker.Register(backinstock.NewNotifyHandler(backInStockSvc))
 
 	auditLogRepo, err := postgres.NewAuditLogRepo(conn)
 	if err != nil {
@@ -1245,7 +1342,8 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 	// CapOrders sync handlers need order_item extension values — same Attach
 	// as wireServeRuntime. Without this, Lines returns empty Extensions on
 	// the dedicated worker while serve's embedded worker sees real values.
-	if err := attachOrderLineExtensions(context.Background(), conn, pluginApp, log); err != nil {
+	fieldService, err := attachOrderLineExtensions(context.Background(), conn, pluginApp, log)
+	if err != nil {
 		return err
 	}
 
@@ -1319,7 +1417,21 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 	} else {
 		fpcSub = fpcSub.WithMenus(menuRepo)
 	}
+	// PR-1983: worker stock changes (expiry, imports) of "hide at zero
+	// stock" products purge listings too.
+	if stockSettingsRepo, ssErr := postgres.NewProductStockSettingsRepo(conn); ssErr != nil {
+		log.Warn("worker.stock_settings_unavailable", map[string]interface{}{"error": ssErr.Error()})
+	} else {
+		fpcSub = fpcSub.WithZeroStockListingPurge(inventoryApp.NewStockRules(postgres.NewConfigRepo(conn), stockSettingsRepo).HidesAtZeroStock)
+	}
 	fpcSub.Register(bus)
+	// PR-1984: worker stock restores (reservation expiry) wake waiting
+	// back-in-stock alerts.
+	if bisRepo, bisErr := postgres.NewBackInStockRepo(conn); bisErr != nil {
+		log.Warn("worker.back_in_stock_unavailable", map[string]interface{}{"error": bisErr.Error()})
+	} else {
+		backinstock.NewStockSubscriber(bisRepo, jobQueue, log).Register(bus)
+	}
 	if reindexService, err := newWorkerReindexService(conn, cfg, log, jobQueue); err != nil {
 		log.Warn("worker.stock_sync_reindex_unavailable", map[string]interface{}{"error": err.Error()})
 	} else {
@@ -1352,6 +1464,22 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 		cancel()
 	}()
 
+	// Reload the extension field definitions loaded above so changes made
+	// by an API process apply here within extensionApp.FieldReloadInterval
+	// (PR-1937, D13). Nothing is loaded without a bound OrdersPort.
+	var shutdownCancels []func()
+	var shutdownDones []<-chan struct{}
+	if fieldService != nil {
+		fieldReloadCtx, fieldReloadCancel := context.WithCancel(ctx)
+		fieldReloadDone := make(chan struct{})
+		go func() {
+			defer close(fieldReloadDone)
+			fieldService.RunReload(fieldReloadCtx, extensionApp.FieldReloadInterval, log)
+		}()
+		shutdownCancels = append(shutdownCancels, fieldReloadCancel)
+		shutdownDones = append(shutdownDones, fieldReloadDone)
+	}
+
 	jobWorker.Start(ctx)
 
 	// IndexUpdateSubscriber (and any other OnAsync handlers on this bus)
@@ -1365,7 +1493,11 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 		// Mirrors runServe's drain: wait (bounded) for the metrics server's
 		// own Serve goroutine to actually return after Close(), instead of
 		// closing and immediately exiting the process out from under it.
-		runtime.ShutdownBackground(log, backgroundTimeout, nil, []func(){func() { metricsSrv.Close() }}, []<-chan struct{}{metricsDone})
+		shutdownCancels = append(shutdownCancels, func() { metricsSrv.Close() })
+		shutdownDones = append(shutdownDones, metricsDone)
+	}
+	if len(shutdownDones) > 0 {
+		runtime.ShutdownBackground(log, backgroundTimeout, nil, shutdownCancels, shutdownDones)
 	}
 
 	shutdownTracing()

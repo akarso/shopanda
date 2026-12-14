@@ -26,11 +26,24 @@ type EmailBrandSource struct {
 // BrandEmailData returns StoreName/StoreAddress/LogoURL/StoreURL for templates.
 // Failures are best-effort — StoreURL is always set from the argument.
 func (b EmailBrandSource) BrandEmailData(ctx context.Context, storeURL string) mail.EmailData {
+	return b.BrandStoreEmailData(ctx, "", storeURL)
+}
+
+// BrandStoreEmailData is BrandEmailData for one store. An empty or unknown
+// storeID uses the default store.
+func (b EmailBrandSource) BrandStoreEmailData(ctx context.Context, storeID, storeURL string) mail.EmailData {
 	ed := mail.EmailData{StoreURL: storeURL}
 	if b.Stores == nil {
 		return ed
 	}
-	st, err := b.Stores.FindDefault(ctx)
+	var st *store.Store
+	var err error
+	if storeID != "" {
+		st, err = b.Stores.FindByID(ctx, storeID)
+	}
+	if err == nil && st == nil {
+		st, err = b.Stores.FindDefault(ctx)
+	}
 	if err != nil || st == nil {
 		return ed
 	}

@@ -19,10 +19,18 @@ import (
 // value left after line discounts and earlier cart-level discounts, and
 // capped at it. Fixed amounts and min_cart_total apply only when their
 // currency matches the cart currency.
+//
+// Rules-tree conditions (PR-1981) are evaluated on the same cart value. With
+// an action apply_to tree, the discount is computed on the matching lines'
+// value after line discounts, capped at the cart value left, and the
+// adjustment's Lines name those lines so the discount split (and the VAT
+// base) keeps it on them.
 type CartPromotionStep struct {
 	promotions promotion.PromotionRepository
 	coupons    promotion.CouponRepository
 	evaluators *promotion.EvaluatorRegistry
+	facts      promotion.CatalogLoader
+	zone       TimeZoneFunc
 }
 
 // NewCartPromotionStep returns a new CartPromotionStep.
@@ -31,11 +39,28 @@ func NewCartPromotionStep(
 	coupons promotion.CouponRepository,
 	evaluators *promotion.EvaluatorRegistry,
 ) *CartPromotionStep {
+	if evaluators == nil {
+		evaluators = promotion.NewEvaluatorRegistry()
+	}
 	return &CartPromotionStep{
 		promotions: promotions,
 		coupons:    coupons,
 		evaluators: evaluators,
 	}
+}
+
+// WithCatalogFacts sets the loader for product facts used by rules-tree
+// conditions (SKU, category, attribute). Without it such conditions fail.
+func (s *CartPromotionStep) WithCatalogFacts(loader promotion.CatalogLoader) *CartPromotionStep {
+	s.facts = loader
+	return s
+}
+
+// WithTimeZone sets the shop time zone of date, weekday and time of day
+// conditions. Without it they use UTC.
+func (s *CartPromotionStep) WithTimeZone(zone TimeZoneFunc) *CartPromotionStep {
+	s.zone = zone
+	return s
 }
 
 func (s *CartPromotionStep) Name() string { return "cart_promotions" }
@@ -66,6 +91,11 @@ func (s *CartPromotionStep) Apply(ctx context.Context, pctx *domain.PricingConte
 
 	now := time.Now()
 	couponCode, _ := pctx.Meta["coupon_code"].(string)
+	loc, err := s.zone.location(ctx)
+	if err != nil {
+		return fmt.Errorf("cart promotions: %w", err)
+	}
+	rc := newRuleContext(ctx, pctx, afterLines, s.facts, loc)
 
 	for _, p := range promos {
 		if !p.IsEligible(now) {
@@ -84,11 +114,11 @@ func (s *CartPromotionStep) Apply(ctx context.Context, pctx *domain.PricingConte
 			}
 		}
 
-		cond, err := decodeCartCondition(p.Conditions, s.evaluators)
+		conditions, filter, err := s.compileRules(p, afterLines)
 		if err != nil {
 			return fmt.Errorf("cart promotions: %q: conditions: %w", p.Name, err)
 		}
-		ok, err := cond.matches(ctx, afterLines, s.evaluators)
+		ok, err := conditions.Eval(ctx, rc)
 		if err != nil {
 			return fmt.Errorf("cart promotions: %q: condition: %w", p.Name, err)
 		}
@@ -103,6 +133,13 @@ func (s *CartPromotionStep) Apply(ctx context.Context, pctx *domain.PricingConte
 		remaining, err := cartRemaining(afterLines, pctx.Adjustments)
 		if err != nil {
 			return fmt.Errorf("cart promotions: %q: remaining: %w", p.Name, err)
+		}
+		var lines []int
+		if filter != nil {
+			remaining, lines, err = s.matchingRemaining(ctx, rc, filter, pctx, remaining)
+			if err != nil {
+				return fmt.Errorf("cart promotions: %q: apply_to: %w", p.Name, err)
+			}
 		}
 		if remaining.IsZero() {
 			continue
@@ -124,9 +161,65 @@ func (s *CartPromotionStep) Apply(ctx context.Context, pctx *domain.PricingConte
 			return fmt.Errorf("cart promotions: %q: adjustment: %w", p.Name, err)
 		}
 		adj.Description = p.Name
+		adj.Lines = lines
 		pctx.Adjustments = append(pctx.Adjustments, adj)
 	}
 	return nil
+}
+
+// compileRules returns the cart conditions and the optional apply_to line
+// filter. A pre-tree condition (min_cart_total or plugin type) is checked
+// against afterLines, as before.
+func (s *CartPromotionStep) compileRules(p promotion.Promotion, afterLines shared.Money) (conditions, filter *promotion.Node, err error) {
+	if promotion.IsConditionTree(p.Conditions) {
+		conditions, err = promotion.ParseConditions(p.Conditions, s.evaluators)
+		if err != nil {
+			return nil, nil, err
+		}
+	} else {
+		cond, err := decodeCartCondition(p.Conditions, s.evaluators)
+		if err != nil {
+			return nil, nil, err
+		}
+		reg := s.evaluators
+		conditions = promotion.NewFuncNode(false, func(ctx context.Context, _ *promotion.RuleContext, _ *promotion.RuleLine) (bool, error) {
+			return cond.matches(ctx, afterLines, reg)
+		})
+	}
+	filter, err = promotion.ParseActionFilter(p.Actions, s.evaluators)
+	if err != nil {
+		return nil, nil, err
+	}
+	return conditions, filter, nil
+}
+
+// matchingRemaining returns the value after line discounts of the lines
+// matching filter, capped at remaining, and those lines' indexes (never
+// nil, so the discount split keeps the discount on them).
+func (s *CartPromotionStep) matchingRemaining(ctx context.Context, rc *promotion.RuleContext, filter *promotion.Node, pctx *domain.PricingContext, remaining shared.Money) (shared.Money, []int, error) {
+	matched := shared.MustZero(pctx.Currency)
+	lines := []int{}
+	for i := range pctx.Items {
+		ok, err := filter.EvalLine(ctx, rc, &rc.Lines[i])
+		if err != nil {
+			return shared.Money{}, nil, err
+		}
+		if !ok {
+			continue
+		}
+		lines = append(lines, i)
+		net, err := lineRemaining(pctx.Items[i])
+		if err != nil {
+			return shared.Money{}, nil, err
+		}
+		if matched, err = matched.Add(net); err != nil {
+			return shared.Money{}, nil, err
+		}
+	}
+	if matched.Amount() > remaining.Amount() {
+		return remaining, lines, nil
+	}
+	return matched, lines, nil
 }
 
 type cartCondition struct {

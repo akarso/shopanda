@@ -127,10 +127,17 @@ func (m *mockStorefrontCategoryRepo) Delete(_ context.Context, _ string) error {
 
 func createTestTheme(t *testing.T) *theme.Engine {
 	t.Helper()
+	return createTestThemeWithStorefrontYAML(t, "")
+}
+
+// createTestThemeWithStorefrontYAML appends storefrontYAML (indented two
+// spaces, under storefront:) to the test theme.yaml.
+func createTestThemeWithStorefrontYAML(t *testing.T, storefrontYAML string) *theme.Engine {
+	t.Helper()
 	dir := t.TempDir()
 
 	// theme.yaml
-	if err := os.WriteFile(filepath.Join(dir, "theme.yaml"), []byte("name: test\nversion: \"0.1.0\"\nstorefront:\n  search_action: /catalog\n  cart_url: /basket\n  cart_label: Basket (2)\n  nav:\n    - label: Start\n      url: /\n    - label: Browse\n      url: /categories\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "theme.yaml"), []byte("name: test\nversion: \"0.1.0\"\nstorefront:\n  search_action: /catalog\n  cart_url: /basket\n  cart_label: Basket (2)\n  nav:\n    - label: Start\n      url: /\n    - label: Browse\n      url: /categories\n"+storefrontYAML), 0644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -185,12 +192,12 @@ func createTestTheme(t *testing.T) *theme.Engine {
 		t.Fatal(err)
 	}
 
-	checkoutPayment := `{{ define "title" }}Checkout: Payment{{ end }}{{ define "content" }}<section><h1>Payment</h1>{{ if .ErrorMessage }}<p>{{ .ErrorMessage }}</p>{{ end }}<form action="/checkout/confirm" method="post"><input type="hidden" name="csrf_token" value="{{ .CSRFToken }}"><input type="hidden" name="contact_email" value="{{ .ContactEmail }}"><input type="hidden" name="first_name" value="{{ .Address.FirstName }}"><input type="hidden" name="last_name" value="{{ .Address.LastName }}"><input type="hidden" name="street" value="{{ .Address.Street }}"><input type="hidden" name="city" value="{{ .Address.City }}"><input type="hidden" name="postcode" value="{{ .Address.Postcode }}"><input type="hidden" name="country" value="{{ .Address.Country }}"><input type="hidden" name="shipping_method" value="{{ if .SelectedRate }}{{ .SelectedRate.Method }}{{ end }}"><input type="hidden" name="payment_method" value="{{ .Payment.Method }}"><p>{{ .Payment.Label }}</p><button type="submit">Place Order</button></form></section>{{ end }}{{ template "layout.html" . }}`
+	checkoutPayment := `{{ define "title" }}Checkout: Payment{{ end }}{{ define "content" }}<section><h1>Payment</h1>{{ if .ErrorMessage }}<p>{{ .ErrorMessage }}</p>{{ end }}<form action="/checkout/confirm" method="post"><input type="hidden" name="csrf_token" value="{{ .CSRFToken }}"><input type="hidden" name="contact_email" value="{{ .ContactEmail }}"><input type="hidden" name="first_name" value="{{ .Address.FirstName }}"><input type="hidden" name="last_name" value="{{ .Address.LastName }}"><input type="hidden" name="street" value="{{ .Address.Street }}"><input type="hidden" name="city" value="{{ .Address.City }}"><input type="hidden" name="postcode" value="{{ .Address.Postcode }}"><input type="hidden" name="country" value="{{ .Address.Country }}"><input type="hidden" name="shipping_method" value="{{ if .SelectedRate }}{{ .SelectedRate.Method }}{{ end }}">{{ if .SelectedRate }}<p>{{ .SelectedRate.CostText }}</p>{{ end }}<input type="hidden" name="payment_method" value="{{ .Payment.Method }}"><p>{{ .Payment.Label }}</p>{{ range .Payment.Instructions }}<p>{{ . }}</p>{{ end }}<button type="submit">Place Order</button></form></section>{{ end }}{{ template "layout.html" . }}`
 	if err := os.WriteFile(filepath.Join(tplDir, "checkout_payment.html"), []byte(checkoutPayment), 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	checkoutConfirm := `{{ define "title" }}Checkout: Confirm{{ end }}{{ define "content" }}<section>{{ if and .StripePending .StripeClientSecret .StripePublishableKey }}<h1>Complete Payment</h1><div id="stripe-payment" data-publishable-key="{{ .StripePublishableKey }}" data-client-secret="{{ .StripeClientSecret }}" data-return-url="{{ .StripeReturnURL }}"><div id="payment-element"></div></div><script src="https://js.stripe.com/v3/"></script>{{ else if .StripeMisconfigured }}<h1>Order Placed</h1><p id="stripe-misconfigured">Card payment cannot be completed on this page right now.</p>{{ else }}<h1>Order Placed</h1>{{ end }}{{ if .ErrorMessage }}<p id="checkout-error">{{ .ErrorMessage }}</p>{{ end }}{{ if .Confirmation }}<p>Order #{{ .Confirmation.OrderID }}</p><p>{{ .Confirmation.TotalText }}</p><p>{{ .Confirmation.Notice }}</p>{{ if .Confirmation.GuestEmail }}<p id="guest-confirmation-email">Confirmation will be sent to {{ .Confirmation.GuestEmail }}</p>{{ end }}{{ if .Confirmation.ViewOrderURL }}<a id="view-order" href="{{ .Confirmation.ViewOrderURL }}">View Order</a>{{ end }}{{ range .Confirmation.Items }}<article class="confirm-line" data-variant="{{ .VariantID }}"><strong>{{ .Name }}</strong><span>{{ .SKU }}</span>{{ range .Extensions }}{{ if eq .Kind "image" }}<img data-field="{{ .FieldCode }}" src="{{ .Value }}" alt="{{ .Alt }}">{{ else }}<em data-field="{{ .FieldCode }}">{{ .Label }}:{{ .Value }}</em>{{ end }}{{ end }}</article>{{ end }}{{ end }}</section>{{ end }}{{ template "layout.html" . }}`
+	checkoutConfirm := `{{ define "title" }}Checkout: Confirm{{ end }}{{ define "content" }}<section>{{ if and .StripePending .StripeClientSecret .StripePublishableKey }}<h1>Complete Payment</h1><div id="stripe-payment" data-publishable-key="{{ .StripePublishableKey }}" data-client-secret="{{ .StripeClientSecret }}" data-return-url="{{ .StripeReturnURL }}"><div id="payment-element"></div></div><script src="https://js.stripe.com/v3/"></script>{{ else if .StripeDisabled }}<h1>Order Placed</h1><p>Card payment is currently unavailable. Contact the shop for help completing your order.</p>{{ else if .StripeMisconfigured }}<h1>Order Placed</h1><p id="stripe-misconfigured">Card payment cannot be completed on this page right now.</p>{{ else }}<h1>Order Placed</h1>{{ end }}{{ if .ErrorMessage }}<p id="checkout-error">{{ .ErrorMessage }}</p>{{ end }}{{ if .Confirmation }}<p>Order #{{ .Confirmation.OrderID }}</p><p>{{ .Confirmation.TotalText }}</p><p>{{ .Confirmation.Notice }}</p>{{ range .Confirmation.PaymentInstructions }}<p>{{ . }}</p>{{ end }}{{ if .Confirmation.GuestEmail }}<p id="guest-confirmation-email">Confirmation will be sent to {{ .Confirmation.GuestEmail }}</p>{{ end }}{{ if .Confirmation.ViewOrderURL }}<a id="view-order" href="{{ .Confirmation.ViewOrderURL }}">View Order</a>{{ end }}{{ range .Confirmation.Items }}<article class="confirm-line" data-variant="{{ .VariantID }}"><strong>{{ .Name }}</strong><span>{{ .SKU }}</span>{{ range .Extensions }}{{ if eq .Kind "image" }}<img data-field="{{ .FieldCode }}" src="{{ .Value }}" alt="{{ .Alt }}">{{ else }}<em data-field="{{ .FieldCode }}">{{ .Label }}:{{ .Value }}</em>{{ end }}{{ end }}</article>{{ end }}{{ end }}</section>{{ end }}{{ template "layout.html" . }}`
 	if err := os.WriteFile(filepath.Join(tplDir, "checkout_confirm.html"), []byte(checkoutConfirm), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +217,7 @@ func createTestTheme(t *testing.T) *theme.Engine {
 		t.Fatal(err)
 	}
 
-	accountOrders := `{{ define "title" }}Account Orders{{ end }}{{ define "content" }}<section><nav><a href="{{ .AccountNav.OrdersURL }}">Orders</a><a href="{{ .AccountNav.ProfileURL }}">Profile</a><a href="{{ .AccountNav.SecurityURL }}">Security</a></nav><h1>Your Orders</h1>{{ range .Orders }}<article><a href="{{ .URL }}">{{ .ID }}</a><span>{{ .DateText }}</span><strong>{{ .TotalText }}</strong><em>{{ .Status }}</em></article>{{ else }}<p>{{ .EmptyMessage }}</p>{{ end }}</section>{{ end }}{{ template "layout.html" . }}`
+	accountOrders := `{{ define "title" }}Account Orders{{ end }}{{ define "content" }}<section><nav><a href="{{ .AccountNav.OrdersURL }}">Orders</a><a href="{{ .AccountNav.ProfileURL }}">Profile</a><a href="{{ .AccountNav.SecurityURL }}">Security</a></nav><h1>Your Orders</h1>{{ if .SuccessMessage }}<p class="ok">{{ .SuccessMessage }}</p>{{ end }}{{ if .ErrorMessage }}<p class="error">{{ .ErrorMessage }}</p>{{ end }}{{ if .GuestOrderCount }}<form action="/account/orders/attach-guest" method="post"><input type="hidden" name="csrf_token" value="{{ .CSRFToken }}"><p>{{ .GuestOrderCount }} guest orders</p><button type="submit">Attach</button></form>{{ end }}{{ range .Orders }}<article><a href="{{ .URL }}">{{ .ID }}</a><span>{{ .DateText }}</span><strong>{{ .TotalText }}</strong><em>{{ .Status }}</em></article>{{ else }}<p>{{ .EmptyMessage }}</p>{{ end }}</section>{{ end }}{{ template "layout.html" . }}`
 	if err := os.WriteFile(filepath.Join(tplDir, "account_orders.html"), []byte(accountOrders), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -300,6 +307,7 @@ func newStorefrontRouter(h *storefront.StorefrontHandler) http.Handler {
 	router.HandleFunc("GET /account/orders", h.AccountOrders())
 	router.HandleFunc("GET /account/orders/claim", h.AccountOrdersClaim())
 	router.HandleFunc("POST /account/orders/claim", h.AccountOrdersClaim())
+	router.HandleFunc("POST /account/orders/attach-guest", h.AccountOrdersAttachGuest())
 	router.HandleFunc("GET /account/orders/{orderId}", h.AccountOrderDetail())
 	router.HandleFunc("GET /account/profile", h.AccountProfile())
 	router.HandleFunc("POST /account/profile", h.AccountProfile())
@@ -511,7 +519,8 @@ func TestStorefrontHandler_Categories_OK(t *testing.T) {
 		return []catalog.Category{{ID: "cat-1", Name: "Electronics", Slug: "electronics"}, {ID: "cat-2", Name: "Clothing", Slug: "clothing"}}, nil
 	}}
 	searchEngine := &mockSearchEngine{searchFn: func(_ context.Context, query search.SearchQuery) (search.SearchResult, error) {
-		if len(query.Filters) != 0 {
+		// PR-1983: hide_zero_stock is always set; nothing else.
+		if _, ok := query.Filters["category"]; ok || len(query.Filters) != 1 {
 			t.Fatalf("expected no category filter, got %v", query.Filters)
 		}
 		return search.SearchResult{Products: []search.Product{}, Facets: map[string][]search.FacetValue{}}, nil
@@ -646,7 +655,7 @@ func TestStorefrontHandler_Products_OK(t *testing.T) {
 	if !strings.Contains(body, "Newest") {
 		t.Fatalf("body missing sort option label: %s", body)
 	}
-	if !strings.Contains(body, `href="/products?category=cat-shoes`) {
+	if !strings.Contains(body, `href="/categories/shoes"`) {
 		t.Fatalf("body missing interactive category facet link: %s", body)
 	}
 }

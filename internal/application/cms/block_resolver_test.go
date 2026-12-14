@@ -106,3 +106,35 @@ func TestBlockResolver_FiltersHiddenCarouselProducts(t *testing.T) {
 		t.Fatalf("product_ids must keep configured IDs for FPC tags, got %+v", resolved[0].Data["product_ids"])
 	}
 }
+
+type hiddenAtZero map[string]bool
+
+func (h hiddenAtZero) HiddenAtZeroStock(_ context.Context, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, id := range ids {
+		if h[id] {
+			out[id] = true
+		}
+	}
+	return out, nil
+}
+
+// PR-1983: a product hidden at zero stock drops out of product blocks.
+func TestBlockResolver_LeavesOutHiddenAtZeroStock(t *testing.T) {
+	a := &catalog.Product{ID: "prod-a", Name: "A", Slug: "a", Status: catalog.StatusActive}
+	b := &catalog.Product{ID: "prod-b", Name: "B", Slug: "b", Status: catalog.StatusActive}
+	resolver := cmsApp.NewBlockResolver(blockResolverProductRepo{
+		byID: map[string]*catalog.Product{"prod-a": a, "prod-b": b},
+	}).WithZeroStockHide(hiddenAtZero{"prod-b": true})
+	carousel, _ := cms.NewContentBlock("carousel-1", "Featured", cms.BlockTypeProductCarousel, map[string]interface{}{
+		"product_ids": []string{"prod-a", "prod-b"},
+	})
+	resolved, err := resolver.ResolveBlocks(context.Background(), []*cms.ContentBlock{carousel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	products, _ := resolved[0].Data["products"].([]map[string]interface{})
+	if len(products) != 1 || products[0]["id"] != "prod-a" {
+		t.Fatalf("want only prod-a, got %+v", resolved[0].Data["products"])
+	}
+}

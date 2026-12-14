@@ -796,8 +796,7 @@ func (s *offerStock) GetStocks(_ context.Context, variantIDs []string) (map[stri
 	}
 	return out, nil
 }
-func (*offerStock) SetStock(context.Context, *inventory.StockEntry) error   { return nil }
-func (*offerStock) SetStocks(context.Context, []inventory.StockEntry) error { return nil }
+func (*offerStock) SetStock(context.Context, *inventory.StockEntry) error { return nil }
 func (*offerStock) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }

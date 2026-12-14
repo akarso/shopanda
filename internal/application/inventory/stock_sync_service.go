@@ -12,6 +12,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/inventory"
 	"github.com/akarso/shopanda/internal/platform/apperror"
+	"github.com/akarso/shopanda/internal/platform/logger"
 	"github.com/akarso/shopanda/pkg/extapi"
 )
 
@@ -72,6 +73,7 @@ type StockSyncService struct {
 	products  stockSyncProducts
 	stock     inventory.StockRepository
 	txStarter stockSyncTxStarter
+	log       logger.Logger
 
 	// reindex is optional — see SetReindexService.
 	reindex *searchApp.ReindexService
@@ -87,7 +89,16 @@ func NewStockSyncService(variants catalog.VariantRepository, stock inventory.Sto
 	if stock == nil {
 		panic("inventory: stock sync service stock repository must not be nil")
 	}
-	return &StockSyncService{variants: variants, stock: stock}
+	return &StockSyncService{variants: variants, stock: stock, log: logger.New("info")}
+}
+
+// WithLogger sets the logger for the inventory.set_below_held warning.
+// Nil keeps the default stdout logger.
+func (s *StockSyncService) WithLogger(log logger.Logger) *StockSyncService {
+	if log != nil {
+		s.log = log
+	}
+	return s
 }
 
 // WithProducts wires the product read that rejects stock writes onto a
@@ -130,7 +141,9 @@ func (s *StockSyncService) SetBundleParents(lookup catalog.BundleParentLookup) {
 	s.bundleParents = lookup
 }
 
-// UpsertBySKU sets absolute stock quantities for known variant SKUs.
+// UpsertBySKU sets stock for known variant SKUs. Each quantity is the units
+// not yet sold; the store subtracts the units held by active reservations
+// and stores the rest, not below 0 (D4).
 // Unknown SKUs are skipped and listed in the result; invalid rows increment Skipped.
 // A dynamic-bundle SKU is not written. It increments Skipped and is listed in
 // RejectedSKUs. The call returns nil after the remaining rows are stored so
@@ -138,7 +151,7 @@ func (s *StockSyncService) SetBundleParents(lookup catalog.BundleParentLookup) {
 // intentionally skipped. A missing product for a known SKU fails the call
 // before any write.
 //
-// Updated and touchedProductIDs are recorded only after each SetStocks
+// Updated and touchedProductIDs are recorded only after each stock write
 // chunk succeeds, so a later chunk failing cannot inflate the result or
 // reindex products whose write never committed. Reindex is triggered via
 // defer so an early-return error path still covers whatever did commit;
@@ -250,7 +263,8 @@ func (s *StockSyncService) UpsertBySKU(ctx context.Context, updates []extapi.Sto
 
 // writeStockChunk locks each product row and writes the chunk's stock on
 // that same transaction. A bundle that is dynamic under the lock is skipped.
-// Lock order is product id, then variant id, then the stock write.
+// Lock order is product id, then the stock rows in variant order. The write
+// subtracts the units held at that moment (D4).
 func (s *StockSyncService) writeStockChunk(ctx context.Context, chunk []stockSyncCandidate) (updated int, rejected []string, touched []string, err error) {
 	if len(chunk) == 0 {
 		return 0, nil, nil, nil
@@ -280,7 +294,10 @@ func (s *StockSyncService) writeStockChunk(ctx context.Context, chunk []stockSyn
 	if !ok {
 		return 0, nil, nil, fmt.Errorf("stock sync: product repository does not support row locks")
 	}
-	boundStock := txStock.WithTx(tx)
+	writer, ok := txStock.WithTx(tx).(inventory.HeldStockWriter)
+	if !ok {
+		return 0, nil, nil, fmt.Errorf("stock sync: stock repository cannot set stock net of holds")
+	}
 
 	ordered := append([]stockSyncCandidate(nil), chunk...)
 	sort.Slice(ordered, func(i, j int) bool {
@@ -319,13 +336,31 @@ func (s *StockSyncService) writeStockChunk(ctx context.Context, chunk []stockSyn
 		entries = append(entries, entry)
 		touched = append(touched, candidate.variant.ProductID)
 	}
+	var sets []inventory.HeldStockSet
 	if len(entries) > 0 {
-		if setErr := boundStock.SetStocks(ctx, entries); setErr != nil {
+		var setErr error
+		sets, setErr = writer.SetStocksNetOfHolds(ctx, entries)
+		if setErr != nil {
 			return 0, nil, nil, fmt.Errorf("stock sync: set stock batch: %w", setErr)
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, nil, nil, fmt.Errorf("stock sync: commit: %w", err)
+	}
+	skuByVariant := make(map[string]string, len(ordered))
+	for _, candidate := range ordered {
+		skuByVariant[candidate.variant.ID] = candidate.sku
+	}
+	for _, set := range sets {
+		if set.BelowHeld() {
+			s.log.Warn("inventory.set_below_held", map[string]interface{}{
+				"variant_id": set.VariantID,
+				"sku":        skuByVariant[set.VariantID],
+				"entered":    set.Entered,
+				"held":       set.Held,
+				"source":     "stock_sync",
+			})
+		}
 	}
 	return len(entries), rejected, touched, nil
 }

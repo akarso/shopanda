@@ -76,3 +76,26 @@ type memStoreRepoDefault struct {
 func (m *memStoreRepoDefault) FindDefault(context.Context) (*store.Store, error) {
 	return m.def, nil
 }
+
+// PR-2125: back-in-stock emails brand the sign-up's store; an unknown id
+// (deleted store) falls back to the default store.
+func TestEmailBrandSource_StoreBrand(t *testing.T) {
+	def := testStore()
+	def.Name = "Main Shop"
+	pl := testStore()
+	pl.ID, pl.Name = "store-pl", "Sklep PL"
+	stores := &memStoreRepoDefault{memStoreRepo: memStoreRepo{byID: map[string]*store.Store{def.ID: def, pl.ID: pl}}, def: def}
+	brand := storeidentity.EmailBrandSource{
+		Stores: stores,
+		Config: memConfig{"store::store-pl::store.logo": "https://cdn.example/pl.png"},
+	}
+	ctx := context.Background()
+	if ed := brand.BrandStoreEmailData(ctx, "store-pl", "https://shop.example"); ed.StoreName != "Sklep PL" || ed.LogoURL != "https://cdn.example/pl.png" {
+		t.Fatalf("pl store = %+v", ed)
+	}
+	for _, id := range []string{"", "gone"} {
+		if ed := brand.BrandStoreEmailData(ctx, id, "https://shop.example"); ed.StoreName != "Main Shop" {
+			t.Fatalf("store %q = %+v, want default", id, ed)
+		}
+	}
+}

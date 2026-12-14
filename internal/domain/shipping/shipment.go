@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/shared"
 )
 
@@ -35,14 +36,10 @@ const (
 	MethodFreeShipping ShippingMethod = "free_shipping"
 )
 
-// IsValid returns true if m is a known shipping method. Keep the database
-// CHECK shipments_method_check (migration 135) in sync with this list.
+// IsValid reports whether m is a valid method code. Provider registration
+// determines availability. The shipments_method_check constraint uses the same format.
 func (m ShippingMethod) IsValid() bool {
-	switch m {
-	case MethodFlatRate, MethodWeightBased, MethodFreeShipping:
-		return true
-	}
-	return false
+	return checkoutmethod.ValidCode(string(m))
 }
 
 // Shipment represents a shipping record for an order.

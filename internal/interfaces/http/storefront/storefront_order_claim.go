@@ -256,7 +256,7 @@ func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 				"path": r.URL.Path,
 			})
 			page.ClaimToken = ""
-			page.ErrorMessage = "This claim link is invalid or has expired. Request a new one from the order search."
+			page.ErrorMessage = h.shopMessage("This claim link is invalid or has expired. Request a new one from the order search.")
 			h.renderPageStatus(w, "account_orders_claim", page, http.StatusForbidden)
 			return
 		}
@@ -289,7 +289,7 @@ func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 		page.FirstName = strings.TrimSpace(r.FormValue("first_name"))
 		page.LastName = strings.TrimSpace(r.FormValue("last_name"))
 		if len(rows) == 0 {
-			page.ErrorMessage = "There are no unclaimed orders for this email address."
+			page.ErrorMessage = h.shopMessage("There are no unclaimed orders for this email address.")
 			h.renderPageStatus(w, "account_orders_claim", page, http.StatusUnprocessableEntity)
 			return
 		}
@@ -300,7 +300,7 @@ func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 				"path":   r.URL.Path,
 				"orders": len(rows),
 			})
-			page.ErrorMessage = storefrontAccountErrorMessage(err)
+			page.ErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_orders_claim", page, storefrontAccountErrorStatus(err))
 			return
 		}

@@ -80,3 +80,20 @@ func TestStockEntry_HasStock(t *testing.T) {
 		}
 	}
 }
+
+func TestNetOfHolds(t *testing.T) {
+	cases := []struct{ entered, held, want int }{
+		{10, 3, 7}, {3, 3, 0}, {2, 3, 0}, {5, 0, 5}, {0, 0, 0},
+	}
+	for _, c := range cases {
+		if got := inventory.NetOfHolds(c.entered, c.held); got != c.want {
+			t.Errorf("NetOfHolds(%d, %d) = %d, want %d", c.entered, c.held, got, c.want)
+		}
+	}
+	if !(inventory.HeldStockSet{Entered: 2, Held: 3}).BelowHeld() {
+		t.Error("BelowHeld(2, 3) = false, want true")
+	}
+	if (inventory.HeldStockSet{Entered: 3, Held: 3}).BelowHeld() {
+		t.Error("BelowHeld(3, 3) = true, want false")
+	}
+}

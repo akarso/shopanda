@@ -13,6 +13,5 @@ func NewPaymentPlugin() *PaymentPlugin { return &PaymentPlugin{} }
 func (p *PaymentPlugin) Name() string { return "core/manualpay" }
 
 func (p *PaymentPlugin) Init(app *plugin.App) error {
-	app.RegisterPaymentProvider(inmanual.NewProvider())
-	return nil
+	return app.RegisterPaymentMethod(inmanual.NewProvider(), inmanual.Schema())
 }

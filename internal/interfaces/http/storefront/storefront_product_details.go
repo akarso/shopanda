@@ -32,6 +32,8 @@ type StorefrontProductProperty struct {
 var storefrontHiddenProductAttrs = map[string]struct{}{
 	"image_url":      {},
 	"image_asset_id": {},
+	"gallery_images": {},
+	"image_size":     {},
 }
 
 // storefrontProductProperties turns product attributes into labeled rows.
@@ -138,4 +140,13 @@ func storefrontHumanizeAttrCode(code string) string {
 		words = append(words, strings.ToUpper(part[:1])+part[1:])
 	}
 	return strings.Join(words, " ")
+}
+
+// withStorefrontProductWeight adds a "Weight" row when the product ships by
+// weight and has a weight entered (PR-1992). Shown as kilograms.
+func withStorefrontProductWeight(props []StorefrontProductProperty, p *catalog.Product) []StorefrontProductProperty {
+	if p == nil || !p.ShipsByWeight() || p.WeightGrams == nil {
+		return props
+	}
+	return append(props, StorefrontProductProperty{Label: "Weight", Value: catalog.FormatWeightKg(*p.WeightGrams) + " kg"})
 }

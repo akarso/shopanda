@@ -7,14 +7,16 @@ import (
 
 // Variant represents a sellable unit of a product (e.g. size M, color red).
 type Variant struct {
-	ID         string
-	ProductID  string
-	SKU        string
-	Name       string
-	Weight     float64 // kg, 0 = unset
-	Attributes map[string]interface{}
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID        string
+	ProductID string
+	SKU       string
+	Name      string
+	// WeightGrams overrides the product weight for this variant (whole
+	// grams); nil uses the product weight (PR-1992).
+	WeightGrams *int64
+	Attributes  map[string]interface{}
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // NewVariant creates a Variant with the required fields.

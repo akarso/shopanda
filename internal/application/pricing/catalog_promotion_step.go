@@ -22,10 +22,17 @@ import (
 // Automatic promotions (CouponBound=false) always apply when eligible.
 // Coupon-bound promotions apply only when Meta["coupon_code"] matches a valid
 // coupon linked to the promotion.
+//
+// Rules-tree conditions (PR-1981) decide whether the promotion applies to the
+// cart; the action's optional apply_to tree picks the lines that get the
+// discount. A condition saved before the tree (always, min_quantity, plugin
+// type) is read as a line filter, as before.
 type CatalogPromotionStep struct {
 	promotions promotion.PromotionRepository
 	coupons    promotion.CouponRepository
 	evaluators *promotion.EvaluatorRegistry
+	facts      promotion.CatalogLoader
+	zone       TimeZoneFunc
 }
 
 // NewCatalogPromotionStep returns a new CatalogPromotionStep.
@@ -34,11 +41,28 @@ func NewCatalogPromotionStep(
 	coupons promotion.CouponRepository,
 	evaluators *promotion.EvaluatorRegistry,
 ) *CatalogPromotionStep {
+	if evaluators == nil {
+		evaluators = promotion.NewEvaluatorRegistry()
+	}
 	return &CatalogPromotionStep{
 		promotions: promotions,
 		coupons:    coupons,
 		evaluators: evaluators,
 	}
+}
+
+// WithCatalogFacts sets the loader for product facts used by rules-tree
+// conditions (SKU, category, attribute). Without it such conditions fail.
+func (s *CatalogPromotionStep) WithCatalogFacts(loader promotion.CatalogLoader) *CatalogPromotionStep {
+	s.facts = loader
+	return s
+}
+
+// WithTimeZone sets the shop time zone of date, weekday and time of day
+// conditions. Without it they use UTC.
+func (s *CatalogPromotionStep) WithTimeZone(zone TimeZoneFunc) *CatalogPromotionStep {
+	s.zone = zone
+	return s
 }
 
 func (s *CatalogPromotionStep) Name() string { return "catalog_promotions" }
@@ -56,6 +80,7 @@ func (s *CatalogPromotionStep) Apply(ctx context.Context, pctx *domain.PricingCo
 
 	now := time.Now()
 	couponCode, _ := pctx.Meta["coupon_code"].(string)
+	var rc *promotion.RuleContext
 
 	for _, p := range promos {
 		if !p.IsEligible(now) {
@@ -74,7 +99,7 @@ func (s *CatalogPromotionStep) Apply(ctx context.Context, pctx *domain.PricingCo
 			}
 		}
 
-		cond, err := decodeCatalogCondition(p.Conditions, s.evaluators)
+		conditions, filter, err := s.compileRules(p)
 		if err != nil {
 			return fmt.Errorf("catalog promotions: %q: conditions: %w", p.Name, err)
 		}
@@ -82,15 +107,39 @@ func (s *CatalogPromotionStep) Apply(ctx context.Context, pctx *domain.PricingCo
 		if err != nil {
 			return fmt.Errorf("catalog promotions: %q: actions: %w", p.Name, err)
 		}
-
-		for i := range pctx.Items {
-			item := &pctx.Items[i]
-			ok, err := cond.matches(ctx, item, s.evaluators)
+		if rc == nil {
+			// Subtotal is the cart value before catalog promotions, so a
+			// subtotal condition does not depend on promotion order.
+			subtotal, err := itemsRemaining(pctx.Currency, pctx.Items)
+			if err != nil {
+				return fmt.Errorf("catalog promotions: subtotal: %w", err)
+			}
+			loc, err := s.zone.location(ctx)
+			if err != nil {
+				return fmt.Errorf("catalog promotions: %w", err)
+			}
+			rc = newRuleContext(ctx, pctx, subtotal, s.facts, loc)
+		}
+		if conditions != nil {
+			ok, err := conditions.Eval(ctx, rc)
 			if err != nil {
 				return fmt.Errorf("catalog promotions: %q: condition: %w", p.Name, err)
 			}
 			if !ok {
 				continue
+			}
+		}
+
+		for i := range pctx.Items {
+			item := &pctx.Items[i]
+			if filter != nil {
+				ok, err := filter.EvalLine(ctx, rc, &rc.Lines[i])
+				if err != nil {
+					return fmt.Errorf("catalog promotions: %q: condition: %w", p.Name, err)
+				}
+				if !ok {
+					continue
+				}
 			}
 			remaining, err := lineRemaining(*item)
 			if err != nil {
@@ -119,6 +168,33 @@ func (s *CatalogPromotionStep) Apply(ctx context.Context, pctx *domain.PricingCo
 		}
 	}
 	return nil
+}
+
+// compileRules returns the cart-level conditions (nil = always) and the line
+// filter (nil = every line). A pre-tree condition becomes the line filter.
+func (s *CatalogPromotionStep) compileRules(p promotion.Promotion) (conditions, filter *promotion.Node, err error) {
+	if promotion.IsConditionTree(p.Conditions) {
+		conditions, err = promotion.ParseConditions(p.Conditions, s.evaluators)
+		if err != nil {
+			return nil, nil, err
+		}
+	} else {
+		cond, err := decodeCatalogCondition(p.Conditions, s.evaluators)
+		if err != nil {
+			return nil, nil, err
+		}
+		if cond.typ != "always" {
+			reg := s.evaluators
+			filter = promotion.NewFuncNode(true, func(ctx context.Context, _ *promotion.RuleContext, line *promotion.RuleLine) (bool, error) {
+				return cond.matches(ctx, line.Item, reg)
+			})
+		}
+	}
+	applyTo, err := promotion.ParseActionFilter(p.Actions, s.evaluators)
+	if err != nil {
+		return nil, nil, err
+	}
+	return conditions, promotion.AllOf(filter, applyTo), nil
 }
 
 // ── condition / action decoding ─────────────────────────────────────────

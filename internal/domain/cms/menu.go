@@ -114,8 +114,11 @@ type MenuItem struct {
 	linkTarget string
 	position   int
 	isActive   bool
-	createdAt  time.Time
-	updatedAt  time.Time
+	// showCategoryTree lists the linked category's children under the item
+	// on the storefront. Only category links carry it.
+	showCategoryTree bool
+	createdAt        time.Time
+	updatedAt        time.Time
 }
 
 // NewMenuItem creates a validated MenuItem.
@@ -181,14 +184,24 @@ func NewMenuItemFromDB(
 	}
 }
 
-func (i *MenuItem) ID() string           { return i.id }
-func (i *MenuItem) MenuID() string       { return i.menuID }
-func (i *MenuItem) ParentID() string     { return i.parentID }
-func (i *MenuItem) Label() string        { return i.label }
-func (i *MenuItem) LinkType() LinkType   { return i.linkType }
-func (i *MenuItem) LinkTarget() string   { return i.linkTarget }
-func (i *MenuItem) Position() int        { return i.position }
-func (i *MenuItem) IsActive() bool       { return i.isActive }
+func (i *MenuItem) ID() string         { return i.id }
+func (i *MenuItem) MenuID() string     { return i.menuID }
+func (i *MenuItem) ParentID() string   { return i.parentID }
+func (i *MenuItem) Label() string      { return i.label }
+func (i *MenuItem) LinkType() LinkType { return i.linkType }
+func (i *MenuItem) LinkTarget() string { return i.linkTarget }
+func (i *MenuItem) Position() int      { return i.position }
+func (i *MenuItem) IsActive() bool     { return i.isActive }
+
+// ShowCategoryTree reports whether the storefront lists the linked
+// category's children under this item.
+func (i *MenuItem) ShowCategoryTree() bool { return i.showCategoryTree }
+
+// SetShowCategoryTree turns the category tree on or off. A non-category
+// link always stays off.
+func (i *MenuItem) SetShowCategoryTree(show bool) {
+	i.showCategoryTree = show && i.linkType == LinkTypeCategory
+}
 func (i *MenuItem) CreatedAt() time.Time { return i.createdAt }
 func (i *MenuItem) UpdatedAt() time.Time { return i.updatedAt }
 
