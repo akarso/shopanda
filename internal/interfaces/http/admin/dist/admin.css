@@ -2189,6 +2189,12 @@ button.password-toggle[aria-pressed="true"] {
 .promo-rule-days { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; border: 0; padding: 0; margin: 0; }
 .promo-rule-leaf .promo-rule-check input[type="checkbox"] { width: 1.25em; height: 1.25em; flex: none; margin: 0; }
 .promo-rule-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* PR-2112b: product values from the server search */
+.promo-rule-products { display: grid; gap: 0.3rem; flex: 1 1 18rem; min-width: 14rem; }
+.promo-rule-chosen, .promo-rule-results { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.promo-rule-chosen > li { display: inline-flex; align-items: center; gap: 0.3rem; border: 1px solid var(--border, #d0d4da); border-radius: 4px; padding: 0.1rem 0.4rem; }
+.promo-rule-products button { margin: 0; padding: 0.15rem 0.5rem; width: auto; }
+.promo-rule-leaf .promo-rule-products input[type="search"] { width: 100%; }
 
 /* PR-1992: product weight "missing" note */
 .product-weight-missing {
