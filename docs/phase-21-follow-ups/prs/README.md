@@ -3,13 +3,13 @@
 | PR | Status | Summary |
 | --- | --- | --- |
 | [PR-2100](PR-2100.md) | done | Phase plan: gaps FU01–FU30 from Phases 19 and 20, tracks A–F, open questions Q1–Q3 |
-| PR-2101 | planned | Cart promotion limited to chosen lines: VAT base from those lines only (FU01) |
+| [PR-2101](PR-2101.md) | done | Cart promotion limited to chosen lines: VAT base from those lines only (FU01) |
 | PR-2102 | planned | Pending plugin payments expire; order fails and stock returns (FU02) |
 | PR-2103 | planned | Staff settle or fail a pending payment by hand (FU03) |
-| PR-2104 | planned | Admin full refund gives store credit back (FU04) |
+| [PR-2104](PR-2104.md) | done | Admin full refund gives store credit back (FU04) |
 | PR-2105 | planned | Shop time zone for promotion rules (FU05) |
-| PR-2106 | planned | Manual payment instructions in the order email (FU06) |
-| PR-2110 | planned | Admin users: all admins, not the first 50 customers (FU07) |
+| [PR-2106](PR-2106.md) | done | Manual payment instructions in the order email (FU06) |
+| [PR-2110](PR-2110.md) | done | Admin users: all admins, not the first 50 customers (FU07) |
 | [PR-2111](PR-2111.md) | done | Bulk attribute edit beyond the first page (FU08) |
 | PR-2112 | planned | Server-side product search in pickers (FU09) |
 | PR-2113 | planned | Image picker paging and search (FU10) |

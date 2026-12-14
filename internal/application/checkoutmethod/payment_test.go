@@ -62,6 +62,36 @@ func TestPaymentAvailability(t *testing.T) {
 	}
 }
 
+func TestAvailabilityManualInstructions(t *testing.T) {
+	reg := payment.NewProviderRegistry()
+	if err := reg.Register(testPaymentProvider(payment.MethodManual), method.Schema{
+		DefaultEnabled: true,
+		Fields:         []method.FieldSpec{{Key: "instructions", Type: method.FieldTypeText, Scope: method.FieldScopeStore, Default: "global text"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a := app.NewAvailability(registry(t), settingsRepo{rows: []method.Settings{
+		{Code: "manual", StoreID: "pl", Fields: map[string]any{"instructions": "Pay to PL\n\nKeep the receipt"}, AllowedCountries: ptr([]string{"DE"}), MinOrderTotal: ptr(int64(99999))},
+	}}, nil).WithPayments(reg)
+
+	got, err := a.ManualInstructions(context.Background(), "pl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Pay to PL", "Keep the receipt"}; !slices.Equal(got, want) {
+		t.Fatalf("store text = %#v", got)
+	}
+	got, err = a.ManualInstructions(context.Background(), "de")
+	if err != nil || !slices.Equal(got, []string{"global text"}) {
+		t.Fatalf("default scope = %#v err=%v", got, err)
+	}
+
+	broken := app.NewAvailability(registry(t), settingsRepo{err: context.Canceled}, nil).WithPayments(reg)
+	if _, err := broken.ManualInstructions(context.Background(), "pl"); err == nil {
+		t.Fatal("expected settings error")
+	}
+}
+
 func TestManualInstructions(t *testing.T) {
 	for _, tc := range []struct {
 		input string
