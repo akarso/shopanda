@@ -669,7 +669,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	contentTranslator := translation.NewContentTranslator(repos.contentTranslationRepo, log)
 
 	// Providers.
-	shippingReg, err := resolveShippingRegistry(pluginApp)
+	shippingReg, err := resolveShippingRegistry(pluginApp, repos.zoneRepo)
 	if err != nil {
 		return nil, err
 	}

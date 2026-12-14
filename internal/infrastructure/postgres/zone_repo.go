@@ -176,13 +176,13 @@ func (r *ZoneRepo) DeleteZone(ctx context.Context, id string) error {
 
 // ── RateTier operations ─────────────────────────────────────────────────
 
-// ListRateTiers returns all rate tiers for a zone ordered by min_weight.
+// ListRateTiers returns all rate tiers for a zone ordered by min_grams.
 func (r *ZoneRepo) ListRateTiers(ctx context.Context, zoneID string) ([]shipping.RateTier, error) {
 	if zoneID == "" {
 		return nil, fmt.Errorf("zone_repo: list rates: empty zone id")
 	}
-	const q = `SELECT id, zone_id, min_weight, max_weight, price, currency
-		FROM shipping_rate_tiers WHERE zone_id = $1 ORDER BY min_weight ASC`
+	const q = `SELECT id, zone_id, min_grams, max_grams, price, currency
+		FROM shipping_rate_tiers WHERE zone_id = $1 ORDER BY min_grams ASC, id ASC`
 	rows, err := r.db.QueryContext(ctx, q, zoneID)
 	if err != nil {
 		return nil, fmt.Errorf("zone_repo: list rates: %w", err)
@@ -194,7 +194,7 @@ func (r *ZoneRepo) ListRateTiers(ctx context.Context, zoneID string) ([]shipping
 		var rt shipping.RateTier
 		var price int64
 		var currency string
-		if err := rows.Scan(&rt.ID, &rt.ZoneID, &rt.MinWeight, &rt.MaxWeight,
+		if err := rows.Scan(&rt.ID, &rt.ZoneID, &rt.MinGrams, &rt.MaxGrams,
 			&price, &currency); err != nil {
 			return nil, fmt.Errorf("zone_repo: list rates scan: %w", err)
 		}
@@ -216,9 +216,10 @@ func (r *ZoneRepo) CreateRateTier(ctx context.Context, rt *shipping.RateTier) er
 	if rt == nil {
 		return fmt.Errorf("zone_repo: create rate: rate tier must not be nil")
 	}
-	const q = `INSERT INTO shipping_rate_tiers (id, zone_id, min_weight, max_weight, price, currency)
-		VALUES ($1, $2, $3, $4, $5, $6)`
-	_, err := r.db.ExecContext(ctx, q, rt.ID, rt.ZoneID, rt.MinWeight, rt.MaxWeight,
+	// The kg columns are still written for rolling deploys (PR-2011).
+	const q = `INSERT INTO shipping_rate_tiers (id, zone_id, min_grams, max_grams, min_weight, max_weight, price, currency)
+		VALUES ($1, $2, $3::bigint, $4::bigint, $3::bigint::numeric / 1000, $4::bigint::numeric / 1000, $5, $6)`
+	_, err := r.db.ExecContext(ctx, q, rt.ID, rt.ZoneID, rt.MinGrams, rt.MaxGrams,
 		rt.Price.Amount(), rt.Price.Currency())
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -238,9 +239,10 @@ func (r *ZoneRepo) UpdateRateTier(ctx context.Context, rt *shipping.RateTier) er
 	if rt == nil {
 		return fmt.Errorf("zone_repo: update rate: rate tier must not be nil")
 	}
-	const q = `UPDATE shipping_rate_tiers SET zone_id = $1, min_weight = $2, max_weight = $3, price = $4, currency = $5
+	const q = `UPDATE shipping_rate_tiers SET zone_id = $1, min_grams = $2::bigint, max_grams = $3::bigint,
+		min_weight = $2::bigint::numeric / 1000, max_weight = $3::bigint::numeric / 1000, price = $4, currency = $5
 		WHERE id = $6`
-	result, err := r.db.ExecContext(ctx, q, rt.ZoneID, rt.MinWeight, rt.MaxWeight,
+	result, err := r.db.ExecContext(ctx, q, rt.ZoneID, rt.MinGrams, rt.MaxGrams,
 		rt.Price.Amount(), rt.Price.Currency(), rt.ID)
 	if err != nil {
 		return fmt.Errorf("zone_repo: update rate: %w", err)
@@ -260,12 +262,12 @@ func (r *ZoneRepo) FindRateTierByID(ctx context.Context, id string) (*shipping.R
 	if id == "" {
 		return nil, fmt.Errorf("zone_repo: find rate: empty id")
 	}
-	const q = `SELECT id, zone_id, min_weight, max_weight, price, currency
+	const q = `SELECT id, zone_id, min_grams, max_grams, price, currency
 		FROM shipping_rate_tiers WHERE id = $1`
 	var rt shipping.RateTier
 	var price int64
 	var currency string
-	err := r.db.QueryRowContext(ctx, q, id).Scan(&rt.ID, &rt.ZoneID, &rt.MinWeight, &rt.MaxWeight,
+	err := r.db.QueryRowContext(ctx, q, id).Scan(&rt.ID, &rt.ZoneID, &rt.MinGrams, &rt.MaxGrams,
 		&price, &currency)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

@@ -383,3 +383,61 @@ func TestQuote_FailureIsLoggedWithTheMethodCode(t *testing.T) {
 		t.Fatalf("log = %q", out)
 	}
 }
+
+// noRateProvider is a method that never applies to the cart (PR-2011).
+type noRateProvider struct{}
+
+func (noRateProvider) Method() shipping.ShippingMethod { return shipping.MethodWeightBased }
+func (noRateProvider) CalculateRate(context.Context, shipping.QuoteRequest) (shipping.ShippingRate, error) {
+	return shipping.ShippingRate{}, shipping.ErrNoRate
+}
+
+func noRateOnlyRegistry(t *testing.T) *shipping.ProviderRegistry {
+	t.Helper()
+	r := shipping.NewProviderRegistry()
+	if err := r.Register(flatrate.NewProvider(), flatrate.Schema(true)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Register(noRateProvider{}, method.Schema{DefaultEnabled: true, DefaultTitle: "By weight", DefaultSortOrder: 30}); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// A method without a rate for this cart is not offered, and it is not a warning.
+func TestQuote_NoRateIsSilent(t *testing.T) {
+	var logs bytes.Buffer
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "pl", Currency: "PLN"})
+	a := app.NewAvailability(noRateOnlyRegistry(t), settingsRepo{}, nil).WithLogger(logger.NewWithWriter(&logs, "warn"))
+	q := app.QueryFromContext(ctx, "", "PLN", nil)
+	options, err := a.Shipping(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range options {
+		if o.Code != shipping.MethodWeightBased {
+			continue
+		}
+		if _, err := a.Quote(ctx, q, o, shipping.QuoteRequest{CartID: "c", Currency: "PLN", ItemCount: 1}); !errors.Is(err, shipping.ErrNoRate) {
+			t.Fatalf("err = %v, want ErrNoRate", err)
+		}
+	}
+	if strings.Contains(logs.String(), "quote_failed") {
+		t.Fatalf("ErrNoRate must not be logged as a failure: %q", logs.String())
+	}
+}
+
+// With only a method that has no rate enabled, checkout gets a shopper-facing 422,
+// not a system error; naming it explicitly is the same.
+func TestSelectShipping_OnlyNoRateMethodIsSelectionError(t *testing.T) {
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "pl", Currency: "PLN"})
+	rows := []method.Settings{{Code: "flat_rate", StoreID: "pl", Enabled: ptr(false)}}
+	a := app.NewAvailability(noRateOnlyRegistry(t), settingsRepo{rows: rows}, nil)
+	q := app.QueryFromContext(ctx, "", "PLN", nil)
+	req := shipping.QuoteRequest{CartID: "c", Currency: "PLN", ItemCount: 1}
+	for _, requested := range []string{"", "weight_based"} {
+		if _, _, err := a.SelectShipping(ctx, q, requested, req); !app.IsShippingSelectionError(err) {
+			t.Fatalf("requested %q: err = %v, want selection error", requested, err)
+		}
+	}
+}
