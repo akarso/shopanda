@@ -238,8 +238,24 @@
         return scopeSwitchHTML(opts || {}) + methodsTableOnlyHTML(methods, opts);
     }
 
+    // freeWithoutCountries: the free shipping method lists no countries. With no
+    // minimum order total too, every order ships free (PR-2116). The minimum is
+    // set per store, so only a store view can tell.
+    function freeWithoutCountries(m) {
+        var eff = (m && m.effective) || {};
+        return !!m && m.code === "free_shipping" && !(eff.allowed_countries && eff.allowed_countries.length > 0);
+    }
+
+    function freeForEveryOrder(m, eff, storeID) {
+        return !!storeID && freeWithoutCountries(m) && !!eff.enabled && !eff.min_order_total;
+    }
+
+    var FREE_FOR_EVERY_ORDER = "Free shipping is on with no minimum order total and no country list, so every order in this store ships free. " +
+        "Edit it to set a minimum order total or countries, or switch it off.";
+
     function methodsTableOnlyHTML(methods, opts) {
         opts = opts || {};
+        var warnFree = false;
         var html = '<table class="admin-table admin-table-list"><thead><tr>' +
             "<th>On</th><th>Title</th><th>Code</th><th>Sort order</th><th>Status</th><th>Actions</th></tr></thead><tbody>";
         if (!methods || methods.length === 0) {
@@ -255,6 +271,10 @@
             } else if (opts.storeID && hasOverrides(m.store)) {
                 badges += '<span class="badge badge-accent">store override</span>';
             }
+            if (m.registered && freeForEveryOrder(m, eff, opts.storeID)) {
+                badges += ' <span class="badge badge-warning">free for every order</span>';
+                warnFree = true;
+            }
             html += '<tr data-method-code="' + esc(m.code) + '"><td>' +
                 '<input type="checkbox" data-method-switch="' + esc(m.code) + '"' + (eff.enabled ? " checked" : "") + (locked ? " disabled" : "") + (m.registered ? "" : " data-method-fixed") +
                 ' aria-label="Enable ' + esc(title) + '"></td>' +
@@ -262,7 +282,11 @@
                 (m.registered ? '<button type="button" data-method-edit="' + esc(m.code) + '" aria-label="Edit ' + esc(title) + '">Edit</button>' : "") +
                 "</td></tr>";
         });
-        return html + "</tbody></table>";
+        html += "</tbody></table>";
+        if (warnFree) {
+            html += '<p role="status" class="settings-scope-note">' + esc(FREE_FOR_EVERY_ORDER) + "</p>";
+        }
+        return html;
     }
 
     // hasOverrides reports whether a store row overrides anything at all.
@@ -616,7 +640,8 @@
                 }
             });
             var lastEnabled = !checked && others === 0 && !!(m.effective && m.effective.enabled);
-            if (!confirmed && (storeID === "" || lastEnabled) && deps.confirm) {
+            var freeOn = checked && freeForEveryOrder(m, { enabled: true, min_order_total: (m.effective || {}).min_order_total }, storeID);
+            if (!confirmed && (storeID === "" || lastEnabled || freeOn) && deps.confirm) {
                 // The default scope changes every store without its own setting: ask first (async dialog).
                 // The panel is not locked while asking, so a dialog that never answers cannot freeze it;
                 // a second attempt says so and points to a reload.
@@ -631,6 +656,11 @@
                     question += deps.kind === "shipping"
                         ? " It looks like the last usable shipping method, so shoppers with physical items may be unable to choose shipping."
                         : " It looks like the last usable payment method, so shoppers may be unable to pay.";
+                }
+                if (freeOn) {
+                    question += " It has no minimum order total and no country list, so every order ships free.";
+                } else if (checked && storeID === "" && freeWithoutCountries(m)) {
+                    question += " It has no country list. Stores with no minimum order total will ship every order free.";
                 }
                 return Promise.resolve().then(function () { return deps.confirm(question); }).then(function (ok) {
                     confirming = false;
