@@ -7679,7 +7679,6 @@
         return Promise.all([
             api('/admin/promotions/rule-types'),
             soft('/admin/categories'),
-            soft('/admin/products?offset=0&limit=100'),
             soft('/admin/stores'),
             soft('/admin/attributes')
         ]).then(function (res) {
@@ -7687,12 +7686,10 @@
             if (!types || !Array.isArray(types.condition_types)) {
                 return { error: extractErrorMessage(res[0], 'Failed to load condition types.') };
             }
-            var products = (res[2] && res[2].products) || [];
-            var stores = (res[3] && res[3].stores) || [];
-            var attrs = (res[4] && res[4].attributes) || [];
+            var stores = (res[2] && res[2].stores) || [];
+            var attrs = (res[3] && res[3].attributes) || [];
             var lookups = {
                 categories: flattenPromotionCategoryOptions(res[1] && res[1].categories, 0, []),
-                products: products.map(function (p) { return { value: p.ID || p.id, label: p.Name || p.name || p.ID }; }),
                 stores: stores.map(function (st) { return { value: st.Code || st.code, label: (st.Name || st.name || '') + ' (' + (st.Code || st.code) + ')' }; }),
                 attributes: attrs.filter(function (a) { return a.use_in_promo_rules; }).map(function (a) {
                     return { value: a.code, label: (a.label || a.code) + ' (' + a.code + ')' };
@@ -7706,6 +7703,35 @@
             };
         }).catch(function (err) {
             return { error: extractErrorMessage(err, 'Failed to load condition types.') };
+        });
+    }
+
+    // Product conditions store ids; names come from one product read each
+    // (PR-2112b). Ids without an answer stay shown as the id.
+    var PROMOTION_PRODUCT_LABEL_LOOKUPS = 50;
+
+    function resolvePromotionProductLabels(form) {
+        var state = form.promotionRules;
+        if (!state || !state.editors || !state.ruleCtx) {
+            return;
+        }
+        var labels = state.productLabels;
+        var ids = ShopandaPromoRules.productIDs([state.conditions, state.applyTo], state.ruleCtx).filter(function (id) {
+            return !labels[id];
+        }).slice(0, PROMOTION_PRODUCT_LABEL_LOOKUPS);
+        if (!ids.length) {
+            return;
+        }
+        Promise.all(ids.map(function (id) {
+            return api('/admin/products/' + encodeURIComponent(id)).then(function (body) {
+                var p = body && body.data && body.data.product;
+                if (p && (p.Name || p.name)) {
+                    labels[id] = p.Name || p.name;
+                }
+            }).catch(function () {});
+        })).then(function () {
+            state.editors.conditions.refresh();
+            state.editors.applyTo.refresh();
         });
     }
 
@@ -7726,6 +7752,7 @@
         if (state.editors) {
             state.editors.conditions.setTree(loaded.conditions);
             state.editors.applyTo.setTree(loaded.applyTo || ShopandaPromoRules.emptyGroup());
+            resolvePromotionProductLabels(form);
         }
     }
 
@@ -7804,8 +7831,20 @@
             function currency() {
                 return readPromotionCurrency(form) || ctx.defaultCurrency;
             }
+            state.productLabels = state.productLabels || {};
+            state.ruleCtx = { types: ctx.types };
             function editorCtx(extra) {
-                return { types: ctx.types, operators: ctx.operators, lookups: ctx.lookups, allowLines: extra.allowLines, rootLabel: extra.rootLabel };
+                return {
+                    types: ctx.types,
+                    operators: ctx.operators,
+                    lookups: ctx.lookups,
+                    allowLines: extra.allowLines,
+                    rootLabel: extra.rootLabel,
+                    productLabels: state.productLabels,
+                    createProductSearch: function (onChange) {
+                        return ShopandaProductRelationsSection.createSearch({ api: api, onChange: onChange });
+                    }
+                };
             }
             state.editors = {
                 conditions: ShopandaPromoRules.mount(condEl, state.conditions, {
@@ -7823,6 +7862,7 @@
             if (!applyBox.checked) {
                 applyEl.hidden = true;
             }
+            resolvePromotionProductLabels(form);
         });
 
         var previous = form.elements.promotion_template.value;

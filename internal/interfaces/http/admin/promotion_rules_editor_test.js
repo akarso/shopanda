@@ -123,3 +123,74 @@ test("escapes labels and values", () => {
     const html = r.renderEditor(t, ctx);
     assert.doesNotMatch(html, /<i>|<b>/);
 });
+
+// ── PR-2112b: product values from the server search ──────────────────────
+
+const productType = { id: "product", label: "Product", scope: "line", operand: "product", operators: ["in", "not_in"] };
+const searchCtx = Object.assign({}, ctx, {
+    types: ctx.types.concat([productType]),
+    productLabels: { p1: "Red <Boot>" },
+    createProductSearch: () => ({ set() {}, results: () => [], status: () => "", error: () => "" })
+});
+
+test("productIDs collects product values from nested trees only", () => {
+    const r = load();
+    let t = r.addChild(r.emptyGroup(), [], { type: "product", operator: "in", value: ["p1", "p2"] });
+    t = r.addChild(t, [], r.newLinesNode());
+    t = r.addChild(t, [1], { type: "product", operator: "not_in", value: ["p2", "p3"] });
+    t = r.addChild(t, [], { type: "product_category", operator: "in", value: ["c1"] });
+    assert.deepEqual(r.productIDs([t, null, r.emptyGroup()], searchCtx), ["p1", "p2", "p3"]);
+});
+
+test("addProduct and removeProduct keep a list without duplicates", () => {
+    const r = load();
+    let t = r.addChild(r.emptyGroup(), [], { type: "product", operator: "in", value: ["p1"] });
+    t = r.addProduct(t, [0], "p2");
+    t = r.addProduct(t, [0], "p2");
+    t = r.addProduct(t, [0], "");
+    assert.deepEqual(t.conditions[0].value, ["p1", "p2"]);
+    t = r.removeProduct(t, [0], "p1");
+    assert.deepEqual(t.conditions[0].value, ["p2"]);
+});
+
+test("a product condition shows chosen names and a search box, not a preloaded list", () => {
+    const r = load();
+    const t = r.addChild(r.emptyGroup(), [], { type: "product", operator: "in", value: ["p1", "gone"] });
+    const html = r.renderEditor(t, searchCtx);
+    assert.match(html, /Red &lt;Boot&gt;/);
+    assert.match(html, /data-act="product-remove" data-product-id="p1"/);
+    assert.match(html, /<span>gone<\/span>/, "an unknown id is shown as the id");
+    assert.match(html, /type="search" data-field="product-search"/);
+    assert.match(html, /data-product-results/);
+    assert.doesNotMatch(html, /<select multiple data-field="value"[^>]*aria-label="Product value"/);
+    const empty = r.renderEditor(r.addChild(r.emptyGroup(), [], { type: "product", operator: "in", value: [] }), searchCtx);
+    assert.match(empty, /No products chosen\./);
+    // Without a search (e.g. no product access) the id list input stays.
+    const plain = r.renderEditor(t, Object.assign({}, searchCtx, { createProductSearch: null }));
+    assert.match(plain, /type="text" data-field="value"[^>]*value="p1, gone"/);
+});
+
+test("productResultsHTML shows status, skips chosen and escapes", () => {
+    const r = load();
+    const fake = (status, results, error) => ({ status: () => status, results: () => results, error: () => error || "" });
+    assert.match(r.productResultsHTML(fake("searching", []), "0", []), /role="status">Searching…/);
+    assert.match(r.productResultsHTML(fake("none", []), "0", []), /No products match\./);
+    assert.match(r.productResultsHTML(fake("error", [], "boom <x>"), "0", []), /role="alert">boom &lt;x&gt;/);
+    assert.equal(r.productResultsHTML(fake("", []), "0", []), "");
+    const rows = Array.from({ length: 30 }, (_, i) => ({ id: "p" + i, name: "N<" + i + ">", slug: "n" + i }));
+    const html = r.productResultsHTML(fake("", rows), "0", ["p0"]);
+    assert.doesNotMatch(html, /data-product-id="p0"/);
+    assert.match(html, /data-act="product-add" data-product-id="p1" data-product-label="N&lt;1&gt;"/);
+    assert.equal((html.match(/data-act="product-add"/g) || []).length, 20);
+    assert.match(r.productResultsHTML(fake("", [rows[0]]), "0", ["p0"]), /All matches are already chosen\./);
+});
+
+test("admin.js searches products for rules instead of preloading 100", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const admin = fs.readFileSync(path.join(__dirname, "dist", "admin.js"), "utf8");
+    const loader = admin.slice(admin.indexOf("function loadPromotionRuleContext("), admin.indexOf("function setPromotionRulesState("));
+    assert.doesNotMatch(loader, /\/admin\/products\?/);
+    assert.match(admin, /createProductSearch: function \(onChange\) \{\s*return ShopandaProductRelationsSection\.createSearch\(\{ api: api, onChange: onChange \}\);/);
+    assert.match(admin, /ShopandaPromoRules\.productIDs\(/);
+});

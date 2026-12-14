@@ -10,6 +10,7 @@
     var WEEKDAYS = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
     var LINE_COUNT_OPS = [["gte", "at least"], ["gt", "more than"], ["eq", "exactly"], ["lte", "at most"], ["lt", "less than"]];
     var LOOKUP_OPERANDS = { category: "categories", product: "products", store: "stores" };
+    var PRODUCT_RESULTS = 20;
 
     function esc(s) {
         return String(s == null ? "" : s)
@@ -228,6 +229,56 @@
         return { conditions: rules.conditions, applyTo: applyTo || rules.applyTo };
     }
 
+    // productIDs lists the product ids used by product conditions in trees,
+    // once each, so admin.js can look up their names.
+    function productIDs(trees, ctx) {
+        var types = typesById(ctx);
+        var seen = {};
+        var out = [];
+        function walk(node) {
+            if (!node) {
+                return;
+            }
+            if (isGroup(node)) {
+                (node.conditions || []).forEach(walk);
+                return;
+            }
+            var def = types[node.type];
+            if (def && def.operand === "product" && Array.isArray(node.value)) {
+                node.value.forEach(function (id) {
+                    id = String(id);
+                    if (id && !seen[id]) {
+                        seen[id] = true;
+                        out.push(id);
+                    }
+                });
+            }
+        }
+        (trees || []).forEach(walk);
+        return out;
+    }
+
+    function addProduct(tree, path, id) {
+        var node = nodeAt(tree, path);
+        if (!node || !id) {
+            return tree;
+        }
+        var list = Array.isArray(node.value) ? node.value.map(String) : [];
+        if (list.indexOf(String(id)) >= 0) {
+            return tree;
+        }
+        return setField(tree, path, "value", list.concat([String(id)]));
+    }
+
+    function removeProduct(tree, path, id) {
+        var node = nodeAt(tree, path);
+        if (!node) {
+            return tree;
+        }
+        var list = Array.isArray(node.value) ? node.value.map(String) : [];
+        return setField(tree, path, "value", list.filter(function (v) { return v !== String(id); }));
+    }
+
     function actionsWithApplyTo(actions, applyTo) {
         var out = clone(actions) || {};
         delete out.apply_to;
@@ -302,6 +353,68 @@
         return html + "</select>";
     }
 
+    function productLabel(ctx, id) {
+        var labels = ctx.productLabels || {};
+        return labels[id] || id;
+    }
+
+    // productPicker: chosen products by name, and a search box whose
+    // results (productResultsHTML) come from the server (PR-2112b).
+    function productPicker(list, ctx, label) {
+        var html = '<div class="promo-rule-products">';
+        if (list.length) {
+            html += '<ul class="promo-rule-chosen">';
+            for (var i = 0; i < list.length; i++) {
+                var id = String(list[i]);
+                var name = productLabel(ctx, id);
+                html += "<li><span>" + esc(name) + '</span> <button type="button" class="secondary" data-act="product-remove" data-product-id="' +
+                    esc(id) + '" aria-label="Remove ' + esc(name) + '">Remove</button></li>';
+            }
+            html += "</ul>";
+        } else {
+            html += '<p class="hint">No products chosen.</p>';
+        }
+        return html + '<input type="search" data-field="product-search" autocomplete="off" aria-label="' + esc(label) +
+            ' search" placeholder="Search by name, slug or SKU"><div data-product-results></div></div>';
+    }
+
+    // productResultsHTML renders one search's state: status, or up to
+    // PRODUCT_RESULTS matches not chosen yet.
+    function productResultsHTML(search, key, chosen) {
+        var status = search.status(key);
+        if (status === "searching") {
+            return '<p class="hint" role="status">Searching…</p>';
+        }
+        if (status === "none") {
+            return '<p class="hint" role="status">No products match.</p>';
+        }
+        if (status === "error") {
+            return '<p role="alert">' + esc(search.error(key) || "Search failed.") + "</p>";
+        }
+        var results = search.results(key) || [];
+        if (!results.length) {
+            return "";
+        }
+        var skip = {};
+        (chosen || []).forEach(function (id) { skip[String(id)] = true; });
+        var html = "";
+        var shown = 0;
+        for (var i = 0; i < results.length && shown < PRODUCT_RESULTS; i++) {
+            var p = results[i];
+            if (!p || !p.id || skip[p.id]) {
+                continue;
+            }
+            var name = p.name || p.id;
+            html += '<li><button type="button" class="secondary" data-act="product-add" data-product-id="' + esc(p.id) +
+                '" data-product-label="' + esc(name) + '">' + esc(name) + "</button>" + (p.slug ? " <code>" + esc(p.slug) + "</code>" : "") + "</li>";
+            shown++;
+        }
+        if (!shown) {
+            return '<p class="hint" role="status">All matches are already chosen.</p>';
+        }
+        return '<ul class="promo-rule-results">' + html + "</ul>";
+    }
+
     function valueControls(def, node, ctx, label) {
         var operand = def.operand;
         var op = node.operator;
@@ -319,6 +432,9 @@
                         (list.indexOf(WEEKDAYS[i][0]) >= 0 ? " checked" : "") + "> " + WEEKDAYS[i][1] + "</label>";
                 }
                 return '<fieldset class="promo-rule-days"><legend class="promo-rule-hidden">' + esc(label) + "</legend>" + boxes + "</fieldset>";
+            }
+            if (operand === "product" && typeof ctx.createProductSearch === "function") {
+                return productPicker(list, ctx, label);
             }
             var lookup = LOOKUP_OPERANDS[operand] && ctx.lookups ? ctx.lookups[LOOKUP_OPERANDS[operand]] : null;
             if (lookup && lookup.length) {
@@ -503,12 +619,23 @@
     }
 
     // mount renders tree into container and keeps it in sync. options:
-    // ctx (types, operators, lookups, allowLines, rootLabel), defaultCurrency
-    // (function), onChange(tree).
+    // ctx (types, operators, lookups, allowLines, rootLabel, productLabels,
+    // createProductSearch(onChange) → {set, results, status, error}),
+    // defaultCurrency (function), onChange(tree).
     function mount(container, tree, options) {
         options = options || {};
         var ctx = options.ctx || {};
         var state = isTree(tree) ? clone(tree) : emptyGroup();
+        var search = typeof ctx.createProductSearch === "function" ? ctx.createProductSearch(renderResults) : null;
+
+        // renderResults redraws the results of the product search at path key.
+        function renderResults(key) {
+            var box = container.querySelector('[data-path="' + key + '"] [data-product-results]');
+            var node = nodeAt(state, parsePath(key));
+            if (box && node && search) {
+                box.innerHTML = productResultsHTML(search, key, node.value);
+            }
+        }
 
         function render(focus) {
             container.innerHTML = renderEditor(state, ctx);
@@ -532,7 +659,7 @@
         container.addEventListener("change", function (e) {
             var el = e.target;
             var field = el && el.getAttribute ? el.getAttribute("data-field") : null;
-            if (!field || field === "add") {
+            if (!field || field === "add" || field === "product-search") {
                 return;
             }
             var holder = el.closest("[data-path]");
@@ -544,6 +671,28 @@
             update(applyChange(state, parsePath(pathText), field, el.value, parts, ctx), { path: pathText, field: field });
         });
 
+        container.addEventListener("input", function (e) {
+            var el = e.target;
+            if (!search || !el || !el.getAttribute || el.getAttribute("data-field") !== "product-search") {
+                return;
+            }
+            var holder = el.closest("[data-path]");
+            if (!holder) {
+                return;
+            }
+            var key = holder.getAttribute("data-path");
+            search.set(key, el.value);
+            renderResults(key);
+        });
+
+        // Enter in a product search must not submit the promotion form.
+        container.addEventListener("keydown", function (e) {
+            var el = e.target;
+            if (e.key === "Enter" && el && el.getAttribute && el.getAttribute("data-field") === "product-search") {
+                e.preventDefault();
+            }
+        });
+
         container.addEventListener("click", function (e) {
             var btn = e.target && e.target.closest ? e.target.closest("[data-act]") : null;
             if (!btn || !container.contains(btn)) {
@@ -552,6 +701,21 @@
             var holder = btn.closest("[data-path]");
             var path = parsePath(holder ? holder.getAttribute("data-path") : "");
             var act = btn.getAttribute("data-act");
+            var pathText = holder ? holder.getAttribute("data-path") : "";
+            if (act === "product-add") {
+                var id = btn.getAttribute("data-product-id");
+                ctx.productLabels = ctx.productLabels || {};
+                ctx.productLabels[id] = btn.getAttribute("data-product-label") || id;
+                if (search) {
+                    search.set(pathText, "");
+                }
+                update(addProduct(state, path, id), { path: pathText, field: "product-search" });
+                return;
+            }
+            if (act === "product-remove") {
+                update(removeProduct(state, path, btn.getAttribute("data-product-id")), { path: pathText, field: "product-search" });
+                return;
+            }
             if (act === "remove") {
                 update(removeAt(state, path));
                 return;
@@ -584,6 +748,10 @@
             setTree: function (next) {
                 state = isTree(next) ? clone(next) : emptyGroup();
                 render();
+            },
+            // refresh redraws, e.g. after product names arrived.
+            refresh: function () {
+                render();
             }
         };
     }
@@ -604,6 +772,10 @@
         fromGuided: fromGuided,
         fromStored: fromStored,
         actionsWithApplyTo: actionsWithApplyTo,
+        productIDs: productIDs,
+        addProduct: addProduct,
+        removeProduct: removeProduct,
+        productResultsHTML: productResultsHTML,
         applyChange: applyChange,
         renderEditor: renderEditor,
         mount: mount
