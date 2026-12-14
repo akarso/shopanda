@@ -105,7 +105,33 @@
         });
     }
 
+    var PAGE_SIZE = 100; // server cap for GET /admin/users
+
+    // loadAll reads every admin user (role other than customer) page by page
+    // from GET /admin/users (PR-2110). Resolves { users } or { error }.
+    function loadAll(apiFn) {
+        var users = [];
+        function next(offset) {
+            return apiFn("/admin/users?offset=" + offset + "&limit=" + PAGE_SIZE).then(function (body) {
+                if (body && body.error) {
+                    return { error: body.error };
+                }
+                var page = body && body.data && body.data.users;
+                if (!Array.isArray(page)) {
+                    return { error: { message: "Failed to load users and roles." } };
+                }
+                users = users.concat(page);
+                if (page.length < PAGE_SIZE) {
+                    return { users: users };
+                }
+                return next(offset + PAGE_SIZE);
+            });
+        }
+        return next(0);
+    }
+
     var api = {
+        loadAll: loadAll,
         roleCellHTML: roleCellHTML,
         updateBody: updateBody,
         confirmText: confirmText,
