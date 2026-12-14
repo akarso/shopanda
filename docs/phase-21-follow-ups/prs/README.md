@@ -29,7 +29,7 @@
 | [PR-2132](PR-2132.md) | done | Related products, upsells, cross-sells in product CSV (FU23) |
 | [PR-2133](PR-2133.md) | done | Attribute group Hidden flag in attribute CSV (FU24) |
 | PR-2140 | planned | Checks against real Stripe, Meilisearch, SMTP and full-page cache (FU25–FU28) |
-| PR-2145 | planned | Drop `variants.weight` (FU29) |
+| [PR-2145](PR-2145.md) | done | Drop `variants.weight` (FU29) |
 | PR-2146 | planned | Drop zone free-shipping threshold and kg tier columns (FU30) |
 
 A PR spec (`PR-<id>.md`) is written when the PR is done.
