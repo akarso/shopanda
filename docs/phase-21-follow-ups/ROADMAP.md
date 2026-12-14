@@ -12,7 +12,7 @@ Asked before the PR that needs the answer starts.
 | --- | --- | --- |
 | Q1 | How long may a plugin payment stay pending before its order fails and its stock returns? Same 24 h as the payment window of Phase 19 D1, or a setting per method? | PR-2102 |
 | Q2 | Which time zone do promotion rules use: one shop setting (default `Europe/Warsaw`) or one per store? | PR-2105 |
-| Q3 | Deleting a media file used in a product gallery: refuse with the list of products, or remove it from the galleries? | PR-2124 |
+| Q3 | Deleting a media file used in a product gallery: refuse with the list of products, or remove it from the galleries? **Answered:** refuse with the list of products. | PR-2124 |
 
 ## Track A — Money and orders (first)
 
@@ -47,7 +47,7 @@ Asked before the PR that needs the answer starts.
 | PR-2121 | FU16 | PR-1998 | Error messages on account pages (sign-in, register, addresses, returns) are English, lower-case server texts, in a Polish shop. | [done](prs/PR-2121.md) |
 | PR-2122 | FU17 | PR-1977 | On a touch tablet wider than 640 px a tap on a menu parent opens the link; the submenu never opens. | [done](prs/PR-2122.md) |
 | PR-2123 | FU18 | PR-1977 | A subcategory shown by the menu's category tree and also added by hand under the same item appears twice. | [done](prs/PR-2123.md) |
-| PR-2124 | FU19 | PR-1990 | Deleting a media file used in a product gallery is allowed; the product page then shows a broken image (Q3). | planned |
+| PR-2124 | FU19 | PR-1990 | Deleting a media file used in a product gallery is allowed; the product page then shows a broken image (Q3). | [done](prs/PR-2124.md) |
 | PR-2125 | FU20 | PR-1984 | Back-in-stock emails always use the default store's language and branding, not the store the shopper signed up in. | [done](prs/PR-2125.md) |
 
 ## Track D — CSV import and export

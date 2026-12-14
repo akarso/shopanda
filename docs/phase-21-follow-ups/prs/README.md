@@ -22,7 +22,7 @@
 | [PR-2121](PR-2121.md) | done | Account page errors in the shop language (FU16) |
 | [PR-2122](PR-2122.md) | done | Submenu opens on touch tablets (FU17) |
 | [PR-2123](PR-2123.md) | done | Subcategory not shown twice in the menu (FU18) |
-| PR-2124 | planned | Media used in a gallery cannot vanish silently (FU19) |
+| [PR-2124](PR-2124.md) | done | Media used in a gallery cannot vanish silently (FU19) |
 | [PR-2125](PR-2125.md) | done | Back-in-stock emails in the sign-up store's language (FU20) |
 | [PR-2130](PR-2130.md) | done | Weight in product CSV (FU21) |
 | [PR-2131](PR-2131.md) | done | Gallery images in product CSV (FU22) |

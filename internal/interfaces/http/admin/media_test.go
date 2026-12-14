@@ -14,6 +14,7 @@ import (
 
 	adminapp "github.com/akarso/shopanda/internal/application/admin"
 	mediaApp "github.com/akarso/shopanda/internal/application/media"
+	"github.com/akarso/shopanda/internal/domain/catalog"
 	domainMedia "github.com/akarso/shopanda/internal/domain/media"
 	"github.com/akarso/shopanda/internal/interfaces/http/admin"
 	"github.com/akarso/shopanda/internal/platform/event"
@@ -379,7 +380,8 @@ func TestMediaHandler_Delete(t *testing.T) {
 	repo := &hListAssetRepo{assets: []domainMedia.Asset{asset}}
 	svc := mediaApp.NewService(hMockStorage{}, repo, bus, hMockLogger{}).
 		WithAssetAttachments(hMockAssetAttachments{count: 0}).
-		WithAssetGrants(hMockAssetGrants{count: 0})
+		WithAssetGrants(hMockAssetGrants{count: 0}).
+		WithProductImages(hNoProductImages{})
 	handler := admin.NewMediaHandler(svc)
 
 	rec := httptest.NewRecorder()
@@ -479,7 +481,8 @@ func TestMediaHandler_Delete_AuditsScope(t *testing.T) {
 	rec0 := &recordingAuditLogger{}
 	svc := mediaApp.NewService(hMockStorage{}, repo, bus, hMockLogger{}).
 		WithAssetAttachments(hMockAssetAttachments{count: 0}).
-		WithAssetGrants(hMockAssetGrants{count: 0})
+		WithAssetGrants(hMockAssetGrants{count: 0}).
+		WithProductImages(hNoProductImages{})
 	handler := admin.NewMediaHandlerWithAuditor(svc, adminapp.NewAuditor(rec0))
 
 	rec := httptest.NewRecorder()
@@ -492,4 +495,10 @@ func TestMediaHandler_Delete_AuditsScope(t *testing.T) {
 		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
 	assertMediaScopeTriad(t, rec0.last(t), adminapp.AuditMediaDelete)
+}
+
+type hNoProductImages struct{}
+
+func (hNoProductImages) ListUsingImage(context.Context, string, string, int) ([]catalog.Product, error) {
+	return nil, nil
 }
