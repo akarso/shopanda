@@ -11,3 +11,6 @@ storefront:
       url: /products
     - label: Account
       url: /account/login
+  # Shop wording for account page errors (PR-2121), keyed by the English text:
+  # messages:
+  #   "password must be at least 8 characters": "Hasło musi mieć co najmniej 8 znaków."

@@ -81,6 +81,27 @@ parent: ../default
 
 Storefront URLs and nav items can also live under `storefront:` — see `themes/default/theme.yaml`.
 
+### Account page messages (PR-2121)
+
+Errors on account pages (sign-in, register, profile, password, email change, addresses, preferences, order claim, return request) come from the server in English. Without a theme entry they are shown as a sentence: `password must be at least 8 characters` → “Password must be at least 8 characters.” To show the shop's own wording, map the text under `storefront.messages`:
+
+```yaml
+storefront:
+  messages:
+    "password must be at least 8 characters": "Hasło musi mieć co najmniej 8 znaków."
+    "Sorry, something went wrong. Please try again later.": "Coś poszło nie tak. Spróbuj ponownie później."
+```
+
+| Rule | Behavior |
+| --- | --- |
+| Key | The English text as shown or as the server writes it; case, surrounding spaces and a final full stop are ignored |
+| Value | Shown as written; an empty value is ignored |
+| Missing entry | English sentence |
+| Text with a value inside (an id, a number from input) | Matches only that exact text |
+| Inheritance | Only the active theme's `theme.yaml`; a child theme does not inherit its parent's `messages` |
+
+Checkout errors and success notices are not covered.
+
 ---
 
 ## Theme inheritance

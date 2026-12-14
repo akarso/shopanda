@@ -548,14 +548,14 @@ func (h *StorefrontHandler) AccountVerifyEmail() http.HandlerFunc {
 			customerID, redirectTo, ok := h.security.verifyEmailToken(token, storefrontEmailTokenPurposeAccountEmail)
 			if !ok {
 				page.ContinueURL = "/account/login"
-				page.ErrorMessage = "This email verification link is invalid or has expired."
+				page.ErrorMessage = h.shopMessage("This email verification link is invalid or has expired.")
 				h.renderPageStatus(w, "account_verify_email", page, http.StatusUnauthorized)
 				return
 			}
 			if err := h.auth.MarkEmailVerified(r.Context(), customerID); err != nil {
 				if apperror.Is(err, apperror.CodeNotFound) {
 					page.ContinueURL = "/account/login"
-					page.ErrorMessage = "This email verification link is invalid or has expired."
+					page.ErrorMessage = h.shopMessage("This email verification link is invalid or has expired.")
 					h.renderPageStatus(w, "account_verify_email", page, http.StatusUnauthorized)
 					return
 				}
@@ -623,7 +623,7 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 		if token := strings.TrimSpace(r.URL.Query().Get("email_token")); token != "" {
 			redirectTo, ok := h.security.verifySecurityEmailToken(token, customerID)
 			if !ok {
-				page.ErrorMessage = "This verification link is invalid or has expired."
+				page.ErrorMessage = h.shopMessage("This verification link is invalid or has expired.")
 				h.renderPageStatus(w, "account_security_verify", page, http.StatusUnauthorized)
 				return
 			}

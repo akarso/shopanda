@@ -249,7 +249,7 @@ func TestStorefrontHandler_AccountAddressCreate_ValidationError(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "recipient is required") {
+	if !strings.Contains(rec.Body.String(), "<p class=\"error\">Recipient is required.</p>") {
 		t.Fatalf("expected validation error; body: %s", rec.Body.String())
 	}
 	if saved, _ := addresses.ListByCustomer(context.Background(), customerID); len(saved) != 0 {
