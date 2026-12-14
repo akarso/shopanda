@@ -15643,6 +15643,9 @@
                 if (eligibility.eligible && payment) {
                     var refundLabel = formatMoney(Number(payment.amount || 0), payment.currency || order.currency);
                     html += '<p class="settings-scope-note">Only full refunds are supported. The refund amount must match the captured Stripe payment (' + esc(refundLabel) + ").</p>" +
+                        (Number(order.store_credit_applied || 0) > 0
+                            ? '<p class="settings-scope-note">Store credit used on this order goes back to the customer\'s balance (less what refunded returns already gave back).</p>'
+                            : "") +
                         '<button type="button" id="order-refund-btn">Issue full refund</button>';
                 } else if (eligibility.reason) {
                     html += '<p class="settings-scope-note">' + esc(eligibility.reason) + "</p>";
