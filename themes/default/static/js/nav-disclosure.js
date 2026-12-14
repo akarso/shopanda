@@ -130,7 +130,85 @@
             refreshOpenMiniCarts(doc, win);
         });
 
+        bindTouchSubmenus(doc, win);
         bindScheme(doc, win);
+    }
+
+    // Header submenus on touch tablets (PR-2122): from 641px a submenu opens
+    // on hover, which a tap never gives. The first tap on a top-level parent
+    // opens its submenu; a second tap follows the link. Deeper levels are
+    // already shown inside the open panel, so only top-level items count.
+    var SUBMENU_OPEN = "is-submenu-open";
+
+    function topLevelParent(nav, link) {
+        var li = link && link.parentNode;
+        if (!li || li.tagName !== "LI" || !li.parentNode || li.parentNode.parentNode !== nav) {
+            return null;
+        }
+        for (var i = 0; i < li.children.length; i++) {
+            if (li.children[i].tagName === "UL") {
+                return li;
+            }
+        }
+        return null;
+    }
+
+    function bindTouchSubmenus(doc, win) {
+        var nav = doc.querySelector(".site-nav");
+        if (!nav) {
+            return;
+        }
+        var wide = win.matchMedia("(min-width: 641px)");
+        var pointer = "";
+        var openItem = null;
+        var openLink = null;
+
+        function close() {
+            if (!openItem) {
+                return;
+            }
+            openItem.classList.remove(SUBMENU_OPEN);
+            openLink.removeAttribute("aria-expanded");
+            openItem = null;
+            openLink = null;
+        }
+
+        doc.addEventListener("pointerdown", function (event) {
+            pointer = event.pointerType || "";
+            if (openItem && !openItem.contains(event.target)) {
+                close();
+            }
+        }, true);
+
+        doc.addEventListener("keydown", function (event) {
+            pointer = "";
+            if (event.key === "Escape") {
+                close();
+            }
+        }, true);
+
+        nav.addEventListener("click", function (event) {
+            if (!wide.matches || (pointer !== "touch" && pointer !== "pen")) {
+                return;
+            }
+            var link = event.target && event.target.closest ? event.target.closest("a") : null;
+            var li = topLevelParent(nav, link);
+            if (!li || li === openItem) {
+                return;
+            }
+            event.preventDefault();
+            close();
+            li.classList.add(SUBMENU_OPEN);
+            link.setAttribute("aria-expanded", "true");
+            openItem = li;
+            openLink = link;
+        });
+
+        if (typeof wide.addEventListener === "function") {
+            wide.addEventListener("change", close);
+        } else if (typeof wide.addListener === "function") {
+            wide.addListener(close);
+        }
     }
 
     // Color scheme (PR-1326): system → light → dark → system. The choice lives
@@ -201,5 +279,5 @@
         });
     }
 
-    return { bind: bind, bindScheme: bindScheme, nextScheme: nextScheme, refreshMiniCart: refreshMiniCart };
+    return { bind: bind, bindScheme: bindScheme, bindTouchSubmenus: bindTouchSubmenus, nextScheme: nextScheme, refreshMiniCart: refreshMiniCart };
 });
