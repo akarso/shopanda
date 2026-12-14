@@ -47,15 +47,26 @@ type RuleContext struct {
 	// Subtotal is the cart value the subtotal condition compares: after
 	// line discounts in a cart promotion, before catalog promotions in a
 	// catalog promotion.
-	Subtotal    shared.Money
-	Lines       []RuleLine
-	CustomerID  string
-	StoreID     string
-	StoreCode   string
-	Now         time.Time
+	Subtotal   shared.Money
+	Lines      []RuleLine
+	CustomerID string
+	StoreID    string
+	StoreCode  string
+	Now        time.Time
+	// Location is the shop time zone of the date, weekday and time of day
+	// conditions. Nil means UTC.
+	Location    *time.Location
 	LoadCatalog CatalogLoader
 
 	catalogLoaded bool
+}
+
+// LocalNow returns Now in the shop time zone.
+func (rc *RuleContext) LocalNow() time.Time {
+	if rc.Location == nil {
+		return rc.Now.UTC()
+	}
+	return rc.Now.In(rc.Location)
 }
 
 // TotalQuantity returns the sum of line quantities.

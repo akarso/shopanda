@@ -28,8 +28,8 @@ const (
 	OperandMoney    Operand = "money"    // minor units + the leaf's currency
 	OperandText     Operand = "text"     // text; ordering operators compare numbers
 	OperandBool     Operand = "bool"     // true / false
-	OperandDate     Operand = "date"     // YYYY-MM-DD (UTC)
-	OperandTime     Operand = "time"     // HH:MM (UTC)
+	OperandDate     Operand = "date"     // YYYY-MM-DD in the shop time zone
+	OperandTime     Operand = "time"     // HH:MM in the shop time zone
 	OperandWeekday  Operand = "weekday"  // mon … sun
 	OperandCategory Operand = "category" // category IDs
 	OperandProduct  Operand = "product"  // product IDs

@@ -43,6 +43,14 @@ pg_isready -h <host> -p <port>                                    # or: psql "$D
 
 **Fix:** upload the picture in `/admin/media` and copy its URL, or fix the base URL in the CSV. For the storage warning, fix the media config the import CLI reads (same keys as `serve`: `media.storage`, `media.local.*` / S3 plugin). Image columns are create-only: an existing product with other images skips the slug (`image_url updates via CSV are not supported`); change them in the admin. `image_url` and `gallery_images` are reserved headers — an attribute column with one of those names is no longer imported as an attribute.
 
+### Media delete refused: used as a product image (PR-2124)
+
+**Symptom:** deleting in `/admin/media` (`DELETE /api/v1/admin/media/{assetId}`) returns 409 `media file is used as a product image: Mug (mug), …; remove it from those products first` (at most 10 products, then `and more`). Before PR-2124 the delete went through and the product page showed a broken image.
+
+**Check:** products of any status whose `attributes.image_asset_id` is the asset, whose `attributes.image_url` is its URL, or whose `attributes.gallery_images` holds an entry with that `asset_id` or `url`: `SELECT slug FROM products WHERE attributes->>'image_asset_id' = '<asset id>' OR attributes->'gallery_images' @> '[{"asset_id":"<asset id>"}]';`
+
+**Fix:** pick another featured image or remove the gallery entry on each named product, save, and delete again. Category images and CMS blocks are not checked. A product saved with the asset at the same moment as the delete can still end up with a broken image (no lock). `media: product image check is not configured` (500) means a custom build did not wire `WithProductImages`.
+
 ### Homepage is a 404 (PR-1966)
 
 **Symptom:** `GET /` returns 404 JSON while `/admin` loads.
@@ -1038,6 +1046,14 @@ Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forw
 - A fixed amount and a `min_cart_total` carry a currency and apply only to carts in that currency.
 - **After upgrade:** fixed-amount and minimum-cart-total promotions saved before PR-1914 have no currency and **do not apply** until an admin sets one (Marketing → Promotions → edit → Currency). Renaming or deactivating them still works without a currency.
 - Find them: `SELECT id, name, type FROM promotions WHERE (actions->>'type' = 'fixed' AND actions->>'currency' IS NULL) OR (conditions->>'type' = 'min_cart_total' AND conditions->>'currency' IS NULL);`
+
+### Promotion time zone (PR-2105)
+
+- The date, weekday and time of day conditions of promotion rules use the shop time zone `marketing.promotions.time_zone` (admin **Marketing → Promotions**, bottom of the page; default `Europe/Warsaw`). Before PR-2105 they used UTC.
+- **After upgrade:** a rule written in UTC (for example 23:00 to mean midnight in Poland) now moves by one hour in winter and two in summer. Find rules that use these conditions and check their values: `SELECT id, name FROM promotions WHERE (conditions::text || actions::text) ~ '"type": "(date|weekday|time_of_day)"';`
+- The admin refuses an unknown zone name. A bad value written straight into the config table is ignored and the default is used.
+- The binary embeds time zone data (`time/tzdata`), so the Alpine image needs no `tzdata` package.
+- Plugin condition types get `Cart.Now` in the same zone (same moment as before, different location).
 
 ## Async event handler panics
 

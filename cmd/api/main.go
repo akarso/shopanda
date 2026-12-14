@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	// Promotion time zones must load on images without /usr/share/zoneinfo.
+	_ "time/tzdata"
 
 	adminApp "github.com/akarso/shopanda/internal/application/admin"
 	adminroleApp "github.com/akarso/shopanda/internal/application/adminrole"
