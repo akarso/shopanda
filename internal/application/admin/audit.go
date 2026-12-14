@@ -124,6 +124,10 @@ const (
 	AuditStockRead   AuditAction = "stock.read"
 	AuditStockUpdate AuditAction = "stock.update"
 
+	// Back-in-stock sign-ups (PR-2114)
+	AuditBackInStockRead   AuditAction = "back_in_stock.read"
+	AuditBackInStockExport AuditAction = "back_in_stock.export"
+
 	// Attribute operations
 	AuditAttributeRead   AuditAction = "attribute.read"
 	AuditAttributeCreate AuditAction = "attribute.create"

@@ -241,6 +241,9 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("DELETE /api/v1/admin/customers/{customerId}", requireCustomersWrite(rt.customerAdmin.Delete()))
 	router.Handle("POST /api/v1/admin/customers/{customerId}/revoke-sessions", requireCustomersWrite(rt.customerAdmin.RevokeSessions()))
 	router.Handle("GET /api/v1/admin/customers/{customerId}/store-credit", requireCustomersRead(rt.storeCreditAdmin.Get()))
+	// Back-in-stock sign-ups hold customer addresses (PR-2114).
+	router.Handle("GET /api/v1/admin/back-in-stock", requireCustomersRead(rt.backInStockAdmin.List()))
+	router.Handle("GET /api/v1/admin/back-in-stock/export", requireCustomersRead(rt.backInStockAdmin.Export()))
 	router.Handle("POST /api/v1/admin/customers/{customerId}/store-credit/issue", requireStoreCreditWrite(rt.storeCreditAdmin.Issue()))
 	router.Handle("GET /api/v1/admin/jobs", requireJobsRead(rt.jobAdmin.List()))
 	router.Handle("GET /api/v1/admin/jobs/{id}", requireJobsRead(rt.jobAdmin.Get()))

@@ -11,9 +11,10 @@
 | [PR-2106](PR-2106.md) | done | Manual payment instructions in the order email (FU06) |
 | [PR-2110](PR-2110.md) | done | Admin users: all admins, not the first 50 customers (FU07) |
 | [PR-2111](PR-2111.md) | done | Bulk attribute edit beyond the first page (FU08) |
-| PR-2112 | planned | Server-side product search in pickers (FU09) |
+| [PR-2112](PR-2112.md) | done | Server-side product search; upsell and cross-sell picker uses it (FU09, part 1) |
+| PR-2112b | planned | Promotion rule editor: product condition values from server search (FU09, part 2) |
 | [PR-2113](PR-2113.md) | done | Image picker paging and search (FU10) |
-| PR-2114 | planned | Back-in-stock sign-ups list and export (FU11) |
+| [PR-2114](PR-2114.md) | done | Back-in-stock sign-ups list and export (FU11) |
 | [PR-2115](PR-2115.md) | done | "Weight missing" filter on the product list (FU12) |
 | [PR-2116](PR-2116.md) | done | Warning for free shipping without limits (FU13) |
 | [PR-2117](PR-2117.md) | done | Rate tier weights in the admin number format (FU14) |

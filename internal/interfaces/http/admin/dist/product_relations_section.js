@@ -6,9 +6,11 @@
         { kind: "cross_sell", title: "Cross-sells", hint: "Shown in the cart while this product is in it." }
     ];
     var MAX_RELATED = 20;
-    var PRODUCT_PAGE_LIMIT = 100;
     var SEARCH_RESULTS = 20;
-    var MAX_PRODUCTS_LOADED = 1000; // search covers the newest 1000 products
+    // Enough rows to still show SEARCH_RESULTS after dropping the product
+    // itself and everything already listed.
+    var SEARCH_FETCH = SEARCH_RESULTS + MAX_RELATED + 1;
+    var SEARCH_DEBOUNCE_MS = 250;
 
     function esc(s) {
         return String(s == null ? "" : s)
@@ -66,27 +68,99 @@
         return list;
     }
 
-    // searchCandidates matches name or slug (case-insensitive) among loaded
-    // products, skipping the product itself and ones already listed.
-    function searchCandidates(products, query, productID, listed) {
-        var q = String(query || "").trim().toLowerCase();
-        if (!q) {
-            return [];
-        }
+    // pickCandidates keeps the server's matches (name, slug or SKU), skipping
+    // the product itself and ones already listed (PR-2112).
+    function pickCandidates(results, productID, listed) {
         var skip = {};
         skip[productID] = true;
         (listed || []).forEach(function (row) { skip[row.id] = true; });
         var out = [];
-        for (var i = 0; i < (products || []).length && out.length < SEARCH_RESULTS; i++) {
-            var p = products[i];
-            if (!p || skip[p.id]) {
-                continue;
-            }
-            if (p.name.toLowerCase().indexOf(q) >= 0 || p.slug.toLowerCase().indexOf(q) >= 0) {
+        for (var i = 0; i < (results || []).length && out.length < SEARCH_RESULTS; i++) {
+            var p = results[i];
+            if (p && !skip[p.id]) {
                 out.push(p);
             }
         }
         return out;
+    }
+
+    function searchURL(text) {
+        return "/admin/products?q=" + encodeURIComponent(String(text || "").trim()) + "&limit=" + SEARCH_FETCH;
+    }
+
+    // createSearch runs one server search per kind: waits debounceMs after
+    // the last keystroke, and drops answers to older text. opts: {api,
+    // debounceMs, onChange(kind)}. Status: "" | "searching" | "none" | "error".
+    function createSearch(opts) {
+        var wait = opts.debounceMs == null ? SEARCH_DEBOUNCE_MS : opts.debounceMs;
+        var byKind = {};
+
+        function slot(kind) {
+            if (!byKind[kind]) {
+                byKind[kind] = { seq: 0, timer: null, results: [], status: "", error: "" };
+            }
+            return byKind[kind];
+        }
+
+        function settle(s, kind, mine, results, status, error) {
+            if (mine !== s.seq) {
+                return;
+            }
+            s.results = results;
+            s.status = status;
+            s.error = error || "";
+            opts.onChange(kind);
+        }
+
+        function run(kind, text, mine) {
+            var s = slot(kind);
+            Promise.resolve().then(function () { return opts.api(searchURL(text)); }).then(function (body) {
+                if (!body || body.error) {
+                    settle(s, kind, mine, [], "error", (body && body.error && body.error.message) || "Search failed.");
+                    return;
+                }
+                var rows = ((body.data && body.data.products) || []).map(rowFrom);
+                settle(s, kind, mine, rows, rows.length ? "" : "none");
+            }, function () {
+                settle(s, kind, mine, [], "error", "Search failed. Check your connection and try again.");
+            });
+        }
+
+        function set(kind, text) {
+            var s = slot(kind);
+            s.seq += 1;
+            var mine = s.seq;
+            clearTimeout(s.timer);
+            if (!String(text || "").trim()) {
+                s.results = [];
+                s.status = "";
+                s.error = "";
+                return;
+            }
+            s.status = "searching";
+            s.timer = setTimeout(function () { run(kind, text, mine); }, wait);
+        }
+
+        return {
+            set: set,
+            results: function (kind) { return slot(kind).results; },
+            status: function (kind) { return slot(kind).status; },
+            error: function (kind) { return slot(kind).error; }
+        };
+    }
+
+    function searchStatusHTML(state, kind) {
+        var status = (state.status || {})[kind] || "";
+        if (status === "searching") {
+            return '<p class="settings-scope-note" role="status">Searching…</p>';
+        }
+        if (status === "none") {
+            return '<p class="settings-scope-note" role="status">No products match.</p>';
+        }
+        if (status === "error") {
+            return '<p role="alert">' + esc((state.errors || {})[kind] || "Search failed.") + '</p>';
+        }
+        return "";
     }
 
     function payloadFrom(state) {
@@ -134,8 +208,9 @@
                 '<h4>' + esc(k.title) + '</h4><p class="settings-scope-note">' + esc(k.hint) + ' Up to ' + MAX_RELATED + ', in this order.</p>' +
                 listHTML(k.kind, rows, state.canWrite);
             if (state.canWrite) {
-                html += '<label>Add a product <input type="search" data-relation-search data-kind="' + k.kind + '" placeholder="Name or slug" value="' + esc(state.search[k.kind] || "") + '"></label>' +
-                    resultsHTML(k.kind, searchCandidates(state.products, state.search[k.kind], state.productID, rows));
+                html += '<label>Add a product <input type="search" data-relation-search data-kind="' + k.kind + '" placeholder="Name, slug or SKU" value="' + esc(state.search[k.kind] || "") + '"></label>' +
+                    searchStatusHTML(state, k.kind) +
+                    resultsHTML(k.kind, pickCandidates((state.results || {})[k.kind], state.productID, rows));
             }
             html += '</section>';
         });
@@ -145,9 +220,9 @@
         return html;
     }
 
-    // bindRelationsSection loads the lists and the product catalog (pages of
-    // 100) and wires add / reorder / remove / save. opts: {productID, api,
-    // canWrite}. Saves send both lists with PUT.
+    // bindRelationsSection loads the lists and wires search (on the server),
+    // add / reorder / remove / save. opts: {productID, api, canWrite,
+    // debounceMs}. Saves send both lists with PUT.
     function bindRelationsSection(host, opts) {
         opts = opts || {};
         if (!host || !opts.productID || typeof opts.api !== "function") {
@@ -159,9 +234,16 @@
             canWrite: !!opts.canWrite,
             lists: { upsell: [], cross_sell: [] },
             search: { upsell: "", cross_sell: "" },
-            products: []
+            results: {},
+            status: {},
+            errors: {}
         };
         var focusKind = "";
+        var searcher = createSearch({
+            api: opts.api,
+            debounceMs: opts.debounceMs,
+            onChange: function () { render(); }
+        });
 
         function setMessage(text, isError) {
             var el = host.querySelector("[data-relations-msg]");
@@ -181,12 +263,18 @@
         }
 
         function render() {
+            ["upsell", "cross_sell"].forEach(function (kind) {
+                state.results[kind] = searcher.results(kind);
+                state.status[kind] = searcher.status(kind);
+                state.errors[kind] = searcher.error(kind);
+            });
             host.innerHTML = sectionHTML(state);
             host.querySelectorAll("[data-relation-search]").forEach(function (input) {
                 input.addEventListener("input", function () {
                     var kind = input.getAttribute("data-kind");
                     state.search[kind] = input.value || "";
                     focusKind = kind;
+                    searcher.set(kind, state.search[kind]);
                     render();
                 });
                 if (input.getAttribute("data-kind") === focusKind && typeof input.focus === "function") {
@@ -197,9 +285,10 @@
                 btn.addEventListener("click", function () {
                     var kind = btn.getAttribute("data-kind");
                     var id = btn.getAttribute("data-id");
-                    var row = state.products.filter(function (p) { return p.id === id; })[0];
+                    var row = searcher.results(kind).filter(function (p) { return p.id === id; })[0];
                     state.lists[kind] = addRelated(state.lists[kind], row, state.productID);
                     state.search[kind] = "";
+                    searcher.set(kind, "");
                     render();
                 });
             });
@@ -233,23 +322,8 @@
             }
         }
 
-        function loadProducts(offset) {
-            return opts.api("/admin/products?offset=" + offset + "&limit=" + PRODUCT_PAGE_LIMIT).then(function (body) {
-                var page = (body && body.data && body.data.products) || [];
-                state.products = state.products.concat(page.map(rowFrom));
-                if (page.length >= PRODUCT_PAGE_LIMIT && state.products.length < MAX_PRODUCTS_LOADED) {
-                    return loadProducts(offset + page.length);
-                }
-                return null;
-            });
-        }
-
         host.innerHTML = '<p class="settings-scope-note">Loading related products…</p>';
-        var loads = [opts.api(base).then(applyLists)];
-        if (state.canWrite) {
-            loads.push(loadProducts(0));
-        }
-        return Promise.all(loads).then(render).catch(function (err) {
+        return opts.api(base).then(applyLists).then(render).catch(function (err) {
             render();
             setMessage((err && err.message) || "Failed to load related products.", true);
         });
@@ -260,7 +334,9 @@
         addRelated: addRelated,
         removeRelated: removeRelated,
         moveRelated: moveRelated,
-        searchCandidates: searchCandidates,
+        pickCandidates: pickCandidates,
+        searchURL: searchURL,
+        createSearch: createSearch,
         payloadFrom: payloadFrom,
         sectionHTML: sectionHTML,
         bindRelationsSection: bindRelationsSection

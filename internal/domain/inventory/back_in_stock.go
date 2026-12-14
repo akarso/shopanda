@@ -82,6 +82,29 @@ type BackInStockWaiting struct {
 	Pending   int // waiting for the guest's confirmation click
 }
 
+// BackInStockListFilter selects sign-ups for the staff list and export
+// (PR-2114). Empty fields do not filter.
+type BackInStockListFilter struct {
+	Status    SubscriptionStatus
+	Email     string // whole address, compared in lower case
+	ProductID string
+	Offset    int
+	Limit     int
+}
+
+// BackInStockListRow is one sign-up with its product, for staff.
+type BackInStockListRow struct {
+	BackInStockSubscription
+	ProductName    string
+	ProductSlug    string
+	UnsubscribedAt *time.Time
+}
+
+// BackInStockLister lists sign-ups, newest first.
+type BackInStockLister interface {
+	ListBackInStock(ctx context.Context, f BackInStockListFilter) ([]BackInStockListRow, error)
+}
+
 // BackInStockRepository stores back-in-stock subscriptions.
 type BackInStockRepository interface {
 	// CreateBackInStockSubscription inserts s. When the address already has
