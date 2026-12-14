@@ -10618,27 +10618,23 @@
 
     function renderShippingZonesPanel(panel, msgEl, zones) {
         var html = '' +
-            '<p class="admin-form-hint">Countries on active zones are the ones shoppers can choose at checkout and on a saved address. Use two-letter codes, for example PL for Poland. Weight-based rates and free-shipping thresholds are stored with the zone. Prices use minor currency units (e.g. 500 = €5.00).</p>' +
+            '<p class="admin-form-hint">Countries on active zones are the ones shoppers can choose at checkout and on a saved address. Use two-letter codes, for example PL for Poland. Weight-based rates are stored with the zone; free shipping is the Free shipping method under Shipping methods. Prices use minor currency units (e.g. 500 = €5.00).</p>' +
             '<p><button type="button" id="shipping-zone-create-toggle">Add zone</button></p>' +
             '<div id="shipping-zone-create-form" hidden></div>' +
             '<table class="admin-table admin-table-list"><thead><tr>' +
-            '<th>Name</th><th>Countries</th><th>Priority</th><th>Active</th><th>Free shipping</th><th>Actions</th>' +
+            '<th>Name</th><th>Countries</th><th>Priority</th><th>Active</th><th>Actions</th>' +
             '</tr></thead><tbody>';
 
         if (zones.length === 0) {
-            html += emptyStateCell(6, "No countries yet. Add a zone to choose where you sell.");
+            html += emptyStateCell(5, "No countries yet. Add a zone to choose where you sell.");
         } else {
             for (var i = 0; i < zones.length; i++) {
                 var zone = zones[i];
-                var freeLabel = zone.free_shipping_threshold > 0
-                    ? formatMoney(Number(zone.free_shipping_threshold || 0), zone.free_shipping_currency || 'EUR')
-                    : '—';
                 html += '<tr>' +
                     '<td>' + esc(zone.name || '') + '</td>' +
                     '<td>' + esc(formatShippingCountries(zone.countries)) + '</td>' +
                     '<td>' + esc(String(zone.priority || 0)) + '</td>' +
                     '<td>' + esc(zone.active ? 'yes' : 'no') + '</td>' +
-                    '<td>' + esc(freeLabel) + '</td>' +
                     '<td>' +
                     '<button type="button" class="shipping-zone-edit-btn" data-zone-id="' + esc(zone.id || '') + '">Edit</button> ' +
                     '<button type="button" class="shipping-zone-rates-btn" data-zone-id="' + esc(zone.id || '') + '">Rates</button> ' +
@@ -10735,9 +10731,6 @@
             '<label>Countries you sell to (ISO codes, comma-separated)<input name="countries" required value="' + esc(zone ? formatShippingCountries(zone.countries) : '') + '" placeholder="PL, DE"></label>' +
             '<label>Priority<input name="priority" type="number" value="' + esc(zone ? String(zone.priority || 0) : '0') + '"></label>' +
             (isEdit ? '<label><input type="checkbox" name="active"' + (zone.active ? ' checked' : '') + '> Active</label>' : '') +
-            '<label>Free shipping threshold (minor units, 0 = disabled)<input name="free_shipping_threshold" type="number" min="0" value="' + esc(zone ? String(zone.free_shipping_threshold || 0) : '0') + '"></label>' +
-            '<p class="admin-form-hint">Not used at checkout. Use the Free shipping method under Shipping methods.</p>' +
-            '<label>Free shipping currency<input name="free_shipping_currency" value="' + esc(zone ? (zone.free_shipping_currency || 'EUR') : 'EUR') + '"></label>' +
             '<div style="margin-top:0.75rem">' +
             '<button type="submit">' + (isEdit ? 'Save zone' : 'Create zone') + '</button> ' +
             '<button type="button" class="shipping-zone-form-cancel">Cancel</button>' +
@@ -10767,9 +10760,7 @@
             var payload = {
                 name: form.elements.name.value,
                 countries: countries,
-                priority: parseInt(form.elements.priority.value, 10) || 0,
-                free_shipping_threshold: parseInt(form.elements.free_shipping_threshold.value, 10) || 0,
-                free_shipping_currency: form.elements.free_shipping_currency.value || 'EUR'
+                priority: parseInt(form.elements.priority.value, 10) || 0
             };
             if (isEdit) {
                 payload.active = form.elements.active.checked;

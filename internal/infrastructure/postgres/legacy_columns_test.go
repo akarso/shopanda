@@ -12,14 +12,26 @@ func TestMigrations_DropLegacyColumns(t *testing.T) {
 	ensureProductsTable(t, db)
 	dropped := []struct{ table, column string }{
 		{"variants", "weight"}, // PR-2145: weight_grams since PR-1992
+		// PR-2146: free shipping is its own method (PR-2010); tiers are in grams (PR-2011).
+		{"shipping_zones", "free_shipping_threshold"},
+		{"shipping_zones", "free_shipping_currency"},
+		{"shipping_rate_tiers", "min_weight"},
+		{"shipping_rate_tiers", "max_weight"},
 	}
 	for _, c := range dropped {
 		if columnExists(t, db, c.table, c.column) {
 			t.Errorf("%s.%s still exists", c.table, c.column)
 		}
 	}
-	if !columnExists(t, db, "variants", "weight_grams") {
-		t.Error("variants.weight_grams missing")
+	kept := []struct{ table, column string }{
+		{"variants", "weight_grams"},
+		{"shipping_rate_tiers", "min_grams"},
+		{"shipping_rate_tiers", "max_grams"},
+	}
+	for _, c := range kept {
+		if !columnExists(t, db, c.table, c.column) {
+			t.Errorf("%s.%s missing", c.table, c.column)
+		}
 	}
 }
 

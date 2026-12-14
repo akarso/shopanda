@@ -990,6 +990,11 @@ Products have **This item has weight** (`products.has_weight`) and a weight in w
 
 Checkout and saved addresses list countries from **active** shipping zones (**Operations → Shipping**). A country that is not on an active zone is refused at checkout (`this shop does not sell to that country`). Migration 137 inserts one zone, `Default`, with `DE`, `FR`, `IT`, `NL`, `ES`, and `US` only when `shipping_zones` is empty. Add `PL` on an active zone to offer Poland. With no active zone, the country menu is empty and checkout cannot continue.
 
+- Migration 152 (PR-2146) drops two legacy shipping fields, so upgrade every running binary before it runs (like migration 151):
+  - The zone free-shipping threshold (`shipping_zones.free_shipping_threshold`, `free_shipping_currency`). It was never used at checkout; free shipping is the **Free shipping** method (PR-2010). To note old values first: `SELECT name, free_shipping_threshold, free_shipping_currency FROM shipping_zones WHERE free_shipping_threshold > 0;`
+  - The kg bounds of rate tiers (`shipping_rate_tiers.min_weight`, `max_weight`). Tiers use `min_grams` / `max_grams` since PR-2011 (migration 148 copied them).
+- The admin zone API no longer returns `free_shipping_threshold` / `free_shipping_currency` and ignores them in a request.
+
 ### Discounts on the order, invoice and refunds (PR-1917)
 
 Promotions and coupons now lower what the shopper pays (before PR-1917 the order charged the full price plus VAT on the discounted amount).

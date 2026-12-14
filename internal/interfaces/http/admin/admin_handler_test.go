@@ -1105,6 +1105,9 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if strings.Contains(normalizedBody, "Dates and times are UTC") {
 		t.Fatalf("rule builder hint still says dates and times are UTC")
 	}
+	if strings.Contains(normalizedBody, "free_shipping_threshold") || strings.Contains(normalizedBody, "free-shipping thresholds are stored") {
+		t.Fatalf("shipping zones still show the zone free-shipping threshold")
+	}
 	if !strings.Contains(normalizedBody, "Customer not found.") || !strings.Contains(normalizedBody, "Failed to load customer.") {
 		t.Fatalf("expected customer detail error messages in JS")
 	}

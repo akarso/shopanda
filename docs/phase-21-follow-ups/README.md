@@ -9,7 +9,7 @@ Sources are the "Not done / risks" and "Known gaps" sections of the Phase 19 and
 
 ## Status
 
-**In progress.** PR-2100 records the gaps and the tracks. Track A (money and orders) goes first. Per-PR status: [`prs/README.md`](prs/README.md).
+**In progress.** Tracks A–D and F are done. Only Track E (PR-2140, checks against real Stripe, Meilisearch, SMTP and full-page cache) is left; it needs a staging install. Per-PR status: [`prs/README.md`](prs/README.md).
 
 ## Relationship
 
