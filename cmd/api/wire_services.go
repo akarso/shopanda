@@ -970,10 +970,11 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, fmt.Errorf("pricing: catalog-aware base price requires prices, variants, products, and bundle components")
 	}
 	promotionFacts := appPricing.NewCatalogFacts(repos.variantRepo, repos.productRepo, repos.productRepo, repos.categoryRepo)
+	promotionZone := appPricing.PromotionTimeZone(repos.configRepo)
 	corePricingSteps := []pricing.PricingStep{
 		appPricing.NewBasePriceStep(unitPrices),
-		appPricing.NewCatalogPromotionStep(repos.promotionRepo, repos.couponRepo, promotionEvaluators).WithCatalogFacts(promotionFacts.Load),
-		appPricing.NewCartPromotionStep(repos.promotionRepo, repos.couponRepo, promotionEvaluators).WithCatalogFacts(promotionFacts.Load),
+		appPricing.NewCatalogPromotionStep(repos.promotionRepo, repos.couponRepo, promotionEvaluators).WithCatalogFacts(promotionFacts.Load).WithTimeZone(promotionZone),
+		appPricing.NewCartPromotionStep(repos.promotionRepo, repos.couponRepo, promotionEvaluators).WithCatalogFacts(promotionFacts.Load).WithTimeZone(promotionZone),
 		pricing.NewCartDiscountSplitStep(),
 		appPricing.NewTaxStep(taxCalculator),
 		pricing.NewFinalizeStep(),

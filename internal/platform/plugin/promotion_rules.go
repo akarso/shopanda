@@ -168,7 +168,7 @@ func toExtAPIConditionInput(in promotion.ConditionInput) extapi.PromotionConditi
 			CustomerID:     rc.CustomerID,
 			StoreID:        rc.StoreID,
 			StoreCode:      rc.StoreCode,
-			Now:            rc.Now,
+			Now:            rc.LocalNow(),
 		}
 	}
 	if l := in.Line; l != nil {

@@ -1044,6 +1044,14 @@ Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forw
 - **After upgrade:** fixed-amount and minimum-cart-total promotions saved before PR-1914 have no currency and **do not apply** until an admin sets one (Marketing → Promotions → edit → Currency). Renaming or deactivating them still works without a currency.
 - Find them: `SELECT id, name, type FROM promotions WHERE (actions->>'type' = 'fixed' AND actions->>'currency' IS NULL) OR (conditions->>'type' = 'min_cart_total' AND conditions->>'currency' IS NULL);`
 
+### Promotion time zone (PR-2105)
+
+- The date, weekday and time of day conditions of promotion rules use the shop time zone `marketing.promotions.time_zone` (admin **Marketing → Promotions**, bottom of the page; default `Europe/Warsaw`). Before PR-2105 they used UTC.
+- **After upgrade:** a rule written in UTC (for example 23:00 to mean midnight in Poland) now moves by one hour in winter and two in summer. Find rules that use these conditions and check their values: `SELECT id, name FROM promotions WHERE (conditions::text || actions::text) ~ '"type": "(date|weekday|time_of_day)"';`
+- The admin refuses an unknown zone name. A bad value written straight into the config table is ignored and the default is used.
+- The binary embeds time zone data (`time/tzdata`), so the Alpine image needs no `tzdata` package.
+- Plugin condition types get `Cart.Now` in the same zone (same moment as before, different location).
+
 ## Async event handler panics
 
 - A panic in an `OnAsync` handler (core or plugin, including a plugin `WithEventJobID` callback) is recovered and logged as `event.async_handler.panicked` (error, with `event_id`, `event_name` and the panic value); the process keeps running and the event's other async handlers still run (PR-1940).
