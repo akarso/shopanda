@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -716,6 +717,54 @@ func TestProductAdminHandler_List_WeightMissingAuditDetails(t *testing.T) {
 	}
 	if got := sink.Last(t).context["detail_weight_missing"]; got != true {
 		t.Errorf("detail_weight_missing = %v, want true", got)
+	}
+}
+
+func TestProductAdminHandler_List_Search(t *testing.T) {
+	var got catalog.ListFilter
+	repo := &mockAdminProductRepo{
+		listFn: func(_ context.Context, filter catalog.ListFilter) ([]catalog.Product, error) {
+			got = filter
+			return nil, nil
+		},
+	}
+	sink := &auditSink{}
+	h := admin.NewProductAdminHandlerWithAuditor(repo, testAdminBus(), adminapp.NewAuditor(sink), logger.NewWithWriter(io.Discard, "info"))
+	rec := httptest.NewRecorder()
+	req := testhelper.AdminRequest(httptest.NewRequest("GET", "/api/v1/admin/products?q=+Boot+&limit=50", nil), "admin-1")
+	newAdminRouterWithAudit(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	if got.Search != "Boot" || got.Limit != 50 {
+		t.Errorf("filter = %+v, want Search Boot, Limit 50", got)
+	}
+	if d := sink.Last(t).context["detail_search"]; d != "Boot" {
+		t.Errorf("detail_search = %v, want Boot", d)
+	}
+}
+
+func TestProductAdminHandler_List_SearchTooLong(t *testing.T) {
+	repo := &mockAdminProductRepo{
+		listFn: func(_ context.Context, _ catalog.ListFilter) ([]catalog.Product, error) {
+			t.Fatal("List must not be called for a search over 100 characters")
+			return nil, nil
+		},
+	}
+	h := admin.NewProductAdminHandler(repo, testAdminBus())
+	rec := httptest.NewRecorder()
+	q := strings.Repeat("ż", 101)
+	newAdminRouter(h).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/products?q="+url.QueryEscape(q), nil))
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422; body: %s", rec.Code, rec.Body.String())
+	}
+
+	ok := strings.Repeat("ż", 100)
+	repo.listFn = func(_ context.Context, f catalog.ListFilter) ([]catalog.Product, error) { return nil, nil }
+	rec = httptest.NewRecorder()
+	newAdminRouter(h).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/products?q="+url.QueryEscape(ok), nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("100 characters: status = %d, want 200", rec.Code)
 	}
 }
 

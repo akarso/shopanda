@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
@@ -539,36 +540,11 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 		adminID := h.getAdminID(r)
 		filter := catalog.ListFilter{Offset: offset, Limit: limit}
 
-		rawType := strings.TrimSpace(r.URL.Query().Get("type"))
-		if rawType != "" {
-			typ := catalog.Type(rawType)
-			if !typ.IsValid() {
-				msg := catalog.InvalidTypeMessage(typ)
-				details := productAdminScopeDetailsFromRequest(r)
-				details["offset"] = offset
-				details["limit"] = limit
-				details["type"] = rawType
-				h.auditor.LogAction(r.Context(), admin.AuditEntry{
-					AdminID:      adminID,
-					Action:       admin.AuditProductRead,
-					ResourceType: "products",
-					Details:      details,
-					Result:       "error",
-					Error:        msg,
-				})
-				httpshared.JSONError(w, apperror.Validation(msg))
-				return
-			}
-			filter.Type = typ
-		}
-
-		weightMissing, ok := parseWeightMissing(r.URL.Query().Get("weight_missing"))
-		if !ok {
-			msg := "weight_missing must be true, false, 1 or 0"
+		refuse := func(key string, value interface{}, msg string) {
 			details := productAdminScopeDetailsFromRequest(r)
 			details["offset"] = offset
 			details["limit"] = limit
-			details["weight_missing"] = r.URL.Query().Get("weight_missing")
+			details[key] = value
 			h.auditor.LogAction(r.Context(), admin.AuditEntry{
 				AdminID:      adminID,
 				Action:       admin.AuditProductRead,
@@ -578,12 +554,33 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 				Error:        msg,
 			})
 			httpshared.JSONError(w, apperror.Validation(msg))
+		}
+
+		rawType := strings.TrimSpace(r.URL.Query().Get("type"))
+		if rawType != "" {
+			typ := catalog.Type(rawType)
+			if !typ.IsValid() {
+				refuse("type", rawType, catalog.InvalidTypeMessage(typ))
+				return
+			}
+			filter.Type = typ
+		}
+
+		weightMissing, ok := parseWeightMissing(r.URL.Query().Get("weight_missing"))
+		if !ok {
+			refuse("weight_missing", r.URL.Query().Get("weight_missing"), "weight_missing must be true, false, 1 or 0")
 			return
 		}
 		filter.WeightMissing = weightMissing
 
-		products, err := h.repo.List(r.Context(), filter)
-		if err != nil {
+		search := strings.TrimSpace(r.URL.Query().Get("q"))
+		if utf8.RuneCountInString(search) > maxProductSearchRunes {
+			refuse("search_length", utf8.RuneCountInString(search), fmt.Sprintf("q must be at most %d characters", maxProductSearchRunes))
+			return
+		}
+		filter.Search = search
+
+		listDetails := func() map[string]interface{} {
 			details := productAdminScopeDetailsFromRequest(r)
 			details["offset"] = offset
 			details["limit"] = limit
@@ -593,6 +590,15 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 			if filter.WeightMissing {
 				details["weight_missing"] = true
 			}
+			if filter.Search != "" {
+				details["search"] = filter.Search
+			}
+			return details
+		}
+
+		products, err := h.repo.List(r.Context(), filter)
+		if err != nil {
+			details := listDetails()
 			h.auditor.LogAction(r.Context(), admin.AuditEntry{
 				AdminID:      adminID,
 				Action:       admin.AuditProductRead,
@@ -608,15 +614,7 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 			products = []catalog.Product{}
 		}
 
-		details := productAdminScopeDetailsFromRequest(r)
-		details["offset"] = offset
-		details["limit"] = limit
-		if filter.Type != "" {
-			details["type"] = string(filter.Type)
-		}
-		if filter.WeightMissing {
-			details["weight_missing"] = true
-		}
+		details := listDetails()
 		h.auditor.LogAction(r.Context(), admin.AuditEntry{
 			AdminID:      adminID,
 			Action:       admin.AuditProductRead,
@@ -630,6 +628,8 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 		})
 	}
 }
+
+const maxProductSearchRunes = 100
 
 func parseWeightMissing(raw string) (bool, bool) {
 	switch strings.TrimSpace(raw) {
