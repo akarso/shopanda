@@ -9,7 +9,7 @@ Sources are the "Not done / risks" and "Known gaps" sections of the Phase 19 and
 
 ## Status
 
-**In progress.** Track A is open. PR-2106 puts the current manual payment instructions in the order confirmation email. PR-2102 waits for Q1, PR-2105 for Q2, and PR-2103 waits for PR-2102.
+**In progress.** PR-2100 records the gaps and the tracks. Track A (money and orders) goes first. Per-PR status: [`prs/README.md`](prs/README.md).
 
 ## Relationship
 
