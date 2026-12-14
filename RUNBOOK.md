@@ -35,6 +35,14 @@ pg_isready -h <host> -p <port>                                    # or: psql "$D
 
 **Fix:** either `chown -R <user> <path>` (or create it owned by that user), or set `SHOPANDA_MEDIA_LOCAL_BASE_PATH` to an absolute directory outside the web root owned by the service user. Restart. S3 storage is not checked at startup.
 
+### Product CSV image is not in the media library (PR-2131)
+
+**Symptom:** `import:products` reports `line N: image_url "…": image URL is not a public image in the media library` (or the same for `gallery_images`) and skips that product. `line N: image_url and gallery_images need the media library (media storage is not available to this import)` comes with the log `import.products.media_storage_unavailable`.
+
+**Check:** the URL must be exactly the asset URL of the active storage: `media.local.base_url` (or the S3 public base URL) + `/` + `assets.path`, e.g. `SELECT id, path FROM assets WHERE path = 'uploads/<id>/<file>';`. A thumbnail URL, another host, a private download file or a typed external URL does not match. URLs containing `|` cannot be used (it separates gallery URLs).
+
+**Fix:** upload the picture in `/admin/media` and copy its URL, or fix the base URL in the CSV. For the storage warning, fix the media config the import CLI reads (same keys as `serve`: `media.storage`, `media.local.*` / S3 plugin). Image columns are create-only: an existing product with other images skips the slug (`image_url updates via CSV are not supported`); change them in the admin. `image_url` and `gallery_images` are reserved headers — an attribute column with one of those names is no longer imported as an attribute.
+
 ### Homepage is a 404 (PR-1966)
 
 **Symptom:** `GET /` returns 404 JSON while `/admin` loads.

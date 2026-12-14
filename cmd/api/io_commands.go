@@ -73,6 +73,13 @@ func runImportProducts(cfg *config.Config, log logger.Logger) error {
 			WithRowHooks(regs.Import).
 			WithBus(bus).
 			WithRelations(relationRepo)
+		assetRepo, err := postgres.NewAssetRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("asset repo: %w", err)
+		}
+		if images := importImageResolver(regs.ImportApp, cfg, assetRepo, log); images != nil {
+			imp = imp.WithImageResolver(images)
+		}
 		if reindexSvc, _, reindexConn, err := newSearchReindexService(cfg, log); err == nil {
 			defer reindexConn.Close()
 			imp = imp.WithReindex(reindexSvc)
