@@ -14,8 +14,8 @@
 | PR-2112 | planned | Server-side product search in pickers (FU09) |
 | PR-2113 | planned | Image picker paging and search (FU10) |
 | PR-2114 | planned | Back-in-stock sign-ups list and export (FU11) |
-| PR-2115 | planned | "Weight missing" filter on the product list (FU12) |
-| PR-2116 | planned | Warning for free shipping without limits (FU13) |
+| [PR-2115](PR-2115.md) | done | "Weight missing" filter on the product list (FU12) |
+| [PR-2116](PR-2116.md) | done | Warning for free shipping without limits (FU13) |
 | [PR-2117](PR-2117.md) | done | Rate tier weights in the admin number format (FU14) |
 | PR-2120 | planned | Header menu save purges cached pages (FU15) |
 | PR-2121 | planned | Account page errors in the shop language (FU16) |

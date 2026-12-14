@@ -562,6 +562,26 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 			filter.Type = typ
 		}
 
+		weightMissing, ok := parseWeightMissing(r.URL.Query().Get("weight_missing"))
+		if !ok {
+			msg := "weight_missing must be true, false, 1 or 0"
+			details := productAdminScopeDetailsFromRequest(r)
+			details["offset"] = offset
+			details["limit"] = limit
+			details["weight_missing"] = r.URL.Query().Get("weight_missing")
+			h.auditor.LogAction(r.Context(), admin.AuditEntry{
+				AdminID:      adminID,
+				Action:       admin.AuditProductRead,
+				ResourceType: "products",
+				Details:      details,
+				Result:       "error",
+				Error:        msg,
+			})
+			httpshared.JSONError(w, apperror.Validation(msg))
+			return
+		}
+		filter.WeightMissing = weightMissing
+
 		products, err := h.repo.List(r.Context(), filter)
 		if err != nil {
 			details := productAdminScopeDetailsFromRequest(r)
@@ -569,6 +589,9 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 			details["limit"] = limit
 			if filter.Type != "" {
 				details["type"] = string(filter.Type)
+			}
+			if filter.WeightMissing {
+				details["weight_missing"] = true
 			}
 			h.auditor.LogAction(r.Context(), admin.AuditEntry{
 				AdminID:      adminID,
@@ -591,6 +614,9 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 		if filter.Type != "" {
 			details["type"] = string(filter.Type)
 		}
+		if filter.WeightMissing {
+			details["weight_missing"] = true
+		}
 		h.auditor.LogAction(r.Context(), admin.AuditEntry{
 			AdminID:      adminID,
 			Action:       admin.AuditProductRead,
@@ -603,6 +629,16 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 			"products": products,
 		})
 	}
+}
+
+func parseWeightMissing(raw string) (bool, bool) {
+	switch strings.TrimSpace(raw) {
+	case "", "false", "0":
+		return false, true
+	case "true", "1":
+		return true, true
+	}
+	return false, false
 }
 
 // Get handles GET /api/v1/admin/products/{id}.
