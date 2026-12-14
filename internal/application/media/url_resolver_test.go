@@ -1,0 +1,59 @@
+package media
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	domainMedia "github.com/akarso/shopanda/internal/domain/media"
+)
+
+type pathFinder struct {
+	byPath map[string]*domainMedia.Asset
+	err    error
+}
+
+func (f pathFinder) FindByPath(_ context.Context, path string) (*domainMedia.Asset, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.byPath[path], nil
+}
+
+type baseURLStorage struct{ *mockStorage }
+
+func (baseURLStorage) URL(path string) string { return "https://cdn.example/media/" + path }
+
+func TestURLResolverResolveImageURL(t *testing.T) {
+	assets := pathFinder{byPath: map[string]*domainMedia.Asset{
+		"uploads/a1/mug.png":              {ID: "a1", Path: "uploads/a1/mug.png"},
+		"private/downloads/p1/manual.pdf": {ID: "p1", Path: "private/downloads/p1/manual.pdf"},
+	}}
+	r := NewURLResolver(baseURLStorage{&mockStorage{}}, assets)
+	ctx := context.Background()
+
+	got, err := r.ResolveImageURL(ctx, "  https://cdn.example/media/uploads/a1/mug.png ")
+	if err != nil || got != "a1" {
+		t.Fatalf("ResolveImageURL = %q, %v; want a1", got, err)
+	}
+	for _, raw := range []string{
+		"",
+		"https://cdn.example/media/uploads/a9/missing.png",
+		"https://evil.example/media/uploads/a1/mug.png",
+		"https://cdn.example/media/uploads/a1/./mug.png",
+		"https://cdn.example/media/private/downloads/p1/manual.pdf",
+	} {
+		if _, err := r.ResolveImageURL(ctx, raw); !errors.Is(err, ErrImageNotInLibrary) {
+			t.Errorf("ResolveImageURL(%q) err = %v; want ErrImageNotInLibrary", raw, err)
+		}
+	}
+}
+
+func TestURLResolverRepoError(t *testing.T) {
+	boom := errors.New("db down")
+	r := NewURLResolver(baseURLStorage{&mockStorage{}}, pathFinder{err: boom})
+	_, err := r.ResolveImageURL(context.Background(), "https://cdn.example/media/uploads/a1/mug.png")
+	if !errors.Is(err, boom) || errors.Is(err, ErrImageNotInLibrary) {
+		t.Fatalf("err = %v; want wrapped repo error", err)
+	}
+}

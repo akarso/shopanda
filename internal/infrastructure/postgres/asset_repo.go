@@ -113,6 +113,24 @@ func (r *AssetRepo) FindByID(ctx context.Context, id string) (*media.Asset, erro
 	return a, nil
 }
 
+// FindByPath returns the asset stored at path (exact match), or nil. Product
+// CSV import uses it to match image URLs to the media library (PR-2131).
+func (r *AssetRepo) FindByPath(ctx context.Context, path string) (*media.Asset, error) {
+	if path == "" {
+		return nil, nil
+	}
+	const q = `SELECT id, path, filename, mime_type, size, meta, thumbnails, created_at
+		FROM assets WHERE path = $1 ORDER BY created_at, id LIMIT 1`
+	a, err := r.scanAsset(r.queryer().QueryRowContext(ctx, q, path))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("asset_repo: find by path: %w", err)
+	}
+	return a, nil
+}
+
 // FindByIDs returns the assets with the given ids, in no fixed order.
 // Missing ids are left out; an empty list does not query (PR-1991).
 func (r *AssetRepo) FindByIDs(ctx context.Context, ids []string) ([]media.Asset, error) {
