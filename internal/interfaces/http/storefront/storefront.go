@@ -1758,18 +1758,43 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 	}
 }
 
+// headerMenuNav returns the nav from the header menu; ok is false when the
+// theme nav is to be used. A load failure keeps the page out of the full-page
+// cache: the fallback nav must not be stored under fpc:header.
+func (h *StorefrontHandler) headerMenuNav(r *http.Request, accountURL string) ([]StorefrontNavLink, bool) {
+	data, err := h.menus.FindByCode(r.Context(), "header")
+	if err != nil {
+		h.headerMenuFailed(r, err)
+		return nil, false
+	}
+	cacheapp.AddPageTags(r.Context(), cacheapp.HeaderMenuTag())
+	if data == nil || data.Menu == nil || !data.Menu.IsActive() || len(data.Items) == 0 {
+		return nil, false
+	}
+	tree, err := h.menuResolver.ResolveTree(r.Context(), data.Items)
+	if err != nil {
+		h.headerMenuFailed(r, err)
+		return nil, false
+	}
+	if menuShowsCategoryTree(data.Items) {
+		// The nav lists categories: a category write must purge this page.
+		cacheapp.AddPageTags(r.Context(), cacheapp.NavigationTag())
+	}
+	return storefrontNavFromResolved(tree, accountURL), true
+}
+
+func (h *StorefrontHandler) headerMenuFailed(r *http.Request, err error) {
+	h.log.Warn("storefront.header_menu.load_failed", map[string]interface{}{
+		"path":  r.URL.Path,
+		"error": err.Error(),
+	})
+	cacheapp.SkipStore(r.Context())
+}
+
 func (h *StorefrontHandler) buildPrimaryNav(r *http.Request, themeCfg theme.StorefrontConfig, accountURL string) []StorefrontNavLink {
 	if h.menus != nil && h.menuResolver != nil {
-		data, err := h.menus.FindByCode(r.Context(), "header")
-		if err == nil && data != nil && data.Menu.IsActive() && len(data.Items) > 0 {
-			tree, resolveErr := h.menuResolver.ResolveTree(r.Context(), data.Items)
-			if resolveErr == nil {
-				if menuShowsCategoryTree(data.Items) {
-					// The nav lists categories: a category write must purge this page.
-					cacheapp.AddPageTags(r.Context(), cacheapp.NavigationTag())
-				}
-				return storefrontNavFromResolved(tree, accountURL)
-			}
+		if nav, ok := h.headerMenuNav(r, accountURL); ok {
+			return nav
 		}
 	}
 	nav := make([]StorefrontNavLink, 0, len(themeCfg.Nav))

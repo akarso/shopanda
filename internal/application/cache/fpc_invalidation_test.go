@@ -554,25 +554,37 @@ func TestDeleteTagRetry_DetachesAndRetries(t *testing.T) {
 	}
 }
 
-func TestMenuSaveTag_HeaderLeavesFooter(t *testing.T) {
+// PR-2120: each menu save purges the pages that read that menu only.
+func TestMenuSaveTag_PurgesItsOwnMenu(t *testing.T) {
 	backend := newTagMemCache()
 	ctx := context.Background()
-	key := cacheApp.Key(cacheApp.RouteHome, "/", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
-	if err := backend.SetWithTags(ctx, key, cacheApp.PageEntry{HTML: "home"}, time.Minute, cacheApp.FooterMenuTag()); err != nil {
+	footerPage := cacheApp.Key(cacheApp.RouteHome, "/", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
+	headerPage := cacheApp.Key(cacheApp.RouteHome, "/en/", "", cacheApp.Vary{AuthState: cacheApp.AuthGuest})
+	if err := backend.SetWithTags(ctx, footerPage, cacheApp.PageEntry{HTML: "footer"}, time.Minute, cacheApp.FooterMenuTag()); err != nil {
 		t.Fatal(err)
 	}
-	if tag := cacheApp.MenuSaveTag("header"); tag != "" {
-		if _, err := backend.DeleteByTag(ctx, tag); err != nil {
-			t.Fatal(err)
-		}
+	if err := backend.SetWithTags(ctx, headerPage, cacheApp.PageEntry{HTML: "header"}, time.Minute, cacheApp.HeaderMenuTag()); err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := backend.entries[key]; !ok {
+	if got := cacheApp.MenuSaveTag("other"); got != "" {
+		t.Fatalf("other menu tag = %q", got)
+	}
+	if !cacheApp.IsFPCTag(cacheApp.HeaderMenuTag()) {
+		t.Fatal("fpc:header must count as a full-page tag")
+	}
+	if _, err := backend.DeleteByTag(ctx, cacheApp.MenuSaveTag(" header ")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := backend.entries[headerPage]; ok {
+		t.Fatal("header save must drop fpc:header")
+	}
+	if _, ok := backend.entries[footerPage]; !ok {
 		t.Fatal("header save must leave fpc:footer")
 	}
 	if _, err := backend.DeleteByTag(ctx, cacheApp.MenuSaveTag("footer")); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := backend.entries[key]; ok {
+	if _, ok := backend.entries[footerPage]; ok {
 		t.Fatal("footer save must drop fpc:footer")
 	}
 }

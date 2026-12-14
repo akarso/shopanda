@@ -1468,7 +1468,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	menuHandler := storefront.NewMenuHandler(repos.menuRepo, menuResolver)
 	menuAdmin := admin.NewMenuAdminHandler(repos.menuRepo, sharedAuditor).
 		WithAfterSave(func(ctx context.Context, code string) error {
-			return purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.MenuSaveTag(code), "menu.footer.fpc_purged", map[string]interface{}{
+			// Only header and footer have a tag; other codes return before logging.
+			return purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.MenuSaveTag(code), "menu."+code+".fpc_purged", map[string]interface{}{
 				"code": code,
 			})
 		})
