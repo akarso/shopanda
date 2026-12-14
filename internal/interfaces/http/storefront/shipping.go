@@ -11,6 +11,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	catalogDomain "github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/auth"
@@ -92,7 +93,24 @@ func (h *ShippingRatesHandler) List() http.HandlerFunc {
 		}
 
 		ctx := r.Context()
-		q := checkoutmethod.QueryFromContext(ctx, r.URL.Query().Get("country"), currency, nil)
+		// The cart subtotal after discounts (minor units) is optional. Without it the
+		// min/max order total of a method cannot be checked, so those methods are shown
+		// and checkout decides; send it to get only the methods that apply.
+		var total *shared.Money
+		if raw := r.URL.Query().Get("subtotal"); raw != "" {
+			amount, perr := strconv.ParseInt(raw, 10, 64)
+			if perr != nil || amount < 0 {
+				httpshared.JSONError(w, apperror.Validation("subtotal must be a non-negative integer in minor units"))
+				return
+			}
+			money, merr := shared.NewMoney(amount, currency)
+			if merr != nil {
+				httpshared.JSONError(w, apperror.Validation("currency is invalid"))
+				return
+			}
+			total = &money
+		}
+		q := checkoutmethod.QueryFromContext(ctx, r.URL.Query().Get("country"), currency, total)
 		if q.StoreCurrency != "" && q.Currency != q.StoreCurrency {
 			httpshared.JSONError(w, apperror.Validation("currency must match the store currency"))
 			return

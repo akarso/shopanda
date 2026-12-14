@@ -14,6 +14,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
+	"github.com/akarso/shopanda/internal/infrastructure/freeshipping"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/logger"
 )
@@ -270,5 +271,115 @@ func TestQuote_FillsCountryAndSubtotalFromQuery(t *testing.T) {
 	_, _ = a.Quote(context.Background(), app.Query{Country: "pl1", Currency: "PLN", Total: &zero}, opt, shipping.QuoteRequest{Currency: "PLN", Country: "xx"})
 	if !got.SubtotalKnown || got.SubtotalMinor != 0 || got.Country != "" {
 		t.Fatalf("zero total: %+v", got)
+	}
+}
+
+// Free shipping is "free above X" through the common min_order_total, and is off by
+// default.
+func TestShipping_FreeShippingAboveMinimum(t *testing.T) {
+	r := registry(t)
+	if err := r.Register(freeshipping.NewProvider(), freeshipping.Schema()); err != nil {
+		t.Fatal(err)
+	}
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "pl", Currency: "PLN"})
+	codes := func(rows []method.Settings, amount int64) []string {
+		a := app.NewAvailability(r, settingsRepo{rows: rows}, nil)
+		total := shared.MustNewMoney(amount, "PLN")
+		got, err := a.Shipping(ctx, app.QueryFromContext(ctx, "", "PLN", &total))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, o := range got {
+			out = append(out, string(o.Code))
+		}
+		return out
+	}
+	if got := codes(nil, 50000); !reflect.DeepEqual(got, []string{"flat_rate"}) {
+		t.Fatalf("free shipping must be off by default, got %v", got)
+	}
+	on := []method.Settings{{Code: "free_shipping", StoreID: "pl", Enabled: ptr(true), MinOrderTotal: ptr(int64(20000))}}
+	if got := codes(on, 19999); !reflect.DeepEqual(got, []string{"flat_rate"}) {
+		t.Fatalf("below the minimum: %v", got)
+	}
+	if got := codes(on, 20000); !reflect.DeepEqual(got, []string{"flat_rate", "free_shipping"}) {
+		t.Fatalf("at the minimum: %v", got)
+	}
+}
+
+func freeShippingRegistry(t *testing.T) *shipping.ProviderRegistry {
+	t.Helper()
+	r := registry(t)
+	if err := r.Register(freeshipping.NewProvider(), freeshipping.Schema()); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// Free shipping honours the common country and maximum rules like any method.
+func TestShipping_FreeShippingCountryAndMaximum(t *testing.T) {
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "pl", Currency: "PLN"})
+	rows := []method.Settings{{Code: "free_shipping", StoreID: "pl", Enabled: ptr(true), AllowedCountries: ptr([]string{"PL"}), MaxOrderTotal: ptr(int64(30000))}}
+	a := app.NewAvailability(freeShippingRegistry(t), settingsRepo{rows: rows}, zones{})
+	has := func(country string, amount int64) bool {
+		total := shared.MustNewMoney(amount, "PLN")
+		q := app.QueryFromContext(ctx, country, "PLN", &total)
+		got, err := a.Shipping(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range got {
+			if o.Code == shipping.MethodFreeShipping {
+				return true
+			}
+		}
+		return false
+	}
+	if !has("PL", 30000) || has("PL", 30001) || has("DE", 100) {
+		t.Fatal("free shipping must follow allowed countries and the maximum total")
+	}
+}
+
+// With flat rate off and only free shipping on (minimum 200), a checkout that names no
+// method fails below the minimum and gets free shipping at it: the schema default
+// never makes free shipping the fallback.
+func TestSelectShipping_OnlyFreeShippingEnabledFailsBelowMinimum(t *testing.T) {
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "pl", Currency: "PLN"})
+	rows := []method.Settings{
+		{Code: "flat_rate", StoreID: "pl", Enabled: ptr(false)},
+		{Code: "free_shipping", StoreID: "pl", Enabled: ptr(true), MinOrderTotal: ptr(int64(20000))},
+	}
+	a := app.NewAvailability(freeShippingRegistry(t), settingsRepo{rows: rows}, nil)
+	choose := func(amount int64) (shipping.ShippingMethod, error) {
+		total := shared.MustNewMoney(amount, "PLN")
+		q := app.QueryFromContext(ctx, "", "PLN", &total)
+		o, _, err := a.SelectShipping(ctx, q, "", shipping.QuoteRequest{CartID: "c", Currency: "PLN", ItemCount: 1})
+		return o.Code, err
+	}
+	if _, err := choose(19999); !app.IsShippingSelectionError(err) {
+		t.Fatalf("below the minimum: %v", err)
+	}
+	if code, err := choose(20000); err != nil || code != shipping.MethodFreeShipping {
+		t.Fatalf("at the minimum: %q %v", code, err)
+	}
+}
+
+// A quote that fails (here: per_item with no unit count) is dropped from the listing but
+// not silently: a warning names the method, so "the option vanished" can be traced.
+func TestQuote_FailureIsLoggedWithTheMethodCode(t *testing.T) {
+	var logs bytes.Buffer
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "pl", Currency: "PLN"})
+	rows := []method.Settings{{Code: "flat_rate", StoreID: "pl", Fields: map[string]any{"amount": int64(100), "price_type": "per_item"}}}
+	a := app.NewAvailability(registry(t), settingsRepo{rows: rows}, nil).WithLogger(logger.NewWithWriter(&logs, "warn"))
+	q := app.QueryFromContext(ctx, "", "PLN", nil)
+	options, err := a.Shipping(ctx, q)
+	if err != nil || len(options) != 1 {
+		t.Fatalf("options = %+v, %v", options, err)
+	}
+	if _, err := a.Quote(ctx, q, options[0], shipping.QuoteRequest{CartID: "c", Currency: "PLN"}); err == nil {
+		t.Fatal("expected the quote to fail without an item count")
+	}
+	if out := logs.String(); !strings.Contains(out, "checkout_method.quote_failed") || !strings.Contains(out, "flat_rate") {
+		t.Fatalf("log = %q", out)
 	}
 }

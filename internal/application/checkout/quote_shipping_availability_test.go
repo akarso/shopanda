@@ -119,3 +119,32 @@ func TestSelectShipping_DefaultSkipsFailedQuote(t *testing.T) {
 		t.Fatalf("expected public 422 without internal marker, got %+v", appErr)
 	}
 }
+
+// Per-item flat rate multiplies by units (sum of quantities across lines), as checkout
+// passes them, not by the number of lines.
+func TestQuoteShipping_PerItemUsesTotalQuantity(t *testing.T) {
+	reg := shipping.NewProviderRegistry()
+	if err := reg.Register(flatrate.NewProvider(), flatrate.Schema(true)); err != nil {
+		t.Fatal(err)
+	}
+	repo := quoteSettingsRepo{rows: []method.Settings{{Code: "flat_rate", StoreID: "pl", Fields: map[string]any{"amount": int64(100), "price_type": "per_item"}}}}
+	step := checkout.NewQuoteShippingStep(app.NewAvailability(reg, repo, nil))
+	cctx := checkout.NewContext("cart-test", "", "PLN")
+	cctx.Cart = &cart.Cart{Items: []cart.Item{{VariantID: "a", Quantity: 2}, {VariantID: "b", Quantity: 3}}}
+	cctx.Input = checkout.Input{Address: checkout.Address{Country: "PL"}}
+	cctx.SetMeta(checkout.ShippingRequiredMetaKey, true)
+	pctx, err := pricing.NewPricingContext("PLN")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pctx.Subtotal = shared.MustNewMoney(10000, "PLN")
+	cctx.SetMeta("pricing", &pctx)
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "pl", Currency: "PLN"})
+	if err := step.Execute(ctx, cctx); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := cctx.GetMeta(checkout.ShippingQuoteMetaKey)
+	if got := raw.(*checkout.ShippingQuote).Amount.Amount(); got != 500 {
+		t.Fatalf("amount = %d, want 5 units x 100", got)
+	}
+}

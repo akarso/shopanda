@@ -1567,8 +1567,15 @@ paths:
         - name: item_count
           in: query
           required: true
+          description: Units in the cart (the sum of line quantities), at least 1. Per-item flat rates multiply by it.
           schema:
             type: integer
+        - name: subtotal
+          in: query
+          description: Optional cart subtotal after discounts, in minor units of the currency. Send it to get only the methods whose minimum or maximum order total the cart meets (for example free shipping above a value); without it those limits are not checked and checkout decides.
+          schema:
+            type: integer
+            minimum: 0
         - name: country
           in: query
           description: Optional destination country using a two-letter ISO code.

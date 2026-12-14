@@ -12,6 +12,7 @@ import (
 	appPricing "github.com/akarso/shopanda/internal/application/pricing"
 	"github.com/akarso/shopanda/internal/domain/cache"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/jobs"
 	"github.com/akarso/shopanda/internal/domain/mail"
 	"github.com/akarso/shopanda/internal/domain/payment"
@@ -19,6 +20,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/tax"
 	"github.com/akarso/shopanda/internal/infrastructure/flatrate"
+	"github.com/akarso/shopanda/internal/infrastructure/freeshipping"
 	"github.com/akarso/shopanda/internal/infrastructure/manualpay"
 	"github.com/akarso/shopanda/internal/infrastructure/postgres"
 	inredis "github.com/akarso/shopanda/internal/infrastructure/redis"
@@ -239,14 +241,26 @@ func resolveTaxCalculator(app *plugin.App, rates tax.RateRepository) (tax.Calcul
 	return appPricing.NewRateTableTaxCalculator(rates, "standard"), nil
 }
 
-func resolveShippingRegistry(app *plugin.App) (*shipping.ProviderRegistry, error) {
-	reg := app.ShippingRegistry()
-	if _, exists := reg.Get(shipping.MethodFlatRate); !exists {
-		if err := app.RegisterShippingMethod(flatrate.NewProvider(), flatrate.Schema(reg.Len() == 0)); err != nil {
-			return nil, err
-		}
-		reg = app.ShippingRegistry()
+// registerCoreShippingMethod registers a core method unless a plugin already took its
+// code. Callers run after plugin Init, so plugin methods are already in the registry.
+func registerCoreShippingMethod(app *plugin.App, code shipping.ShippingMethod, provider shipping.Provider, schema checkoutmethod.Schema) error {
+	if _, exists := app.ShippingRegistry().Get(code); exists {
+		return nil
 	}
+	return app.RegisterShippingMethod(provider, schema)
+}
+
+func resolveShippingRegistry(app *plugin.App) (*shipping.ProviderRegistry, error) {
+	// Flat rate is enabled by default only when no plugin registered a method first;
+	// free shipping is always disabled by default.
+	flatEnabled := app.ShippingRegistry().Len() == 0
+	if err := registerCoreShippingMethod(app, shipping.MethodFlatRate, flatrate.NewProvider(), flatrate.Schema(flatEnabled)); err != nil {
+		return nil, err
+	}
+	if err := registerCoreShippingMethod(app, shipping.MethodFreeShipping, freeshipping.NewProvider(), freeshipping.Schema()); err != nil {
+		return nil, err
+	}
+	reg := app.ShippingRegistry()
 	if reg.DefaultMethod() == "" {
 		return nil, fmt.Errorf("checkout requires an enabled shipping method")
 	}

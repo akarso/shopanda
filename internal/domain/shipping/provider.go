@@ -15,8 +15,10 @@ type ShippingRate struct {
 
 // QuoteRequest carries the cart facts available when quoting shipping.
 type QuoteRequest struct {
-	CartID    string
-	Currency  string
+	CartID   string
+	Currency string
+	// ItemCount is the number of units in the cart (the sum of line quantities), not
+	// the number of lines. Per-item rates multiply by it, so every caller passes units.
 	ItemCount int
 	// Country is the destination country code and SubtotalMinor the cart subtotal
 	// after discounts (minor units of Currency), as known at checkout quote time.

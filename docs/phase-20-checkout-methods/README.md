@@ -9,4 +9,4 @@ Merchants manage payment and shipping methods in the admin, Magento-style: a lis
 
 ## Status
 
-**Active.** PR-2000 introduces method settings storage. PR-2001 opens shipping and payment method codes. PR-2002 adds explicit schema registration. PR-2003 applies shipping settings at checkout. PR-2004 does the same for payment settings. Phase 19 (correctness) runs in parallel; this phase does not edit its docs.
+**Active.** PR-2000–2009 are done: method settings storage, open method codes, schema registration, checkout following shipping and payment settings, the admin API and screens, and plugin methods through `pkg/pluginsdk` (incl. async payments). PR-2010 adds free shipping and a per-item flat rate. Next: PR-2011, a weight-based table rate (product weight from phase 19 PR-1992 is now on `dev`). Phase 19 (correctness) runs in parallel; this phase does not edit its docs.

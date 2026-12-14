@@ -10,7 +10,7 @@ All PRs target `dev`. Branch `pr-20-<num>-<slug>`. Details per PR: [`PLAN.md`](P
 | B — Checkout | PR-2003 (shipping), PR-2004 (payment) | Checkout shows only enabled, allowed methods in admin order with admin titles; refuses the rest |
 | C — Admin | PR-2005 (API), PR-2006 (shipping UI), PR-2007 (payment UI) | Merchant switches and configures methods per store |
 | D — Plugins | PR-2008, PR-2009 | Plugins add shipping and payment methods through `pkg/pluginsdk`, incl. async payments |
-| E — Core shipping methods (proposal) | PR-2010 | Free shipping method, flat rate per item — needs user approval |
+| E — Core shipping methods | PR-2010 (approved 2026-12-10), PR-2011 (table rate by weight, planned) | Free shipping method, flat rate per item; weight-based table rate follows in its own PR |
 
 ## Order and dependencies
 
@@ -26,7 +26,7 @@ All PRs target `dev`. Branch `pr-20-<num>-<slug>`. Details per PR: [`PLAN.md`](P
 | [PR-2007](prs/PR-2007.md) | Admin UI: payment methods | PR-2006 | done |
 | [PR-2008](prs/PR-2008.md) | SDK: plugin shipping and payment methods | PR-2004 | done |
 | [PR-2009](prs/PR-2009.md) | SDK: payment settle port for async plugin payments | PR-2008 | done |
-| PR-2010 | Core shipping methods: free shipping, flat rate per item (proposal) | PR-2003 | needs approval |
+| [PR-2010](prs/PR-2010.md) | Core shipping methods: free shipping, flat rate per item | PR-2003 | done |
 
 Parallel work: after PR-2002, Track B (PR-2003 → PR-2004) and Track C (PR-2005 → PR-2006 → PR-2007) can run side by side; they touch different files except `cmd/api/wire_*.go` (merge carefully).
 

@@ -139,3 +139,24 @@ func TestDisabledStripeKeepsAdminRefundHandler(t *testing.T) {
 		t.Fatalf("disabled Stripe refund failed: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// Free shipping is a core method, registered but off by default; it never changes
+// which method is the default.
+func TestResolveShippingRegistry_RegistersFreeShippingDisabled(t *testing.T) {
+	reg, err := resolveShippingRegistry(&plugin.App{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema, ok := reg.Schema(shipping.MethodFreeShipping)
+	if !ok || schema.DefaultEnabled {
+		t.Fatalf("free shipping schema = %+v, registered = %v", schema, ok)
+	}
+	if reg.DefaultMethod() != shipping.MethodFlatRate {
+		t.Fatalf("default = %q", reg.DefaultMethod())
+	}
+	for _, p := range reg.EnabledProviders() {
+		if p.Method() == shipping.MethodFreeShipping {
+			t.Fatal("free shipping must not be enabled by default")
+		}
+	}
+}
