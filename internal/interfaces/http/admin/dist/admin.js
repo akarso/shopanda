@@ -10629,7 +10629,7 @@
             }
 
             var html = '' +
-                '<p class="admin-form-hint">Weight values are in kilograms. Max weight 0 means no upper limit.</p>' +
+                '<p class="admin-form-hint">Weight values are in kilograms, with a comma or a dot (e.g. 1,25), up to 3 decimals. Max weight 0 or empty means no upper limit.</p>' +
                 '<table class="admin-table"><thead><tr><th>Min kg</th><th>Max kg</th><th>Price</th><th>Actions</th></tr></thead><tbody>';
             if (rates.length === 0) {
                 html += emptyStateCell(4, "No rate tiers yet.");
@@ -10637,8 +10637,8 @@
                 for (var i = 0; i < rates.length; i++) {
                     var rate = rates[i];
                     html += '<tr>' +
-                        '<td>' + esc(String(rate.min_weight || 0)) + '</td>' +
-                        '<td>' + esc(String(rate.max_weight || 0)) + '</td>' +
+                        '<td>' + esc(ShopandaProductWeightField.formatKgNumber(rate.min_weight) || '0') + '</td>' +
+                        '<td>' + (Number(rate.max_weight) > 0 ? esc(ShopandaProductWeightField.formatKgNumber(rate.max_weight)) : 'no limit') + '</td>' +
                         '<td>' + esc(formatMoney(Number(rate.price || 0), rate.currency || 'EUR')) + '</td>' +
                         '<td><button type="button" class="shipping-rate-delete-btn danger" data-rate-id="' + esc(rate.id || '') + '">Delete</button></td>' +
                         '</tr>';
@@ -10647,8 +10647,8 @@
             html += '</tbody></table>' +
                 '<h5>Add rate tier</h5>' +
                 '<form id="shipping-rate-create-form">' +
-                '<label>Min weight (kg)<input name="min_weight" type="number" min="0" step="0.001" value="0"></label>' +
-                '<label>Max weight (kg, 0 = unlimited)<input name="max_weight" type="number" min="0" step="0.001" value="0"></label>' +
+                '<label>Min weight (kg)<input name="min_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
+                '<label>Max weight (kg, 0 = unlimited)<input name="max_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
                 '<label>Price (minor units)<input name="price" type="number" min="0" required></label>' +
                 '<label>Currency<input name="currency" value="EUR"></label>' +
                 '<div style="margin-top:0.75rem"><button type="submit">Add rate</button></div>' +
@@ -10660,8 +10660,9 @@
             createForm.addEventListener('submit', function (e) {
                 e.preventDefault();
                 var payload = {
-                    min_weight: parseFloat(createForm.elements.min_weight.value) || 0,
-                    max_weight: parseFloat(createForm.elements.max_weight.value) || 0,
+                    // Sent as typed: the server reads "1,25" or "1.25" and refuses anything else.
+                    min_weight: createForm.elements.min_weight.value.trim(),
+                    max_weight: createForm.elements.max_weight.value.trim(),
                     price: parseInt(createForm.elements.price.value, 10) || 0,
                     currency: createForm.elements.currency.value || 'EUR'
                 };

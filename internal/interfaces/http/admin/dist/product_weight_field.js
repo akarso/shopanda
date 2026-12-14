@@ -28,6 +28,14 @@
         return frac ? whole + "." + frac : String(whole);
     }
 
+    // formatKgNumber shows a kg number from the API (rate tiers) the same way.
+    function formatKgNumber(kg) {
+        if (kg == null || kg === "" || isNaN(Number(kg))) {
+            return "";
+        }
+        return formatKg(Math.round(Number(kg) * 1000));
+    }
+
     function pickWeight(raw) {
         if (!raw) {
             return { hasWeight: true, grams: null };
@@ -100,6 +108,7 @@
 
     var api = {
         formatKg: formatKg,
+        formatKgNumber: formatKgNumber,
         pickWeight: pickWeight,
         missing: missing,
         sectionHTML: sectionHTML,
