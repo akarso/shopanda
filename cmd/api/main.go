@@ -25,6 +25,7 @@ import (
 	inventoryApp "github.com/akarso/shopanda/internal/application/inventory"
 	mediaApp "github.com/akarso/shopanda/internal/application/media"
 	"github.com/akarso/shopanda/internal/application/notification"
+	"github.com/akarso/shopanda/internal/application/paymentsettle"
 	searchApp "github.com/akarso/shopanda/internal/application/search"
 	setupApp "github.com/akarso/shopanda/internal/application/setup"
 	"github.com/akarso/shopanda/internal/application/siteidentity"
@@ -392,6 +393,15 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		rt.extensionFieldService.RunReload(fieldReloadCtx, extensionApp.FieldReloadInterval, log)
 	}()
 
+	// Fail plugin payments still pending after the 24 h payment window
+	// (PR-2102). Serve only: payment.failed handlers live on this bus.
+	paymentExpiryCtx, paymentExpiryCancel := context.WithCancel(serveCtx)
+	paymentExpiryDone := make(chan struct{})
+	go func() {
+		defer close(paymentExpiryDone)
+		rt.pendingPaymentExpiry.Run(paymentExpiryCtx, paymentsettle.PendingExpiryInterval)
+	}()
+
 	// Metrics: dedicated listener, only started when metrics.enabled (see
 	// configs/config.example.yaml). Scrapes are stateless, so an abrupt
 	// Close() on shutdown is sufficient — no drain grace needed.
@@ -400,8 +410,8 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		// Scheduler/worker are already running goroutines at this point —
 		// cancel and wait for them (bounded) instead of leaking them into a
 		// process that returns an error but doesn't necessarily exit.
-		earlyCancels := []func(){workerCancel, roleReloadCancel, fieldReloadCancel}
-		earlyDones := []<-chan struct{}{workerDone, roleReloadDone, fieldReloadDone}
+		earlyCancels := []func(){workerCancel, roleReloadCancel, fieldReloadCancel, paymentExpiryCancel}
+		earlyDones := []<-chan struct{}{workerDone, roleReloadDone, fieldReloadDone, paymentExpiryDone}
 		if schedulerCancel != nil {
 			earlyCancels = append(earlyCancels, schedulerCancel)
 			earlyDones = append(earlyDones, schedulerDone)
@@ -421,8 +431,8 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		cancels = append(cancels, schedulerCancel)
 		dones = append(dones, schedulerDone)
 	}
-	cancels = append(cancels, workerCancel, roleReloadCancel, fieldReloadCancel)
-	dones = append(dones, workerDone, roleReloadDone, fieldReloadDone)
+	cancels = append(cancels, workerCancel, roleReloadCancel, fieldReloadCancel, paymentExpiryCancel)
+	dones = append(dones, workerDone, roleReloadDone, fieldReloadDone, paymentExpiryDone)
 	if metricsSrv != nil {
 		cancels = append(cancels, func() { metricsSrv.Close() })
 		dones = append(dones, metricsDone)

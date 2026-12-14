@@ -10,7 +10,7 @@ Asked before the PR that needs the answer starts.
 
 | ID | Question | Needed by |
 | --- | --- | --- |
-| Q1 | How long may a plugin payment stay pending before its order fails and its stock returns? Same 24 h as the payment window of Phase 19 D1, or a setting per method? | PR-2102 |
+| Q1 | How long may a plugin payment stay pending before its order fails and its stock returns? Same 24 h as the payment window of Phase 19 D1, or a setting per method? **Answered:** the same 24 h for every method. | PR-2102 |
 | Q2 | Which time zone do promotion rules use: one shop setting (default `Europe/Warsaw`) or one per store? **Answered:** one shop setting, default `Europe/Warsaw`. | PR-2105 |
 | Q3 | Deleting a media file used in a product gallery: refuse with the list of products, or remove it from the galleries? **Answered:** refuse with the list of products. | PR-2124 |
 
@@ -19,7 +19,7 @@ Asked before the PR that needs the answer starts.
 | PR | Gap | Source | What goes wrong today | Status |
 | --- | --- | --- | --- | --- |
 | PR-2101 | FU01 | PR-1981 | A cart promotion limited to chosen lines computes its discount from those lines, but the discount split spreads it over every line for the VAT base. With mixed VAT rates the tax is wrong. Evidence: `CartDiscountSplitStep` splits by value over all lines. | [done](prs/PR-2101.md) |
-| PR-2102 | FU02 | PR-2009 | A plugin payment whose provider never calls back stays pending for ever; its order and stock stay held. No job expires it. | planned |
+| PR-2102 | FU02 | PR-2009 | A plugin payment whose provider never calls back stays pending for ever; its order and stock stay held. No job expires it. | [done](prs/PR-2102.md) |
 | PR-2103 | FU03 | PR-2009 | Staff cannot settle or fail a pending payment by hand. Payments of a plugin method that was renamed or removed can never be settled. | planned |
 | PR-2104 | FU04 | PR-1929, Phase 19 D10 | The admin full refund outside returns sends the whole amount to the card; store credit used on the order is not given back. | [done](prs/PR-2104.md) |
 | PR-2105 | FU05 | PR-1981 | Promotion rule conditions on date, weekday and time of day use UTC. A rule "from midnight" starts at 01:00 Polish time in winter. Evidence: `rc.Now.UTC()` in `builtin_conditions.go`; no shop time zone setting exists. | [done](prs/PR-2105.md) |
