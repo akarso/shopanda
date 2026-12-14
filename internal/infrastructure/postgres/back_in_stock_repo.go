@@ -31,13 +31,13 @@ func NewBackInStockRepo(db *sql.DB) (*BackInStockRepo, error) {
 }
 
 const backInStockColumns = `id, product_id, email, COALESCE(customer_id::text, ''), status, consent_text,
-	created_at, confirmed_at, notified_at`
+	created_at, confirmed_at, notified_at, COALESCE(store_id, ''), COALESCE(language, '')`
 
 func scanBackInStock(scan func(dest ...interface{}) error) (inventory.BackInStockSubscription, error) {
 	var s inventory.BackInStockSubscription
 	var status string
 	var confirmed, notified sql.NullTime
-	if err := scan(&s.ID, &s.ProductID, &s.Email, &s.CustomerID, &status, &s.ConsentText, &s.CreatedAt, &confirmed, &notified); err != nil {
+	if err := scan(&s.ID, &s.ProductID, &s.Email, &s.CustomerID, &status, &s.ConsentText, &s.CreatedAt, &confirmed, &notified, &s.StoreID, &s.Language); err != nil {
 		return s, err
 	}
 	s.Status = inventory.SubscriptionStatus(status)
@@ -63,10 +63,10 @@ func (r *BackInStockRepo) CreateBackInStockSubscription(ctx context.Context, s i
 		confirmedAt = *s.ConfirmedAt
 	}
 	res, err := r.db.ExecContext(ctx, `INSERT INTO back_in_stock_subscriptions
-		(id, product_id, email, customer_id, status, consent_text, created_at, confirmed_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		(id, product_id, email, customer_id, status, consent_text, created_at, confirmed_at, store_id, language)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT id FROM stores WHERE id = NULLIF($9, '')), NULLIF($10, ''))
 		ON CONFLICT (product_id, email) WHERE status IN ('pending', 'confirmed') DO NOTHING`,
-		s.ID, s.ProductID, s.Email, customerID, string(s.Status), s.ConsentText, s.CreatedAt, confirmedAt)
+		s.ID, s.ProductID, s.Email, customerID, string(s.Status), s.ConsentText, s.CreatedAt, confirmedAt, s.StoreID, s.Language)
 	if err != nil {
 		return nil, fmt.Errorf("back_in_stock: create: %w", err)
 	}
@@ -182,7 +182,8 @@ func (r *BackInStockRepo) ClaimBackInStockReady(ctx context.Context, productID s
 
 func backInStockColumnsAlias(a string) string {
 	return fmt.Sprintf(`%[1]s.id, %[1]s.product_id, %[1]s.email, COALESCE(%[1]s.customer_id::text, ''), %[1]s.status,
-		%[1]s.consent_text, %[1]s.created_at, %[1]s.confirmed_at, %[1]s.notified_at`, a)
+		%[1]s.consent_text, %[1]s.created_at, %[1]s.confirmed_at, %[1]s.notified_at,
+		COALESCE(%[1]s.store_id, ''), COALESCE(%[1]s.language, '')`, a)
 }
 
 // ReleaseBackInStockClaim moves notified → confirmed.

@@ -338,7 +338,7 @@ func TestNotifyReady_OncePerSubscription(t *testing.T) {
 func TestNotify_EditedTemplateKeepsUnsubscribe(t *testing.T) {
 	f := newFixture(t, func(c *backinstock.Config) {
 		c.Overrides = overrideSrc{backinstock.TemplateNotify: {"Back!", "<p>{{.Data.ProductName}} is back</p>"}}
-		c.ResolveStore = func(context.Context) (string, string, error) { return "store-1", "en", nil }
+		c.ResolveStore = func(context.Context, string) (string, string, error) { return "store-1", "en", nil }
 	})
 	ctx := context.Background()
 	if _, err := f.svc.Subscribe(ctx, backinstock.SubscribeInput{ProductID: "p1", CustomerID: "c1"}); err != nil {

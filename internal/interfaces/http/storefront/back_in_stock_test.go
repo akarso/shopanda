@@ -12,6 +12,8 @@ import (
 	"github.com/akarso/shopanda/internal/application/composition"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/inventory"
+	"github.com/akarso/shopanda/internal/domain/store"
+	"github.com/akarso/shopanda/internal/domain/translation"
 	"github.com/akarso/shopanda/internal/interfaces/http/storefront"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
@@ -121,5 +123,28 @@ func TestProductPage_NotifyForm(t *testing.T) {
 	})
 	if strings.Contains(none, "/back-in-stock") {
 		t.Fatal("no form without NotifyForm")
+	}
+}
+
+// PR-2125: the sign-up carries the request's store and page language so its
+// emails use that store and language.
+func TestBackInStock_SubscribeCarriesStoreAndLanguage(t *testing.T) {
+	svc := &fakeBackInStock{}
+	h := backInStockHandler(t, svc)
+	req := httptest.NewRequest(http.MethodPost, "/back-in-stock", strings.NewReader(url.Values{
+		"product_id": {"p1"}, "email": {"g@example.test"}, "consent": {"1"},
+	}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	ctx := store.WithStore(req.Context(), &store.Store{ID: "store-pl", Language: "pl"})
+	ctx = translation.WithLanguage(ctx, "pl-PL")
+	rec := httptest.NewRecorder()
+	h.BackInStockSubscribe()(rec, req.WithContext(ctx))
+	if rec.Code != http.StatusOK || svc.got.StoreID != "store-pl" || svc.got.Language != "pl-PL" {
+		t.Fatalf("status %d input %+v", rec.Code, svc.got)
+	}
+
+	rec = postForm(h.BackInStockSubscribe(), "/back-in-stock", url.Values{"product_id": {"p1"}, "email": {"g@example.test"}, "consent": {"1"}})
+	if svc.got.StoreID != "" || svc.got.Language != "" {
+		t.Fatalf("no store/language in context: input %+v", svc.got)
 	}
 }

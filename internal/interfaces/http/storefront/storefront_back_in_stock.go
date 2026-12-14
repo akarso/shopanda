@@ -8,7 +8,9 @@ import (
 
 	"github.com/akarso/shopanda/internal/application/backinstock"
 	"github.com/akarso/shopanda/internal/domain/inventory"
+	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/domain/theme"
+	"github.com/akarso/shopanda/internal/domain/translation"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
@@ -92,13 +94,20 @@ func (h *StorefrontHandler) BackInStockSubscribe() http.HandlerFunc {
 		}
 		productID := strings.TrimSpace(r.PostFormValue("product_id"))
 		back := storefrontSafeRedirectPath(r.PostFormValue("redirect_to"), "/")
-		status, err := h.backInStock.Subscribe(r.Context(), backinstock.SubscribeInput{
+		in := backinstock.SubscribeInput{
 			ProductID:   productID,
 			CustomerID:  storefrontCustomerID(r),
 			Email:       r.PostFormValue("email"),
 			Consent:     r.PostFormValue("consent") == "1",
 			ConsentText: BackInStockConsentText,
-		})
+		}
+		if st := store.FromContext(r.Context()); st != nil {
+			in.StoreID = st.ID
+		}
+		if lang, ok := translation.LanguageOK(r.Context()); ok {
+			in.Language = lang
+		}
+		status, err := h.backInStock.Subscribe(r.Context(), in)
 		page := StorefrontBackInStockPageData{Title: "Back-in-stock alert", BackURL: back}
 		if err != nil {
 			page.IsError = true
