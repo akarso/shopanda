@@ -14,6 +14,7 @@ import (
 	appAuth "github.com/akarso/shopanda/internal/application/auth"
 	"github.com/akarso/shopanda/internal/application/composition"
 	"github.com/akarso/shopanda/internal/domain/identity"
+	"github.com/akarso/shopanda/internal/domain/theme"
 	"github.com/akarso/shopanda/internal/platform/auth"
 	"github.com/akarso/shopanda/internal/platform/logger"
 
@@ -24,7 +25,11 @@ import (
 // password form. It returns the response and what the handler logged.
 func postStorefrontPasswordChange(t *testing.T, changeErr error, newPassword string) (*httptest.ResponseRecorder, string) {
 	t.Helper()
-	engine := createTestTheme(t)
+	return postStorefrontPasswordChangeWithTheme(t, createTestTheme(t), changeErr, newPassword)
+}
+
+func postStorefrontPasswordChangeWithTheme(t *testing.T, engine *theme.Engine, changeErr error, newPassword string) (*httptest.ResponseRecorder, string) {
+	t.Helper()
 	pdp := composition.NewPipeline[composition.ProductContext]()
 	plp := composition.NewPipeline[composition.ListingContext]()
 	authSvc, repo := newStorefrontAuthService(t)
@@ -69,7 +74,7 @@ func TestStorefrontHandler_AccountPassword_ValidationError_ShowsMessageWithoutCo
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "<p>password must be at least 8 characters</p>") {
+	if !strings.Contains(body, "<p>Password must be at least 8 characters.</p>") {
 		t.Fatalf("expected plain validation message in body: %s", body)
 	}
 	if strings.Contains(body, "validation:") {
@@ -92,5 +97,27 @@ func TestStorefrontHandler_AccountPassword_UnexpectedError_ShowsGenericTextAndLo
 	}
 	if !strings.Contains(logs, "connection refused") {
 		t.Fatalf("expected the real error in the log, got: %s", logs)
+	}
+}
+
+// PR-2121: theme.yaml storefront.messages gives the shop's wording for a
+// server message (and for the generic text); the key ignores case,
+// surrounding spaces and a final full stop.
+func TestStorefrontHandler_AccountPassword_ThemeMessages(t *testing.T) {
+	engine := createTestThemeWithStorefrontYAML(t, `  messages:
+    "Password must be at least 8 characters.": "Hasło musi mieć co najmniej 8 znaków."
+    "sorry, something went wrong. please try again later": "Coś poszło nie tak. Spróbuj ponownie później."
+`)
+	rec, _ := postStorefrontPasswordChangeWithTheme(t, engine, nil, "short")
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "<p>Hasło musi mieć co najmniej 8 znaków.</p>") {
+		t.Fatalf("expected the theme wording: %s", rec.Body.String())
+	}
+
+	rec, _ = postStorefrontPasswordChangeWithTheme(t, engine, errors.New("db: connection refused"), "newpassword123")
+	if !strings.Contains(rec.Body.String(), "Coś poszło nie tak. Spróbuj ponownie później.") {
+		t.Fatalf("expected the theme wording for the generic text: %s", rec.Body.String())
 	}
 }

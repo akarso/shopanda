@@ -127,10 +127,17 @@ func (m *mockStorefrontCategoryRepo) Delete(_ context.Context, _ string) error {
 
 func createTestTheme(t *testing.T) *theme.Engine {
 	t.Helper()
+	return createTestThemeWithStorefrontYAML(t, "")
+}
+
+// createTestThemeWithStorefrontYAML appends storefrontYAML (indented two
+// spaces, under storefront:) to the test theme.yaml.
+func createTestThemeWithStorefrontYAML(t *testing.T, storefrontYAML string) *theme.Engine {
+	t.Helper()
 	dir := t.TempDir()
 
 	// theme.yaml
-	if err := os.WriteFile(filepath.Join(dir, "theme.yaml"), []byte("name: test\nversion: \"0.1.0\"\nstorefront:\n  search_action: /catalog\n  cart_url: /basket\n  cart_label: Basket (2)\n  nav:\n    - label: Start\n      url: /\n    - label: Browse\n      url: /categories\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "theme.yaml"), []byte("name: test\nversion: \"0.1.0\"\nstorefront:\n  search_action: /catalog\n  cart_url: /basket\n  cart_label: Basket (2)\n  nav:\n    - label: Start\n      url: /\n    - label: Browse\n      url: /categories\n"+storefrontYAML), 0644); err != nil {
 		t.Fatal(err)
 	}
 
