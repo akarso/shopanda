@@ -21,7 +21,7 @@
 | [PR-2120](PR-2120.md) | done | Header menu save purges cached pages (FU15) |
 | PR-2121 | planned | Account page errors in the shop language (FU16) |
 | PR-2122 | planned | Submenu opens on touch tablets (FU17) |
-| PR-2123 | planned | Subcategory not shown twice in the menu (FU18) |
+| [PR-2123](PR-2123.md) | done | Subcategory not shown twice in the menu (FU18) |
 | PR-2124 | planned | Media used in a gallery cannot vanish silently (FU19) |
 | PR-2125 | planned | Back-in-stock emails in the sign-up store's language (FU20) |
 | PR-2130 | planned | Weight in product CSV (FU21) |
