@@ -128,3 +128,18 @@ func (a *Availability) PaymentSettings(ctx context.Context, q Query, code paymen
 	}
 	return a.resolve(ctx, method.KindPayment, schema, layers, q), true, nil
 }
+
+// ManualInstructions returns the current manual-payment paragraphs for a store.
+// An empty storeID reads the default-scope text. Confirmation email passes the
+// default store the message is already branded with, because orders do not
+// record a store.
+func (a *Availability) ManualInstructions(ctx context.Context, storeID string) ([]string, error) {
+	if a == nil {
+		return nil, fmt.Errorf("payment availability is not configured")
+	}
+	settings, ok, err := a.PaymentSettings(ctx, Query{StoreID: storeID}, payment.MethodManual)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return ManualInstructions(settings.Fields), nil
+}

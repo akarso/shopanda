@@ -86,7 +86,7 @@ C4Component
             Component(catExporter, "CategoryExporter", "Go", "Exports category tree to CSV in parent-before-child order")
             Component(priceImporter, "PriceImporter", "Go", "CSV price import: SKU lookup, currency validation, upsert per variant+currency, and a price_history snapshot on that same transaction when history is configured")
             Component(priceExporter, "PriceExporter", "Go", "Paginated price export to CSV with SKU resolution")
-            Component(notifService, "NotificationService", "Go", "Listens to order.paid / ship / invoice / auth events; render-time DB→file→builtin email templates (PR-1212); enqueues email.send job")
+            Component(notifService, "NotificationService", "Go", "Listens to order.paid / ship / invoice / auth events; render-time DB→file→builtin email templates (PR-1212); manual payment instructions on order_confirmed from the default store (PR-2106); enqueues email.send job")
             Component(emailTemplateRepo, "EmailTemplateRepository", "Go, SQL", "PR-1212/1213: store-scoped email_templates overrides (name+locale); render + admin CRUD")
             Component(auditor, "Auditor", "Go", "Structured admin audit logging with best-effort DB persistence")
             Component(mediaService, "MediaService", "Go", "Upload files: validate type, save to storage, persist asset record. Delete is row-then-blob (PR-1074): count downloadable_files, delete assets row first (RESTRICT if attached), then blob; blob errors after row delete are logged and EventAssetDeleted still publishes (nil return). AssetRepo maps FK 23503 if a join still exists.")
