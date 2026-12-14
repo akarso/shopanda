@@ -6627,35 +6627,31 @@
         rolesHtml += '</tbody></table>';
         rolesGrid.innerHTML = rolesHtml;
 
-        api('/admin/customers?offset=0&limit=50').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                usersGrid.innerHTML = '<p role="alert">Your account does not have customer access.</p>';
+        if (!usersRolesUI) {
+            usersGrid.innerHTML = '<p role="alert">Failed to load users and roles.</p>';
+            return;
+        }
+        usersRolesUI.loadAll(api).then(function (result) {
+            if (result.error && result.error.code === 'forbidden') {
+                usersGrid.innerHTML = '<p role="alert">Your account does not have settings access.</p>';
+                return;
+            }
+            if (result.error) {
+                usersGrid.innerHTML = '<p role="alert">' + esc(result.error.message || 'Failed to load users and roles.') + '</p>';
                 return;
             }
 
-            var customersRaw = body && body.data && body.data.customers;
-            if (!Array.isArray(customersRaw)) {
-                usersGrid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load users and roles.')) + '</p>';
-                return;
-            }
-
-            var customers = normalizeCustomers(customersRaw);
-            var adminUsers = [];
-            for (var j = 0; j < customers.length; j++) {
-                if (hasAdminPanelAccess(customers[j] && customers[j].role)) {
-                    adminUsers.push(customers[j]);
-                }
-            }
+            var adminUsers = result.users;
 
             var usersHtml = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Verified</th>' +
                 '</tr></thead><tbody>';
 
             if (adminUsers.length === 0) {
-                usersHtml += emptyStateCell(5, "No admin users found in the current customer page.");
+                usersHtml += emptyStateCell(5, "No admin users found.");
             } else {
                 for (var k = 0; k < adminUsers.length; k++) {
-                    var user = adminUsers[k];
+                    var user = adminUsers[k] || {};
                     var fullName = ((user.first_name || '') + ' ' + (user.last_name || '')).trim();
                     usersHtml += '<tr>' +
                         '<td>' + esc(fullName || user.email || user.id || '') + '</td>' +
@@ -15688,6 +15684,9 @@
                 if (eligibility.eligible && payment) {
                     var refundLabel = formatMoney(Number(payment.amount || 0), payment.currency || order.currency);
                     html += '<p class="settings-scope-note">Only full refunds are supported. The refund amount must match the captured Stripe payment (' + esc(refundLabel) + ").</p>" +
+                        (Number(order.store_credit_applied || 0) > 0
+                            ? '<p class="settings-scope-note">Store credit used on this order goes back to the customer\'s balance (less what refunded returns already gave back).</p>'
+                            : "") +
                         '<button type="button" id="order-refund-btn">Issue full refund</button>';
                 } else if (eligibility.reason) {
                     html += '<p class="settings-scope-note">' + esc(eligibility.reason) + "</p>";

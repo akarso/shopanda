@@ -21,6 +21,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/jobs"
 	"github.com/akarso/shopanda/internal/domain/mail"
 	"github.com/akarso/shopanda/internal/domain/order"
+	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/store"
@@ -2748,4 +2749,148 @@ func TestHandleOrderPaid_TotalsIncludeFees(t *testing.T) {
 			t.Errorf("default body missing %q", want)
 		}
 	}
+}
+
+type mockPaymentRepo struct {
+	payment.PaymentRepository
+	findByOrderID func(ctx context.Context, orderID string) (*payment.Payment, error)
+}
+
+func (m *mockPaymentRepo) FindByOrderID(ctx context.Context, orderID string) (*payment.Payment, error) {
+	return m.findByOrderID(ctx, orderID)
+}
+
+func TestHandleOrderPaid_ManualPaymentInstructions(t *testing.T) {
+	item, err := order.NewItem("v1", "SKU-1", "Widget", 1, shared.MustNewMoney(1000, "EUR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := order.NewOrder("ord-1", "cust-1", "", "EUR", []order.Item{item})
+	if err != nil {
+		t.Fatal(err)
+	}
+	custRepo := &mockCustomerRepo{
+		findByID: func(_ context.Context, id string) (*customer.Customer, error) {
+			c, _ := customer.NewCustomer("cust-1", "alice@example.com")
+			c.FirstName = "Alice"
+			return &c, nil
+		},
+	}
+	ordRepo := &mockOrderRepo{
+		findByID: func(_ context.Context, id string) (*order.Order, error) { return &o, nil },
+	}
+	st, err := store.NewStore("store-pl", "pl", "Sklep", "PLN", "PL", "pl", "shop.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manual, err := payment.NewPayment("pay-1", "ord-1", payment.MethodManual, shared.MustNewMoney(1000, "EUR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, err := payment.NewPayment("pay-2", "ord-1", payment.MethodStripe, shared.MustNewMoney(1000, "EUR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	evt := event.New(order.EventOrderPaid, "core.order", order.OrderStatusChangedData{
+		OrderID: "ord-1", OldStatus: "pending", NewStatus: "paid",
+	})
+
+	bodyHTML, err := os.ReadFile("../../../templates/emails/order_confirmed.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("manual", func(t *testing.T) {
+		var gotStore string
+		tmpl := mail.NewTemplates()
+		tmpl.Register("order_confirmed", "Order {{.Data.OrderID}}", string(bodyHTML))
+		q := &mockQueue{}
+		svc := newTestService(t, tmpl, custRepo, ordRepo, q, notification.WithStoreIdentity(nil, &defaultStoreStub{st: &st}))
+		svc.SetManualPaymentInstructions(&mockPaymentRepo{
+			findByOrderID: func(_ context.Context, orderID string) (*payment.Payment, error) {
+				if orderID != "ord-1" {
+					t.Fatalf("order id = %q", orderID)
+				}
+				return &manual, nil
+			},
+		}, func(_ context.Context, storeID string) ([]string, error) {
+			gotStore = storeID
+			return []string{"IBAN PL00\nBank", "Use the <order> number."}, nil
+		})
+		if err := svc.HandleOrderPaid(context.Background(), evt); err != nil {
+			t.Fatal(err)
+		}
+		if gotStore != "store-pl" {
+			t.Fatalf("store id = %q, want store-pl", gotStore)
+		}
+		body, _ := q.enqueued[0].Payload["body"].(string)
+		for _, want := range []string{"IBAN PL00", "white-space: pre-line", "Use the &lt;order&gt; number."} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("body missing %q: %s", want, body)
+			}
+		}
+		if strings.Contains(body, "Use the <order> number.") {
+			t.Fatal("instructions were not escaped")
+		}
+	})
+
+	t.Run("other method", func(t *testing.T) {
+		tmpl := mail.NewTemplates()
+		tmpl.Register("order_confirmed", "Order {{.Data.OrderID}}", "<p>{{range .Data.PaymentInstructions}}{{.}}{{end}}</p>")
+		q := &mockQueue{}
+		svc := newTestService(t, tmpl, custRepo, ordRepo, q)
+		svc.SetManualPaymentInstructions(&mockPaymentRepo{
+			findByOrderID: func(context.Context, string) (*payment.Payment, error) { return &card, nil },
+		}, func(context.Context, string) ([]string, error) {
+			t.Fatal("loader called for a card payment")
+			return nil, nil
+		})
+		if err := svc.HandleOrderPaid(context.Background(), evt); err != nil {
+			t.Fatal(err)
+		}
+		body, _ := q.enqueued[0].Payload["body"].(string)
+		if strings.Contains(body, "IBAN") || strings.TrimSpace(body) != "<p></p>" {
+			t.Fatalf("body = %q, want no instructions", body)
+		}
+	})
+
+	t.Run("lookup failure still sends", func(t *testing.T) {
+		tmpl := mail.NewTemplates()
+		notification.RegisterTemplates(tmpl)
+		q := &mockQueue{}
+		svc := newTestService(t, tmpl, custRepo, ordRepo, q)
+		svc.SetManualPaymentInstructions(&mockPaymentRepo{
+			findByOrderID: func(context.Context, string) (*payment.Payment, error) {
+				return nil, errors.New("db down")
+			},
+		}, func(context.Context, string) ([]string, error) {
+			t.Fatal("loader called after a payment lookup failure")
+			return nil, nil
+		})
+		if err := svc.HandleOrderPaid(context.Background(), evt); err != nil {
+			t.Fatal(err)
+		}
+		if len(q.enqueued) != 1 {
+			t.Fatalf("enqueued = %d, want 1", len(q.enqueued))
+		}
+	})
+
+	t.Run("instructions failure still sends", func(t *testing.T) {
+		tmpl := mail.NewTemplates()
+		tmpl.Register("order_confirmed", "Order {{.Data.OrderID}}", "<p>{{range .Data.PaymentInstructions}}{{.}}{{end}}</p>")
+		q := &mockQueue{}
+		svc := newTestService(t, tmpl, custRepo, ordRepo, q)
+		svc.SetManualPaymentInstructions(&mockPaymentRepo{
+			findByOrderID: func(context.Context, string) (*payment.Payment, error) { return &manual, nil },
+		}, func(context.Context, string) ([]string, error) {
+			return nil, errors.New("settings down")
+		})
+		if err := svc.HandleOrderPaid(context.Background(), evt); err != nil {
+			t.Fatal(err)
+		}
+		body, _ := q.enqueued[0].Payload["body"].(string)
+		if body != "<p></p>" {
+			t.Fatalf("body = %q, want empty instructions", body)
+		}
+	})
 }
