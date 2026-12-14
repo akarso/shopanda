@@ -1,13 +1,32 @@
 // product_list_paging.js — Catalog → Products: pages of the product list and
 // a selection that survives page changes, for bulk attribute edit
-// (Phase 21 PR-2111).
+// (Phase 21 PR-2111), and the "weight missing" filter (PR-2115).
 (function (root) {
     "use strict";
 
     // pageURL asks for limit+1 rows: the extra row only tells whether a next
     // page exists and is not shown.
-    function pageURL(offset, limit) {
-        return "/admin/products?offset=" + offset + "&limit=" + (limit + 1);
+    function pageURL(offset, limit, filters) {
+        var url = "/admin/products?offset=" + offset + "&limit=" + (limit + 1);
+        if (filters && filters.weightMissing) {
+            url += "&weight_missing=true";
+        }
+        return url;
+    }
+
+    // Weight missing = ships by weight, but neither the product nor every
+    // variant has a weight (PR-2115).
+    function filterHTML(filters) {
+        var on = !!(filters && filters.weightMissing);
+        return '<div class="products-filters"><label>' +
+            '<input type="checkbox" data-products-filter="weight_missing"' + (on ? " checked" : "") + "> " +
+            "Only products missing a weight</label></div>";
+    }
+
+    function emptyText(filters) {
+        return filters && filters.weightMissing
+            ? "Every product that ships by weight has one."
+            : "No products.";
     }
 
     function pageSlice(products, limit) {
@@ -50,6 +69,8 @@
 
     var api = {
         pageURL: pageURL,
+        filterHTML: filterHTML,
+        emptyText: emptyText,
         pageSlice: pageSlice,
         pagerHTML: pagerHTML,
         createSelection: createSelection

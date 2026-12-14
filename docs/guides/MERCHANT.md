@@ -123,6 +123,8 @@ The product form has a **Weight** section next to the **Basic** attribute group 
 
 After the upgrade, existing physical products have the box on and no weight, so they show **Weight missing** until you fill it in. Variant weights entered before stay (converted to grams). Product CSV import/export does not carry the weight yet.
 
+To find them, tick **Only products missing a weight** above the **Products** list. It lists the products shipping cannot weigh: **This item has weight** on, not virtual or downloadable, no product weight, and either no variants yet or at least one variant without its own weight. A product with no product weight but a weight on every variant is not listed, though its form still shows **Weight missing**. Paging and bulk selection work as usual with the filter on.
+
 ### Add or update variants
 
 Variants are managed on the product edit page.
