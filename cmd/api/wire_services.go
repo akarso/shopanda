@@ -1372,6 +1372,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	mediaService := mediaApp.NewService(mediaStorage, repos.assetRepo, bus, log).
 		WithAssetAttachments(repos.downloadableFileRepo).
 		WithAssetGrants(downloadGrantService).
+		WithProductImages(repos.productRepo).
 		WithTxStarter(conn)
 	if thumbCfg := cfg.Media.Thumbnails; len(thumbCfg) > 0 {
 		names := make([]string, 0, len(thumbCfg))

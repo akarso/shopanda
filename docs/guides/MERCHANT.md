@@ -159,7 +159,7 @@ Use price export before large edits so you have a clean rollback file.
 
 The product page shows the featured image first, then the gallery images as thumbnails. Clicking the large image opens it full screen: click or tap to zoom 2x, drag to move, pinch on touch, arrows or swipe for the next picture, Esc to close. A product with only a featured image looks as before.
 
-Product CSV carries both too (`image_url` and `gallery_images`, see **Product CSV** below). Upload the pictures to the media library first, then put their URLs in the CSV.
+A media file used as a featured or gallery image cannot be deleted from `/admin/media`: **Delete** names the products that use it (up to 10). Remove it from those products first, then delete it. Category images and page blocks are not checked yet. Product CSV carries both too (`image_url` and `gallery_images`, see **Product CSV** below). Upload the pictures to the media library first, then put their URLs in the CSV.
 
 **Size shown in the store** (under the featured image, the category image, and the hero block image) picks which stored size the storefront uses:
 
