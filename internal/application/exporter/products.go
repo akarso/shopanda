@@ -20,7 +20,7 @@ var productCSVBaseHeader = []string{
 	"name", "slug", "sku", "description", "type", "status",
 	"pricing_mode", "stock_mode", "explode_order_lines", "requires_linked_parent",
 	"visibility_catalog", "visibility_search", "visibility_individually", "visibility_purchasable",
-	"has_weight", "weight_kg",
+	"has_weight", "weight_kg", "upsells", "cross_sells",
 	"variant_name", "variant_weight_kg",
 }
 
@@ -45,9 +45,23 @@ type Result struct {
 
 // ProductExporter writes products and their variants to CSV.
 type ProductExporter struct {
-	products catalog.ProductRepository
-	variants catalog.VariantRepository
-	rowHooks *RowHookRunner
+	products  catalog.ProductRepository
+	variants  catalog.VariantRepository
+	rowHooks  *RowHookRunner
+	relations RelationLister
+}
+
+// RelationLister reads related-product lists for many products.
+// *postgres.ProductRelationRepo implements it.
+type RelationLister interface {
+	ListRelatedForProducts(ctx context.Context, productIDs []string, kind catalog.RelationKind) (map[string][]string, error)
+}
+
+// WithRelations fills the upsells and cross_sells columns (PR-2132). Without
+// it they are empty.
+func (exp *ProductExporter) WithRelations(relations RelationLister) *ProductExporter {
+	exp.relations = relations
+	return exp
 }
 
 // NewProductExporter creates a ProductExporter.
@@ -68,7 +82,8 @@ const pageSize = 100
 //
 // CSV columns: name, slug, sku, description, type, status, pricing_mode, stock_mode,
 // explode_order_lines, requires_linked_parent, visibility_catalog/search/
-// individually/purchasable, has_weight, weight_kg, variant_name,
+// individually/purchasable, has_weight, weight_kg, upsells, cross_sells
+// ("|"-separated related product slugs), variant_name,
 // variant_weight_kg (kg with a dot, empty = none), plus any attribute keys found across all
 // variants. Attribute columns are sorted alphabetically. Mode columns export
 // the stored values (empty pricing/stock → fixed, empty explode → false,
@@ -82,6 +97,7 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 		variant catalog.Variant
 	}
 	var rows []row
+	var listed []catalog.Product
 	attrKeys := make(map[string]struct{})
 
 	offset := 0
@@ -93,6 +109,7 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 		if len(products) == 0 {
 			break
 		}
+		listed = append(listed, products...)
 		for _, p := range products {
 			vOffset := 0
 			for {
@@ -116,6 +133,11 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 			break
 		}
 		offset += len(products)
+	}
+
+	related, err := exp.relationCells(ctx, listed)
+	if err != nil {
+		return nil, err
 	}
 
 	// 2. Sort attribute keys for deterministic column order.
@@ -180,6 +202,8 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 			"visibility_purchasable":  exportMode(string(vis.Purchasable), string(catalog.VisibilityModeAuto)),
 			"has_weight":              strconv.FormatBool(r.product.HasWeight),
 			"weight_kg":               exportWeightKg(r.product.WeightGrams),
+			"upsells":                 related[r.product.ID][0],
+			"cross_sells":             related[r.product.ID][1],
 			"variant_name":            r.variant.Name,
 			"variant_weight_kg":       exportWeightKg(r.variant.WeightGrams),
 		}
@@ -230,6 +254,41 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 	}
 
 	return result, nil
+}
+
+// relationCells returns each exported product's upsells and cross_sells as
+// "|"-joined slugs. Related ids outside the export are left out.
+func (exp *ProductExporter) relationCells(ctx context.Context, products []catalog.Product) (map[string][2]string, error) {
+	out := map[string][2]string{}
+	if exp.relations == nil || len(products) == 0 {
+		return out, nil
+	}
+	slugByID := make(map[string]string, len(products))
+	ids := make([]string, 0, len(products))
+	for _, p := range products {
+		if _, ok := slugByID[p.ID]; !ok {
+			slugByID[p.ID] = p.Slug
+			ids = append(ids, p.ID)
+		}
+	}
+	for i, kind := range []catalog.RelationKind{catalog.RelationUpsell, catalog.RelationCrossSell} {
+		lists, err := exp.relations.ListRelatedForProducts(ctx, ids, kind)
+		if err != nil {
+			return nil, fmt.Errorf("export: list %s: %w", kind, err)
+		}
+		for productID, related := range lists {
+			slugs := make([]string, 0, len(related))
+			for _, id := range related {
+				if slug, ok := slugByID[id]; ok {
+					slugs = append(slugs, slug)
+				}
+			}
+			cells := out[productID]
+			cells[i] = strings.Join(slugs, "|")
+			out[productID] = cells
+		}
+	}
+	return out, nil
 }
 
 func exportWeightKg(g *int64) string {

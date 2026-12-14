@@ -65,9 +65,14 @@ func runImportProducts(cfg *config.Config, log logger.Logger) error {
 			return nil, fmt.Errorf("rewrite repo: %w", err)
 		}
 		registerImportProductsBusListeners(bus, rewriteRepo, log)
+		relationRepo, err := postgres.NewProductRelationRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("product relation repo: %w", err)
+		}
 		imp := importer.NewProductImporter(productRepo, variantRepo, conn).
 			WithRowHooks(regs.Import).
-			WithBus(bus)
+			WithBus(bus).
+			WithRelations(relationRepo)
 		if reindexSvc, _, reindexConn, err := newSearchReindexService(cfg, log); err == nil {
 			defer reindexConn.Close()
 			imp = imp.WithReindex(reindexSvc)
@@ -124,8 +129,13 @@ func runExportProducts(cfg *config.Config, log logger.Logger) error {
 		if err != nil {
 			return nil, fmt.Errorf("variant repo: %w", err)
 		}
+		relationRepo, err := postgres.NewProductRelationRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("product relation repo: %w", err)
+		}
 		result, err := exporter.NewProductExporter(productRepo, variantRepo).
 			WithRowHooks(regs.Export).
+			WithRelations(relationRepo).
 			Export(ctx, f)
 		if err != nil {
 			return nil, fmt.Errorf("export: %w", err)

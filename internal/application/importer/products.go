@@ -60,6 +60,7 @@ type ProductImporter struct {
 	rowHooks  *RowHookRunner
 	bus       *event.Bus
 	reindex   *searchApp.ReindexService
+	relations RelationStore
 	// sourceLines is set by CatalogImporter (see sourceLine).
 	sourceLines []int
 }
@@ -123,6 +124,9 @@ var requiredColumns = []string{"name", "slug", "sku"}
 // has_weight and weight_kg are the product weight (PR-2130), create-only like
 // the columns above: blank has_weight is the type default, blank weight_kg is
 // no weight. variant_weight_kg is each new variant's weight override.
+// upsells and cross_sells are the related products (PR-2132): product slugs
+// separated by "|", in order, create-only the same way and saved after every
+// product of the file is created.
 // A CSV that previously used a free-form attribute column with one of these
 // names must rename that attribute; values in the reserved columns are never
 // stored in variant.Attributes.
@@ -132,6 +136,7 @@ var knownColumns = map[string]struct{}{
 	"requires_linked_parent": {},
 	"visibility_catalog":     {}, "visibility_search": {}, "visibility_individually": {}, "visibility_purchasable": {},
 	"has_weight": {}, "weight_kg": {}, "variant_weight_kg": {},
+	"upsells": {}, "cross_sells": {},
 }
 
 // Import reads CSV rows from r and persists them as products and variants.
@@ -151,6 +156,7 @@ var knownColumns = map[string]struct{}{
 //	has_weight   — true or false (optional; empty → default for the type; create-only)
 //	weight_kg    — product weight in kg, comma or dot, at most 3 decimals (optional; create-only)
 //	variant_weight_kg — variant weight override in kg (optional; empty → product weight)
+//	upsells, cross_sells — related product slugs separated by | (optional; at most 20 each; create-only)
 //	sku          — variant SKU (required)
 //	variant_name — variant display name (optional)
 //
@@ -256,6 +262,9 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			variantWeightRaw: colValRow(rowMap, "variant_weight_kg"),
 		}
 		row.parseWeights()
+		for i, rc := range relationColumns {
+			row.related[i] = row.parseRelated(rc.column, colValRow(rowMap, rc.column))
+		}
 		if len(attrColumns) > 0 {
 			raw := make(map[string]string, len(attrColumns))
 			for col, v := range rowMap {
@@ -316,7 +325,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			result.Errors = append(result.Errors, fmt.Sprintf("line %d: invalid has_weight %q", row.lineNum, row.hasWeightRaw))
 			rowFailed = true
 		}
-		for _, e := range row.weightErrs {
+		for _, e := range append(row.weightErrs, row.relationErrs...) {
 			result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, e))
 			rowFailed = true
 		}
@@ -340,6 +349,9 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 	}
 
 	// 3. For each group, validate and write in a transaction
+	slugs := &slugLookup{products: imp.products, cache: map[string]*catalog.Product{}}
+	createdBySlug := map[string]string{}
+	var relationsToSave []pendingRelations
 	for slug, rows := range groups {
 		if skipSlugGroupSiblings(slug, rows, failedLines, result) {
 			continue
@@ -455,6 +467,11 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			weightType = catalog.TypeSimple
 		}
 		groupHasWeight, groupWeightKey, weightErrs := groupWeight(slug, rows, weightType)
+		groupRelated, relationErrs := groupRelations(slug, rows)
+		if len(relationErrs) == 0 {
+			relationErrs = imp.checkRelationRefs(ctx, groupRelated, groups, slugs)
+		}
+		weightErrs = append(weightErrs, relationErrs...)
 		if len(weightErrs) > 0 {
 			for _, row := range rows {
 				for _, msg := range weightErrs {
@@ -530,7 +547,9 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 				}
 				continue
 			}
-			if mismatch := existingWeightMismatches(existing, groupHasWeight, groupWeightKey); len(mismatch) > 0 {
+			mismatch := existingWeightMismatches(existing, groupHasWeight, groupWeightKey)
+			mismatch = append(mismatch, imp.existingRelationMismatches(ctx, existing, groupRelated, slugs)...)
+			if len(mismatch) > 0 {
 				for _, row := range rows {
 					for _, msg := range mismatch {
 						result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, msg))
@@ -642,6 +661,14 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			variants[i] = pv.variant
 		}
 
+		if existing == nil && groupRelated != [2]string{} {
+			lines := make([]int, len(pvs))
+			for i, pv := range pvs {
+				lines[i] = pv.lineNum
+			}
+			relationsToSave = append(relationsToSave, pendingRelations{slug: slug, lines: lines, lists: groupRelated})
+		}
+
 		// 4. Write in transaction (when txStarter available), else direct writes
 		if existing == nil && imp.txStarter != nil {
 			tx, err := imp.txStarter.BeginTx(ctx, nil)
@@ -697,6 +724,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			result.Products++
 			result.Variants += len(variants)
 			createdProductIDs[product.ID] = struct{}{}
+			createdBySlug[slug] = product.ID
 			imp.publishProductCreated(ctx, product)
 		} else if existing == nil {
 			// No txStarter: direct writes (tests / non-transactional mode).
@@ -711,6 +739,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			}
 			result.Products++
 			createdProductIDs[product.ID] = struct{}{}
+			createdBySlug[slug] = product.ID
 			for i, v := range variants {
 				if err := imp.variants.Create(ctx, &v); err != nil {
 					result.Errors = append(result.Errors, fmt.Sprintf("line %d: create variant: %v", pvs[i].lineNum, err))
@@ -773,6 +802,8 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			}
 		}
 	}
+
+	imp.saveRelations(ctx, relationsToSave, createdBySlug, slugs, result)
 
 	if err := imp.triggerCreatedReindex(createdProductIDs); err != nil {
 		return result, err
@@ -852,6 +883,8 @@ type productImportRow struct {
 	weightGrams       *int64
 	variantWeightGram *int64
 	weightErrs        []string
+	related           [2][]string // per relationColumns
+	relationErrs      []string
 }
 
 // parseWeights reads weight_kg and variant_weight_kg into grams.
