@@ -11,6 +11,25 @@ test("pageURL asks for one row more than a page to know if there is a next page"
     assert.equal(paging.pageURL(40, 20), "/admin/products?offset=40&limit=21");
 });
 
+test("pageURL adds the weight-missing filter only when it is on", () => {
+    assert.equal(paging.pageURL(0, 20, { weightMissing: true }), "/admin/products?offset=0&limit=21&weight_missing=true");
+    assert.equal(paging.pageURL(20, 20, { weightMissing: false }), "/admin/products?offset=20&limit=21");
+    assert.equal(paging.pageURL(0, 20, null), "/admin/products?offset=0&limit=21");
+});
+
+test("filterHTML renders the weight-missing toggle in its current state", () => {
+    const off = paging.filterHTML({ weightMissing: false });
+    assert.match(off, /<input type="checkbox" data-products-filter="weight_missing">/);
+    assert.match(off, /Only products missing a weight/);
+    assert.match(paging.filterHTML({ weightMissing: true }), /data-products-filter="weight_missing" checked>/);
+    assert.doesNotMatch(off, /\son[a-z]+=/, "no inline handlers (CSP)");
+});
+
+test("emptyText names the filter when the filtered list is empty", () => {
+    assert.equal(paging.emptyText({ weightMissing: false }), "No products.");
+    assert.equal(paging.emptyText({ weightMissing: true }), "Every product that ships by weight has one.");
+});
+
 test("pageSlice keeps one page and reports the next page", () => {
     const rows = Array.from({ length: 21 }, (_, i) => ({ id: "p" + i }));
     const full = paging.pageSlice(rows, 20);

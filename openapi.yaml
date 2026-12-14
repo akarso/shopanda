@@ -1673,6 +1673,16 @@ paths:
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/ProductType"
+        - name: weight_missing
+          in: query
+          required: false
+          description: >-
+            true or 1 = only products that ship by weight (has_weight, not virtual
+            or downloadable) with no product weight and no variant, or some variant
+            without its own weight. false, 0 or empty = no filter; other values → 422.
+          schema:
+            type: string
+            enum: ["true", "false", "1", "0"]
       responses:
         "200":
           description: OK

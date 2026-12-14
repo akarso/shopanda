@@ -452,12 +452,23 @@
     var PRODUCTS_PAGE_SIZE = 20;
 
     function renderProductsGrid(container) {
-        container.innerHTML = pageHeader('Products', '<button type="button" id="new-product-btn">New Product</button>') + '<div id="products-grid-msg"></div><div id="products-batch-attributes"></div><div id="products-grid"></div><div id="products-pager"></div>';
+        container.innerHTML = pageHeader('Products', '<button type="button" id="new-product-btn">New Product</button>') + '<div id="products-filters"></div><div id="products-grid-msg"></div><div id="products-batch-attributes"></div><div id="products-grid"></div><div id="products-pager"></div>';
         document.getElementById("new-product-btn").addEventListener("click", function() { navigateTo("/admin/products/new"); });
         var paging = ShopandaProductListPaging;
         // Selection outlives a page change so bulk edit reaches past page 1 (PR-2111).
-        var state = { offset: 0, selection: paging.createSelection() };
+        var state = { offset: 0, weightMissing: false, selection: paging.createSelection() };
+        bindProductsFilters(document.getElementById("products-filters"), state);
         loadProductsGridPage(state);
+    }
+
+    function bindProductsFilters(box, state) {
+        box.innerHTML = ShopandaProductListPaging.filterHTML(state);
+        var toggle = box.querySelector('[data-products-filter="weight_missing"]');
+        toggle.addEventListener("change", function () {
+            state.weightMissing = toggle.checked;
+            state.offset = 0;
+            loadProductsGridPage(state);
+        });
     }
 
     function loadProductsGridPage(state) {
@@ -474,7 +485,7 @@
         // slow/failed forms request cannot block rows that are already available.
         Promise.all([
             api("/admin/grids/product.grid"),
-            api(paging.pageURL(state.offset, PRODUCTS_PAGE_SIZE))
+            api(paging.pageURL(state.offset, PRODUCTS_PAGE_SIZE, state))
         ]).then(function (results) {
             var gridResponse = results[0] || {};
             var productsResponse = results[1] || {};
@@ -510,7 +521,7 @@
             }
             html += '<th scope="col">Action</th></tr></thead><tbody>';
             if (products.length === 0) {
-                html += emptyStateCell(grid.columns.length + 1 + (canBatch ? 1 : 0), "No products.");
+                html += emptyStateCell(grid.columns.length + 1 + (canBatch ? 1 : 0), paging.emptyText(state));
             } else {
                 for (var j = 0; j < products.length; j++) {
                     var p = products[j];
