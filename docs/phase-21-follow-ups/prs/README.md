@@ -25,7 +25,7 @@
 | PR-2124 | planned | Media used in a gallery cannot vanish silently (FU19) |
 | [PR-2125](PR-2125.md) | done | Back-in-stock emails in the sign-up store's language (FU20) |
 | [PR-2130](PR-2130.md) | done | Weight in product CSV (FU21) |
-| PR-2131 | planned | Gallery images in product CSV (FU22) |
+| [PR-2131](PR-2131.md) | done | Gallery images in product CSV (FU22) |
 | PR-2132 | planned | Related products, upsells, cross-sells in product CSV (FU23) |
 | PR-2133 | planned | Attribute group Hidden flag in attribute CSV (FU24) |
 | PR-2140 | planned | Checks against real Stripe, Meilisearch, SMTP and full-page cache (FU25–FU28) |

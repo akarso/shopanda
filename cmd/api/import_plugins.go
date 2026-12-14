@@ -8,7 +8,9 @@ import (
 )
 
 // bootstrapImportRegistry loads plugins and returns the shared import row hook registry.
-func bootstrapImportRegistry(cfg *config.Config, log logger.Logger) (*importctxApp.Registry, error) {
+// bootstrapImportRegistry initialises plugins for an import CLI and returns
+// their row-hook registry and the app (media storage for import:products).
+func bootstrapImportRegistry(cfg *config.Config, log logger.Logger) (*importctxApp.Registry, *plugin.App, error) {
 	importRegistry := importctxApp.NewRegistry(log)
 	pluginRegistry := plugin.NewRegistry(log)
 	registerPlugins(pluginRegistry, cfg)
@@ -21,7 +23,7 @@ func bootstrapImportRegistry(cfg *config.Config, log logger.Logger) (*importctxA
 	summary := pluginRegistry.InitAll(app)
 	freezePermissionRegistry(app) // import CLI: freeze only (no BindRuntime)
 	if err := plugin.InitSummaryError(summary); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if summary.Failed > 0 {
 		log.Warn("import.plugins.init", map[string]interface{}{
@@ -30,5 +32,5 @@ func bootstrapImportRegistry(cfg *config.Config, log logger.Logger) (*importctxA
 			"failed":      summary.Failed,
 		})
 	}
-	return importRegistry, nil
+	return importRegistry, app, nil
 }

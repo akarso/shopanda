@@ -13,6 +13,7 @@ import (
 	"github.com/akarso/shopanda/internal/platform/config"
 	"github.com/akarso/shopanda/internal/platform/db"
 	"github.com/akarso/shopanda/internal/platform/logger"
+	"github.com/akarso/shopanda/internal/platform/plugin"
 )
 
 // ioKind selects import vs export file handling in runIOCommand.
@@ -32,6 +33,8 @@ var ioOpenDB = func(dsn string) (*sql.DB, error) {
 type ioRegs struct {
 	Import *importctxApp.Registry
 	Export *exportctxApp.Registry
+	// ImportApp is the initialised plugin app of an import with hooks.
+	ImportApp *plugin.App
 }
 
 // ioOutcome is the per-command result returned by an IO hook.
@@ -168,11 +171,12 @@ func runIOCommand(cfg *config.Config, log logger.Logger, opts ioCommandOpts, hoo
 	if opts.WithHooks {
 		switch opts.Kind {
 		case ioImport:
-			importReg, err := bootstrapImportRegistry(cfg, log)
+			importReg, importApp, err := bootstrapImportRegistry(cfg, log)
 			if err != nil {
 				return err
 			}
 			regs.Import = importReg
+			regs.ImportApp = importApp
 		case ioExport:
 			exportReg, err := bootstrapExportRegistry(cfg, log)
 			if err != nil {

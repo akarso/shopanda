@@ -381,3 +381,29 @@ func TestAssetRepo_FindByIDs(t *testing.T) {
 		t.Fatalf("FindByIDs(nil) = %v, %v", empty, err)
 	}
 }
+
+// PR-2131: product CSV matches image URLs to assets by storage path.
+func TestAssetRepo_FindByPath(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	mustExec(t, db, "DELETE FROM assets")
+	t.Cleanup(func() { mustExec(t, db, "DELETE FROM assets") })
+	repo, err := postgres.NewAssetRepo(db)
+	if err != nil {
+		t.Fatalf("NewAssetRepo: %v", err)
+	}
+	ctx := context.Background()
+	a := mustNewAsset(t, "mug-front.png")
+	if err := repo.Save(ctx, a); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := repo.FindByPath(ctx, a.Path)
+	if err != nil || got == nil || got.ID != a.ID {
+		t.Fatalf("FindByPath = %+v, %v", got, err)
+	}
+	for _, p := range []string{"", "/uploads/missing.png", "/uploads/MUG-FRONT.png"} {
+		if got, err := repo.FindByPath(ctx, p); err != nil || got != nil {
+			t.Fatalf("FindByPath(%q) = %+v, %v; want nil", p, got, err)
+		}
+	}
+}
