@@ -1,0 +1,110 @@
+# Phase 21 — Roadmap
+
+All PRs target `dev`. Branch `pr-21-<num>-<slug>`. One gap per PR. A PR that changes behaviour ships a test that fails before the change.
+
+Gaps are numbered FU01–FU30. "Source" is the PR spec that recorded the gap. Gaps a later PR closed are left out. Rows with "Evidence" were checked in the code at `dev` `7e4cbf03`; the rest come from the spec and are re-checked when their PR starts.
+
+## Open questions
+
+Asked before the PR that needs the answer starts.
+
+| ID | Question | Needed by |
+| --- | --- | --- |
+| Q1 | How long may a plugin payment stay pending before its order fails and its stock returns? Same 24 h as the payment window of Phase 19 D1, or a setting per method? | PR-2102 |
+| Q2 | Which time zone do promotion rules use: one shop setting (default `Europe/Warsaw`) or one per store? | PR-2105 |
+| Q3 | Deleting a media file used in a product gallery: refuse with the list of products, or remove it from the galleries? | PR-2124 |
+
+## Track A — Money and orders (first)
+
+| PR | Gap | Source | What goes wrong today | Status |
+| --- | --- | --- | --- | --- |
+| PR-2101 | FU01 | PR-1981 | A cart promotion limited to chosen lines computes its discount from those lines, but the discount split spreads it over every line for the VAT base. With mixed VAT rates the tax is wrong. Evidence: `CartDiscountSplitStep` splits by value over all lines. | planned |
+| PR-2102 | FU02 | PR-2009 | A plugin payment whose provider never calls back stays pending for ever; its order and stock stay held. No job expires it. | planned |
+| PR-2103 | FU03 | PR-2009 | Staff cannot settle or fail a pending payment by hand. Payments of a plugin method that was renamed or removed can never be settled. | planned |
+| PR-2104 | FU04 | PR-1929, Phase 19 D10 | The admin full refund outside returns sends the whole amount to the card; store credit used on the order is not given back. | planned |
+| PR-2105 | FU05 | PR-1981 | Promotion rule conditions on date, weekday and time of day use UTC. A rule "from midnight" starts at 01:00 Polish time in winter. Evidence: `rc.Now.UTC()` in `builtin_conditions.go`; no shop time zone setting exists. | planned |
+| PR-2106 | FU06 | Phase 20 PLAN.md | Manual payment instructions (bank transfer details) are shown on the payment step and the confirmation page, not in the order email. | planned |
+
+## Track B — Admin lists and hints
+
+| PR | Gap | Source | What goes wrong today | Status |
+| --- | --- | --- | --- | --- |
+| PR-2110 | FU07 | PR-1997 | Admin users lists the first 50 customers filtered to admin roles; in a shop with more customers some admins are not shown. Evidence: `admin.js` asks `/admin/customers?offset=0&limit=50`. | planned |
+| PR-2111 | FU08 | PR-1985 | Bulk attribute edit selects only the 20 rows on the first page of the product list. | planned |
+| PR-2112 | FU09 | PR-1981b, PR-1980 | Product pickers load products into the browser: the promotion rule editor the first 100, upsell and cross-sell search the newest 1000. No server-side search. | planned |
+| PR-2113 | FU10 | PR-1974 | The image picker lists the first 100 media files; no paging or search. | planned |
+| PR-2114 | FU11 | PR-1984 | No admin list or CSV export of back-in-stock sign-ups (also needed for a GDPR request). | planned |
+| PR-2115 | FU12 | PR-1992 | No "weight missing" filter or column on the product list. | planned |
+| PR-2116 | FU13 | PR-2010 | Free shipping with no minimum and no country limit is free for everyone; the admin gives no warning. | planned |
+| PR-2117 | FU14 | PR-2011 | The rate tier table shows raw kg from the API (`1.25`), not in the admin's number format. | planned |
+
+## Track C — Storefront and email
+
+| PR | Gap | Source | What goes wrong today | Status |
+| --- | --- | --- | --- | --- |
+| PR-2120 | FU15 | PR-1977 | Saving the header menu does not purge cached pages; with the full-page cache on, shoppers see the old menu until the cache expires. Evidence: `MenuSaveTag` returns a tag for `footer` only. | planned |
+| PR-2121 | FU16 | PR-1998 | Error messages on account pages (sign-in, register, addresses, returns) are English, lower-case server texts, in a Polish shop. | planned |
+| PR-2122 | FU17 | PR-1977 | On a touch tablet wider than 640 px a tap on a menu parent opens the link; the submenu never opens. | planned |
+| PR-2123 | FU18 | PR-1977 | A subcategory shown by the menu's category tree and also added by hand under the same item appears twice. | planned |
+| PR-2124 | FU19 | PR-1990 | Deleting a media file used in a product gallery is allowed; the product page then shows a broken image (Q3). | planned |
+| PR-2125 | FU20 | PR-1984 | Back-in-stock emails always use the default store's language and branding, not the store the shopper signed up in. | planned |
+
+## Track D — CSV import and export
+
+| PR | Gap | Source | What goes wrong today | Status |
+| --- | --- | --- | --- | --- |
+| PR-2130 | FU21 | PR-1992 | Product CSV has no weight columns. An unknown `weight_kg` column would today become an attribute. | planned |
+| PR-2131 | FU22 | PR-1990 | Product CSV does not carry gallery images. | planned |
+| PR-2132 | FU23 | PR-1980 | Product CSV does not carry related products, upsells or cross-sells. | planned |
+| PR-2133 | FU24 | PR-1993 | Attribute CSV does not carry the group's Hidden flag; an attribute import resets it to shown. | planned |
+
+## Track E — Checks against real services (no code)
+
+Phase 19 and 20 code that talks to an outside service was tested with fakes only. PR-2140 is a run log: each check, how it was run, and the result. A failure becomes its own fix PR.
+
+| PR | Gap | Source | Check | Status |
+| --- | --- | --- | --- | --- |
+| PR-2140 | FU25 | PR-1917, PR-1921, PR-1922, PR-1926, PR-1929 | Stripe test mode on staging: card payment, 3-D Secure return, webhook, late payment, return refund split between card and store credit, refund retry. | planned |
+| PR-2140 | FU26 | PR-1955, PR-1983 | Meilisearch: full reindex; price, in-stock and hidden zero-stock filters. | planned |
+| PR-2140 | FU27 | PR-1984 | SMTP: back-in-stock confirm, notify and unsubscribe emails delivered and their links working. | planned |
+| PR-2140 | FU28 | PR-1983, PR-1977 | Full-page cache on: purges after stock, product and menu changes. | planned |
+
+Kafka, RabbitMQ and SQS (PR-1941–PR-1943) are checked only by a shop that uses them.
+
+## Track F — Database cleanup
+
+| PR | Gap | Source | Change | Status |
+| --- | --- | --- | --- | --- |
+| PR-2145 | FU29 | PR-1992 | Drop `variants.weight` (kg), kept for rolling deploys; weight lives in grams. | planned |
+| PR-2146 | FU30 | PR-2010, PR-2011 | Drop `free_shipping_threshold` on shipping zones and the kg tier columns; free shipping is its own method and tiers are in grams. | planned |
+
+Track F runs after a promote to `main` has shipped the code that stopped reading those columns.
+
+## Deferred (not planned)
+
+| Gap | Source | Why not now |
+| --- | --- | --- |
+| F39 | Phase 19 D3 | An admin without TOTP cannot log in while `security.admin_mfa_required` is on. Needs forced enrollment and an enrollment screen: a feature. Workaround in RUNBOOK. |
+| F40 | Phase 19 D16 | Kafka and RabbitMQ lose the attempt count when a worker dies mid-job. Needs quorum queues or a Kafka design. |
+| — | Phase 20 PLAN.md | Store pickup with addresses; secrets stored encrypted in the database. |
+
+## Known and accepted
+
+Recorded so they are not found again. No PR unless something changes.
+
+- Login code tries are counted per process, so N replicas allow N × 5 tries; a pending login token is reusable for its 5 minutes (PR-1932).
+- A guessed order id tells whether the order exists (404 vs 422), not its status (PR-1999).
+- Checkout does not run the cart hook `cart.recalculate.before`; no plugin in the repo uses it (PR-1911).
+- Two returns of one order refunded at the same moment can be off by one minor unit between card and store credit (PR-1929).
+- Returns filed on guest orders before PR-1933 are visible to admin only (PR-1933).
+- Images uploaded before PR-1991 get responsive sizes only after a new upload (PR-1991).
+- Inclusive tax mode (plugin only) keeps the F04 note (PR-1917, PR-1926).
+- The storefront shows every amount with 2 decimals (JPY, KWD) (PR-1988).
+
+## Order
+
+1. PR-2100 (this plan).
+2. Track A. PR-2101 and PR-2104 do not depend on any question. PR-2102 waits for Q1, PR-2105 for Q2. PR-2103 after PR-2102.
+3. Track E alongside Track A: it needs staging, not code.
+4. Tracks B, C and D in any order; each PR is independent. PR-2124 waits for Q3.
+5. Track F after the next promote to `main`.
