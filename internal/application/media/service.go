@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/akarso/shopanda/internal/domain/catalog"
 	domainDownload "github.com/akarso/shopanda/internal/domain/download"
 	domainMedia "github.com/akarso/shopanda/internal/domain/media"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -66,6 +67,15 @@ type assetGrantCounter interface {
 	CountByAssetID(ctx context.Context, assetID string) (int, error)
 }
 
+// productImageUsage lists products whose featured image or gallery shows an
+// asset, matched by id or URL (PR-2124). *postgres.ProductRepo implements it.
+type productImageUsage interface {
+	ListUsingImage(ctx context.Context, assetID, url string, limit int) ([]catalog.Product, error)
+}
+
+// productImagesListed is how many products the in-use error names.
+const productImagesListed = 10
+
 // TxStarter begins the transaction that wraps grant purge + live count +
 // asset row delete (PR-1075). *sql.DB satisfies it.
 type TxStarter interface {
@@ -87,6 +97,7 @@ type Service struct {
 	assets           domainMedia.AssetRepository
 	assetAttachments assetAttachmentCounter
 	assetGrants      assetGrantCounter
+	productImages    productImageUsage
 	txStarter        TxStarter
 	bus              *event.Bus
 	log              logger.Logger
@@ -151,6 +162,13 @@ func (s *Service) WithAssetAttachments(c assetAttachmentCounter) *Service {
 // download_grants FK 23503 distinctly from attachments.
 func (s *Service) WithAssetGrants(c assetGrantCounter) *Service {
 	s.assetGrants = c
+	return s
+}
+
+// WithProductImages wires the product image check of Delete (PR-2124).
+// Nil fails closed — Delete refuses, like the attachment counter.
+func (s *Service) WithProductImages(p productImageUsage) *Service {
+	s.productImages = p
 	return s
 }
 
@@ -442,6 +460,9 @@ func (s *Service) Delete(ctx context.Context, assetID string) error {
 	if n > 0 {
 		return apperror.Validation("asset is still attached to a downloadable product")
 	}
+	if err := s.checkProductImages(ctx, asset); err != nil {
+		return err
+	}
 	if s.assetGrants == nil {
 		return apperror.Internal("media: asset grant counter is not configured")
 	}
@@ -493,6 +514,36 @@ func (s *Service) Delete(ctx context.Context, assetID string) error {
 	}
 
 	return nil
+}
+
+// checkProductImages refuses to delete an asset that products still show as
+// featured or gallery image, naming up to productImagesListed of them. A
+// product saved with the asset after this check keeps a broken image (no
+// lock; same as before PR-2124).
+func (s *Service) checkProductImages(ctx context.Context, asset *domainMedia.Asset) error {
+	if s.productImages == nil {
+		return apperror.Internal("media: product image check is not configured")
+	}
+	products, err := s.productImages.ListUsingImage(ctx, asset.ID, s.storage.URL(asset.Path), productImagesListed+1)
+	if err != nil {
+		return fmt.Errorf("media: list products using image: %w", err)
+	}
+	if len(products) == 0 {
+		return nil
+	}
+	more := len(products) > productImagesListed
+	if more {
+		products = products[:productImagesListed]
+	}
+	names := make([]string, len(products))
+	for i, p := range products {
+		names[i] = fmt.Sprintf("%s (%s)", p.Name, p.Slug)
+	}
+	list := strings.Join(names, ", ")
+	if more {
+		list += " and more"
+	}
+	return apperror.Conflict("media file is used as a product image: " + list + "; remove it from those products first")
 }
 
 // deleteAssetRowPurgingGrants removes expired/revoked grant rows then the

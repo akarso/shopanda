@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"testing"
+	"time"
 
 	domainpricing "github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/promotion"
@@ -99,4 +100,37 @@ func TestApp_PromotionRules_RequiresSetRegistry(t *testing.T) {
 	}()
 	app := &plugin.App{Logger: logger.NewWithWriter(io.Discard, "error")}
 	app.PromotionRules("acme.demo")
+}
+
+func TestApp_PromotionRules_ConditionTypeSeesShopTimeZone(t *testing.T) {
+	reg := promotion.NewEvaluatorRegistry()
+	app := &plugin.App{Logger: logger.NewWithWriter(io.Discard, "error")}
+	app.SetPromotionEvaluatorRegistry(reg)
+
+	var seen time.Time
+	if err := app.PromotionRules("acme.demo").RegisterConditionType(extapi.PromotionConditionType{
+		ID: "acme_hour", Label: "Hour", Scope: "cart", Operand: "number", Operators: []string{"eq"},
+		Eval: func(_ context.Context, in extapi.PromotionConditionInput) (bool, error) {
+			seen = in.Cart.Now
+			return in.Compare(float64(in.Cart.Now.Hour()))
+		},
+	}); err != nil {
+		t.Fatalf("RegisterConditionType: %v", err)
+	}
+	tree, err := promotion.ParseConditions([]byte(`{"type":"combine","conditions":[{"type":"acme_hour","operator":"eq","value":0}]}`), reg)
+	if err != nil {
+		t.Fatalf("ParseConditions: %v", err)
+	}
+	warsaw, err := time.LoadLocation("Europe/Warsaw")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+	now := time.Date(2026, 12, 12, 23, 30, 0, 0, time.UTC)
+	ok, err := tree.Eval(context.Background(), &promotion.RuleContext{Currency: "EUR", Subtotal: shared.MustZero("EUR"), Now: now, Location: warsaw})
+	if err != nil {
+		t.Fatalf("Eval: %v", err)
+	}
+	if !ok || seen.Location() != warsaw || !seen.Equal(now) {
+		t.Fatalf("plugin saw %v (match %v), want %v in Europe/Warsaw", seen, ok, now)
+	}
 }

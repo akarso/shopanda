@@ -7061,7 +7061,9 @@
     }
 
     function renderPromotionsGrid(container) {
-        container.innerHTML = pageHeader('Promotions', '<a class="button" href="/admin/marketing/promotions/new" data-link id="new-promotion-btn">New Promotion</a>') + '<div id="promotions-grid"></div>';
+        container.innerHTML = pageHeader('Promotions', '<a class="button" href="/admin/marketing/promotions/new" data-link id="new-promotion-btn">New Promotion</a>') + '<div id="promotions-grid"></div>' +
+            '<section id="promotion-time-zone"><h3>Time zone</h3><div id="promotion-time-zone-msg"></div><form id="promotion-time-zone-form"></form></section>';
+        renderPromotionTimeZoneSettings();
 
         var grid = document.getElementById("promotions-grid");
         api("/admin/promotions?offset=0&limit=50").then(function (body) {
@@ -7102,6 +7104,47 @@
             grid.innerHTML = html;
         }).catch(function (err) {
             grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load promotions.')) + '</p>';
+        });
+    }
+
+    // PR-2105: shop time zone of the date, weekday and time of day conditions.
+    function renderPromotionTimeZoneSettings() {
+        var section = document.getElementById('promotion-time-zone');
+        var form = document.getElementById('promotion-time-zone-form');
+        if (!section || !form) {
+            return;
+        }
+        api('/admin/config?group=marketing').then(function (body) {
+            if (body && body.error && body.error.code === 'forbidden') {
+                section.remove();
+                return;
+            }
+            if (!body || !body.data || typeof body.data !== 'object') {
+                setSettingsMessage('promotion-time-zone-msg', extractErrorMessage(body, 'Failed to load the time zone.'), true);
+                return;
+            }
+            var zone = String(valueOf(settingsPayloadFromResult(body).entries, 'marketing.promotions.time_zone', 'Europe/Warsaw'));
+            var zones = (typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function') ? Intl.supportedValuesOf('timeZone') : [];
+            var options = '';
+            for (var i = 0; i < zones.length; i++) {
+                options += '<option value="' + esc(zones[i]) + '"></option>';
+            }
+            form.innerHTML = '' +
+                '<label>Shop time zone<input type="text" name="time_zone" list="promotion-time-zone-list" required value="' + esc(zone) + '"></label>' +
+                '<datalist id="promotion-time-zone-list">' + options + '</datalist>' +
+                '<small class="admin-form-hint">Dates and times are in the shop time zone: the date, day of the week and time of day conditions of every promotion use it. An IANA name such as Europe/Warsaw.</small>' +
+                '<button type="submit">Save</button>';
+            form.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var value = String(form.elements.time_zone.value || '').trim();
+                if (!value) {
+                    setSettingsMessage('promotion-time-zone-msg', 'Enter a time zone such as Europe/Warsaw.', true);
+                    return;
+                }
+                saveSettingsEntries('promotion-time-zone-msg', { 'marketing.promotions.time_zone': value });
+            });
+        }).catch(function (err) {
+            setSettingsMessage('promotion-time-zone-msg', extractErrorMessage(err, 'Failed to load the time zone.'), true);
         });
     }
 
@@ -7648,7 +7691,7 @@
     function renderPromotionRulesPanel() {
         return '<div id="promotion-rules-panel" hidden>' +
             '<fieldset><legend>Conditions</legend>' +
-            '<p class="hint">A product condition is true when at least one cart line matches. Use “Cart lines matching…” when several conditions must hold for the same line, or to count lines or items. Dates and times are UTC. Product attributes are listed when marked “Use in promotion rules” (Catalog → Attributes).</p>' +
+            '<p class="hint">A product condition is true when at least one cart line matches. Use “Cart lines matching…” when several conditions must hold for the same line, or to count lines or items. Dates and times are in the shop time zone (set under Marketing → Promotions). Product attributes are listed when marked “Use in promotion rules” (Catalog → Attributes).</p>' +
             '<div id="promotion-rules-conditions" class="promo-rules-editor"></div>' +
             '</fieldset>' +
             '<fieldset><legend>Lines that get the discount</legend>' +

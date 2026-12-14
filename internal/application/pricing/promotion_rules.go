@@ -14,11 +14,12 @@ import (
 
 // newRuleContext builds the cart view a promotion rules tree is evaluated
 // against. Lines point at pctx.Items, so a line filter sees the live item.
-func newRuleContext(ctx context.Context, pctx *domain.PricingContext, subtotal shared.Money, loader promotion.CatalogLoader) *promotion.RuleContext {
+func newRuleContext(ctx context.Context, pctx *domain.PricingContext, subtotal shared.Money, loader promotion.CatalogLoader, loc *time.Location) *promotion.RuleContext {
 	rc := &promotion.RuleContext{
 		Currency:    pctx.Currency,
 		Subtotal:    subtotal,
 		Now:         time.Now().UTC(),
+		Location:    loc,
 		LoadCatalog: loader,
 		Lines:       make([]promotion.RuleLine, len(pctx.Items)),
 	}

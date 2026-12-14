@@ -43,6 +43,14 @@ pg_isready -h <host> -p <port>                                    # or: psql "$D
 
 **Fix:** upload the picture in `/admin/media` and copy its URL, or fix the base URL in the CSV. For the storage warning, fix the media config the import CLI reads (same keys as `serve`: `media.storage`, `media.local.*` / S3 plugin). Image columns are create-only: an existing product with other images skips the slug (`image_url updates via CSV are not supported`); change them in the admin. `image_url` and `gallery_images` are reserved headers — an attribute column with one of those names is no longer imported as an attribute.
 
+### Media delete refused: used as a product image (PR-2124)
+
+**Symptom:** deleting in `/admin/media` (`DELETE /api/v1/admin/media/{assetId}`) returns 409 `media file is used as a product image: Mug (mug), …; remove it from those products first` (at most 10 products, then `and more`). Before PR-2124 the delete went through and the product page showed a broken image.
+
+**Check:** products of any status whose `attributes.image_asset_id` is the asset, whose `attributes.image_url` is its URL, or whose `attributes.gallery_images` holds an entry with that `asset_id` or `url`: `SELECT slug FROM products WHERE attributes->>'image_asset_id' = '<asset id>' OR attributes->'gallery_images' @> '[{"asset_id":"<asset id>"}]';`
+
+**Fix:** pick another featured image or remove the gallery entry on each named product, save, and delete again. Category images and CMS blocks are not checked. A product saved with the asset at the same moment as the delete can still end up with a broken image (no lock). `media: product image check is not configured` (500) means a custom build did not wire `WithProductImages`.
+
 ### Homepage is a 404 (PR-1966)
 
 **Symptom:** `GET /` returns 404 JSON while `/admin` loads.
@@ -103,9 +111,12 @@ Check the effective Stripe publishable key after changing checkout settings. Use
 - The plugin's provider callback route must call `MarkPaid`. Check that route's logs and the provider's delivery log first; a plugin payment initiate that timed out (`plugin_method.timeout`, with `payment_id`) can leave the provider holding a payment the core recorded as failed. Reconcile by hand against the provider, using the payment id as the idempotency key.
 - `plugin_payment.marked_failed` and `plugin_payment.settle_outcome` (late payment refunded or revived) record what the plugin port did.
 - A `MarkPaid` repeat with the same provider ref is safe. `MarkPaid` returns `ErrPaymentRefunded` / `ErrPaymentNeedsRefund` / a conflict when the money was refunded as a late payment or the payment is failed and could not be revived: do not confirm that to the provider. The log event `plugin_payment.needs_manual_refund` (error level) means the money is held and must be refunded by hand at the provider.
+- **Expiry (PR-2102):** serve checks every 15 min for payments of a plugin-registered method that are still `pending` 24 h after they were created (the payment window of the order's stock hold) while their order is still `pending`. It fails them through the same path as `MarkFailed`: `payment.failed` fails the order, gives back the coupon use and store credit, and revokes assignments; the stock hold was already returned by the reservation sweep at 24 h. Logs: `payment.pending_expired` (`payment_id`, `order_id`, `method`), `payment.pending_expiry.skipped` (the provider settled it meanwhile), `payment.pending_expiry.payment_failed` / `payment.pending_expiry.failed` (error; retried on the next run). A failed plugin payment whose order is still `pending` (its `payment.failed` handling did not finish) gets `payment.failed` again on each run.
+- Not expired: core methods (manual / bank transfer, Stripe), payments of a method no loaded plugin registers (renamed or removed plugin; staff settle those by hand, below), and payments whose order is no longer `pending` (paid by hand, cancelled). Only serve runs the check; a deployment with several serve replicas runs it on each, and the payment row's optimistic lock lets one win.
+- If the provider reports the payment as paid after it expired, `MarkPaid` treats it as a late payment: the order is revived when the stock is still there, else the payment is refunded or `ErrPaymentNeedsRefund` is returned (see "Late payment on a failed order").
 - **Staff settle (PR-2103):** order detail → **Settle by hand** (`orders.write`): `POST /api/v1/admin/payments/{id}/mark-paid` with `{"reference":"…"}` (required, ≤128 characters, no control characters; the stored amount is used) or `/mark-failed` with an optional `{"reason":"…"}`. Only pending payments of a non-core method, including methods of a renamed or removed plugin; refused for manual and Stripe, and mark-paid is refused unless the order is `pending` or `confirmed`. They go through the same settle service as the plugin port (events `payment.completed` / `payment.failed`, source `admin.payment_mark_paid` / `admin.payment_mark_failed`). Audit: `payment.mark_paid`, `payment.mark_failed`. If the provider later calls `MarkPaid` with another ref, the plugin gets a conflict; with the same ref it is a safe repeat.
 - `GET /api/v1/admin/payments?order_id=…` returns the order's payment (the order page uses it); `settle_by_hand` in the payment JSON says whether the actions apply.
-- There is no automatic expiry for plugin payments that stay pending (the order and its stock stay held). **Warning:** if you cancel the order first and the provider later reports the payment as paid, `MarkPaid` completes the payment but the cancelled order cannot take it: the plugin gets `ErrPaymentNeedsRefund` and `plugin_payment.order_not_payable` is logged at error level; refund that payment at the provider. `ErrPaymentNeedsRefund` always means the core did **not** refund: it is also returned when the order is cancelled, failed or was already paid some other way (the provider charged twice is a different ref: a conflict). To list payments that hold money (completed on a cancelled or failed order; an order has one payment row, so there is no second payment to double-count):
+- **Warning:** if you cancel the order first and the provider later reports the payment as paid, `MarkPaid` completes the payment but the cancelled order cannot take it: the plugin gets `ErrPaymentNeedsRefund` and `plugin_payment.order_not_payable` is logged at error level; refund that payment at the provider. `ErrPaymentNeedsRefund` always means the core did **not** refund: it is also returned when the order is cancelled, failed or was already paid some other way (the provider charged twice is a different ref: a conflict). To list payments that hold money (completed on a cancelled or failed order; an order has one payment row, so there is no second payment to double-count):
 
 ```sql
 SELECT p.id, p.order_id, p.method, p.amount, p.currency, p.provider_ref, o.status AS order_status
@@ -1037,6 +1048,14 @@ Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forw
 - A fixed amount and a `min_cart_total` carry a currency and apply only to carts in that currency.
 - **After upgrade:** fixed-amount and minimum-cart-total promotions saved before PR-1914 have no currency and **do not apply** until an admin sets one (Marketing → Promotions → edit → Currency). Renaming or deactivating them still works without a currency.
 - Find them: `SELECT id, name, type FROM promotions WHERE (actions->>'type' = 'fixed' AND actions->>'currency' IS NULL) OR (conditions->>'type' = 'min_cart_total' AND conditions->>'currency' IS NULL);`
+
+### Promotion time zone (PR-2105)
+
+- The date, weekday and time of day conditions of promotion rules use the shop time zone `marketing.promotions.time_zone` (admin **Marketing → Promotions**, bottom of the page; default `Europe/Warsaw`). Before PR-2105 they used UTC.
+- **After upgrade:** a rule written in UTC (for example 23:00 to mean midnight in Poland) now moves by one hour in winter and two in summer. Find rules that use these conditions and check their values: `SELECT id, name FROM promotions WHERE (conditions::text || actions::text) ~ '"type": "(date|weekday|time_of_day)"';`
+- The admin refuses an unknown zone name. A bad value written straight into the config table is ignored and the default is used.
+- The binary embeds time zone data (`time/tzdata`), so the Alpine image needs no `tzdata` package.
+- Plugin condition types get `Cart.Now` in the same zone (same moment as before, different location).
 
 ## Async event handler panics
 

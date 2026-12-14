@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"reflect"
+	"sort"
 
 	"github.com/akarso/shopanda/internal/domain/cache"
 	"github.com/akarso/shopanda/internal/domain/cart"
@@ -179,6 +180,21 @@ func (a *App) PaymentMethodOwner(code string) (string, bool) {
 	defer a.paymentOwnersMu.RUnlock()
 	owner, ok := a.paymentOwners[code]
 	return owner, ok && owner != ""
+}
+
+// PluginPaymentMethods returns the payment method codes registered by
+// plugins, sorted.
+func (a *App) PluginPaymentMethods() []string {
+	a.paymentOwnersMu.RLock()
+	defer a.paymentOwnersMu.RUnlock()
+	codes := make([]string, 0, len(a.paymentOwners))
+	for code, owner := range a.paymentOwners {
+		if owner != "" {
+			codes = append(codes, code)
+		}
+	}
+	sort.Strings(codes)
+	return codes
 }
 
 // RegisterMediaStorage registers the active media storage backend implementation.

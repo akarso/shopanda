@@ -194,6 +194,47 @@ func (r *ProductRepo) ListByIDs(ctx context.Context, ids []string) (map[string]*
 
 // FindBySlug returns a product by its slug.
 // Returns (nil, nil) when no product matches the slug.
+// ListUsingImage returns up to limit products of any status whose featured
+// image or gallery shows the asset: matched by asset id, or by url (typed
+// image URLs have no id). Only ID, Name and Slug are set; ordered by name.
+// Media delete refuses such an asset (PR-2124).
+func (r *ProductRepo) ListUsingImage(ctx context.Context, assetID, url string, limit int) ([]catalog.Product, error) {
+	if assetID == "" || limit <= 0 {
+		return nil, nil
+	}
+	const q = `SELECT id, name, slug FROM products
+		WHERE attributes->>'image_asset_id' = $1
+		   OR ($2 <> '' AND attributes->>'image_url' = $2)
+		   OR (jsonb_typeof(attributes->'gallery_images') = 'array' AND (
+		          attributes->'gallery_images' @> jsonb_build_array(jsonb_build_object('asset_id', $1::text))
+		       OR ($2 <> '' AND attributes->'gallery_images' @> jsonb_build_array(jsonb_build_object('url', $2::text)))))
+		ORDER BY name, slug
+		LIMIT $3`
+	var querier interface {
+		QueryContext(context.Context, string, ...interface{}) (*sql.Rows, error)
+	} = r.db
+	if r.tx != nil {
+		querier = r.tx
+	}
+	rows, err := querier.QueryContext(ctx, q, assetID, url, limit)
+	if err != nil {
+		return nil, fmt.Errorf("product_repo: list using image: %w", err)
+	}
+	defer rows.Close()
+	var out []catalog.Product
+	for rows.Next() {
+		var p catalog.Product
+		if err := rows.Scan(&p.ID, &p.Name, &p.Slug); err != nil {
+			return nil, fmt.Errorf("product_repo: list using image scan: %w", err)
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("product_repo: list using image rows: %w", err)
+	}
+	return out, nil
+}
+
 func (r *ProductRepo) FindBySlug(ctx context.Context, slug string) (*catalog.Product, error) {
 	q := `SELECT ` + productSelectColumns + `
 		FROM products WHERE slug = $1`

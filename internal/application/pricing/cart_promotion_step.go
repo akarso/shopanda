@@ -30,6 +30,7 @@ type CartPromotionStep struct {
 	coupons    promotion.CouponRepository
 	evaluators *promotion.EvaluatorRegistry
 	facts      promotion.CatalogLoader
+	zone       TimeZoneFunc
 }
 
 // NewCartPromotionStep returns a new CartPromotionStep.
@@ -52,6 +53,13 @@ func NewCartPromotionStep(
 // conditions (SKU, category, attribute). Without it such conditions fail.
 func (s *CartPromotionStep) WithCatalogFacts(loader promotion.CatalogLoader) *CartPromotionStep {
 	s.facts = loader
+	return s
+}
+
+// WithTimeZone sets the shop time zone of date, weekday and time of day
+// conditions. Without it they use UTC.
+func (s *CartPromotionStep) WithTimeZone(zone TimeZoneFunc) *CartPromotionStep {
+	s.zone = zone
 	return s
 }
 
@@ -83,7 +91,11 @@ func (s *CartPromotionStep) Apply(ctx context.Context, pctx *domain.PricingConte
 
 	now := time.Now()
 	couponCode, _ := pctx.Meta["coupon_code"].(string)
-	rc := newRuleContext(ctx, pctx, afterLines, s.facts)
+	loc, err := s.zone.location(ctx)
+	if err != nil {
+		return fmt.Errorf("cart promotions: %w", err)
+	}
+	rc := newRuleContext(ctx, pctx, afterLines, s.facts, loc)
 
 	for _, p := range promos {
 		if !p.IsEligible(now) {

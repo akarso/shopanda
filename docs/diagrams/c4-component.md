@@ -95,6 +95,7 @@ C4Component
             Component(auditRetentionHandler, "AuditRetentionHandler", "Go", "Handles audit.retention jobs: prunes admin_audit_log by config")
             Component(reservationExpiryHandler, "ReservationExpiryHandler", "Go", "Handles inventory.reservation_expiry jobs: releases expired reservations in bounded batches, restores stock, publishes inventory.stock.updated. An expired hold of a paid order is confirmed instead (PR-1904)")
             Component(orderReservationHandler, "OrderReservationHandler", "Go", "PR-1904: order.paid confirms the order's reservations; order.failed releases them, restores stock, publishes inventory.stock.updated")
+            Component(pendingPaymentExpiry, "PendingPaymentExpiry", "Go", "PR-2102: serve-only loop every 15 min. Payments of plugin-registered methods still pending 24 h after creation (order still pending) are failed through the settle service; payment.failed fails the order. A failed plugin payment whose order is still pending gets payment.failed again")
             Component(indexUpdateSubscriber, "IndexUpdateSubscriber", "Go", "On-save search: product/price/stock/variant/category events + PR-1080 bundle-parent fan-out; debounces; scoped ReindexService.Trigger")
             Component(webhookDispatcher, "WebhookDispatcher", "Go", "Enqueues outbound webhook deliveries on domain events")
             Component(webhookDeliverHandler, "WebhookDeliverHandler", "Go", "Handles webhook.deliver jobs: POST signed payloads")

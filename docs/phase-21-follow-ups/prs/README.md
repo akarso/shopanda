@@ -4,10 +4,10 @@
 | --- | --- | --- |
 | [PR-2100](PR-2100.md) | done | Phase plan: gaps FU01–FU30 from Phases 19 and 20, tracks A–F, open questions Q1–Q3 |
 | [PR-2101](PR-2101.md) | done | Cart promotion limited to chosen lines: VAT base from those lines only (FU01) |
-| PR-2102 | planned | Pending plugin payments expire; order fails and stock returns (FU02) |
+| [PR-2102](PR-2102.md) | done | Pending plugin payments expire; order fails and stock returns (FU02) |
 | [PR-2103](PR-2103.md) | done | Staff settle or fail a pending payment by hand (FU03) |
 | [PR-2104](PR-2104.md) | done | Admin full refund gives store credit back (FU04) |
-| PR-2105 | planned | Shop time zone for promotion rules (FU05) |
+| [PR-2105](PR-2105.md) | done | Shop time zone for promotion rules (FU05) |
 | [PR-2106](PR-2106.md) | done | Manual payment instructions in the order email (FU06) |
 | [PR-2110](PR-2110.md) | done | Admin users: all admins, not the first 50 customers (FU07) |
 | [PR-2111](PR-2111.md) | done | Bulk attribute edit beyond the first page (FU08) |
@@ -22,7 +22,7 @@
 | [PR-2121](PR-2121.md) | done | Account page errors in the shop language (FU16) |
 | [PR-2122](PR-2122.md) | done | Submenu opens on touch tablets (FU17) |
 | [PR-2123](PR-2123.md) | done | Subcategory not shown twice in the menu (FU18) |
-| PR-2124 | planned | Media used in a gallery cannot vanish silently (FU19) |
+| [PR-2124](PR-2124.md) | done | Media used in a gallery cannot vanish silently (FU19) |
 | [PR-2125](PR-2125.md) | done | Back-in-stock emails in the sign-up store's language (FU20) |
 | [PR-2130](PR-2130.md) | done | Weight in product CSV (FU21) |
 | [PR-2131](PR-2131.md) | done | Gallery images in product CSV (FU22) |

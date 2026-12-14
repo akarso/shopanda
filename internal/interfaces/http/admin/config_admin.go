@@ -13,6 +13,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/admin"
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	catalogApp "github.com/akarso/shopanda/internal/application/catalog"
+	pricingApp "github.com/akarso/shopanda/internal/application/pricing"
 	domainCfg "github.com/akarso/shopanda/internal/domain/config"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	appconfig "github.com/akarso/shopanda/internal/platform/config"
@@ -86,6 +87,7 @@ var configGroupKeys = map[string][]string{
 		catalogApp.ConfigKeySimilarProductsEnabled,
 		catalogApp.ConfigKeyUpsellEnabled,
 		catalogApp.ConfigKeyCrossSellEnabled,
+		pricingApp.ConfigKeyPromotionTimeZone,
 	},
 	"legal": {
 		"legal.omnibus_enabled",
@@ -457,6 +459,8 @@ func (h *ConfigAdminHandler) defaultValue(key string) interface{} {
 		return true
 	case "marketing.cart_recovery.delay_hours":
 		return 24
+	case pricingApp.ConfigKeyPromotionTimeZone:
+		return pricingApp.DefaultPromotionTimeZone
 	case "mail.smtp.host":
 		return h.cfg.Mail.SMTP.Host
 	case "mail.smtp.port":
@@ -588,6 +592,14 @@ func (h *ConfigAdminHandler) normalizeUpdateEntries(ctx context.Context, entries
 				return nil, apperror.Validation(err.Error())
 			}
 			normalized[key] = coerced
+			continue
+		}
+		if key == pricingApp.ConfigKeyPromotionTimeZone {
+			loc, err := pricingApp.ParsePromotionTimeZone(value)
+			if err != nil {
+				return nil, apperror.Validation(err.Error())
+			}
+			normalized[key] = loc.String()
 			continue
 		}
 		if catalogApp.IsRecommendationSwitchKey(key) {

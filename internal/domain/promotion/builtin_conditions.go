@@ -89,19 +89,19 @@ func builtinConditionTypes() []ConditionType {
 			Eval: cartValue(func(rc *RuleContext) interface{} { return rc.CustomerID != "" }),
 		},
 		{
-			ID: "date", Label: "Date (UTC)", Scope: ScopeCart,
+			ID: "date", Label: "Date (shop time zone)", Scope: ScopeCart,
 			Operand: OperandDate, Operators: dateOps,
-			Eval: cartValue(func(rc *RuleContext) interface{} { return rc.Now.UTC().Format("2006-01-02") }),
+			Eval: cartValue(func(rc *RuleContext) interface{} { return rc.LocalNow().Format("2006-01-02") }),
 		},
 		{
-			ID: "weekday", Label: "Day of the week (UTC)", Scope: ScopeCart,
+			ID: "weekday", Label: "Day of the week (shop time zone)", Scope: ScopeCart,
 			Operand: OperandWeekday, Operators: idListOps,
-			Eval: cartValue(func(rc *RuleContext) interface{} { return weekdayKey[rc.Now.UTC().Weekday()] }),
+			Eval: cartValue(func(rc *RuleContext) interface{} { return weekdayKey[rc.LocalNow().Weekday()] }),
 		},
 		{
-			ID: "time_of_day", Label: "Time of day (UTC)", Scope: ScopeCart,
+			ID: "time_of_day", Label: "Time of day (shop time zone)", Scope: ScopeCart,
 			Operand: OperandTime, Operators: timeOps,
-			Eval: cartValue(func(rc *RuleContext) interface{} { return rc.Now.UTC().Format("15:04") }),
+			Eval: cartValue(func(rc *RuleContext) interface{} { return rc.LocalNow().Format("15:04") }),
 		},
 		{
 			ID: "store", Label: "Store", Scope: ScopeCart,
