@@ -2,6 +2,10 @@
 {{if .Data.FirstName}}<h1>Thank you, {{.Data.FirstName}}!</h1>{{else}}<h1>Thank you for your order!</h1>{{end}}
 <p>Your order <strong>{{.Data.OrderID}}</strong> has been paid and confirmed.</p>
 
+{{range .Data.PaymentInstructions}}
+<p style="white-space: pre-line; margin: 16px 0 0;">{{.}}</p>
+{{end}}
+
 {{if .Data.Items}}
 <table width="100%" cellpadding="8" cellspacing="0" style="border-collapse: collapse; margin: 24px 0;">
   <thead>

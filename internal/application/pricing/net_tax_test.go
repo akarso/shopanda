@@ -110,6 +110,44 @@ func TestNetTax_MixedRates(t *testing.T) {
 	}
 }
 
+func TestNetTax_CartPromotionApplyToLowersOnlyMatchingLines(t *testing.T) {
+	// 10% cart promotion on the shoe line only, in a cart with a hat at a
+	// reduced rate. The whole 1000 discount lowers the shoe's VAT base.
+	rates := map[string]*tax.TaxRate{
+		"PL:standard:": {ID: "r1", Country: "PL", Class: "standard", Rate: 2300},
+		"PL:reduced:":  {ID: "r2", Country: "PL", Class: "reduced", Rate: 800},
+	}
+	promo := makeCartPromo("pa", "Shoes 10%", true, false, tree(),
+		map[string]interface{}{"type": "percentage", "percentage": 10,
+			"apply_to": tree(leaf("product_sku", "eq", "shoe-1"))})
+	pipeline := pricing.NewPipeline(
+		appPricing.NewCartPromotionStep(&stubPromotionRepo{promos: []promotion.Promotion{promo}}, &stubCouponRepo{}, nil).
+			WithCatalogFacts(testFacts().Load),
+		pricing.NewCartDiscountSplitStep(),
+		appPricing.NewTaxStep(appPricing.NewRateTableTaxCalculator(&mockRateRepo{rates: rates}, "standard")),
+		pricing.NewFinalizeStep(),
+	)
+
+	shoe, _ := pricing.NewPricingItem("v1", 1, shared.MustNewMoney(10000, "PLN"))
+	hat, _ := pricing.NewPricingItem("v2", 1, shared.MustNewMoney(5000, "PLN"))
+	pctx := taxPricingContext(t, "PLN", "PL", "exclusive", shoe, hat)
+	pctx.Meta["tax_classes"] = map[string]string{"v2": "reduced"}
+	if err := pipeline.Execute(context.Background(), &pctx); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+
+	if got := []int64{pctx.Items[0].CartDiscount.Amount(), pctx.Items[1].CartDiscount.Amount()}; got[0] != 1000 || got[1] != 0 {
+		t.Fatalf("shares = %v, want [1000 0]", got)
+	}
+	tx := taxAmounts(&pctx)
+	if tx[0] != 2070 || tx[1] != 400 {
+		t.Errorf("tax = %v, want [2070 400]", tx)
+	}
+	if pctx.GrandTotal.Amount() != 14000+2470 {
+		t.Errorf("GrandTotal = %d, want %d", pctx.GrandTotal.Amount(), 14000+2470)
+	}
+}
+
 func TestNetTax_LineDiscountLowersVATBase(t *testing.T) {
 	rates := map[string]*tax.TaxRate{"DE:standard:": {ID: "r", Country: "DE", Class: "standard", Rate: 1900}}
 	step := appPricing.NewTaxStep(appPricing.NewRateTableTaxCalculator(&mockRateRepo{rates: rates}, "standard"))
