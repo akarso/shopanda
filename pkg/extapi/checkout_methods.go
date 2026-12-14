@@ -55,8 +55,10 @@ type MethodSchema struct {
 // quoted, before the order exists. Fields holds a copy of the method's resolved
 // settings (secrets excluded; read them from the environment via EnvVar).
 type ShippingQuoteRequest struct {
-	CartID    string
-	Currency  string
+	CartID   string
+	Currency string
+	// ItemCount is the number of units in the cart (the sum of line quantities), not
+	// the number of lines.
 	ItemCount int
 	// Country is the upper-case ISO 3166-1 alpha-2 destination code, or empty when
 	// unknown. Only its shape is checked (two ASCII letters), not that the code is

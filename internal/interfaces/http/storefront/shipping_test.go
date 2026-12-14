@@ -12,6 +12,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
+	"github.com/akarso/shopanda/internal/domain/store"
 	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
 )
 
@@ -210,4 +211,60 @@ func TestShippingRates_PanicsWithNilRegistry(t *testing.T) {
 		}
 	}()
 	storefront.NewShippingRatesHandler(nil)
+}
+
+type minRepo struct {
+	checkoutmethod.Repository
+}
+
+func (minRepo) ListForStore(context.Context, checkoutmethod.Kind, string) ([]checkoutmethod.Settings, error) {
+	min := int64(20000)
+	return []checkoutmethod.Settings{{Code: "free_shipping", StoreID: "pl", MinOrderTotal: &min}}, nil
+}
+
+// The preview shows a method with a minimum only when the subtotal is unknown (checkout
+// decides) or reaches it, so a frontend that sends the subtotal never offers free
+// shipping below the minimum.
+func TestShippingRates_SubtotalFiltersMinimumOrderTotal(t *testing.T) {
+	registry := shipping.NewProviderRegistry()
+	free := &mockShippingProvider{method: shipping.MethodFreeShipping, rate: shipping.ShippingRate{ProviderRef: "f", Cost: shared.MustNewMoney(0, "PLN"), Label: "Free shipping"}}
+	if err := registry.Register(free, checkoutmethod.Schema{DefaultEnabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	h := storefront.NewShippingRatesHandler(checkoutMethodApp.NewAvailability(registry, minRepo{}, nil))
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/shipping/rates", h.List())
+	count := func(query string) (int, int) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/shipping/rates?order_id=o&currency=PLN&item_count=1"+query, nil)
+		req = req.WithContext(store.WithStore(req.Context(), &store.Store{ID: "pl", Currency: "PLN"}))
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			return rec.Code, 0
+		}
+		data, _ := parseShippingBody(t, rec)["data"].(map[string]interface{})
+		rates, _ := data["rates"].([]interface{})
+		return rec.Code, len(rates)
+	}
+	if _, n := count(""); n != 1 {
+		t.Fatalf("unknown subtotal defers the limit: %d rates", n)
+	}
+	if _, n := count("&subtotal=19999"); n != 0 {
+		t.Fatalf("below the minimum: %d rates", n)
+	}
+	if _, n := count("&subtotal=20000"); n != 1 {
+		t.Fatalf("at the minimum: %d rates", n)
+	}
+	if _, n := count("&subtotal=20000&country=PL"); n != 1 {
+		t.Fatalf("subtotal with country: %d rates", n)
+	}
+	if code, _ := count("&subtotal=99999999999999999999"); code != http.StatusUnprocessableEntity && code != http.StatusBadRequest {
+		t.Fatalf("out of range subtotal code = %d", code)
+	}
+	if code, _ := count("&subtotal=-1"); code != http.StatusUnprocessableEntity && code != http.StatusBadRequest {
+		t.Fatalf("negative subtotal code = %d", code)
+	}
+	if code, _ := count("&subtotal=abc"); code != http.StatusUnprocessableEntity && code != http.StatusBadRequest {
+		t.Fatalf("bad subtotal code = %d", code)
+	}
 }

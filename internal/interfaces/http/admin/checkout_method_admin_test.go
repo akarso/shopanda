@@ -124,6 +124,7 @@ var testMethodCatalog = methodCatalog{
 	method.KindShipping: {
 		"flat_rate": {DefaultTitle: "Flat rate", DefaultSortOrder: 20, DefaultEnabled: true, Fields: []method.FieldSpec{
 			{Key: "amount", Label: "Amount", Type: method.FieldTypeMoney, Scope: method.FieldScopeStore, Default: int64(500)},
+			{Key: "price_type", Label: "Price type", Type: method.FieldTypeSelect, Options: []string{"per_order", "per_item"}, Scope: method.FieldScopeStore, Default: "per_order"},
 			{Key: "note", Label: "Note", Type: method.FieldTypeText, Scope: method.FieldScopeGlobal},
 		}},
 		"pickup": {DefaultTitle: "Pickup", DefaultSortOrder: 10, DefaultEnabled: true},
@@ -335,6 +336,7 @@ func TestCheckoutMethodAdmin_ValidationRules(t *testing.T) {
 		{"money field in global scope", "shipping/flat_rate", `{"revision":0,"values":{"amount":700}}`, 422},
 		{"global min/max", "shipping/flat_rate", `{"revision":0,"values":{"min_order_total":1}}`, 422},
 		{"unknown field", "shipping/flat_rate", `{"revision":0,"values":{"nope":1}}`, 422},
+		{"unknown price type", "shipping/flat_rate?store_id=store-1", `{"revision":0,"values":{"price_type":"per_kg"}}`, 422},
 		{"bad amount", "shipping/flat_rate?store_id=store-1", `{"revision":0,"values":{"amount":-5}}`, 422},
 		{"set and inherit", "shipping/flat_rate", `{"revision":0,"values":{"title":"a"},"inherit":["title"]}`, 422},
 		{"unknown kind", "bogus/flat_rate", `{"revision":0,"values":{"title":"a"}}`, 404},
@@ -597,5 +599,38 @@ func TestCheckoutMethodAdmin_AuditBoundsURLValuesAndKeepsPartialUIStore(t *testi
 	}
 	if last["detail_ui_store_id"] != "store-ui" {
 		t.Fatalf("ui_store_id = %v", last["detail_ui_store_id"])
+	}
+}
+
+// The flat rate price type is a select: the list shows its options and default, a store
+// can save per_item and read it back, and it can be inherited again.
+func TestCheckoutMethodAdmin_FlatRatePriceTypeRoundTrip(t *testing.T) {
+	f := newMethodFixture(t, nil)
+	out, _ := f.list(t, "kind=shipping&store_id=store-1")
+	var found bool
+	for _, m := range out.Methods {
+		if m.Code != "flat_rate" {
+			continue
+		}
+		if m.Effective.Fields["price_type"] != "per_order" {
+			t.Fatalf("default price type = %v", m.Effective.Fields["price_type"])
+		}
+		for _, field := range m.Schema.Fields {
+			if field["key"] == "price_type" && field["type"] == "select" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatal("price_type select missing from the schema")
+	}
+	if rec := f.do("PUT", "/api/v1/admin/checkout-methods/shipping/flat_rate?store_id=store-1", `{"revision":0,"values":{"price_type":"per_item"}}`); rec.Code != 200 {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+	out, _ = f.list(t, "kind=shipping&store_id=store-1")
+	for _, m := range out.Methods {
+		if m.Code == "flat_rate" && m.Effective.Fields["price_type"] != "per_item" {
+			t.Fatalf("saved price type = %v", m.Effective.Fields["price_type"])
+		}
 	}
 }
