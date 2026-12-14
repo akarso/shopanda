@@ -288,6 +288,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/reports/oss", requireOrdersRead(rt.ossReportAdmin.Export()))
 	router.Handle("GET /api/v1/admin/payments", requireOrdersRead(rt.paymentAdmin.List()))
 	router.Handle("GET /api/v1/admin/payments/{paymentId}", requireOrdersRead(rt.paymentAdmin.Get()))
+	router.Handle("POST /api/v1/admin/payments/{paymentId}/mark-paid", requireOrdersWrite(rt.paymentAdmin.MarkPaid()))
+	router.Handle("POST /api/v1/admin/payments/{paymentId}/mark-failed", requireOrdersWrite(rt.paymentAdmin.MarkFailed()))
 	router.Handle("GET /api/v1/admin/media", requireMediaRead(rt.mediaHandler.List()))
 	router.Handle("POST /api/v1/admin/media", requireMediaWrite(rt.mediaHandler.Upload()))
 	router.Handle("POST /api/v1/admin/media/upload", requireMediaWrite(rt.mediaHandler.Upload()))

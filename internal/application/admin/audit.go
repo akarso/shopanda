@@ -177,6 +177,9 @@ const (
 
 	AuditPaymentList AuditAction = "payment.list"
 	AuditPaymentRead AuditAction = "payment.read"
+	// AuditPaymentMarkPaid / AuditPaymentMarkFailed: staff settled a pending plugin payment by hand (PR-2103).
+	AuditPaymentMarkPaid   AuditAction = "payment.mark_paid"
+	AuditPaymentMarkFailed AuditAction = "payment.mark_failed"
 
 	// Store credit operations
 	AuditStoreCreditRead  AuditAction = "store_credit.read"
