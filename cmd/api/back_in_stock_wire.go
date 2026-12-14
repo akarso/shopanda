@@ -63,7 +63,7 @@ func newBackInStockService(d backInStockDeps) (*backinstock.Service, *postgres.B
 		Templates:    d.Templates,
 		Layout:       d.Layout,
 		Overrides:    mail.RepoOverrideSource{Repo: emailTemplates},
-		ResolveStore: defaultStoreIDAndLocale(d.Stores),
+		ResolveStore: storeIDAndLocale(d.Stores),
 		Brand:        d.Brand,
 		StoreURL:     d.Cfg.Server.PublicBaseURL,
 		Secret:       string(key),

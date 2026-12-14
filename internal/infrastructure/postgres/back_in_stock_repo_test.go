@@ -112,3 +112,76 @@ func TestProductStockSettings_BackInStockOff(t *testing.T) {
 		t.Fatalf("get = %+v, %v", got, err)
 	}
 }
+
+// PR-2125: a subscription keeps its store and language; deleting the store
+// leaves the subscription with no store (emails then use the default store).
+func TestBackInStockRepo_StoreAndLanguage(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	ctx := context.Background()
+	storeID := "bis-store-" + id.New()[:8]
+	mustExec(t, db, "INSERT INTO stores (id, code, name, currency, country) VALUES ($1,$1,'Sklep PL','PLN','PL')", storeID)
+	t.Cleanup(func() {
+		db.Exec("DELETE FROM back_in_stock_subscriptions")
+		db.Exec("DELETE FROM stock")
+		db.Exec("DELETE FROM stores WHERE id = $1", storeID)
+	})
+	repo, err := postgres.NewBackInStockRepo(db)
+	if err != nil {
+		t.Fatalf("NewBackInStockRepo: %v", err)
+	}
+	stockRepo, _ := postgres.NewStockRepo(db)
+	vid := seedVariant(t, db)
+	var pid string
+	if err := db.QueryRow("SELECT product_id FROM variants WHERE id = $1", vid).Scan(&pid); err != nil {
+		t.Fatalf("product id: %v", err)
+	}
+	mustExec(t, db, "UPDATE products SET status = 'active' WHERE id = $1", pid)
+	seedStock(t, stockRepo, vid, 0)
+	now := time.Now().UTC()
+
+	withStore := inventory.BackInStockSubscription{ID: id.New(), ProductID: pid, Email: "pl@example.test", StoreID: storeID, Language: "pl",
+		Status: inventory.SubscriptionConfirmed, ConsentText: "ok", CreatedAt: now, ConfirmedAt: &now}
+	plain := inventory.BackInStockSubscription{ID: id.New(), ProductID: pid, Email: "plain@example.test",
+		Status: inventory.SubscriptionConfirmed, ConsentText: "ok", CreatedAt: now.Add(time.Second), ConfirmedAt: &now}
+	for _, s := range []inventory.BackInStockSubscription{withStore, plain} {
+		if _, err := repo.CreateBackInStockSubscription(ctx, s); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+	}
+	gone := inventory.BackInStockSubscription{ID: id.New(), ProductID: pid, Email: "gone@example.test", StoreID: "no-such-store",
+		Status: inventory.SubscriptionPending, ConsentText: "ok", CreatedAt: now}
+	if _, err := repo.CreateBackInStockSubscription(ctx, gone); err != nil {
+		t.Fatalf("unknown store must not fail the sign-up: %v", err)
+	}
+	if g, _ := repo.FindBackInStockSubscription(ctx, gone.ID); g == nil || g.StoreID != "" {
+		t.Fatalf("unknown store = %+v, want no store", g)
+	}
+	got, err := repo.FindBackInStockSubscription(ctx, withStore.ID)
+	if err != nil || got == nil || got.StoreID != storeID || got.Language != "pl" {
+		t.Fatalf("find = %+v, %v", got, err)
+	}
+	dup := withStore
+	dup.ID = id.New()
+	if existing, err := repo.CreateBackInStockSubscription(ctx, dup); err != nil || existing == nil || existing.StoreID != storeID {
+		t.Fatalf("open duplicate = %+v, %v", existing, err)
+	}
+
+	mustExec(t, db, "DELETE FROM stores WHERE id = $1", storeID)
+	seedStock(t, stockRepo, vid, 2)
+	claimed, err := repo.ClaimBackInStockReady(ctx, pid, 10, now)
+	if err != nil || len(claimed) != 2 {
+		t.Fatalf("claim = %+v, %v", claimed, err)
+	}
+	for _, s := range claimed {
+		if s.StoreID != "" {
+			t.Fatalf("deleted store: StoreID = %q, want empty", s.StoreID)
+		}
+		if s.ID == withStore.ID && s.Language != "pl" {
+			t.Fatalf("language = %q, want pl", s.Language)
+		}
+		if s.ID == plain.ID && s.Language != "" {
+			t.Fatalf("plain language = %q, want empty", s.Language)
+		}
+	}
+}
