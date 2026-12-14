@@ -306,6 +306,8 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 
 **Check:** logs for `storefront.account.error` (with `path`). It holds the real error. Known errors (validation, wrong password, conflict, not found, rate limit) show their own message without a code prefix and are not logged there (PR-1998).
 
+**Wording:** account page errors are shown as sentences (capital letter, full stop). The active theme's `theme.yaml` can replace any of them, and the sorry text, under `storefront.messages` (PR-2121); a missing entry keeps the English text. After editing `theme.yaml`, reload the theme (theme activate, or restart). Only the active theme's file counts: a child theme does not inherit its parent's `messages`.
+
 ## Backorders (PR-1982)
 
 - Migration `145_backorders.sql` drops the `stock.quantity >= 0` check, adds `product_stock_settings` and `order_items.backordered_qty`. Run it before the new code.
