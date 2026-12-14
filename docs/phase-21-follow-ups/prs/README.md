@@ -1,0 +1,34 @@
+# Phase 21 — PR index
+
+| PR | Status | Summary |
+| --- | --- | --- |
+| [PR-2100](PR-2100.md) | done | Phase plan: gaps FU01–FU30 from Phases 19 and 20, tracks A–F, open questions Q1–Q3 |
+| PR-2101 | planned | Cart promotion limited to chosen lines: VAT base from those lines only (FU01) |
+| PR-2102 | planned | Pending plugin payments expire; order fails and stock returns (FU02) |
+| PR-2103 | planned | Staff settle or fail a pending payment by hand (FU03) |
+| PR-2104 | planned | Admin full refund gives store credit back (FU04) |
+| PR-2105 | planned | Shop time zone for promotion rules (FU05) |
+| PR-2106 | planned | Manual payment instructions in the order email (FU06) |
+| PR-2110 | planned | Admin users: all admins, not the first 50 customers (FU07) |
+| PR-2111 | planned | Bulk attribute edit beyond the first page (FU08) |
+| PR-2112 | planned | Server-side product search in pickers (FU09) |
+| PR-2113 | planned | Image picker paging and search (FU10) |
+| PR-2114 | planned | Back-in-stock sign-ups list and export (FU11) |
+| PR-2115 | planned | "Weight missing" filter on the product list (FU12) |
+| PR-2116 | planned | Warning for free shipping without limits (FU13) |
+| PR-2117 | planned | Rate tier weights in the admin number format (FU14) |
+| PR-2120 | planned | Header menu save purges cached pages (FU15) |
+| PR-2121 | planned | Account page errors in the shop language (FU16) |
+| PR-2122 | planned | Submenu opens on touch tablets (FU17) |
+| PR-2123 | planned | Subcategory not shown twice in the menu (FU18) |
+| PR-2124 | planned | Media used in a gallery cannot vanish silently (FU19) |
+| PR-2125 | planned | Back-in-stock emails in the sign-up store's language (FU20) |
+| PR-2130 | planned | Weight in product CSV (FU21) |
+| PR-2131 | planned | Gallery images in product CSV (FU22) |
+| PR-2132 | planned | Related products, upsells, cross-sells in product CSV (FU23) |
+| PR-2133 | planned | Attribute group Hidden flag in attribute CSV (FU24) |
+| PR-2140 | planned | Checks against real Stripe, Meilisearch, SMTP and full-page cache (FU25–FU28) |
+| PR-2145 | planned | Drop `variants.weight` (FU29) |
+| PR-2146 | planned | Drop zone free-shipping threshold and kg tier columns (FU30) |
+
+A PR spec (`PR-<id>.md`) is written when the PR is done.

@@ -220,6 +220,7 @@ PR-1938, PR-1946, PR-1954–PR-1956, PR-1994 and PR-1995 were found while closin
 3. Track D (done) and Track E (B and C are done); PR-1940 is a small crash fix and can go any time.
 4. Track F (D4 decided in PR-1959).
 5. Track G when a batch of pain points is ready to fix. Recording a row does not start the code.
+6. Phase 19 is done. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/ROADMAP.md`, PR-2100).
 
 ## Outside the audit
 

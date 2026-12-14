@@ -1,0 +1,20 @@
+# Phase 21 — Follow-ups from Phases 19 and 20
+
+Phases 19 (correctness) and 20 (payment and shipping methods in admin) are done. Their PR specs list gaps they left on purpose: a risk noted and not fixed, a list capped at one page, a column missing from CSV, a check not run against a real service. This phase collects those gaps in one place and fixes the ones worth fixing.
+
+Sources are the "Not done / risks" and "Known gaps" sections of the Phase 19 and 20 PR specs. Gaps a later PR already closed are left out. Five gaps were checked in the code at `dev` `7e4cbf03`; the rest are re-checked when their PR starts.
+
+- Gaps, tracks and order: [`ROADMAP.md`](ROADMAP.md)
+- PR specs: [`prs/`](prs/)
+
+## Status
+
+**Planned.** PR-2100 records the gaps and the tracks. No code yet. Track A (money and orders) goes first.
+
+## Relationship
+
+| Phase | Focus | Status |
+| --- | --- | --- |
+| Phase 19 | Correctness fixes from the 2026-12 audit | Done |
+| Phase 20 | Payment and shipping methods in admin | Done |
+| **Phase 21** | Follow-ups from Phases 19 and 20 | Planned |
