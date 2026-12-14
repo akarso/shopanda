@@ -701,6 +701,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, err
 	}
 	methodAvailability := checkoutMethodApp.NewAvailability(shippingReg, methodSettings, repos.zoneRepo).WithPayments(payRegistry).WithLogger(log)
+	notifSvc.SetManualPaymentInstructions(repos.paymentRepo, methodAvailability.ManualInstructions)
 
 	// Dev-only: log password reset tokens when explicitly opted in.
 	// Requires SHOPANDA_DEV_MODE and SHOPANDA_DEV_LOG_RESET_TOKENS both truthy.
