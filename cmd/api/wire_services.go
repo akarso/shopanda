@@ -1332,6 +1332,9 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithVoucherSettings(repos.voucherSettingsRepo).
 		WithProducts(repos.productRepo).
 		WithStoreCredit(storeCreditService) // PR-1929: store credit part of return refunds
+	if refundHandler != nil {
+		refundHandler.WithStoreCredit(returnService) // PR-2104: full refund gives store credit back
+	}
 	assignmentFlow.WithTxStarter(conn).WithOpenReturnChecker(returnService)
 	// Skip grant issuance for lines on open/refunded returns (order.paid heal).
 	downloadGrantIssuer.WithBlockingReturnChecker(returnService)

@@ -903,6 +903,12 @@ A full refund from admin (`POST /api/v1/admin/orders/{id}/refund`) or from the S
 - A handler error is logged by the bus as `event.async_handler.failed` (`event_name` `payment.refunded`); there is no retry queue, and a re-delivered webhook answers `already_processed` without publishing again. Revoke by hand then (admin download grants / vouchers).
 - Check: `SELECT status FROM payments WHERE order_id = '<order id>';`, `SELECT id, expires_at FROM download_grants WHERE order_item_id LIKE '<order id>/%';`, `SELECT code, redeemed_count, max_redemptions, voided_at FROM vouchers WHERE order_id = '<order id>';`
 
+**Store credit on the admin full refund (PR-2104).** When the order used store credit, the admin full refund gives back the store credit used minus what refunded returns of the order already gave back (`store_credit_refund_amount`). Order of work: checks (a guest order with store credit gets 422 `order paid with store credit has no customer…`; nothing is sent) → provider refund (reference `full:<payment id>`) → store credit to the order's customer (key `full-refund:<payment id>`, note `full refund of payment <payment id> (order <order id>)`) → payment `refunded`. The response has `store_credit_amount`.
+
+- **Store credit failed** (log `returns.full_refund.store_credit_failed`; admin sees 500 `card refunded, store credit not given back; retry the refund`): the payment stays `completed`. Press **Issue full refund** again: the provider gets the same reference (replays, within Stripe's 24 h key window) and the store credit is credited once.
+- A full refund from the Stripe dashboard (`charge.refunded`) gives no store credit back. Issue it by hand (admin store credit) if the customer is owed it.
+- Check: `SELECT amount, note, idempotency_key FROM store_credit_ledger WHERE idempotency_key = 'full-refund:<payment id>';`
+
 ### Who can file, read or cancel a return (PR-1933)
 
 Only the signed-in customer who owns the order sees its returnable lines, files a return, lists its returns, and reads or cancels a return (API and account pages). Before PR-1933 a guest order (no customer) passed that check for any signed-in customer.
@@ -984,7 +990,7 @@ An order paid partly with store credit is refunded the same way (decision D10). 
 - **Guest order with store credit** (should not exist): 422 `order paid with store credit has no customer…`; nothing is sent. Handle by hand.
 - 422 `refund exceeds the amount left on the payment` now means a real over-refund of the card part.
 - Returns refunded before migration 136 count as all card (the migration sets `card_refund_amount` to their refund total).
-- The admin full refund (`POST /admin/orders/{id}/refund`, outside returns) is unchanged: it refunds the card payment only and gives no store credit back.
+- The admin full refund (`POST /admin/orders/{id}/refund`, outside returns) also gives store credit back since PR-2104 (see "Full refund outside returns").
 - Check: `SELECT id, status, card_refund_amount, store_credit_refund_amount FROM order_returns WHERE order_id = '<order id>';` and `SELECT amount, note, idempotency_key FROM store_credit_ledger WHERE idempotency_key LIKE 'return-refund:%' AND customer_id = '<customer id>';`
 
 ### Plugin pricing fees on the order (PR-1927)
