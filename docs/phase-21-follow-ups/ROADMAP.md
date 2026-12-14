@@ -77,7 +77,7 @@ Kafka, RabbitMQ and SQS (PR-1941–PR-1943) are checked only by a shop that uses
 | PR | Gap | Source | Change | Status |
 | --- | --- | --- | --- | --- |
 | PR-2145 | FU29 | PR-1992 | Drop `variants.weight` (kg), kept for rolling deploys; weight lives in grams. | [done](prs/PR-2145.md) |
-| PR-2146 | FU30 | PR-2010, PR-2011 | Drop `free_shipping_threshold` on shipping zones and the kg tier columns; free shipping is its own method and tiers are in grams. | planned |
+| PR-2146 | FU30 | PR-2010, PR-2011 | Drop `free_shipping_threshold` on shipping zones and the kg tier columns; free shipping is its own method and tiers are in grams. | [done](prs/PR-2146.md) |
 
 Track F runs after a promote to `main` has shipped the code that stopped reading those columns.
 
