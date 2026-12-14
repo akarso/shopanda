@@ -55,6 +55,8 @@ type BackInStockSubscription struct {
 	ProductID   string
 	Email       string // lower case
 	CustomerID  string // empty for a guest
+	StoreID     string // store of the sign-up; empty = default store
+	Language    string // primary language of the sign-up page; empty = store language
 	Status      SubscriptionStatus
 	ConsentText string // wording the guest agreed to
 	CreatedAt   time.Time

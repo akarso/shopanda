@@ -48,7 +48,7 @@ Asked before the PR that needs the answer starts.
 | PR-2122 | FU17 | PR-1977 | On a touch tablet wider than 640 px a tap on a menu parent opens the link; the submenu never opens. | [done](prs/PR-2122.md) |
 | PR-2123 | FU18 | PR-1977 | A subcategory shown by the menu's category tree and also added by hand under the same item appears twice. | [done](prs/PR-2123.md) |
 | PR-2124 | FU19 | PR-1990 | Deleting a media file used in a product gallery is allowed; the product page then shows a broken image (Q3). | planned |
-| PR-2125 | FU20 | PR-1984 | Back-in-stock emails always use the default store's language and branding, not the store the shopper signed up in. | planned |
+| PR-2125 | FU20 | PR-1984 | Back-in-stock emails always use the default store's language and branding, not the store the shopper signed up in. | [done](prs/PR-2125.md) |
 
 ## Track D — CSV import and export
 

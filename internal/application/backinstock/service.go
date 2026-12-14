@@ -17,6 +17,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/inventory"
 	"github.com/akarso/shopanda/internal/domain/jobs"
 	"github.com/akarso/shopanda/internal/domain/mail"
+	"github.com/akarso/shopanda/internal/domain/translation"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/id"
 	"github.com/akarso/shopanda/internal/platform/logger"
@@ -52,9 +53,9 @@ type CustomerReader interface {
 	FindByID(ctx context.Context, id string) (*customer.Customer, error)
 }
 
-// Brand fills store name, address and logo for emails.
+// Brand fills store name, address and logo for emails of one store.
 type Brand interface {
-	BrandEmailData(ctx context.Context, storeURL string) mail.EmailData
+	BrandStoreEmailData(ctx context.Context, storeID, storeURL string) mail.EmailData
 }
 
 // Config wires a Service. Repo, Offers, Products, Queue, Templates and Log
@@ -68,9 +69,10 @@ type Config struct {
 	Templates *mail.Templates
 	Layout    mail.Layout
 	Overrides mail.OverrideSource
-	// ResolveStore returns the default store id and language for template
-	// overrides; nil uses the builtin/file template.
-	ResolveStore func(ctx context.Context) (storeID, locale string, err error)
+	// ResolveStore returns the store id and its language for a sign-up's
+	// store; an empty or unknown id resolves to the default store. Nil uses
+	// the builtin/file template and no store branding.
+	ResolveStore func(ctx context.Context, storeID string) (resolvedID, locale string, err error)
 	Brand        Brand
 	StoreURL     string
 	Secret       string
@@ -101,10 +103,13 @@ func New(cfg Config) *Service {
 
 // SubscribeInput is one sign-up. CustomerID set means a signed-in shopper:
 // the account email is used and no confirmation is needed. A guest gives
-// Email and must accept ConsentText.
+// Email and must accept ConsentText. StoreID and Language are the store
+// and page language of the sign-up; its emails use them.
 type SubscribeInput struct {
 	ProductID   string
 	CustomerID  string
+	StoreID     string
+	Language    string
 	Email       string
 	Consent     bool
 	ConsentText string
@@ -138,6 +143,8 @@ func (s *Service) Subscribe(ctx context.Context, in SubscribeInput) (inventory.S
 	sub := inventory.BackInStockSubscription{
 		ID:        id.New(),
 		ProductID: product.ID,
+		StoreID:   strings.TrimSpace(in.StoreID),
+		Language:  translation.PrimaryLanguage(in.Language),
 		Status:    inventory.SubscriptionPending,
 		CreatedAt: now,
 	}
@@ -312,7 +319,7 @@ func (s *Service) sendNotify(ctx context.Context, sub inventory.BackInStockSubsc
 		return fmt.Errorf("back in stock: product %s not found", sub.ProductID)
 	}
 	unsubscribeURL := base + "/back-in-stock/unsubscribe?token=" + url.QueryEscape(s.tokens.sign(sub.ID, purposeUnsubscribe, time.Time{}))
-	msg, err := s.render(ctx, TemplateNotify, sub.Email, base, map[string]interface{}{
+	msg, err := s.render(ctx, TemplateNotify, sub, base, map[string]interface{}{
 		"ProductName":    product.Name,
 		"ProductURL":     base + "/products/" + url.PathEscape(product.Slug),
 		"UnsubscribeURL": unsubscribeURL,
@@ -334,7 +341,7 @@ func (s *Service) sendConfirmation(ctx context.Context, sub inventory.BackInStoc
 	}
 	confirmURL := base + "/back-in-stock/confirm?token=" + url.QueryEscape(s.tokens.sign(sub.ID, purposeConfirm, s.cfg.Now().Add(ConfirmTokenTTL)))
 	unsubscribeURL := base + "/back-in-stock/unsubscribe?token=" + url.QueryEscape(s.tokens.sign(sub.ID, purposeUnsubscribe, time.Time{}))
-	msg, err := s.render(ctx, TemplateConfirm, sub.Email, base, map[string]interface{}{
+	msg, err := s.render(ctx, TemplateConfirm, sub, base, map[string]interface{}{
 		"ProductName":    product.Name,
 		"ConfirmURL":     confirmURL,
 		"UnsubscribeURL": unsubscribeURL,
@@ -346,22 +353,27 @@ func (s *Service) sendConfirmation(ctx context.Context, sub inventory.BackInStoc
 	return s.enqueueEmail(ctx, msg, stableJobID("back_in_stock.confirm:"+sub.ID))
 }
 
-func (s *Service) render(ctx context.Context, name, to, base string, data map[string]interface{}) (mail.Message, error) {
-	ed := mail.EmailData{StoreURL: base}
-	if s.cfg.Brand != nil {
-		ed = s.cfg.Brand.BrandEmailData(ctx, base)
-		ed.StoreURL = base
-	}
-	ed.Data = data
+// render uses the sign-up's store (the default store when it has none or
+// it was deleted) and the sign-up's language, else that store's language.
+func (s *Service) render(ctx context.Context, name string, sub inventory.BackInStockSubscription, base string, data map[string]interface{}) (mail.Message, error) {
 	storeID, locale := "", ""
 	if s.cfg.ResolveStore != nil {
 		var err error
-		storeID, locale, err = s.cfg.ResolveStore(ctx)
+		storeID, locale, err = s.cfg.ResolveStore(ctx, sub.StoreID)
 		if err != nil {
 			return mail.Message{}, fmt.Errorf("back in stock: resolve store: %w", err)
 		}
 	}
-	res, err := mail.RenderWithOverrides(ctx, s.cfg.Templates, s.cfg.Overrides, storeID, name, locale, to, ed)
+	if lang := translation.PrimaryLanguage(sub.Language); lang != "" {
+		locale = lang
+	}
+	ed := mail.EmailData{StoreURL: base}
+	if s.cfg.Brand != nil {
+		ed = s.cfg.Brand.BrandStoreEmailData(ctx, storeID, base)
+		ed.StoreURL = base
+	}
+	ed.Data = data
+	res, err := mail.RenderWithOverrides(ctx, s.cfg.Templates, s.cfg.Overrides, storeID, name, locale, sub.Email, ed)
 	if err != nil {
 		return mail.Message{}, fmt.Errorf("back in stock: render %s: %w", name, err)
 	}
