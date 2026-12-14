@@ -449,18 +449,32 @@
         return routes["/admin/dashboard"];
     }
     // --- Product Grid ---
+    var PRODUCTS_PAGE_SIZE = 20;
+
     function renderProductsGrid(container) {
-        container.innerHTML = pageHeader('Products', '<button type="button" id="new-product-btn">New Product</button>') + '<div id="products-grid-msg"></div><div id="products-batch-attributes"></div><div id="products-grid"></div>';
+        container.innerHTML = pageHeader('Products', '<button type="button" id="new-product-btn">New Product</button>') + '<div id="products-grid-msg"></div><div id="products-batch-attributes"></div><div id="products-grid"></div><div id="products-pager"></div>';
         document.getElementById("new-product-btn").addEventListener("click", function() { navigateTo("/admin/products/new"); });
+        var paging = ShopandaProductListPaging;
+        // Selection outlives a page change so bulk edit reaches past page 1 (PR-2111).
+        var state = { offset: 0, selection: paging.createSelection() };
+        loadProductsGridPage(state);
+    }
+
+    function loadProductsGridPage(state) {
+        var paging = ShopandaProductListPaging;
         var gridBox = document.getElementById("products-grid");
         var gridMsg = document.getElementById("products-grid-msg");
+        var pagerBox = document.getElementById("products-pager");
+        if (!gridBox || !pagerBox) {
+            return;
+        }
         var canReindex = userHasPermission("search.reindex");
         var canBatch = canBatchProductAttributes();
         // Required path: grid + products only. Type labels load after render so a
         // slow/failed forms request cannot block rows that are already available.
         Promise.all([
             api("/admin/grids/product.grid"),
-            api("/admin/products?page=1&per_page=20&sort=created_at&order=desc")
+            api(paging.pageURL(state.offset, PRODUCTS_PAGE_SIZE))
         ]).then(function (results) {
             var gridResponse = results[0] || {};
             var productsResponse = results[1] || {};
@@ -479,7 +493,13 @@
                 gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(productsResponse, 'Failed to load products.')) + '</p>';
                 return;
             }
-            var products = normalizeProducts(productsRaw);
+            var page = paging.pageSlice(productsRaw, PRODUCTS_PAGE_SIZE);
+            if (page.rows.length === 0 && state.offset > 0) {
+                state.offset = Math.max(0, state.offset - PRODUCTS_PAGE_SIZE);
+                loadProductsGridPage(state);
+                return;
+            }
+            var products = normalizeProducts(page.rows);
             var html = '';
             html += '<table class="admin-table admin-table-list"><thead><tr>';
             if (canBatch) {
@@ -530,8 +550,10 @@
             }
             html += '</tbody></table>';
             gridBox.innerHTML = html;
+            pagerBox.innerHTML = paging.pagerHTML(state.offset, PRODUCTS_PAGE_SIZE, products.length, page.hasNext);
+            bindProductsPager(pagerBox, state);
             if (canBatch) {
-                mountProductBatchAttributes(gridBox, gridMsg);
+                mountProductBatchAttributes(gridBox, gridMsg, state.selection);
             }
             bindReindexRowActions(gridBox, "product-row-reindex", "products", gridMsg);
             loadProductTypeGridLabels(gridBox);
@@ -547,6 +569,17 @@
         return userHasPermission("products.write") && typeof ShopandaProductBatchAttributesUI !== "undefined";
     }
 
+    function bindProductsPager(pagerBox, state) {
+        var buttons = pagerBox.querySelectorAll("[data-products-page]");
+        for (var i = 0; i < buttons.length; i++) {
+            buttons[i].addEventListener("click", function () {
+                var step = this.getAttribute("data-products-page") === "next" ? PRODUCTS_PAGE_SIZE : -PRODUCTS_PAGE_SIZE;
+                state.offset = Math.max(0, state.offset + step);
+                loadProductsGridPage(state);
+            });
+        }
+    }
+
     function productBatchSelectAllHeader() {
         return '<th scope="col"><input type="checkbox" data-batch-select-all aria-label="Select all products on this page"></th>';
     }
@@ -555,7 +588,7 @@
         return '<td><input type="checkbox" data-batch-product-id="' + esc(p.id) + '" aria-label="Select ' + esc(p.name || p.id) + '"></td>';
     }
 
-    function mountProductBatchAttributes(gridBox, gridMsg) {
+    function mountProductBatchAttributes(gridBox, gridMsg, selection) {
         var host = document.getElementById("products-batch-attributes");
         if (!host) {
             return;
@@ -564,6 +597,7 @@
             host: host,
             gridBox: gridBox,
             msgBox: gridMsg,
+            selection: selection,
             api: api,
             errorMessage: extractErrorMessage
         });

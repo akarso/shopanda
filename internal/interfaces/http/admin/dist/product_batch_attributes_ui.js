@@ -142,14 +142,29 @@
 
     // mount wires the toolbar, row checkboxes and the form.
     // opts: host, gridBox, msgBox, api(url, options) → Promise<body>,
-    // errorMessage(body|err, fallback). After a save the selection clears.
+    // errorMessage(body|err, fallback), optional selection
+    // ({ has, set, list, size, clear }) shared across list pages (PR-2111).
+    // Without a selection only the ticked rows on this page count.
+    // After a save the selection clears.
     function mount(opts) {
         var host = opts.host;
         var gridBox = opts.gridBox;
+        var selection = opts.selection || null;
         host.innerHTML = toolbarHTML();
         var openBtn = host.querySelector("[data-batch-open]");
         var countEl = host.querySelector("[data-batch-count]");
         var panel = host.querySelector("[data-batch-panel]");
+        var rows = gridBox.querySelectorAll("[data-batch-product-id]");
+
+        function currentIDs() {
+            return selection ? selection.list() : selectedIDs(gridBox);
+        }
+
+        function syncRow(box) {
+            if (selection) {
+                selection.set(box.getAttribute("data-batch-product-id"), box.checked);
+            }
+        }
 
         function setMessage(text, isError) {
             if (!opts.msgBox) {
@@ -159,28 +174,38 @@
         }
 
         function refreshCount() {
-            var n = selectedIDs(gridBox).length;
+            var n = currentIDs().length;
             countEl.textContent = n + " selected";
             openBtn.disabled = n === 0;
         }
 
         var selectAll = gridBox.querySelector("[data-batch-select-all]");
+        var allOnPage = rows.length > 0;
+        for (var s = 0; s < rows.length; s++) {
+            if (selection) {
+                rows[s].checked = selection.has(rows[s].getAttribute("data-batch-product-id"));
+            }
+            allOnPage = allOnPage && rows[s].checked;
+        }
         if (selectAll) {
+            selectAll.checked = allOnPage;
             selectAll.addEventListener("change", function () {
-                var boxes = gridBox.querySelectorAll("[data-batch-product-id]");
-                for (var i = 0; i < boxes.length; i++) {
-                    boxes[i].checked = selectAll.checked;
+                for (var i = 0; i < rows.length; i++) {
+                    rows[i].checked = selectAll.checked;
+                    syncRow(rows[i]);
                 }
                 refreshCount();
             });
         }
-        var rows = gridBox.querySelectorAll("[data-batch-product-id]");
         for (var r = 0; r < rows.length; r++) {
-            rows[r].addEventListener("change", refreshCount);
+            rows[r].addEventListener("change", function () {
+                syncRow(this);
+                refreshCount();
+            });
         }
 
         openBtn.addEventListener("click", function () {
-            var ids = selectedIDs(gridBox);
+            var ids = currentIDs();
             if (!ids.length) {
                 return;
             }
@@ -239,9 +264,11 @@
                     panel.innerHTML = "";
                     var n = body.data.updated || 0;
                     setMessage("Updated attributes on " + n + " product" + (n === 1 ? "" : "s") + ".", false);
-                    var boxes = gridBox.querySelectorAll("[data-batch-product-id]");
-                    for (var b = 0; b < boxes.length; b++) {
-                        boxes[b].checked = false;
+                    if (selection) {
+                        selection.clear();
+                    }
+                    for (var b = 0; b < rows.length; b++) {
+                        rows[b].checked = false;
                     }
                     if (selectAll) {
                         selectAll.checked = false;
