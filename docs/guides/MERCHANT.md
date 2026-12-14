@@ -484,6 +484,8 @@ Each product can follow the shop or turn alerts off in **Stock rules → Back-in
 
 The email text is editable under **Content → Email templates → Back in stock**. If an edited text drops the unsubscribe link, the shop adds one at the bottom. One address can sign up five times an hour at most.
 
+**Customers → Back in stock** lists every sign-up, newest first: when, the address (with a link to the account if the shopper was signed in), the product, and the last step (pending, confirmed, notified or unsubscribed, with its date). Filter by status or by a whole email address — for example to answer a shopper who asks what data you hold. **Export CSV** downloads every sign-up that matches the filters, including the consent text the shopper accepted. You need customer access (`customers.read`) to open the page; each view and export is recorded in the audit log without the searched address.
+
 ### Shipping and compliance
 
 Open **Operations → Shipping** at `/admin/operations/shipping` to configure:

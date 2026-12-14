@@ -176,6 +176,7 @@
         // Customers
         "/admin/customers": { title: "Customers", render: renderCustomersGrid, auth: true },
         "/admin/customers/groups": { title: "Customer Groups", render: renderCustomerGroupsGrid, auth: true },
+        "/admin/customers/back-in-stock": { title: "Back-in-stock sign-ups", render: renderBackInStockPage, auth: true },
         // Marketing
         "/admin/marketing/promotions": { title: "Promotions", render: renderPromotionsGrid, auth: true },
         "/admin/marketing/coupons": { title: "Coupons", render: renderCouponsGrid, auth: true },
@@ -6555,6 +6556,96 @@
             }).catch(function () {
                 mountEl.innerHTML = '<p role="alert">Failed to load customer group.</p>';
             });
+        });
+    }
+
+    // --- Back-in-stock sign-ups (PR-2114) ---
+    var BACK_IN_STOCK_PAGE_SIZE = 20;
+
+    function renderBackInStockPage(container) {
+        var bis = ShopandaBackInStockAdminUI;
+        var state = { offset: 0, filters: { status: "", email: "" } };
+        container.innerHTML = pageHeader('Back-in-stock sign-ups') +
+            '<p class="admin-form-hint">Shoppers who asked to be emailed when a product is back. Filter by a whole email address to answer a data access request; Export CSV includes every matching sign-up.</p>' +
+            '<div id="bis-filters"></div><div id="bis-msg" aria-live="polite"></div><div id="bis-grid"></div><div id="bis-pager"></div>';
+        var filtersBox = document.getElementById("bis-filters");
+        var msgBox = document.getElementById("bis-msg");
+        var gridBox = document.getElementById("bis-grid");
+        var pagerBox = document.getElementById("bis-pager");
+        filtersBox.innerHTML = bis.filtersHTML(state.filters);
+        var form = filtersBox.querySelector("[data-bis-filters]");
+        form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            state.filters = { status: form.elements.status.value, email: form.elements.email.value };
+            state.offset = 0;
+            load();
+        });
+        filtersBox.querySelector("[data-bis-export]").addEventListener("click", function () {
+            msgBox.innerHTML = "";
+            downloadBackInStockExport(bis.exportURL({ status: form.elements.status.value, email: form.elements.email.value }), msgBox);
+        });
+
+        function load() {
+            gridBox.innerHTML = '<p>Loading…</p>';
+            pagerBox.innerHTML = "";
+            api(bis.listURL(state.filters, state.offset, BACK_IN_STOCK_PAGE_SIZE)).then(function (body) {
+                if (body && body.error && body.error.code === "forbidden") {
+                    gridBox.innerHTML = '<p role="alert">Your account does not have customer access.</p>';
+                    return;
+                }
+                var rows = body && body.data && body.data.signups;
+                if (!Array.isArray(rows)) {
+                    gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load sign-ups.')) + '</p>';
+                    return;
+                }
+                var page = bis.pageSlice(rows, BACK_IN_STOCK_PAGE_SIZE);
+                if (page.rows.length === 0 && state.offset > 0) {
+                    state.offset = Math.max(0, state.offset - BACK_IN_STOCK_PAGE_SIZE);
+                    load();
+                    return;
+                }
+                gridBox.innerHTML = bis.rowsHTML(page.rows, formatDateTime);
+                pagerBox.innerHTML = bis.pagerHTML(state.offset, BACK_IN_STOCK_PAGE_SIZE, page.rows.length, page.hasNext);
+                var buttons = pagerBox.querySelectorAll("[data-bis-page]");
+                for (var i = 0; i < buttons.length; i++) {
+                    buttons[i].addEventListener("click", function () {
+                        var step = this.getAttribute("data-bis-page") === "next" ? BACK_IN_STOCK_PAGE_SIZE : -BACK_IN_STOCK_PAGE_SIZE;
+                        state.offset = Math.max(0, state.offset + step);
+                        load();
+                    });
+                }
+            }).catch(function (err) {
+                gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load sign-ups.')) + '</p>';
+            });
+        }
+        load();
+    }
+
+    function downloadBackInStockExport(path, msgBox) {
+        fetch(API_BASE + path, { headers: buildHeaders({}) }).then(function (res) {
+            if (res.status === 401) {
+                clearToken();
+                setLoginMessage('Your session expired. Sign in again to continue.');
+                navigateTo('/admin');
+                return Promise.reject(new Error('unauthorized'));
+            }
+            if (!res.ok) {
+                return res.json().then(function (body) {
+                    throw new Error((body && body.error && body.error.message) || 'Export failed.');
+                });
+            }
+            return res.blob();
+        }).then(function (blob) {
+            var link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = 'back-in-stock-signups.csv';
+            link.click();
+            URL.revokeObjectURL(link.href);
+        }).catch(function (err) {
+            if (err && err.message === 'unauthorized') {
+                return;
+            }
+            msgBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Export failed.')) + '</p>';
         });
     }
 

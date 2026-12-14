@@ -13,7 +13,7 @@
 | [PR-2111](PR-2111.md) | done | Bulk attribute edit beyond the first page (FU08) |
 | PR-2112 | planned | Server-side product search in pickers (FU09) |
 | PR-2113 | planned | Image picker paging and search (FU10) |
-| PR-2114 | planned | Back-in-stock sign-ups list and export (FU11) |
+| [PR-2114](PR-2114.md) | done | Back-in-stock sign-ups list and export (FU11) |
 | [PR-2115](PR-2115.md) | done | "Weight missing" filter on the product list (FU12) |
 | [PR-2116](PR-2116.md) | done | Warning for free shipping without limits (FU13) |
 | [PR-2117](PR-2117.md) | done | Rate tier weights in the admin number format (FU14) |
