@@ -35,7 +35,7 @@ func TestBootstrapImportRegistry_DependsOnError(t *testing.T) {
 		},
 	}
 	log := logger.NewWithWriter(io.Discard, "error")
-	_, err := bootstrapImportRegistry(cfg, log)
+	_, _, err := bootstrapImportRegistry(cfg, log)
 	if err == nil || !strings.Contains(err.Error(), "depends_on") {
 		t.Fatalf("got %v, want depends_on error", err)
 	}

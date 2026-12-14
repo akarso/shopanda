@@ -60,6 +60,7 @@ type ProductImporter struct {
 	rowHooks  *RowHookRunner
 	bus       *event.Bus
 	reindex   *searchApp.ReindexService
+	images    ImageResolver
 	// sourceLines is set by CatalogImporter (see sourceLine).
 	sourceLines []int
 }
@@ -101,6 +102,19 @@ func (imp *ProductImporter) WithReindex(reindex *searchApp.ReindexService) *Prod
 	return imp
 }
 
+// ImageResolver matches an image URL to its media library asset id.
+// *media.URLResolver implements it.
+type ImageResolver interface {
+	ResolveImageURL(ctx context.Context, url string) (assetID string, err error)
+}
+
+// WithImageResolver lets image_url and gallery_images create product images
+// (PR-2131). Without it a row that sets either column fails.
+func (imp *ProductImporter) WithImageResolver(images ImageResolver) *ProductImporter {
+	imp.images = images
+	return imp
+}
+
 // requiredColumns lists the CSV headers that must be present.
 var requiredColumns = []string{"name", "slug", "sku"}
 
@@ -123,6 +137,9 @@ var requiredColumns = []string{"name", "slug", "sku"}
 // has_weight and weight_kg are the product weight (PR-2130), create-only like
 // the columns above: blank has_weight is the type default, blank weight_kg is
 // no weight. variant_weight_kg is each new variant's weight override.
+// image_url (featured image) and gallery_images ("|"-separated URLs) are the
+// product images (PR-2131), create-only the same way; each URL must be the
+// public URL of a media library image.
 // A CSV that previously used a free-form attribute column with one of these
 // names must rename that attribute; values in the reserved columns are never
 // stored in variant.Attributes.
@@ -132,6 +149,7 @@ var knownColumns = map[string]struct{}{
 	"requires_linked_parent": {},
 	"visibility_catalog":     {}, "visibility_search": {}, "visibility_individually": {}, "visibility_purchasable": {},
 	"has_weight": {}, "weight_kg": {}, "variant_weight_kg": {},
+	"image_url": {}, "gallery_images": {},
 }
 
 // Import reads CSV rows from r and persists them as products and variants.
@@ -151,6 +169,8 @@ var knownColumns = map[string]struct{}{
 //	has_weight   — true or false (optional; empty → default for the type; create-only)
 //	weight_kg    — product weight in kg, comma or dot, at most 3 decimals (optional; create-only)
 //	variant_weight_kg — variant weight override in kg (optional; empty → product weight)
+//	image_url    — featured image, a media library URL (optional; create-only)
+//	gallery_images — extra images, media library URLs separated by | (optional; at most 19; create-only)
 //	sku          — variant SKU (required)
 //	variant_name — variant display name (optional)
 //
@@ -254,8 +274,10 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			hasWeightOK:      hasWeightOK,
 			weightRaw:        colValRow(rowMap, "weight_kg"),
 			variantWeightRaw: colValRow(rowMap, "variant_weight_kg"),
+			imageURL:         colValRow(rowMap, "image_url"),
 		}
 		row.parseWeights()
+		row.parseGallery(colValRow(rowMap, "gallery_images"))
 		if len(attrColumns) > 0 {
 			raw := make(map[string]string, len(attrColumns))
 			for col, v := range rowMap {
@@ -320,6 +342,10 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, e))
 			rowFailed = true
 		}
+		for _, e := range row.galleryErrs {
+			result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, e))
+			rowFailed = true
+		}
 		for _, axis := range []struct {
 			name, raw string
 		}{
@@ -340,6 +366,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 	}
 
 	// 3. For each group, validate and write in a transaction
+	resolvedImages := map[string]resolvedImage{}
 	for slug, rows := range groups {
 		if skipSlugGroupSiblings(slug, rows, failedLines, result) {
 			continue
@@ -455,6 +482,8 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			weightType = catalog.TypeSimple
 		}
 		groupHasWeight, groupWeightKey, weightErrs := groupWeight(slug, rows, weightType)
+		groupImage, groupGallery, imageErrs := groupImages(slug, rows)
+		weightErrs = append(weightErrs, imageErrs...)
 		if len(weightErrs) > 0 {
 			for _, row := range rows {
 				for _, msg := range weightErrs {
@@ -530,7 +559,9 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 				}
 				continue
 			}
-			if mismatch := existingWeightMismatches(existing, groupHasWeight, groupWeightKey); len(mismatch) > 0 {
+			mismatch := existingWeightMismatches(existing, groupHasWeight, groupWeightKey)
+			mismatch = append(mismatch, existingImageMismatches(existing, groupImage, groupGallery)...)
+			if len(mismatch) > 0 {
 				for _, row := range rows {
 					for _, msg := range mismatch {
 						result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, msg))
@@ -579,6 +610,16 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 				p.HasWeight = groupHasWeight == "true"
 			}
 			p.WeightGrams = rows[0].weightGrams
+			if errs := imp.applyImportImages(ctx, &p, groupImage, groupGallery, resolvedImages); len(errs) > 0 {
+				for _, row := range rows {
+					for _, msg := range errs {
+						result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, msg))
+					}
+					result.Skipped++
+					failedLines[row.lineNum] = struct{}{}
+				}
+				continue
+			}
 			// Same guard as admin create/activate: downloadable + active requires
 			// at least one attached file. CSV create never attaches files, so
 			// reject the combination — import as draft, then
@@ -852,6 +893,9 @@ type productImportRow struct {
 	weightGrams       *int64
 	variantWeightGram *int64
 	weightErrs        []string
+	imageURL          string
+	gallery           []string
+	galleryErrs       []string
 }
 
 // parseWeights reads weight_kg and variant_weight_kg into grams.
