@@ -57,7 +57,7 @@ Asked before the PR that needs the answer starts.
 | PR-2130 | FU21 | PR-1992 | Product CSV has no weight columns. An unknown `weight_kg` column would today become an attribute. | [done](prs/PR-2130.md) |
 | PR-2131 | FU22 | PR-1990 | Product CSV does not carry gallery images. | [done](prs/PR-2131.md) |
 | PR-2132 | FU23 | PR-1980 | Product CSV does not carry related products, upsells or cross-sells. | [done](prs/PR-2132.md) |
-| PR-2133 | FU24 | PR-1993 | Attribute CSV does not carry the group's Hidden flag; an attribute import resets it to shown. | planned |
+| PR-2133 | FU24 | PR-1993 | Attribute CSV does not carry the group's Hidden flag; an attribute import resets it to shown. | [done](prs/PR-2133.md) |
 
 ## Track E — Checks against real services (no code)
 

@@ -77,7 +77,7 @@ func TestAttrExport_Basic(t *testing.T) {
 	if len(records) != 3 { // header + 2 rows
 		t.Fatalf("rows = %d, want 3", len(records))
 	}
-	if strings.Join(records[0], ",") != "code,label,type,required,options,use_in_advanced_search,use_in_layered_nav,use_in_promo_rules,group,group_label" {
+	if strings.Join(records[0], ",") != "code,label,type,required,options,use_in_advanced_search,use_in_layered_nav,use_in_promo_rules,group,group_label,group_hidden" {
 		t.Errorf("header = %v", records[0])
 	}
 	// First data row is color (sorted by code).

@@ -3,6 +3,7 @@ package importer
 import (
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
@@ -43,10 +44,13 @@ func (imp *AttributeImporter) WithRowHooks(registry *importctx.Registry) *Attrib
 //
 // Required columns: code, label, type.
 // Optional columns: required, options, use_in_advanced_search, use_in_layered_nav,
-// use_in_promo_rules, group, group_label.
+// use_in_promo_rules, group, group_label, group_hidden.
 //
 // Each row defines one attribute. When group and group_label are present,
-// the attribute is also added to the named group.
+// the attribute is also added to the named group. group_hidden (true/false)
+// sets the group's "Hide on product form" flag (PR-2133); a missing column
+// or blank cells keep the stored flag, a new group is shown. Rows of one
+// group must not disagree.
 func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*AttributeResult, error) {
 	reader := csv.NewReader(r)
 	reader.TrimLeadingSpace = true
@@ -82,12 +86,15 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	_, hasPromoRules := colIdx["use_in_promo_rules"]
 	_, hasGroup := colIdx["group"]
 	_, hasGroupLabel := colIdx["group_label"]
+	_, hasGroupHidden := colIdx["group_hidden"]
 
 	// Collect attributes and group memberships.
 	attrs := make(map[string]catalog.Attribute) // code → Attribute
 	type groupInfo struct {
-		label string
-		attrs []string // ordered attribute codes
+		label  string
+		attrs  []string // ordered attribute codes
+		hidden string   // "true", "false" or "" (keep stored)
+		seen   []string // distinct set group_hidden values, for the conflict error
 	}
 	groups := make(map[string]*groupInfo) // group code → info
 
@@ -172,11 +179,25 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 			}
 		}
 
+		gc := ""
+		if hasGroup {
+			gc = colValRow(rowMap, "group")
+		}
+		hidden := ""
+		if hasGroupHidden && gc != "" {
+			v, ok := normalizeBoolCell(colValRow(rowMap, "group_hidden"))
+			if !ok {
+				result.Errors = append(result.Errors, fmt.Sprintf("line %d: invalid group_hidden %q (use true or false)", lineNum, v))
+				result.Skipped++
+				continue
+			}
+			hidden = v
+		}
+
 		attrs[code] = attr
 
 		// Collect group membership.
 		if hasGroup {
-			gc := colValRow(rowMap, "group")
 			if gc != "" {
 				gi, exists := groups[gc]
 				if !exists {
@@ -194,6 +215,12 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 					if v != "" {
 						gi.label = v
 					}
+				}
+				if hidden != "" && hidden != gi.hidden {
+					if gi.hidden == "" {
+						gi.hidden = hidden
+					}
+					gi.seen = append(gi.seen, hidden)
 				}
 				// Add attribute to group if not already present.
 				found := false
@@ -217,8 +244,17 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	}
 	sort.Slice(attrSlice, func(i, j int) bool { return attrSlice[i].Code < attrSlice[j].Code })
 
+	storedHidden, err := imp.storedGroupHidden(ctx)
+	if err != nil {
+		return nil, err
+	}
 	groupSlice := make([]catalog.AttributeGroup, 0, len(groups))
 	for code, gi := range groups {
+		if len(gi.seen) > 1 {
+			result.Errors = append(result.Errors, fmt.Sprintf("group %q: conflicting group_hidden values (%s)", code, strings.Join(gi.seen, ", ")))
+			result.Skipped++
+			continue
+		}
 		g, err := catalog.NewAttributeGroup(code, gi.label)
 		if err != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("group %q: %v", code, err))
@@ -226,6 +262,10 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 			continue
 		}
 		g.Attributes = gi.attrs
+		g.Hidden = storedHidden[code]
+		if gi.hidden != "" {
+			g.Hidden = gi.hidden == "true"
+		}
 		groupSlice = append(groupSlice, g)
 	}
 	sort.Slice(groupSlice, func(i, j int) bool { return groupSlice[i].Code < groupSlice[j].Code })
@@ -256,6 +296,30 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	result.Attributes = len(attrSlice)
 	result.Groups = len(validGroups)
 	return result, nil
+}
+
+// storedGroupHidden returns the Hidden flag of each stored group.
+func (imp *AttributeImporter) storedGroupHidden(ctx context.Context) (map[string]bool, error) {
+	val, err := imp.config.Get(ctx, "catalog.attribute_groups")
+	if err != nil {
+		return nil, fmt.Errorf("attribute import: read groups: %w", err)
+	}
+	out := map[string]bool{}
+	if val == nil {
+		return out, nil
+	}
+	raw, err := json.Marshal(val)
+	if err != nil {
+		return nil, fmt.Errorf("attribute import: marshal groups: %w", err)
+	}
+	var groups []catalog.AttributeGroup
+	if err := json.Unmarshal(raw, &groups); err != nil {
+		return nil, fmt.Errorf("attribute import: decode groups: %w", err)
+	}
+	for _, g := range groups {
+		out[g.Code] = g.Hidden
+	}
+	return out, nil
 }
 
 func parseAttributeCSVBool(raw string) bool {
