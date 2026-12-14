@@ -73,7 +73,7 @@ func TestNewZone_InvalidCountryCode(t *testing.T) {
 
 func TestNewRateTier_OK(t *testing.T) {
 	price := shared.MustNewMoney(500, "EUR")
-	rt, err := NewRateTier("rt-1", "z-1", 0, 5.0, price)
+	rt, err := NewRateTier("rt-1", "z-1", 0, 5000, price)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -83,11 +83,11 @@ func TestNewRateTier_OK(t *testing.T) {
 	if rt.ZoneID != "z-1" {
 		t.Errorf("ZoneID = %q, want z-1", rt.ZoneID)
 	}
-	if rt.MinWeight != 0 {
-		t.Errorf("MinWeight = %v, want 0", rt.MinWeight)
+	if rt.MinGrams != 0 {
+		t.Errorf("MinGrams = %v, want 0", rt.MinGrams)
 	}
-	if rt.MaxWeight != 5.0 {
-		t.Errorf("MaxWeight = %v, want 5", rt.MaxWeight)
+	if rt.MaxGrams != 5000 {
+		t.Errorf("MaxGrams = %v, want 5000", rt.MaxGrams)
 	}
 	if rt.Price.Amount() != 500 {
 		t.Errorf("Price = %d, want 500", rt.Price.Amount())
@@ -97,20 +97,20 @@ func TestNewRateTier_OK(t *testing.T) {
 	}
 }
 
-func TestNewRateTier_UnlimitedMaxWeight(t *testing.T) {
+func TestNewRateTier_UnlimitedMaxGrams(t *testing.T) {
 	price := shared.MustNewMoney(1000, "EUR")
-	rt, err := NewRateTier("rt-1", "z-1", 5.0, 0, price)
+	rt, err := NewRateTier("rt-1", "z-1", 5000, 0, price)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if rt.MaxWeight != 0 {
-		t.Errorf("MaxWeight = %v, want 0 (unlimited)", rt.MaxWeight)
+	if rt.MaxGrams != 0 {
+		t.Errorf("MaxGrams = %v, want 0 (unlimited)", rt.MaxGrams)
 	}
 }
 
 func TestNewRateTier_EmptyID(t *testing.T) {
 	price := shared.MustNewMoney(500, "EUR")
-	_, err := NewRateTier("", "z-1", 0, 5.0, price)
+	_, err := NewRateTier("", "z-1", 0, 5000, price)
 	if err == nil {
 		t.Fatal("expected error for empty id")
 	}
@@ -118,21 +118,21 @@ func TestNewRateTier_EmptyID(t *testing.T) {
 
 func TestNewRateTier_EmptyZoneID(t *testing.T) {
 	price := shared.MustNewMoney(500, "EUR")
-	_, err := NewRateTier("rt-1", "", 0, 5.0, price)
+	_, err := NewRateTier("rt-1", "", 0, 5000, price)
 	if err == nil {
 		t.Fatal("expected error for empty zone id")
 	}
 }
 
-func TestNewRateTier_NegativeMinWeight(t *testing.T) {
+func TestNewRateTier_NegativeMinGrams(t *testing.T) {
 	price := shared.MustNewMoney(500, "EUR")
-	_, err := NewRateTier("rt-1", "z-1", -1, 5.0, price)
+	_, err := NewRateTier("rt-1", "z-1", -1, 5000, price)
 	if err == nil {
 		t.Fatal("expected error for negative min weight")
 	}
 }
 
-func TestNewRateTier_NegativeMaxWeight(t *testing.T) {
+func TestNewRateTier_NegativeMaxGrams(t *testing.T) {
 	price := shared.MustNewMoney(500, "EUR")
 	_, err := NewRateTier("rt-1", "z-1", 0, -1, price)
 	if err == nil {

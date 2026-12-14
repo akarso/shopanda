@@ -10521,6 +10521,7 @@
             '<label>Priority<input name="priority" type="number" value="' + esc(zone ? String(zone.priority || 0) : '0') + '"></label>' +
             (isEdit ? '<label><input type="checkbox" name="active"' + (zone.active ? ' checked' : '') + '> Active</label>' : '') +
             '<label>Free shipping threshold (minor units, 0 = disabled)<input name="free_shipping_threshold" type="number" min="0" value="' + esc(zone ? String(zone.free_shipping_threshold || 0) : '0') + '"></label>' +
+            '<p class="admin-form-hint">Not used at checkout. Use the Free shipping method under Shipping methods.</p>' +
             '<label>Free shipping currency<input name="free_shipping_currency" value="' + esc(zone ? (zone.free_shipping_currency || 'EUR') : 'EUR') + '"></label>' +
             '<div style="margin-top:0.75rem">' +
             '<button type="submit">' + (isEdit ? 'Save zone' : 'Create zone') + '</button> ' +
@@ -10616,8 +10617,8 @@
             html += '</tbody></table>' +
                 '<h5>Add rate tier</h5>' +
                 '<form id="shipping-rate-create-form">' +
-                '<label>Min weight (kg)<input name="min_weight" type="number" min="0" step="0.01" value="0"></label>' +
-                '<label>Max weight (kg, 0 = unlimited)<input name="max_weight" type="number" min="0" step="0.01" value="0"></label>' +
+                '<label>Min weight (kg)<input name="min_weight" type="number" min="0" step="0.001" value="0"></label>' +
+                '<label>Max weight (kg, 0 = unlimited)<input name="max_weight" type="number" min="0" step="0.001" value="0"></label>' +
                 '<label>Price (minor units)<input name="price" type="number" min="0" required></label>' +
                 '<label>Currency<input name="currency" value="EUR"></label>' +
                 '<div style="margin-top:0.75rem"><button type="submit">Add rate</button></div>' +

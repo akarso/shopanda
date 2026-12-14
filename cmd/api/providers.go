@@ -25,6 +25,7 @@ import (
 	"github.com/akarso/shopanda/internal/infrastructure/postgres"
 	inredis "github.com/akarso/shopanda/internal/infrastructure/redis"
 	smtpmail "github.com/akarso/shopanda/internal/infrastructure/smtp"
+	"github.com/akarso/shopanda/internal/infrastructure/weightrate"
 	"github.com/akarso/shopanda/internal/platform/config"
 	"github.com/akarso/shopanda/internal/platform/logger"
 	"github.com/akarso/shopanda/internal/platform/metrics"
@@ -250,15 +251,20 @@ func registerCoreShippingMethod(app *plugin.App, code shipping.ShippingMethod, p
 	return app.RegisterShippingMethod(provider, schema)
 }
 
-func resolveShippingRegistry(app *plugin.App) (*shipping.ProviderRegistry, error) {
+func resolveShippingRegistry(app *plugin.App, zones shipping.ZoneRepository) (*shipping.ProviderRegistry, error) {
 	// Flat rate is enabled by default only when no plugin registered a method first;
-	// free shipping is always disabled by default.
+	// free shipping and shipping by weight are always disabled by default.
 	flatEnabled := app.ShippingRegistry().Len() == 0
 	if err := registerCoreShippingMethod(app, shipping.MethodFlatRate, flatrate.NewProvider(), flatrate.Schema(flatEnabled)); err != nil {
 		return nil, err
 	}
 	if err := registerCoreShippingMethod(app, shipping.MethodFreeShipping, freeshipping.NewProvider(), freeshipping.Schema()); err != nil {
 		return nil, err
+	}
+	if zones != nil {
+		if err := registerCoreShippingMethod(app, shipping.MethodWeightBased, weightrate.NewProvider(zones), weightrate.Schema()); err != nil {
+			return nil, err
+		}
 	}
 	reg := app.ShippingRegistry()
 	if reg.DefaultMethod() == "" {

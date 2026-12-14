@@ -13,6 +13,6 @@
 | [PR-2008](PR-2008.md) | done | SDK: plugin shipping and payment methods |
 | [PR-2009](PR-2009.md) | done | SDK: payment settle port |
 | [PR-2010](PR-2010.md) | done | Core shipping methods: free shipping, flat rate per item |
-| PR-2011 | planned | Shipping by weight from zone rate tiers |
+| [PR-2011](PR-2011.md) | done | Shipping by weight from zone rate tiers |
 
 A PR spec (`PR-<id>.md`) is written when the PR is done (summary, what changed, validation commands run, artifact checklist).

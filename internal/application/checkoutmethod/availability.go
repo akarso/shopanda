@@ -125,7 +125,9 @@ func (a *Availability) SelectShipping(ctx context.Context, q Query, requested st
 		if err == nil {
 			return option, rate, nil
 		}
-		quoteErr = err
+		if !errors.Is(err, shipping.ErrNoRate) {
+			quoteErr = err
+		}
 	}
 	if quoteErr != nil && requested == "" {
 		return ShippingOption{}, shipping.ShippingRate{}, fmt.Errorf("quote_shipping: calculate rate: %w", quoteErr)
@@ -169,7 +171,9 @@ func (a *Availability) Quote(ctx context.Context, q Query, option ShippingOption
 		}
 	}
 	rate, err := option.Quote(ctx, req)
-	if err != nil && a.log != nil {
+	// ErrNoRate is "this method does not apply to the cart" (PR-2011), not a failure:
+	// the option is dropped without a warning.
+	if err != nil && !errors.Is(err, shipping.ErrNoRate) && a.log != nil {
 		logger.WithContext(a.log, ctx).Warn("checkout_method.quote_failed", map[string]interface{}{
 			"kind": method.KindShipping, "code": option.Code, "store_id": q.StoreID, "error": err.Error(),
 		})

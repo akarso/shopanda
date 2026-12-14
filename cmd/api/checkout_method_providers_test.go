@@ -39,7 +39,7 @@ func TestResolveShippingRegistry_FlatRateDefault(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			reg, err := resolveShippingRegistry(app)
+			reg, err := resolveShippingRegistry(app, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -66,7 +66,7 @@ func TestResolveCheckoutRegistries_RequireEnabledMethods(t *testing.T) {
 	if err := app.RegisterShippingMethod(testLockerProvider{}, checkoutmethod.Schema{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveShippingRegistry(app); err == nil {
+	if _, err := resolveShippingRegistry(app, nil); err == nil {
 		t.Fatal("startup accepted no enabled shipping methods")
 	}
 	if err := app.RegisterPaymentMethod(manualpay.NewProvider(), checkoutmethod.Schema{}); err != nil {
@@ -143,7 +143,7 @@ func TestDisabledStripeKeepsAdminRefundHandler(t *testing.T) {
 // Free shipping is a core method, registered but off by default; it never changes
 // which method is the default.
 func TestResolveShippingRegistry_RegistersFreeShippingDisabled(t *testing.T) {
-	reg, err := resolveShippingRegistry(&plugin.App{})
+	reg, err := resolveShippingRegistry(&plugin.App{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,5 +158,24 @@ func TestResolveShippingRegistry_RegistersFreeShippingDisabled(t *testing.T) {
 		if p.Method() == shipping.MethodFreeShipping {
 			t.Fatal("free shipping must not be enabled by default")
 		}
+	}
+}
+
+// stubZoneRepo satisfies shipping.ZoneRepository for registration; boot does not query it.
+type stubZoneRepo struct{ shipping.ZoneRepository }
+
+// Shipping by weight (PR-2011) is registered with the zone repository, off by
+// default, and leaves flat rate as the default method.
+func TestResolveShippingRegistry_RegistersWeightBasedDisabled(t *testing.T) {
+	reg, err := resolveShippingRegistry(&plugin.App{}, stubZoneRepo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema, ok := reg.Schema(shipping.MethodWeightBased)
+	if !ok || schema.DefaultEnabled {
+		t.Fatalf("weight-based schema = %+v, registered = %v", schema, ok)
+	}
+	if reg.DefaultMethod() != shipping.MethodFlatRate {
+		t.Fatalf("default = %q", reg.DefaultMethod())
 	}
 }

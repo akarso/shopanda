@@ -323,6 +323,7 @@ C4Component
     Rel(checkoutMethodAvailability, checkoutMethodDomain, "Loads and resolves store settings")
     Rel(checkoutMethodAvailability, checkoutMethodRegistries, "Looks up registered shipping and payment providers")
     Rel(checkoutMethodAvailability, postgresRepos, "Reads active shipping zones")
+    Rel(checkoutMethodRegistries, postgresRepos, "Shipping by weight reads zone rate tiers (PR-2011)")
     Rel(checkoutMethodDomain, checkoutMethodRegistries, "Looks up frozen payment and shipping schemas")
     Rel(checkoutMethodSettingsRepo, checkoutMethodDomain, "Implements checkoutmethod.RawRepository")
     Rel(checkoutMethodSettingsRepo, postgres, "Reads and writes checkout_method_settings", "pgx")
