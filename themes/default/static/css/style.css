@@ -675,7 +675,8 @@ input {
     }
 
     .site-nav li:hover > ul,
-    .site-nav li:focus-within > ul {
+    .site-nav li:focus-within > ul,
+    .site-nav li.is-submenu-open > ul {
         display: flex;
     }
 

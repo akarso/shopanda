@@ -45,7 +45,7 @@ Asked before the PR that needs the answer starts.
 | --- | --- | --- | --- | --- |
 | PR-2120 | FU15 | PR-1977 | Saving the header menu does not purge cached pages; with the full-page cache on, shoppers see the old menu until the cache expires. Evidence: `MenuSaveTag` returns a tag for `footer` only. | [done](prs/PR-2120.md) |
 | PR-2121 | FU16 | PR-1998 | Error messages on account pages (sign-in, register, addresses, returns) are English, lower-case server texts, in a Polish shop. | planned |
-| PR-2122 | FU17 | PR-1977 | On a touch tablet wider than 640 px a tap on a menu parent opens the link; the submenu never opens. | planned |
+| PR-2122 | FU17 | PR-1977 | On a touch tablet wider than 640 px a tap on a menu parent opens the link; the submenu never opens. | [done](prs/PR-2122.md) |
 | PR-2123 | FU18 | PR-1977 | A subcategory shown by the menu's category tree and also added by hand under the same item appears twice. | planned |
 | PR-2124 | FU19 | PR-1990 | Deleting a media file used in a product gallery is allowed; the product page then shows a broken image (Q3). | planned |
 | PR-2125 | FU20 | PR-1984 | Back-in-stock emails always use the default store's language and branding, not the store the shopper signed up in. | planned |
