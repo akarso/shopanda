@@ -51,6 +51,8 @@ tags:
     description: CMS page management (admin)
   - name: "Admin: Stores"
     description: Store management (admin)
+  - name: "Admin: Customers"
+    description: Customer data (admin)
   - name: "Admin: Schemas"
     description: Form and grid schema registry (admin)
   - name: SEO
@@ -2612,6 +2614,92 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /api/v1/admin/back-in-stock:
+    get:
+      operationId: adminListBackInStockSignups
+      tags: ["Admin: Customers"]
+      summary: List back-in-stock sign-ups
+      description: >-
+        Newest first, with the product name and slug. Requires `customers.read`.
+        Audited as `back_in_stock.read`; the audit entry records only whether an
+        email filter was used, never the address.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, confirmed, notified, unsubscribed]
+        - name: email
+          in: query
+          description: Whole address, matched without regard to case.
+          schema:
+            type: string
+            maxLength: 254
+        - name: product_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "`data.signups` — id, product_id, product_name, product_slug, email, customer_id, status, consent_text, created_at, confirmed_at, notified_at, unsubscribed_at"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/back-in-stock/export:
+    get:
+      operationId: adminExportBackInStockSignups
+      tags: ["Admin: Customers"]
+      summary: Export back-in-stock sign-ups as CSV
+      description: >-
+        Every sign-up matching the filters (no paging), as
+        `back-in-stock-signups.csv`. Requires `customers.read`. Audited as
+        `back_in_stock.export` with the row count.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, confirmed, notified, unsubscribed]
+        - name: email
+          in: query
+          description: Whole address, matched without regard to case.
+          schema:
+            type: string
+            maxLength: 254
+        - name: product_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: CSV with a header row
+          content:
+            text/csv:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
 
   /api/v1/admin/download-grants:
     get:

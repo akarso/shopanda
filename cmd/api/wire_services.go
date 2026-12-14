@@ -223,6 +223,7 @@ type serveRuntime struct {
 	extensionPortAdmin             *admin.ExtensionPortAdminHandler
 	inventoryAdmin                 *admin.InventoryAdminHandler
 	stockSettingsAdmin             *admin.StockSettingsAdminHandler
+	backInStockAdmin               *admin.BackInStockAdminHandler // PR-2114
 	stockRules                     *inventoryApp.StockRules
 	backInStock                    *backinstock.Service // PR-1984
 	storeAdmin                     *admin.StoreAdminHandler
@@ -1693,6 +1694,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		extensionPortAdmin:             extensionPortAdmin,
 		inventoryAdmin:                 inventoryAdmin,
 		stockSettingsAdmin:             admin.NewStockSettingsAdminHandler(stockRules, repos.productRepo, sharedAuditor).WithBackInStockWaiting(backInStockSvc),
+		backInStockAdmin:               admin.NewBackInStockAdminHandler(backInStockRepo, sharedAuditor),
 		backInStock:                    backInStockSvc,
 		stockRules:                     stockRules,
 		storeAdmin:                     storeAdmin,
