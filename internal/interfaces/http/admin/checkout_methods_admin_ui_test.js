@@ -1064,6 +1064,93 @@ test("controller: with an in-place restore the table is not repainted while aski
     assert.equal(restores, 2);
 });
 
+// PR-2116: free shipping with no minimum and no country list is free for every order.
+const freeShipping = (eff, over) => Object.assign(flatRate({
+    code: "free_shipping", title_default: "Free shipping", schema: { fields: [] }, secrets: {},
+    effective: Object.assign({ enabled: true, title: "", sort_order: 20, allowed_countries: [], min_order_total: null, max_order_total: null, fields: {} }, eff || {})
+}), over || {});
+
+test("store scope warns when free shipping is on with no minimum and no countries", () => {
+    const html = ui.methodsTableHTML([flatRate(), freeShipping()], { storeID: "s1" });
+    assert.match(html, /data-method-code="free_shipping"[\s\S]*badge-warning[^>]*>free for every order</);
+    assert.match(html, /role="status"[^>]*>[^<]*Free shipping is on with no minimum order total and no country list/);
+    assert.equal((html.match(/badge-warning/g) || []).length, 1, "flat rate gets no warning");
+});
+
+test("no free shipping warning when a limit is set, it is off, or in default scope", () => {
+    const quiet = [
+        ["minimum set", [freeShipping({ min_order_total: 20000 })], { storeID: "s1" }],
+        ["countries set", [freeShipping({ allowed_countries: ["PL"] })], { storeID: "s1" }],
+        ["switched off", [freeShipping({ enabled: false })], { storeID: "s1" }],
+        ["not installed", [freeShipping({}, { registered: false })], { storeID: "s1" }],
+        ["default scope: stores may set a minimum", [freeShipping()], {}]
+    ];
+    quiet.forEach(([name, methods, opts]) => {
+        const html = ui.methodsTableHTML(methods, opts);
+        assert.doesNotMatch(html, /badge-warning|free for every order|Free shipping is on/, name);
+    });
+});
+
+function freeShippingController(storeID, eff, answer) {
+    const asked = [];
+    const puts = [];
+    const c = ui.createController({
+        api: (url, o) => {
+            if (o && o.method === "PUT") {
+                puts.push(JSON.parse(o.body));
+                return Promise.resolve({ data: { revision: 2 } });
+            }
+            return Promise.resolve(url.indexOf("zones") >= 0 ? zonesOf("PL") : listOf(flatRate({ secrets: {} }), freeShipping(eff)));
+        },
+        kind: "shipping", zonesURL: "/admin/shipping/zones", scope: { storeID, currency: "PLN" }, emptyText: "x",
+        confirm: (t) => { asked.push(t); return Promise.resolve(answer); },
+        view: { renderTable() {}, renderEditor() {}, setMessage() {}, setBusy() {}, showLoadError() {} }
+    });
+    return { c, asked, puts };
+}
+
+test("controller: switching free shipping on without limits asks first in a store", async () => {
+    const no = freeShippingController("s1", { enabled: false }, false);
+    await no.c.load();
+    await no.c.toggle("free_shipping", true);
+    assert.equal(no.asked.length, 1);
+    assert.match(no.asked[0], /Enable Free shipping\?.*no minimum order total and no country list.*every order ships free/);
+    assert.equal(no.puts.length, 0, "cancelled: nothing saved");
+
+    const yes = freeShippingController("s1", { enabled: false }, true);
+    await yes.c.load();
+    await yes.c.toggle("free_shipping", true);
+    assert.equal(yes.puts.length, 1);
+    assert.deepEqual(yes.puts[0].values, { enabled: true });
+});
+
+test("controller: free shipping with a limit, or switched off, switches without asking in a store", async () => {
+    const limited = freeShippingController("s1", { enabled: false, min_order_total: 20000 }, false);
+    await limited.c.load();
+    await limited.c.toggle("free_shipping", true);
+    assert.equal(limited.asked.length, 0);
+    assert.equal(limited.puts.length, 1);
+
+    const off = freeShippingController("s1", {}, false);
+    await off.c.load();
+    await off.c.toggle("free_shipping", false);
+    assert.equal(off.asked.length, 0, "flat rate is still on, so switching off needs no question");
+    assert.equal(off.puts.length, 1);
+});
+
+test("controller: default scope question mentions stores without limits", async () => {
+    const d = freeShippingController("", { enabled: false }, false);
+    await d.c.load();
+    await d.c.toggle("free_shipping", true);
+    assert.match(d.asked[0], /for every store without its own setting\?/);
+    assert.match(d.asked[0], /Stores with no minimum order total will ship every order free/);
+
+    const withCountries = freeShippingController("", { enabled: false, allowed_countries: ["PL"] }, false);
+    await withCountries.c.load();
+    await withCountries.c.toggle("free_shipping", true);
+    assert.doesNotMatch(withCountries.asked[0], /ship every order free/);
+});
+
 test("the module reports the api version admin.js requires", () => {
     assert.equal(ui.apiVersion, 3);
 });
