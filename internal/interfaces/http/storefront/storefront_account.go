@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
@@ -224,7 +226,7 @@ func (h *StorefrontHandler) Login() http.HandlerFunc {
 		if out.MFARequired {
 			// This page has no MFA code step (PR-1931): no session, and the
 			// guest cart stays a guest cart.
-			page.ErrorMessage = "This account uses two-step sign-in. Sign in through the admin panel."
+			page.ErrorMessage = h.shopMessage("This account uses two-step sign-in. Sign in through the admin panel.")
 			h.renderPageStatus(w, "account_login", page, http.StatusForbidden)
 			return
 		}
@@ -613,7 +615,7 @@ func (h *StorefrontHandler) AccountDelete() http.HandlerFunc {
 		}
 		page := storefrontAccountSecurityPage(h, w, r, profile)
 		if !strings.EqualFold(strings.TrimSpace(r.FormValue("confirm_delete")), "delete") {
-			page.DeleteErrorMessage = "Type DELETE to confirm account removal."
+			page.DeleteErrorMessage = h.shopMessage("Type DELETE to confirm account removal.")
 			h.renderPageStatus(w, "account_security", page, http.StatusUnprocessableEntity)
 			return
 		}
@@ -746,12 +748,36 @@ func storefrontAccountOrderStatus(status order.OrderStatus) string {
 func (h *StorefrontHandler) accountErrorMessage(r *http.Request, err error) string {
 	var appErr *apperror.Error
 	if storefrontAccountErrorStatus(err) != http.StatusInternalServerError && errors.As(err, &appErr) && appErr.Message != "" {
-		return appErr.Message
+		return h.shopMessage(appErr.Message)
 	}
 	h.log.Error("storefront.account.error", err, map[string]interface{}{
 		"path": r.URL.Path,
 	})
-	return "Sorry, something went wrong. Please try again later."
+	return h.shopMessage("Sorry, something went wrong. Please try again later.")
+}
+
+// shopMessage returns the active theme's wording for msg
+// (theme.yaml storefront.messages), else msg as a sentence (PR-2121).
+func (h *StorefrontHandler) shopMessage(msg string) string {
+	if text, ok := h.themeMeta().Storefront.Message(msg); ok {
+		return text
+	}
+	return tidyMessage(msg)
+}
+
+// tidyMessage turns a lower-case server text into a sentence: capital first
+// letter, full stop unless it already ends with . ! ? or ….
+func tidyMessage(msg string) string {
+	msg = strings.TrimSpace(msg)
+	if msg == "" {
+		return ""
+	}
+	first, size := utf8.DecodeRuneInString(msg)
+	msg = string(unicode.ToUpper(first)) + msg[size:]
+	if !strings.ContainsAny(msg[len(msg)-1:], ".!?") && !strings.HasSuffix(msg, "…") {
+		msg += "."
+	}
+	return msg
 }
 
 func storefrontAccountErrorStatus(err error) int {
