@@ -9,7 +9,7 @@ Sources are the "Not done / risks" and "Known gaps" sections of the Phase 19 and
 
 ## Status
 
-**Planned.** PR-2100 records the gaps and the tracks. No code yet. Track A (money and orders) goes first.
+**In progress.** PR-2100 records the gaps and the tracks. Track A (money and orders) goes first. Per-PR status: [`prs/README.md`](prs/README.md).
 
 ## Relationship
 
@@ -17,4 +17,4 @@ Sources are the "Not done / risks" and "Known gaps" sections of the Phase 19 and
 | --- | --- | --- |
 | Phase 19 | Correctness fixes from the 2026-12 audit | Done |
 | Phase 20 | Payment and shipping methods in admin | Done |
-| **Phase 21** | Follow-ups from Phases 19 and 20 | Planned |
+| **Phase 21** | Follow-ups from Phases 19 and 20 | In progress |
