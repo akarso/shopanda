@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | [PR-2100](PR-2100.md) | done | Phase plan: gaps FU01–FU30 from Phases 19 and 20, tracks A–F, open questions Q1–Q3 |
 | [PR-2101](PR-2101.md) | done | Cart promotion limited to chosen lines: VAT base from those lines only (FU01) |
-| PR-2102 | planned | Pending plugin payments expire; order fails and stock returns (FU02) |
+| [PR-2102](PR-2102.md) | done | Pending plugin payments expire; order fails and stock returns (FU02) |
 | PR-2103 | planned | Staff settle or fail a pending payment by hand (FU03) |
 | [PR-2104](PR-2104.md) | done | Admin full refund gives store credit back (FU04) |
 | PR-2105 | planned | Shop time zone for promotion rules (FU05) |

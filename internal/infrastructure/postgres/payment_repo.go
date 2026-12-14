@@ -121,6 +121,38 @@ func (r *PaymentRepo) FindByOrderID(ctx context.Context, orderID string) (*payme
 	return p, nil
 }
 
+// ListExpiredPending returns payments of the given methods created before
+// createdBefore whose order is still pending: pending payments, and failed
+// ones whose payment.failed handling did not fail the order. Oldest first.
+func (r *PaymentRepo) ListExpiredPending(ctx context.Context, methods []string, createdBefore time.Time, limit int) ([]*payment.Payment, error) {
+	if len(methods) == 0 || limit <= 0 {
+		return nil, nil
+	}
+	q := `SELECT p.id, p.order_id, p.method, p.status, p.amount, p.currency, p.provider_ref, p.created_at, p.updated_at
+		FROM payments p JOIN orders o ON o.id = p.order_id
+		WHERE p.status IN ('pending', 'failed') AND o.status = 'pending'
+			AND p.method = ANY($1) AND p.created_at < $2
+		ORDER BY p.created_at, p.id
+		LIMIT $3`
+	rows, err := r.db.QueryContext(ctx, q, methods, createdBefore, limit)
+	if err != nil {
+		return nil, fmt.Errorf("payment_repo: list expired pending: %w", err)
+	}
+	defer rows.Close()
+	var out []*payment.Payment
+	for rows.Next() {
+		p, err := hydratePaymentFromScanner(rows)
+		if err != nil {
+			return nil, fmt.Errorf("payment_repo: list expired pending: %w", err)
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("payment_repo: list expired pending: %w", err)
+	}
+	return out, nil
+}
+
 // Create persists a new payment.
 func (r *PaymentRepo) Create(ctx context.Context, p *payment.Payment) error {
 	if p == nil {

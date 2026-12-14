@@ -252,6 +252,7 @@ type serveRuntime struct {
 	setupHandler                   *shophttp.SetupHandler
 	adminRoleHandler               *admin.AdminRoleHandler
 	adminRoleService               *adminroleApp.Service
+	pendingPaymentExpiry           *paymentsettle.PendingExpiry
 	extensionFieldService          *extensionApp.FieldService
 	storeCreditAdmin               *admin.StoreCreditAdminHandler
 	storeCreditAccount             *storefront.StoreCreditAccountHandler
@@ -1276,10 +1277,11 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	latePayment := checkoutApp.NewLatePayment(repos.paymentRepo, repos.orderRepo, lateRevivals, paymentSettler, payRegistry.Refunder, bus, log)
 	// Plugin payments (CapPayments) settle through the same service as the webhooks.
 	// Bound here, late like the cart, then the plugin Needs are asserted.
-	if err := pluginApp.BindPaymentsPort(pluginsdk.NewPaymentsBackend(
-		paymentsettle.New(repos.paymentRepo, bus).WithPaymentSettler(paymentSettler).WithLatePayment(latePayment), log)); err != nil {
+	paymentSettle := paymentsettle.New(repos.paymentRepo, bus).WithPaymentSettler(paymentSettler).WithLatePayment(latePayment)
+	if err := pluginApp.BindPaymentsPort(pluginsdk.NewPaymentsBackend(paymentSettle, log)); err != nil {
 		return nil, err
 	}
+	pendingPaymentExpiry := paymentsettle.NewPendingExpiry(repos.paymentRepo, paymentSettle, pluginApp.PluginPaymentMethods, log)
 	if err := assertServeNeedsMet(pluginApp); err != nil {
 		return nil, err
 	}
@@ -1724,6 +1726,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		setupHandler:                   setupHandler,
 		adminRoleHandler:               adminRoleHandler,
 		adminRoleService:               adminRoleService,
+		pendingPaymentExpiry:           pendingPaymentExpiry,
 		extensionFieldService:          extensionFieldService,
 		storeCreditAdmin:               storeCreditAdmin,
 		storeCreditAccount:             storeCreditAccount,
