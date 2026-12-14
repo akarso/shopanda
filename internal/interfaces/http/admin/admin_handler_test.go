@@ -1074,6 +1074,23 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 			t.Fatalf("expected abandoned cart wiring %q in JS", expected)
 		}
 	}
+	expectedPaymentSettleWiring := []string{
+		"/admin/payments?order_id=",
+		"settle_by_hand",
+		`send("mark-paid"`,
+		`send("mark-failed"`,
+		"order-settle-reference",
+		"Mark payment paid",
+		"Mark payment failed",
+	}
+	for _, expected := range expectedPaymentSettleWiring {
+		if !strings.Contains(normalizedBody, expected) {
+			t.Fatalf("expected payment settle wiring %q in JS", expected)
+		}
+	}
+	if strings.Contains(normalizedBody, `api("/admin/payments?offset=0&limit=200")`) {
+		t.Fatalf("order page still scans the newest 200 payments for the order's payment")
+	}
 	if !strings.Contains(normalizedBody, "Customer not found.") || !strings.Contains(normalizedBody, "Failed to load customer.") {
 		t.Fatalf("expected customer detail error messages in JS")
 	}

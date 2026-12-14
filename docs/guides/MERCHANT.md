@@ -288,6 +288,16 @@ The order detail page shows:
 - derived payment status
 - **Invoices** panel (when issued)
 - **Refund** panel (when eligible)
+- **Settle by hand** (pending plugin payments)
+
+### Settle a pending plugin payment by hand (PR-2103)
+
+A payment of a plugin payment method (invoice, bank link, wallet…) stays **pending** until the provider tells the shop. When the provider or your bank confirmed the money some other way, or the plugin was renamed or removed, settle it on the order detail page under **Settle by hand** (needs `orders.write`):
+
+- **Mark payment paid:** enter the reference of the payment (provider or bank transaction id, up to 128 characters). The payment is completed for its stored amount and the order becomes `paid` with everything that follows (stock kept, emails, downloads, vouchers). Refused unless the order is `pending` or `confirmed` (for example already paid, cancelled or failed).
+- **Mark payment failed:** optional reason (kept in the audit log). The order fails and its stock, coupon use and store credit go back.
+- Only **pending** plugin payments. Manual (bank transfer) and Stripe payments are not settled here; a payment that already completed, failed or was refunded cannot be changed.
+- Audit log: `payment.mark_paid` (with the reference) and `payment.mark_failed` (with the reason).
 
 ### Update order status
 

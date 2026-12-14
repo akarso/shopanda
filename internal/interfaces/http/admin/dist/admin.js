@@ -15742,7 +15742,7 @@
     }
 
     function findPaymentForOrder(orderID) {
-        return api("/admin/payments?offset=0&limit=200").then(function (body) {
+        return api("/admin/payments?order_id=" + encodeURIComponent(orderID)).then(function (body) {
             if (body && body.error) {
                 return { error: body };
             }
@@ -15754,6 +15754,70 @@
             }
             return { payment: null };
         });
+    }
+
+    // PR-2103: a pending plugin payment (method loaded, renamed or removed) can be
+    // marked paid or failed by hand.
+    function renderOrderSettleForm(payment) {
+        if (!payment || payment.settle_by_hand !== true || !userHasPermission("orders.write")) {
+            return "";
+        }
+        return '<div id="order-settle"><h4>Settle by hand</h4>' +
+            '<p class="settings-scope-note">This payment uses the plugin method <strong>' + esc(payment.method || "") + '</strong> and is still pending. ' +
+            'Mark it paid when the provider or your bank confirms the money (enter its transaction id). ' +
+            'Mark it failed when the money will not arrive: the order fails and its stock, coupon use and store credit go back.</p>' +
+            '<label>Reference <input id="order-settle-reference" maxlength="128" autocomplete="off"></label> ' +
+            '<button type="button" id="order-mark-paid-btn">Mark payment paid</button>' +
+            '<label>Reason (optional) <input id="order-settle-reason" maxlength="500" autocomplete="off"></label> ' +
+            '<button type="button" id="order-mark-failed-btn">Mark payment failed</button>' +
+            '<div id="order-settle-msg"></div></div>';
+    }
+
+    function bindOrderSettleForm(payment, onDone) {
+        var paidBtn = document.getElementById("order-mark-paid-btn");
+        var failedBtn = document.getElementById("order-mark-failed-btn");
+        var msg = document.getElementById("order-settle-msg");
+        if (!paidBtn || !failedBtn || !msg || !payment) {
+            return;
+        }
+        function send(action, body, buttons) {
+            buttons.forEach(function (b) { b.disabled = true; });
+            msg.innerHTML = "<p>Saving…</p>";
+            api("/admin/payments/" + encodeURIComponent(payment.id) + "/" + action, {
+                method: "POST",
+                body: JSON.stringify(body)
+            }).then(function (res) {
+                if (res && res.error) {
+                    msg.innerHTML = '<p role="alert">' + esc(res.error.message || "Failed to update the payment.") + "</p>";
+                    buttons.forEach(function (b) { b.disabled = false; });
+                    return;
+                }
+                onDone();
+            }).catch(function (err) {
+                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to update the payment.")) + "</p>";
+                buttons.forEach(function (b) { b.disabled = false; });
+            });
+        }
+        paidBtn.onclick = function () {
+            var reference = String(document.getElementById("order-settle-reference").value || "").trim();
+            if (!reference) {
+                msg.innerHTML = '<p role="alert">Enter the reference of the payment (provider or bank transaction id).</p>';
+                return;
+            }
+            confirmAdmin("Mark this payment paid with reference " + reference + "? The order becomes paid.").then(function (ok) {
+                if (ok) {
+                    send("mark-paid", { reference: reference }, [paidBtn, failedBtn]);
+                }
+            });
+        };
+        failedBtn.onclick = function () {
+            var reason = String(document.getElementById("order-settle-reason").value || "").trim();
+            confirmAdmin("Mark this payment failed? The order fails and its stock, coupon use and store credit go back.").then(function (ok) {
+                if (ok) {
+                    send("mark-failed", { reason: reason }, [paidBtn, failedBtn]);
+                }
+            });
+        };
     }
 
     function probeRefundRoute(orderID) {
@@ -15849,7 +15913,7 @@
 
             return probeRefundRoute(order.id).then(function (refundRouteAvailable) {
                 var eligibility = evaluateOrderRefundEligibility(order, payment, refundRouteAvailable);
-                var html = '<div id="order-refund-msg"></div>' + paymentSummary;
+                var html = '<div id="order-refund-msg"></div>' + paymentSummary + renderOrderSettleForm(payment);
 
                 if (eligibility.eligible && payment) {
                     var refundLabel = formatMoney(Number(payment.amount || 0), payment.currency || order.currency);
@@ -15863,6 +15927,7 @@
                 }
 
                 mountEl.innerHTML = html;
+                bindOrderSettleForm(payment, handleRoute);
 
                 var refundBtn = document.getElementById("order-refund-btn");
                 var refundMsg = document.getElementById("order-refund-msg");

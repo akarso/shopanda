@@ -1276,8 +1276,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	latePayment := checkoutApp.NewLatePayment(repos.paymentRepo, repos.orderRepo, lateRevivals, paymentSettler, payRegistry.Refunder, bus, log)
 	// Plugin payments (CapPayments) settle through the same service as the webhooks.
 	// Bound here, late like the cart, then the plugin Needs are asserted.
-	if err := pluginApp.BindPaymentsPort(pluginsdk.NewPaymentsBackend(
-		paymentsettle.New(repos.paymentRepo, bus).WithPaymentSettler(paymentSettler).WithLatePayment(latePayment), log)); err != nil {
+	paymentSettle := paymentsettle.New(repos.paymentRepo, bus).WithPaymentSettler(paymentSettler).WithLatePayment(latePayment)
+	if err := pluginApp.BindPaymentsPort(pluginsdk.NewPaymentsBackend(paymentSettle, log)); err != nil {
 		return nil, err
 	}
 	if err := assertServeNeedsMet(pluginApp); err != nil {
@@ -1355,7 +1355,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	eprReportAdmin := admin.NewEprReportHandler(eprExporter)
 	ossExporter := exporter.NewOssExporter(repos.orderRepo, repos.configRepo)
 	ossReportAdmin := admin.NewOssReportHandler(ossExporter)
-	paymentAdmin := admin.NewPaymentAdminHandler(repos.paymentRepo, sharedAuditor)
+	paymentAdmin := admin.NewPaymentAdminHandler(repos.paymentRepo, sharedAuditor).
+		WithStaffSettle(paymentsettle.NewStaff(repos.paymentRepo, repos.orderRepo, paymentSettle))
 
 	shippingRates := storefront.NewShippingRatesHandler(methodAvailability).
 		WithCartWeight(cartService, repos.productRepo, repos.variantRepo)
