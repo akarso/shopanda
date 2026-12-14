@@ -92,6 +92,59 @@ test("declined confirmation and unchanged role send nothing; API error is shown"
     assert.deepEqual(errors, ["cannot change your own role"]);
 });
 
+function pagedUsers(total) {
+    const all = [];
+    for (let i = 0; i < total; i++) {
+        all.push({ id: "u" + i, email: "u" + i + "@example.com", role: "editor" });
+    }
+    const calls = [];
+    const api = (url) => {
+        calls.push(url);
+        const q = new URL(url, "http://x").searchParams;
+        const offset = Number(q.get("offset"));
+        const limit = Number(q.get("limit"));
+        return Promise.resolve({ data: { users: all.slice(offset, offset + limit), offset, limit } });
+    };
+    return { api, calls };
+}
+
+test("loadAll reads every admin user page from /admin/users", async () => {
+    const { api, calls } = pagedUsers(230);
+    const got = await ui.loadAll(api);
+    assert.equal(got.error, undefined);
+    assert.equal(got.users.length, 230);
+    assert.equal(got.users[229].id, "u229");
+    assert.deepEqual(calls, [
+        "/admin/users?offset=0&limit=100",
+        "/admin/users?offset=100&limit=100",
+        "/admin/users?offset=200&limit=100"
+    ]);
+});
+
+test("loadAll stops after an exactly full last page", async () => {
+    const { api, calls } = pagedUsers(100);
+    const got = await ui.loadAll(api);
+    assert.equal(got.users.length, 100);
+    assert.equal(calls.length, 2);
+});
+
+test("loadAll returns the API error and no users", async () => {
+    let n = 0;
+    const api = () => {
+        n++;
+        if (n === 1) {
+            return Promise.resolve({ data: { users: new Array(100).fill({ id: "x" }) } });
+        }
+        return Promise.resolve({ error: { code: "forbidden", message: "no" } });
+    };
+    const got = await ui.loadAll(api);
+    assert.deepEqual(got.error, { code: "forbidden", message: "no" });
+    assert.equal(got.users, undefined);
+
+    const malformed = await ui.loadAll(() => Promise.resolve({ data: {} }));
+    assert.equal(malformed.error.message, "Failed to load users and roles.");
+});
+
 test("index.html loads the module before admin.js", () => {
     const index = fs.readFileSync(path.join(__dirname, "dist", "index.html"), "utf8");
     const uiPos = index.indexOf('src="/admin/admin_users_ui.js"');
