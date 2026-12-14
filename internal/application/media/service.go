@@ -385,8 +385,8 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (*UploadResult,
 }
 
 // List returns a page of assets with resolved public URLs.
-func (s *Service) List(ctx context.Context, offset, limit int) ([]AssetView, error) {
-	assets, err := s.assets.List(ctx, offset, limit)
+func (s *Service) List(ctx context.Context, f domainMedia.ListFilter) ([]AssetView, error) {
+	assets, err := s.assets.List(ctx, f)
 	if err != nil {
 		return nil, err
 	}

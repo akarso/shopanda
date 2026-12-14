@@ -140,8 +140,10 @@ func (r *AssetRepo) FindByIDs(ctx context.Context, ids []string) ([]media.Asset,
 	return assets, nil
 }
 
-// List returns a page of assets ordered by created_at desc.
-func (r *AssetRepo) List(ctx context.Context, offset, limit int) ([]media.Asset, error) {
+// List returns a page of assets, newest first. f.Search matches part of the
+// filename, ignoring case; LIKE wildcards in it match literally.
+func (r *AssetRepo) List(ctx context.Context, f media.ListFilter) ([]media.Asset, error) {
+	limit, offset := f.Limit, f.Offset
 	if limit <= 0 {
 		limit = 20
 	}
@@ -153,8 +155,10 @@ func (r *AssetRepo) List(ctx context.Context, offset, limit int) ([]media.Asset,
 	}
 
 	const q = `SELECT id, path, filename, mime_type, size, meta, thumbnails, created_at
-		FROM assets ORDER BY created_at DESC LIMIT $1 OFFSET $2`
-	rows, err := r.queryer().QueryContext(ctx, q, limit, offset)
+		FROM assets
+		WHERE $3 = '' OR filename ILIKE '%' || $3 || '%' ESCAPE '\'
+		ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2`
+	rows, err := r.queryer().QueryContext(ctx, q, limit, offset, escapeLike(f.Search))
 	if err != nil {
 		return nil, fmt.Errorf("asset_repo: list: %w", err)
 	}

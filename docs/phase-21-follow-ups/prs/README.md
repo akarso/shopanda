@@ -13,7 +13,7 @@
 | [PR-2111](PR-2111.md) | done | Bulk attribute edit beyond the first page (FU08) |
 | [PR-2112](PR-2112.md) | done | Server-side product search; upsell and cross-sell picker uses it (FU09, part 1) |
 | PR-2112b | planned | Promotion rule editor: product condition values from server search (FU09, part 2) |
-| PR-2113 | planned | Image picker paging and search (FU10) |
+| [PR-2113](PR-2113.md) | done | Image picker paging and search (FU10) |
 | [PR-2114](PR-2114.md) | done | Back-in-stock sign-ups list and export (FU11) |
 | [PR-2115](PR-2115.md) | done | "Weight missing" filter on the product list (FU12) |
 | [PR-2116](PR-2116.md) | done | Warning for free shipping without limits (FU13) |

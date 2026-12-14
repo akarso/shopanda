@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"strings"
 	"testing"
 
 	adminapp "github.com/akarso/shopanda/internal/application/admin"
@@ -33,7 +34,7 @@ func (hMockAssetRepo) Save(_ context.Context, _ *domainMedia.Asset) error { retu
 func (hMockAssetRepo) FindByID(_ context.Context, _ string) (*domainMedia.Asset, error) {
 	return nil, nil
 }
-func (hMockAssetRepo) List(_ context.Context, _ int, _ int) ([]domainMedia.Asset, error) {
+func (hMockAssetRepo) List(_ context.Context, _ domainMedia.ListFilter) ([]domainMedia.Asset, error) {
 	return nil, nil
 }
 func (hMockAssetRepo) Delete(_ context.Context, _ string) error { return nil }
@@ -288,6 +289,7 @@ func TestMediaHandler_Upload_WithWebP(t *testing.T) {
 type hListAssetRepo struct {
 	assets  []domainMedia.Asset
 	deleted []string
+	filters []domainMedia.ListFilter
 }
 
 func (r *hListAssetRepo) Save(_ context.Context, _ *domainMedia.Asset) error { return nil }
@@ -299,7 +301,8 @@ func (r *hListAssetRepo) FindByID(_ context.Context, id string) (*domainMedia.As
 	}
 	return nil, nil
 }
-func (r *hListAssetRepo) List(_ context.Context, _ int, _ int) ([]domainMedia.Asset, error) {
+func (r *hListAssetRepo) List(_ context.Context, f domainMedia.ListFilter) ([]domainMedia.Asset, error) {
+	r.filters = append(r.filters, f)
 	return r.assets, nil
 }
 func (r *hListAssetRepo) Delete(_ context.Context, id string) error {
@@ -338,6 +341,32 @@ func TestMediaHandler_List(t *testing.T) {
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+}
+
+// PR-2113: q searches filenames; trimmed; over 100 characters → 422.
+func TestMediaHandler_List_Search(t *testing.T) {
+	bus := event.NewBus(hMockLogger{})
+	repo := &hListAssetRepo{}
+	handler := admin.NewMediaHandler(mediaApp.NewService(hMockStorage{}, repo, bus, hMockLogger{}))
+
+	rec := httptest.NewRecorder()
+	handler.List().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/media?q=+boot+&offset=24&limit=25", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body = %s", rec.Code, rec.Body.String())
+	}
+	want := domainMedia.ListFilter{Search: "boot", Offset: 24, Limit: 25}
+	if len(repo.filters) != 1 || repo.filters[0] != want {
+		t.Fatalf("filters = %+v, want %+v", repo.filters, want)
+	}
+
+	rec = httptest.NewRecorder()
+	handler.List().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/media?q="+strings.Repeat("ż", 101), nil))
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("long q: status = %d; body = %s", rec.Code, rec.Body.String())
+	}
+	if len(repo.filters) != 1 {
+		t.Fatalf("long q must not reach the repo: %+v", repo.filters)
 	}
 }
 

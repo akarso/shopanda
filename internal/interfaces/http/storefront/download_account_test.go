@@ -106,7 +106,7 @@ func (r *dlAssetRepo) FindByID(_ context.Context, id string) (*media.Asset, erro
 	cp := *r.asset
 	return &cp, nil
 }
-func (r *dlAssetRepo) List(context.Context, int, int) ([]media.Asset, error) { return nil, nil }
+func (r *dlAssetRepo) List(context.Context, media.ListFilter) ([]media.Asset, error) { return nil, nil }
 func (r *dlAssetRepo) Delete(context.Context, string) error                  { return nil }
 
 type memReadableStorage struct {

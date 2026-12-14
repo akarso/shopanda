@@ -6,17 +6,21 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
 	"github.com/akarso/shopanda/internal/application/admin"
 	mediaApp "github.com/akarso/shopanda/internal/application/media"
+	domainMedia "github.com/akarso/shopanda/internal/domain/media"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/config"
 	"github.com/akarso/shopanda/internal/platform/logger"
 )
 
 const maxUploadSize = config.DefaultHTTPMediaMaxBodyBytes // default; overridable via SetMaxUploadBytes
+
+const maxMediaSearchRunes = 100
 
 // MediaHandler handles media endpoints.
 type MediaHandler struct {
@@ -88,7 +92,7 @@ func toAssetResponse(view mediaApp.AssetView) assetResponse {
 	}
 }
 
-// List returns a handler for GET /api/v1/admin/media.
+// List returns a handler for GET /api/v1/admin/media (q = part of the filename).
 func (h *MediaHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		offset, limit, err := httpshared.ParsePagination(r)
@@ -97,7 +101,13 @@ func (h *MediaHandler) List() http.HandlerFunc {
 			return
 		}
 
-		assets, err := h.svc.List(r.Context(), offset, limit)
+		search := strings.TrimSpace(r.URL.Query().Get("q"))
+		if utf8.RuneCountInString(search) > maxMediaSearchRunes {
+			httpshared.JSONError(w, apperror.Validation(fmt.Sprintf("q must be at most %d characters", maxMediaSearchRunes)))
+			return
+		}
+
+		assets, err := h.svc.List(r.Context(), domainMedia.ListFilter{Search: search, Offset: offset, Limit: limit})
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return
