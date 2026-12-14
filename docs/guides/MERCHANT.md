@@ -121,7 +121,7 @@ The product form has a **Weight** section next to the **Basic** attribute group 
 - A variant can have its own weight in the **Variants** table (kg, same format). Empty means "use the product weight".
 - When a weight is entered, the product page lists it under **Specifications** (e.g. `1.25 kg`).
 
-After the upgrade, existing physical products have the box on and no weight, so they show **Weight missing** until you fill it in. Variant weights entered before stay (converted to grams). Product CSV import/export does not carry the weight yet.
+After the upgrade, existing physical products have the box on and no weight, so they show **Weight missing** until you fill it in. Variant weights entered before stay (converted to grams). Product CSV carries the weight too (see **Product CSV** below): `has_weight`, `weight_kg` and `variant_weight_kg`, set when a product is created.
 
 To find them, tick **Only products missing a weight** above the **Products** list. It lists the products shipping cannot weigh: **This item has weight** on, not virtual or downloadable, no product weight, and either no variants yet or at least one variant without its own weight. A product with no product weight but a weight on every variant is not listed, though its form still shows **Weight missing**. Paging and bulk selection work as usual with the filter on.
 
@@ -257,7 +257,7 @@ Mugs,mugs,Mug,mug,MUG-1,,,active,,3,49.99,pl
 - A bad row is reported with its line number and skipped, with the other rows of the same product; the other rows are imported.
 - Attributes, downloadable files and bundle links use their own commands.
 
-Product CSV includes create-only `status` (`draft|active|archived`) and visibility columns `visibility_catalog` / `visibility_search` / `visibility_individually` / `visibility_purchasable` (`auto|visible|hidden`). Empty cells on create mean draft / auto×4. Those fields are not updated on an existing product — a mismatch skips the whole slug. **Downloadable products** cannot be created as `active` via CSV (same rule as admin: at least one file must be attached first). Import them as `draft`, attach files with `import:downloadable-files`, then activate in the admin product form.
+Product CSV includes create-only `status` (`draft|active|archived`) and visibility columns `visibility_catalog` / `visibility_search` / `visibility_individually` / `visibility_purchasable` (`auto|visible|hidden`). Empty cells on create mean draft / auto×4. Those fields are not updated on an existing product — a mismatch skips the whole slug. Weight columns (PR-2130): `has_weight` (`true|false`; empty → on for physical types, off for virtual and downloadable), `weight_kg` (the product weight in kg, `1,25` or `1.25`, at most 3 decimals; empty → no weight) and `variant_weight_kg` (that row's variant weight; empty → the product weight). `has_weight` and `weight_kg` must be the same on every row of a product and, like `status`, are only set when the product is created — fill in weights of existing products in the admin (**Only products missing a weight**). `variant_weight_kg` is set on every new variant. Export writes kg with a dot. **Downloadable products** cannot be created as `active` via CSV (same rule as admin: at least one file must be attached first). Import them as `draft`, attach files with `import:downloadable-files`, then activate in the admin product form.
 
 Use these when:
 

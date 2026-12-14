@@ -20,7 +20,8 @@ var productCSVBaseHeader = []string{
 	"name", "slug", "sku", "description", "type", "status",
 	"pricing_mode", "stock_mode", "explode_order_lines", "requires_linked_parent",
 	"visibility_catalog", "visibility_search", "visibility_individually", "visibility_purchasable",
-	"variant_name",
+	"has_weight", "weight_kg",
+	"variant_name", "variant_weight_kg",
 }
 
 func productCSVHeaderKey(s string) string {
@@ -67,7 +68,8 @@ const pageSize = 100
 //
 // CSV columns: name, slug, sku, description, type, status, pricing_mode, stock_mode,
 // explode_order_lines, requires_linked_parent, visibility_catalog/search/
-// individually/purchasable, variant_name, plus any attribute keys found across all
+// individually/purchasable, has_weight, weight_kg, variant_name,
+// variant_weight_kg (kg with a dot, empty = none), plus any attribute keys found across all
 // variants. Attribute columns are sorted alphabetically. Mode columns export
 // the stored values (empty pricing/stock → fixed, empty explode → false,
 // empty visibility axis → auto, empty status → draft). Attribute keys that match
@@ -176,7 +178,10 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 			"visibility_search":       exportMode(string(vis.Search), string(catalog.VisibilityModeAuto)),
 			"visibility_individually": exportMode(string(vis.Individually), string(catalog.VisibilityModeAuto)),
 			"visibility_purchasable":  exportMode(string(vis.Purchasable), string(catalog.VisibilityModeAuto)),
+			"has_weight":              strconv.FormatBool(r.product.HasWeight),
+			"weight_kg":               exportWeightKg(r.product.WeightGrams),
 			"variant_name":            r.variant.Name,
+			"variant_weight_kg":       exportWeightKg(r.variant.WeightGrams),
 		}
 		for k := range attrKeys {
 			if isReservedProductCSVColumn(baseColumns, k) {
@@ -225,6 +230,13 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 	}
 
 	return result, nil
+}
+
+func exportWeightKg(g *int64) string {
+	if g == nil {
+		return ""
+	}
+	return catalog.FormatWeightKg(*g)
 }
 
 func exportMode(stored, fallback string) string {
