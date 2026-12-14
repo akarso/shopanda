@@ -13,6 +13,10 @@ type ListFilter struct {
 	Offset           int
 	Limit            int
 	IncludeNonActive bool
+	// WeightMissing keeps products that ship by weight but cannot be weighed:
+	// no product weight, and no variant or some variant without its own
+	// weight (PR-2115). Same rule as CartWeight.
+	WeightMissing bool
 }
 
 // ProductRepository defines persistence operations for products.

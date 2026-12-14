@@ -222,6 +222,14 @@ func (r *ProductRepo) FindBySlug(ctx context.Context, slug string) (*catalog.Pro
 }
 
 // List returns a page of products ordered by created_at desc.
+// productWeightMissingSQL mirrors catalog.Product.ShipsByWeight and
+// CartWeight: virtual and downloadable never ship by weight.
+const productWeightMissingSQL = `has_weight
+		AND type NOT IN ('virtual', 'downloadable')
+		AND weight_grams IS NULL
+		AND (NOT EXISTS (SELECT 1 FROM variants v WHERE v.product_id = products.id)
+			OR EXISTS (SELECT 1 FROM variants v WHERE v.product_id = products.id AND v.weight_grams IS NULL))`
+
 func (r *ProductRepo) List(ctx context.Context, filter catalog.ListFilter) ([]catalog.Product, error) {
 	if filter.Offset < 0 {
 		return nil, apperror.Validation("offset must be >= 0")
@@ -248,6 +256,9 @@ func (r *ProductRepo) List(ctx context.Context, filter catalog.ListFilter) ([]ca
 	if filter.Type != "" {
 		where = append(where, fmt.Sprintf("type = $%d", len(args)+1))
 		args = append(args, string(filter.Type))
+	}
+	if filter.WeightMissing {
+		where = append(where, productWeightMissingSQL)
 	}
 	limitArg := len(args) + 1
 	offsetArg := len(args) + 2

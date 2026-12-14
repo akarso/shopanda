@@ -649,6 +649,76 @@ func TestProductAdminHandler_List_InvalidTypeFilter(t *testing.T) {
 	}
 }
 
+func TestProductAdminHandler_List_WeightMissingFilter(t *testing.T) {
+	for _, tc := range []struct {
+		query string
+		want  bool
+	}{
+		{"", false},
+		{"?weight_missing=true", true},
+		{"?weight_missing=1", true},
+		{"?weight_missing=false", false},
+		{"?weight_missing=0", false},
+		{"?weight_missing=", false},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			called := false
+			repo := &mockAdminProductRepo{
+				listFn: func(_ context.Context, filter catalog.ListFilter) ([]catalog.Product, error) {
+					called = true
+					if filter.WeightMissing != tc.want {
+						t.Errorf("WeightMissing = %v, want %v", filter.WeightMissing, tc.want)
+					}
+					return nil, nil
+				},
+			}
+			h := admin.NewProductAdminHandler(repo, testAdminBus())
+			rec := httptest.NewRecorder()
+			newAdminRouter(h).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/products"+tc.query, nil))
+			if rec.Code != http.StatusOK || !called {
+				t.Fatalf("status = %d, called = %v; body: %s", rec.Code, called, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestProductAdminHandler_List_WeightMissingInvalid(t *testing.T) {
+	repo := &mockAdminProductRepo{
+		listFn: func(_ context.Context, _ catalog.ListFilter) ([]catalog.Product, error) {
+			t.Fatal("List must not be called for an invalid weight_missing value")
+			return nil, nil
+		},
+	}
+	h := admin.NewProductAdminHandler(repo, testAdminBus())
+	rec := httptest.NewRecorder()
+	newAdminRouter(h).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/products?weight_missing=maybe", nil))
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422; body: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "weight_missing") {
+		t.Fatalf("body = %s, want weight_missing in the message", rec.Body.String())
+	}
+}
+
+func TestProductAdminHandler_List_WeightMissingAuditDetails(t *testing.T) {
+	sink := &auditSink{}
+	repo := &mockAdminProductRepo{
+		listFn: func(_ context.Context, _ catalog.ListFilter) ([]catalog.Product, error) {
+			return []catalog.Product{}, nil
+		},
+	}
+	h := admin.NewProductAdminHandlerWithAuditor(repo, testAdminBus(), adminapp.NewAuditor(sink), logger.NewWithWriter(io.Discard, "info"))
+	rec := httptest.NewRecorder()
+	req := testhelper.AdminRequest(httptest.NewRequest("GET", "/api/v1/admin/products?weight_missing=true", nil), "admin-1")
+	newAdminRouterWithAudit(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	if got := sink.Last(t).context["detail_weight_missing"]; got != true {
+		t.Errorf("detail_weight_missing = %v, want true", got)
+	}
+}
+
 func TestProductAdminHandler_List_EmptyTypeQueryIgnored(t *testing.T) {
 	repo := &mockAdminProductRepo{
 		listFn: func(_ context.Context, filter catalog.ListFilter) ([]catalog.Product, error) {

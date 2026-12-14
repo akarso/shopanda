@@ -949,7 +949,7 @@ Products have **This item has weight** (`products.has_weight`) and a weight in w
 
 - Migration 143 sets `has_weight = true` on existing products, `false` on virtual and downloadable ones, leaves `weight_grams` empty (the admin shows **Weight missing**), and copies old `variants.weight` (kg, 0 = unset) into `variants.weight_grams`. The old `variants.weight` column is no longer read or written; it stays so an older binary keeps working during a rolling deploy.
 - Shipping methods get the cart weight with each quote (`WeightGrams` + `WeightKnown`; `GET /api/v1/shipping/rates` returns `weight_grams` + `weight_unknown` for the caller's own cart). A line whose product ships by weight but has no weight makes the weight unknown; it is never counted as 0.
-- Products that still miss a weight: `SELECT p.slug FROM products p WHERE p.has_weight AND p.type NOT IN ('virtual','downloadable') AND p.weight_grams IS NULL AND EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id AND v.weight_grams IS NULL);`
+- Products that still miss a weight: admin **Products** → **Only products missing a weight** (`GET /api/v1/admin/products?weight_missing=true`, PR-2115). Same rule in SQL: `SELECT p.slug FROM products p WHERE p.has_weight AND p.type NOT IN ('virtual','downloadable') AND p.weight_grams IS NULL AND (NOT EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id) OR EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id AND v.weight_grams IS NULL));` Products without variants are listed too: they cannot be sold yet, but they will need a weight. Any other `weight_missing` value than `true`/`1`/`false`/`0`/empty → 422.
 
 ### Countries the shop sells to
 
