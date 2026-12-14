@@ -706,6 +706,13 @@ Runs every 5 minutes (`*/5 * * * *`) via the scheduler → job queue → worker,
 - Existing products, variants and categories are not changed. Plugin import row hooks do not run (they run on `import:products`, `import:stock`, `import:categories`).
 - One search reindex is triggered for the products of written rows (`import.catalog.reindex_service_unavailable` when it cannot be; then run `search:reindex`). Product URLs are written as in `import:products`.
 
+## Attribute CSV group flag (`import:attributes`, PR-2133)
+
+- `export:attributes` writes `group_hidden` (the group's **Hide on product form**) after `group_label`: `true` / `false` on rows with a group, empty without one.
+- `import:attributes` sets the flag from `group_hidden`. A missing column (older files) or blank cells keep each group's stored flag; a new group is shown. Before PR-2133 every import reset all groups to shown.
+- Errors (nothing is saved, as for any attribute row error): `line N: invalid group_hidden "…" (use true or false)`; `group "x": conflicting group_hidden values (true, false)` when rows of one group disagree.
+- `group_label` still defaults to the group code when the column or cell is empty (unchanged; keep the column in the file to keep labels).
+
 ## Liveness vs readiness
 
 | Probe | Endpoint | Use |
