@@ -172,6 +172,9 @@ func NormalizeBlockConfig(blockType BlockType, config map[string]interface{}) (m
 			"cta_label":   strings.TrimSpace(stringField(config, "cta_label")),
 			"cta_url":     strings.TrimSpace(stringField(config, "cta_url")),
 			"image_url":   strings.TrimSpace(stringField(config, "image_url")),
+			// PR-1991: media-library pick and its size choice (auto/full/preset).
+			"image_asset_id": strings.TrimSpace(stringField(config, "image_asset_id")),
+			"image_size":     strings.TrimSpace(stringField(config, "image_size")),
 		}, nil
 	case BlockTypeRichText:
 		body := strings.TrimSpace(stringField(config, "body"))

@@ -42,7 +42,8 @@ func (exp *AttributeExporter) WithRowHooks(registry *exportctx.Registry) *Attrib
 // Export writes all attribute definitions to w in CSV format.
 //
 // CSV columns: code, label, type, required, options, use_in_advanced_search,
-// use_in_layered_nav, use_in_promo_rules, group, group_label.
+// use_in_layered_nav, use_in_promo_rules, group, group_label, group_hidden
+// (the group's "Hide on product form" flag; empty without a group).
 // An attribute belonging to multiple groups produces one row per group.
 func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*AttributeResult, error) {
 	attrs, err := exp.loadAttributes(ctx)
@@ -56,13 +57,14 @@ func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*Attribu
 
 	// Build reverse mapping: attribute code → [(groupCode, groupLabel)].
 	type groupRef struct {
-		code  string
-		label string
+		code   string
+		label  string
+		hidden bool
 	}
 	attrGroups := make(map[string][]groupRef)
 	for _, g := range groups {
 		for _, ac := range g.Attributes {
-			attrGroups[ac] = append(attrGroups[ac], groupRef{code: g.Code, label: g.Label})
+			attrGroups[ac] = append(attrGroups[ac], groupRef{code: g.Code, label: g.Label, hidden: g.Hidden})
 		}
 	}
 
@@ -70,7 +72,7 @@ func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*Attribu
 	if err := writer.Write([]string{
 		"code", "label", "type", "required", "options",
 		"use_in_advanced_search", "use_in_layered_nav", "use_in_promo_rules",
-		"group", "group_label",
+		"group", "group_label", "group_hidden",
 	}); err != nil {
 		return nil, fmt.Errorf("attribute export: write header: %w", err)
 	}
@@ -83,7 +85,7 @@ func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*Attribu
 	header := []string{
 		"code", "label", "type", "required", "options",
 		"use_in_advanced_search", "use_in_layered_nav", "use_in_promo_rules",
-		"group", "group_label",
+		"group", "group_label", "group_hidden",
 	}
 	for _, a := range attrs {
 		reqStr := boolCSV(a.Required)
@@ -93,7 +95,11 @@ func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*Attribu
 		optStr := strings.Join(a.Options, ",")
 
 		refs := attrGroups[a.Code]
-		writeRow := func(groupCode, groupLabel string) error {
+		writeRow := func(ref groupRef) error {
+			hidden := ""
+			if ref.code != "" {
+				hidden = boolCSV(ref.hidden)
+			}
 			rowIndex++
 			rowMap := map[string]string{
 				"code":                   a.Code,
@@ -104,8 +110,9 @@ func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*Attribu
 				"use_in_advanced_search": advStr,
 				"use_in_layered_nav":     navStr,
 				"use_in_promo_rules":     promoStr,
-				"group":                  groupCode,
-				"group_label":            groupLabel,
+				"group":                  ref.code,
+				"group_label":            ref.label,
+				"group_hidden":           hidden,
 			}
 			if exp.rowHooks != nil && exp.rowHooks.Enabled() {
 				var cont bool
@@ -125,12 +132,12 @@ func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*Attribu
 		}
 
 		if len(refs) == 0 {
-			if err := writeRow("", ""); err != nil {
+			if err := writeRow(groupRef{}); err != nil {
 				return nil, fmt.Errorf("attribute export: write row: %w", err)
 			}
 		} else {
 			for _, ref := range refs {
-				if err := writeRow(ref.code, ref.label); err != nil {
+				if err := writeRow(ref); err != nil {
 					return nil, fmt.Errorf("attribute export: write row: %w", err)
 				}
 			}

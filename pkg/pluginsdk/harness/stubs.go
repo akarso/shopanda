@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/akarso/shopanda/internal/domain/media"
+	"github.com/akarso/shopanda/internal/domain/payment"
+	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/pkg/pluginsdk"
 )
 
@@ -40,3 +42,15 @@ func (harnessMediaStub) Delete(string) error          { return nil }
 func (harnessMediaStub) URL(path string) string       { return "harness:///" + path }
 
 var _ media.Storage = harnessMediaStub{}
+
+// harnessPaymentsStub is the default PaymentsBackend: every payment is missing.
+type harnessPaymentsStub struct{}
+
+func (harnessPaymentsStub) FindPayment(context.Context, string) (*payment.Payment, error) {
+	return nil, apperror.NotFound("payment not found")
+}
+func (harnessPaymentsStub) ApplyPayment(context.Context, string, *payment.Payment, bool, string) (string, error) {
+	return "", apperror.NotFound("payment not found")
+}
+
+var _ pluginsdk.PaymentsBackend = harnessPaymentsStub{}

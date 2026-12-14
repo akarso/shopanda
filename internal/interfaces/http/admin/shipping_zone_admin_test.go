@@ -130,11 +130,11 @@ func seedZone() *shipping.Zone {
 
 func seedRateTier() shipping.RateTier {
 	return shipping.RateTier{
-		ID:        "rt-1",
-		ZoneID:    "zone-1",
-		MinWeight: 0,
-		MaxWeight: 5,
-		Price:     shared.MustNewMoney(500, "EUR"),
+		ID:       "rt-1",
+		ZoneID:   "zone-1",
+		MinGrams: 0,
+		MaxGrams: 5000,
+		Price:    shared.MustNewMoney(500, "EUR"),
 	}
 }
 
@@ -836,5 +836,60 @@ func TestShippingZoneAdmin_UpdateZone_NegativeThreshold(t *testing.T) {
 
 	if rec4.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want %d; body: %s", rec4.Code, http.StatusUnprocessableEntity, rec4.Body.String())
+	}
+}
+
+func TestShippingZoneAdmin_CreateRate_KgStringStoredAsGrams(t *testing.T) {
+	repo := &mockZoneRepo{}
+	mux := zoneAdminSetup(repo)
+
+	body := `{"min_weight":"0,5","max_weight":1.25,"price":900,"currency":"PLN"}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/v1/admin/shipping/zones/zone-1/rates", strings.NewReader(body))
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	rate := zoneParseJSON(t, rec)["data"].(map[string]interface{})["rate"].(map[string]interface{})
+	if rate["min_weight"] != 0.5 || rate["max_weight"] != 1.25 {
+		t.Errorf("kg out = %v..%v, want 0.5..1.25", rate["min_weight"], rate["max_weight"])
+	}
+}
+
+// PR-2117: the admin form sends the kg text as typed; empty max is "no limit".
+func TestShippingZoneAdmin_CreateRate_FormTextKg(t *testing.T) {
+	mux := zoneAdminSetup(&mockZoneRepo{})
+
+	rec := httptest.NewRecorder()
+	body := `{"min_weight":"1,25","max_weight":"","price":900,"currency":"PLN"}`
+	mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/admin/shipping/zones/zone-1/rates", strings.NewReader(body)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	rate := zoneParseJSON(t, rec)["data"].(map[string]interface{})["rate"].(map[string]interface{})
+	if rate["min_weight"] != 1.25 || rate["max_weight"] != 0.0 {
+		t.Errorf("kg out = %v..%v, want 1.25..0", rate["min_weight"], rate["max_weight"])
+	}
+
+	for _, bad := range []string{`"1,2,5"`, `"abc"`, `"-1"`} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/admin/shipping/zones/zone-1/rates",
+			strings.NewReader(`{"min_weight":`+bad+`,"price":100}`)))
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("min_weight %s: status = %d, want 422", bad, rec.Code)
+		}
+	}
+}
+
+func TestShippingZoneAdmin_CreateRate_BadKgIs422(t *testing.T) {
+	mux := zoneAdminSetup(&mockZoneRepo{})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/v1/admin/shipping/zones/zone-1/rates", strings.NewReader(`{"min_weight":"1.2345","price":100}`))
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422; body: %s", rec.Code, rec.Body.String())
 	}
 }

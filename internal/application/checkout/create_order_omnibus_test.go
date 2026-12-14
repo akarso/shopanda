@@ -119,6 +119,7 @@ func assertOrderItemFieldsKnown(t *testing.T, item order.Item) {
 		"DiscountAmount":          {}, // PR-1917: line discount, not tax
 		"TaxAmount":               {}, // PR-1926: line VAT for return refunds (D9); the order tax total is unchanged
 		"Restockable":             {},
+		"BackorderedQty":          {}, // PR-1982: units sold below zero stock
 		"VoucherCodesPerUnit":     {},
 		"VoucherMaxRedemptions":   {},
 		"CreatedAt":               {},

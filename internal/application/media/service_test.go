@@ -75,7 +75,7 @@ func (m *mockAssetRepo) FindByID(_ context.Context, id string) (*domainMedia.Ass
 	return m.findByID[id], nil
 }
 
-func (m *mockAssetRepo) List(_ context.Context, _ int, _ int) ([]domainMedia.Asset, error) {
+func (m *mockAssetRepo) List(_ context.Context, _ domainMedia.ListFilter) ([]domainMedia.Asset, error) {
 	return m.assets, nil
 }
 
@@ -368,7 +368,7 @@ func TestList(t *testing.T) {
 	bus := event.NewBus(mockLogger{})
 	svc := NewService(storage, repo, bus, mockLogger{})
 
-	views, err := svc.List(context.Background(), 0, 20)
+	views, err := svc.List(context.Background(), domainMedia.ListFilter{Limit: 20})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -624,6 +624,7 @@ func TestDelete_ZeroAttachmentsAllows(t *testing.T) {
 	bus := event.NewBus(mockLogger{})
 	svc := NewService(storage, repo, bus, mockLogger{}).
 		WithAssetAttachments(mockAssetAttachments{count: 0}).
+		WithProductImages(&fakeProductImages{}).
 		WithAssetGrants(mockAssetGrants{count: 0})
 
 	if err := svc.Delete(context.Background(), "asset-1"); err != nil {
@@ -655,6 +656,7 @@ func TestDelete_DeletesAssetRowBeforeBlob(t *testing.T) {
 	bus := event.NewBus(mockLogger{})
 	svc := NewService(storage, repo, bus, mockLogger{}).
 		WithAssetAttachments(mockAssetAttachments{count: 0}).
+		WithProductImages(&fakeProductImages{}).
 		WithAssetGrants(mockAssetGrants{count: 0})
 
 	if err := svc.Delete(context.Background(), "asset-1"); err != nil {
@@ -676,6 +678,7 @@ func TestDelete_LiveGrantRejects_PreservesExpiredRows(t *testing.T) {
 	bus := event.NewBus(mockLogger{})
 	svc := NewService(storage, repo, bus, mockLogger{}).
 		WithAssetAttachments(mockAssetAttachments{count: 0}).
+		WithProductImages(&fakeProductImages{}).
 		WithAssetGrants(grants)
 
 	err = svc.Delete(context.Background(), "asset-1")
@@ -701,6 +704,7 @@ func TestDelete_LiveGrantInTx_RollsBackPurge(t *testing.T) {
 	bus := event.NewBus(mockLogger{})
 	svc := NewService(storage, repo, bus, mockLogger{}).
 		WithAssetAttachments(mockAssetAttachments{count: 0}).
+		WithProductImages(&fakeProductImages{}).
 		WithAssetGrants(grants).
 		WithTxStarter(mediaFakeTxDB())
 
@@ -736,6 +740,7 @@ func TestDelete_BlobFailureAfterRowDelete_PublishesEventReturnsNil(t *testing.T)
 	})
 	svc := NewService(storage, repo, bus, log).
 		WithAssetAttachments(mockAssetAttachments{count: 0}).
+		WithProductImages(&fakeProductImages{}).
 		WithAssetGrants(mockAssetGrants{count: 0})
 
 	if err := svc.Delete(context.Background(), "asset-1"); err != nil {

@@ -17,16 +17,35 @@ var _ jobs.Queue = (*JobQueue)(nil)
 
 const promoteBatchLimit = 100
 
+// promoteInterval is the shortest time between two delay-topic passes.
+const promoteInterval = 5 * time.Second
+
+// messageReader is the part of *kafka.Reader the queue uses (test seam).
+type messageReader interface {
+	FetchMessage(ctx context.Context) (kafka.Message, error)
+	CommitMessages(ctx context.Context, msgs ...kafka.Message) error
+}
+
+// messageWriter is the part of *kafka.Writer the queue uses (test seam).
+type messageWriter interface {
+	WriteMessages(ctx context.Context, msgs ...kafka.Message) error
+}
+
 // JobQueue implements jobs.Queue using Kafka topics.
 type JobQueue struct {
-	mainWriter   *kafka.Writer
-	delayWriter  *kafka.Writer
-	failedWriter *kafka.Writer
-	mainReader   *kafka.Reader
-	delayReader  *kafka.Reader
+	mainWriter   messageWriter
+	delayWriter  messageWriter
+	failedWriter messageWriter
+	mainReader   messageReader
+	delayReader  messageReader
 
 	mu       sync.Mutex
 	inflight map[string]inflightEntry
+
+	// promoteMu guards the delay-topic pass state below.
+	promoteMu   sync.Mutex
+	lastPromote time.Time
+	held        *kafka.Message // fetched from the delay topic, not yet handled
 }
 
 type inflightEntry struct {
@@ -123,7 +142,7 @@ func NewJobQueue(cfg QueueConfig) (*JobQueue, error) {
 	}, nil
 }
 
-func (q *JobQueue) publish(ctx context.Context, writer *kafka.Writer, msg jobqueue.Message) error {
+func (q *JobQueue) publish(ctx context.Context, writer messageWriter, msg jobqueue.Message) error {
 	body, err := jobqueue.Encode(msg)
 	if err != nil {
 		return err
@@ -137,7 +156,7 @@ func (q *JobQueue) publish(ctx context.Context, writer *kafka.Writer, msg jobque
 	return nil
 }
 
-func (q *JobQueue) quarantine(ctx context.Context, reader *kafka.Reader, msg kafka.Message) error {
+func (q *JobQueue) quarantine(ctx context.Context, reader messageReader, msg kafka.Message) error {
 	if err := q.failedWriter.WriteMessages(ctx, kafka.Message{Value: msg.Value}); err != nil {
 		return fmt.Errorf("job_queue: quarantine: %w", err)
 	}
@@ -147,42 +166,83 @@ func (q *JobQueue) quarantine(ctx context.Context, reader *kafka.Reader, msg kaf
 	return nil
 }
 
-func (q *JobQueue) promoteDelayed(ctx context.Context) error {
+// maybePromote runs a delay-topic pass at most once per promoteInterval.
+func (q *JobQueue) maybePromote(ctx context.Context) error {
+	q.promoteMu.Lock()
+	defer q.promoteMu.Unlock()
 	now := time.Now().UTC()
+	if !q.lastPromote.IsZero() && now.Sub(q.lastPromote) < promoteInterval {
+		return nil
+	}
+	q.lastPromote = now
+	return q.promoteDelayed(ctx, now)
+}
+
+// promoteDelayed moves due jobs from the delay topic to the main topic.
+// A not-due job is written back to the delay topic and then committed, so it
+// is fetched again by a later pass. The pass stops at a job it already wrote
+// back; that message is kept in q.held and handled first by the next pass.
+// A message whose handling fails is kept the same way. Caller holds promoteMu.
+func (q *JobQueue) promoteDelayed(ctx context.Context, now time.Time) error {
+	seen := make(map[string]struct{})
 	for i := 0; i < promoteBatchLimit; i++ {
-		fetchCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
-		msg, err := q.delayReader.FetchMessage(fetchCtx)
-		cancel()
-		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) {
-				return nil
-			}
-			return fmt.Errorf("job_queue: promote delayed: %w", err)
+		msg, ok, err := q.nextDelayed(ctx)
+		if err != nil || !ok {
+			return err
 		}
 
 		jm, err := jobqueue.Decode(msg.Value)
 		if err != nil {
 			if qErr := q.quarantine(ctx, q.delayReader, msg); qErr != nil {
+				q.held = &msg
 				return qErr
 			}
 			continue
 		}
 
-		if jm.RunAt.After(now) {
+		if _, dup := seen[jm.ID]; dup {
+			q.held = &msg
 			return nil
 		}
 
-		if err := q.mainWriter.WriteMessages(ctx, kafka.Message{
+		target := q.mainWriter
+		if jm.RunAt.After(now) {
+			target = q.delayWriter
+			seen[jm.ID] = struct{}{}
+		}
+		if err := target.WriteMessages(ctx, kafka.Message{
 			Key:   []byte(jm.ID),
 			Value: msg.Value,
 		}); err != nil {
+			q.held = &msg
 			return fmt.Errorf("job_queue: promote publish: %w", err)
 		}
 		if err := q.delayReader.CommitMessages(ctx, msg); err != nil {
+			q.held = &msg
 			return fmt.Errorf("job_queue: promote commit: %w", err)
 		}
 	}
 	return nil
+}
+
+// nextDelayed returns the held message, else fetches one. ok is false when
+// the delay topic has nothing ready within the short fetch timeout.
+func (q *JobQueue) nextDelayed(ctx context.Context) (kafka.Message, bool, error) {
+	if q.held != nil {
+		msg := *q.held
+		q.held = nil
+		return msg, true, nil
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	msg, err := q.delayReader.FetchMessage(fetchCtx)
+	cancel()
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return kafka.Message{}, false, nil
+		}
+		return kafka.Message{}, false, fmt.Errorf("job_queue: promote delayed: %w", err)
+	}
+	return msg, true, nil
 }
 
 // Enqueue inserts a new job into the queue.
@@ -203,7 +263,7 @@ func (q *JobQueue) Enqueue(ctx context.Context, job jobs.Job) error {
 
 // Dequeue atomically claims the next pending job.
 func (q *JobQueue) Dequeue(ctx context.Context) (*jobs.Job, error) {
-	if err := q.promoteDelayed(ctx); err != nil {
+	if err := q.maybePromote(ctx); err != nil {
 		return nil, err
 	}
 
@@ -319,4 +379,3 @@ func (q *JobQueue) Fail(ctx context.Context, id string, attempt int, jobErr erro
 func (q *JobQueue) Requeue(context.Context, string, int, ...jobs.RequeueOption) error {
 	return jobs.ErrRequeueUnsupported
 }
-

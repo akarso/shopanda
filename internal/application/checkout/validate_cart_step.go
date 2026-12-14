@@ -30,6 +30,17 @@ type ValidateCartStep struct {
 	visibilityOpts    catalog.VisibilityOptions
 	downloadableFiles catalogapp.DownloadableFileCounter
 	assignments       *assignmentapp.Flow
+	backorders        appinventory.BackorderPolicyReader
+}
+
+// WithBackorders lets checkout accept a line above stock when the product's
+// backorder rule allows it (PR-1982). Nil refuses backorders.
+func (s *ValidateCartStep) WithBackorders(r appinventory.BackorderPolicyReader) *ValidateCartStep {
+	if s == nil {
+		return nil
+	}
+	s.backorders = r
+	return s
 }
 
 // NewValidateCartStep creates a ValidateCartStep.
@@ -343,6 +354,10 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 		return fmt.Errorf("validate_cart: shipping requirement: %w", err)
 	}
 	cctx.SetMeta(ShippingRequiredMetaKey, needsShipping)
+	cctx.SetMeta(CartWeightMetaKey, catalogapp.CartWeight(ctx, cctx.Cart, s.products, s.variants,
+		func(variantID string) *catalog.Variant { return variants[variantID] },
+		func(productID string) *catalog.Product { return productsByID[productID] },
+	))
 
 	cctx.SetMeta("validated", true)
 	return nil
@@ -375,5 +390,6 @@ func (s *ValidateCartStep) qtySources() appinventory.AvailableQtySources {
 		Variants:   s.variants,
 		Products:   s.products,
 		Components: s.components,
+		Backorders: s.backorders,
 	}
 }

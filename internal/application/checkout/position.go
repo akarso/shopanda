@@ -18,6 +18,7 @@ const (
 var CoreStepCatalog = []string{
 	"validate_cart",
 	"recalculate_pricing",
+	"check_payment_method",
 	"quote_shipping",
 	"reserve_inventory",
 	"create_order",
@@ -27,12 +28,13 @@ var CoreStepCatalog = []string{
 
 // anchorAliases maps ergonomic anchor names to canonical core step names.
 var anchorAliases = map[string]string{
-	"validate":  "validate_cart",
-	"pricing":   "recalculate_pricing",
-	"inventory": "reserve_inventory",
-	"order":     "create_order",
-	"shipping":  "select_shipping",
-	"payment":   "initiate_payment",
+	"validate":       "validate_cart",
+	"pricing":        "recalculate_pricing",
+	"inventory":      "reserve_inventory",
+	"order":          "create_order",
+	"shipping":       "select_shipping",
+	"payment":        "initiate_payment",
+	"payment_method": "check_payment_method",
 }
 
 // PluginStepRegistration binds a plugin step to a workflow position.
@@ -105,6 +107,13 @@ func MergePluginSteps(core []Step, plugins []PluginStepRegistration) ([]Step, er
 		after  bool
 	}
 	batches := make(map[batchKey][]Step)
+	hasPaymentCheck := false
+	for _, step := range core {
+		if step.Name() == "check_payment_method" {
+			hasPaymentCheck = true
+			break
+		}
+	}
 
 	for _, reg := range plugins {
 		if reg.Step == nil {
@@ -113,6 +122,10 @@ func MergePluginSteps(core []Step, plugins []PluginStepRegistration) ([]Step, er
 		mode, anchor, err := ParseStepPosition(reg.Position)
 		if err != nil {
 			return nil, fmt.Errorf("checkout plugin step %q: %w", reg.Step.Name(), err)
+		}
+		// Preserve the pre-quote pricing seam used before the eligibility step existed.
+		if hasPaymentCheck && anchor == "quote_shipping" && mode == StepPositionBefore {
+			anchor = "check_payment_method"
 		}
 		k := batchKey{anchor: anchor, after: mode == StepPositionAfter}
 		batches[k] = append(batches[k], reg.Step)

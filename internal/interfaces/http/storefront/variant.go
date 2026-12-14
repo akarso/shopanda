@@ -3,7 +3,7 @@ package storefront
 import (
 	"context"
 	"encoding/json"
-	"math"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -214,7 +214,7 @@ func (h *VariantHandler) variantOffers(r *http.Request, product *catalog.Product
 type createVariantRequest struct {
 	SKU        string                 `json:"sku"`
 	Name       string                 `json:"name"`
-	Weight     *float64               `json:"weight"`
+	Weight     httpshared.WeightField `json:"weight"` // kg: number, "1,25" or null
 	Attributes map[string]interface{} `json:"attributes"`
 }
 
@@ -228,7 +228,7 @@ func (h *VariantHandler) Create() http.HandlerFunc {
 
 		var req createVariantRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			httpshared.JSONError(w, apperror.Validation("invalid request body"))
+			httpshared.JSONError(w, variantBodyError(err))
 			return
 		}
 
@@ -238,12 +238,8 @@ func (h *VariantHandler) Create() http.HandlerFunc {
 			return
 		}
 		v.Name = req.Name
-		if req.Weight != nil {
-			if math.IsNaN(*req.Weight) || math.IsInf(*req.Weight, 0) || *req.Weight < 0 {
-				httpshared.JSONError(w, apperror.Validation("weight must be a finite non-negative number"))
-				return
-			}
-			v.Weight = *req.Weight
+		if req.Weight.Set {
+			v.WeightGrams = req.Weight.Grams
 		}
 		if req.Attributes != nil {
 			v.Attributes = req.Attributes
@@ -270,7 +266,7 @@ func (h *VariantHandler) Create() http.HandlerFunc {
 type updateVariantRequest struct {
 	SKU        *string                `json:"sku"`
 	Name       *string                `json:"name"`
-	Weight     *float64               `json:"weight"`
+	Weight     httpshared.WeightField `json:"weight"` // kg: number, "1,25" or null (clear)
 	Attributes map[string]interface{} `json:"attributes"`
 }
 
@@ -290,7 +286,7 @@ func (h *VariantHandler) Update() http.HandlerFunc {
 
 		var req updateVariantRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			httpshared.JSONError(w, apperror.Validation("invalid request body"))
+			httpshared.JSONError(w, variantBodyError(err))
 			return
 		}
 
@@ -314,12 +310,8 @@ func (h *VariantHandler) Update() http.HandlerFunc {
 		if req.Name != nil {
 			v.Name = *req.Name
 		}
-		if req.Weight != nil {
-			if math.IsNaN(*req.Weight) || math.IsInf(*req.Weight, 0) || *req.Weight < 0 {
-				httpshared.JSONError(w, apperror.Validation("weight must be a finite non-negative number"))
-				return
-			}
-			v.Weight = *req.Weight
+		if req.Weight.Set {
+			v.WeightGrams = req.Weight.Grams
 		}
 		if req.Attributes != nil {
 			v.Attributes = req.Attributes
@@ -340,4 +332,13 @@ func (h *VariantHandler) Update() http.HandlerFunc {
 			"variant": v,
 		})
 	}
+}
+
+// variantBodyError keeps the weight message readable; other decode errors
+// stay "invalid request body".
+func variantBodyError(err error) error {
+	if errors.Is(err, catalog.ErrInvalidWeight) {
+		return apperror.Validation(catalog.ErrInvalidWeight.Error())
+	}
+	return apperror.Validation("invalid request body")
 }

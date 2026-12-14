@@ -217,6 +217,10 @@ func ListingTag() string { return "fpc:listing" }
 // NavigationTag marks pages whose chrome rendered the category tree.
 func NavigationTag() string { return "fpc:navigation" }
 
+// RecommendationsTag marks product pages whose recommendation blocks
+// consulted the shop switches (PR-1979). Purge it when a switch changes.
+func RecommendationsTag() string { return "fpc:recommendations" }
+
 // BrandingTag marks pages whose chrome rendered Site Identity (title,
 // tagline, logo, favicon). Purge on Site Identity save (PR-1223).
 func BrandingTag(storeID string) string { return tagged("branding", storeID) }
@@ -226,11 +230,15 @@ func BrandingTag(storeID string) string { return tagged("branding", storeID) }
 // address, or tax writes.
 func IdentityTag(storeID string) string { return tagged("identity", storeID) }
 
-// MenuSaveTag is the full-page tag to delete after a menu replace.
-// A header save does not touch the footer shell.
+// MenuSaveTag is the full-page tag to delete after a menu replace: each
+// storefront menu purges only the pages that read it. Other codes are not
+// rendered by the storefront chrome.
 func MenuSaveTag(code string) string {
-	if strings.TrimSpace(code) == "footer" {
+	switch strings.TrimSpace(code) {
+	case "footer":
 		return FooterMenuTag()
+	case "header":
+		return HeaderMenuTag()
 	}
 	return ""
 }
@@ -267,6 +275,11 @@ func deleteTagOnce(parent context.Context, backend domaincache.Cache, tag string
 // FooterMenuTag marks pages whose chrome consulted the footer menu, including
 // a render that omitted the legal column because the menu was empty.
 func FooterMenuTag() string { return "fpc:footer" }
+
+// HeaderMenuTag marks pages whose chrome consulted the header menu, including
+// a render that fell back to the theme nav because the menu was missing,
+// inactive or empty (PR-2120).
+func HeaderMenuTag() string { return "fpc:header" }
 
 // IsFPCTag reports whether tag is one the storefront FPC writes (or the
 // shared listing/navigation shells). Used so admin Clear-by-tag does not

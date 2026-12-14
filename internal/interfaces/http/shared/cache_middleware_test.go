@@ -155,6 +155,28 @@ func TestCacheControlMiddleware_WriteMethods(t *testing.T) {
 	}
 }
 
+func TestCacheControlMiddleware_CartPageNoStore(t *testing.T) {
+	mw := shared.CacheControlMiddleware([]string{"/cart"})
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	for _, path := range []string{"/cart", "/cart/add"} {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		handler.ServeHTTP(rr, req)
+		if got := rr.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("GET %s: Cache-Control = %q, want no-store", path, got)
+		}
+	}
+
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/cartoon", nil)
+	handler.ServeHTTP(rr, req)
+	if got := rr.Header().Get("Cache-Control"); got != "public, max-age=300" {
+		t.Errorf("GET /cartoon Cache-Control = %q, want public max-age", got)
+	}
+}
+
 func TestCacheControlMiddleware_StorefrontPrefixNoStore(t *testing.T) {
 	mw := shared.CacheControlMiddleware([]string{"/storefront"})
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

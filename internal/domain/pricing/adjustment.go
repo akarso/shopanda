@@ -34,6 +34,11 @@ type Adjustment struct {
 	Amount      shared.Money
 	Included    bool
 	Meta        map[string]interface{}
+
+	// Lines limits a cart-level discount to these PricingContext.Items
+	// indexes; CartDiscountSplitStep splits it over them only. Nil means
+	// the whole cart.
+	Lines []int
 }
 
 // NewAdjustment creates an Adjustment with the required fields.

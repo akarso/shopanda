@@ -14,10 +14,12 @@ type serveRepos struct {
 	cartRepo                       *postgres.CartRepo
 	priceRepo                      *postgres.PriceRepo
 	priceHistoryRepo               *postgres.PriceHistoryRepo
+	priceCurrencyRepo              *postgres.PriceCurrencyRepo
 	customerRepo                   *postgres.CustomerRepo
 	resetTokenRepo                 *postgres.ResetTokenRepo
 	reservationRepo                *postgres.ReservationRepo
 	stockRepo                      *postgres.StockRepo
+	productStockSettingsRepo       *postgres.ProductStockSettingsRepo
 	orderRepo                      *postgres.OrderRepo
 	storeCreditRepo                *postgres.StoreCreditRepo
 	returnRepo                     *postgres.ReturnRepo
@@ -31,6 +33,7 @@ type serveRepos struct {
 	collectionRepo                 *postgres.CollectionRepo
 	bundleComponentRepo            *postgres.BundleComponentRepo
 	groupedMemberRepo              *postgres.GroupedMemberRepo
+	productRelationRepo            *postgres.ProductRelationRepo
 	configurableOptionRepo         *postgres.ConfigurableOptionRepo
 	configurableVariantBindingRepo *postgres.ConfigurableVariantBindingRepo
 	linkedEligibilityRepo          *postgres.LinkedEligibilityRepo
@@ -99,6 +102,10 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	if err != nil {
 		return nil, wrapRepoOpen("priceHistoryRepo", err)
 	}
+	repos.priceCurrencyRepo, err = postgres.NewPriceCurrencyRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("priceCurrencyRepo", err)
+	}
 	repos.customerRepo, err = postgres.NewCustomerRepo(conn)
 	if err != nil {
 		return nil, wrapRepoOpen("customerRepo", err)
@@ -114,6 +121,10 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	repos.stockRepo, err = postgres.NewStockRepo(conn)
 	if err != nil {
 		return nil, wrapRepoOpen("stockRepo", err)
+	}
+	repos.productStockSettingsRepo, err = postgres.NewProductStockSettingsRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("productStockSettingsRepo", err)
 	}
 	repos.orderRepo, err = postgres.NewOrderRepo(conn)
 	if err != nil {
@@ -173,6 +184,11 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	// groupedMemberRepo: opened at serve start. wire_services passes it to
 	// ProductAdminHandler.WithGroupedMembers for type-change guards.
 	// Grouped admin HTTP remains PR-1066.
+
+	repos.productRelationRepo, err = postgres.NewProductRelationRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("productRelationRepo", err)
+	}
 
 	repos.configurableOptionRepo, err = postgres.NewConfigurableOptionRepo(conn)
 	if err != nil {

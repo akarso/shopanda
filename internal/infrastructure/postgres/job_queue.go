@@ -82,7 +82,10 @@ func (q *JobQueue) Dequeue(ctx context.Context) (*jobs.Job, error) {
 	}
 	defer tx.Rollback()
 
-	const selectQ = `SELECT id, type, payload, status, attempts, max_retries, run_at, created_at, updated_at
+	// MaxRetries is the effective limit (retry_base + max_retries, PR-1945),
+	// so a handler's Attempts >= MaxRetries still means "last try" after a
+	// Retry. The stored max_retries is unchanged.
+	const selectQ = `SELECT id, type, payload, status, attempts, retry_base + max_retries, run_at, created_at, updated_at
 		FROM jobs
 		WHERE status = 'pending' AND run_at <= NOW()
 		ORDER BY created_at
@@ -169,10 +172,11 @@ func (q *JobQueue) Fail(ctx context.Context, id string, attempt int, jobErr erro
 		lastErr = jobErr.Error()
 	}
 
-	// First, try to permanently fail jobs that have exhausted retries.
+	// First, try to permanently fail jobs that have exhausted retries. The
+	// limit counts from retry_base (attempts kept at the last Retry).
 	const failQ = `UPDATE jobs SET status = 'failed', updated_at = NOW(),
 			last_error = COALESCE($2, last_error)
-		WHERE id = $1 AND status = 'processing' AND attempts = $3 AND attempts >= max_retries`
+		WHERE id = $1 AND status = 'processing' AND attempts = $3 AND attempts >= retry_base + max_retries`
 	result, err := q.db.ExecContext(ctx, failQ, id, lastErr, attempt)
 	if err != nil {
 		return fmt.Errorf("job_queue: fail permanent: %w", err)
@@ -185,12 +189,27 @@ func (q *JobQueue) Fail(ctx context.Context, id string, attempt int, jobErr erro
 		return nil
 	}
 
-	// Retry path: use the caller-supplied attempt for delay (no SELECT race).
-	delay := retryDelay(attempt - 1)
+	// Retry path: the delay counts tries since the last Retry. retry_base
+	// only changes on a failed row, and the claim match below pins it.
+	var retryBase int
+	err = q.db.QueryRowContext(ctx,
+		`SELECT retry_base FROM jobs WHERE id = $1 AND status = 'processing' AND attempts = $2`,
+		id, attempt).Scan(&retryBase)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("job_queue: fail %s attempt %d: %w", id, attempt, jobs.ErrOutcomeNotApplied)
+	}
+	if err != nil {
+		if isInvalidTextUUID(err) {
+			return fmt.Errorf("job_queue: fail %s attempt %d: %w", id, attempt, jobs.ErrOutcomeNotApplied)
+		}
+		return fmt.Errorf("job_queue: fail lookup: %w", err)
+	}
+	delay := retryDelay(attempt - retryBase - 1)
 	const retryQ = `UPDATE jobs SET status = 'pending', run_at = NOW() + $2::interval, updated_at = NOW(),
 			last_error = COALESCE($3, last_error)
-		WHERE id = $1 AND status = 'processing' AND attempts = $4 AND attempts < max_retries`
-	result, err = q.db.ExecContext(ctx, retryQ, id, fmt.Sprintf("%d milliseconds", delay.Milliseconds()), lastErr, attempt)
+		WHERE id = $1 AND status = 'processing' AND attempts = $4 AND retry_base = $5
+		  AND attempts < retry_base + max_retries`
+	result, err = q.db.ExecContext(ctx, retryQ, id, fmt.Sprintf("%d milliseconds", delay.Milliseconds()), lastErr, attempt, retryBase)
 	if err != nil {
 		return fmt.Errorf("job_queue: fail retry: %w", err)
 	}
@@ -209,7 +228,7 @@ func (q *JobQueue) Fail(ctx context.Context, id string, attempt int, jobErr erro
 // bounds — this method trusts filter.Limit/Offset as given (see
 // internal/application/jobs.Service, which owns that policy).
 func (q *JobQueue) List(ctx context.Context, filter jobs.ListFilter) ([]jobs.Summary, error) {
-	const query = `SELECT id, type, status, attempts, max_retries, run_at, created_at, updated_at
+	const query = `SELECT id, type, status, attempts, retry_base + max_retries, run_at, created_at, updated_at
 		FROM jobs
 		WHERE ($1 = '' OR type = $1) AND ($2 = '' OR status = $2)
 		ORDER BY created_at DESC, id DESC
@@ -244,7 +263,7 @@ func (q *JobQueue) Get(ctx context.Context, jobID string) (*jobs.Detail, error) 
 	if jobIDUnusable(jobID) {
 		return nil, nil
 	}
-	const query = `SELECT id, type, payload, status, attempts, max_retries, run_at, created_at, updated_at, last_error
+	const query = `SELECT id, type, payload, status, attempts, retry_base + max_retries, run_at, created_at, updated_at, last_error
 		FROM jobs WHERE id = $1`
 
 	var d jobs.Detail
@@ -434,19 +453,22 @@ func (q *JobQueue) RequeueWithBeforeCommit(ctx context.Context, jobID string, at
 
 var _ jobs.RequeueHookable = (*JobQueue)(nil)
 
-// Retry resets a failed job back to pending so the worker picks it up
-// again. See jobs.Admin for the full contract.
+// Retry moves a failed job back to pending so the worker picks it up
+// again. attempts is kept (a stale worker's attempt never matches a new
+// claim); retry_base = attempts gives the job max_retries more tries.
+// See jobs.Admin for the full contract.
 func (q *JobQueue) Retry(ctx context.Context, id string) error {
 	return q.transitionStatus(ctx, id, jobs.StatusFailed,
-		`UPDATE jobs SET status = 'pending', attempts = 0, run_at = NOW(), updated_at = NOW()
+		`UPDATE jobs SET status = 'pending', retry_base = attempts, run_at = NOW(), updated_at = NOW()
 			WHERE id = $1 AND status = 'failed'`,
 		func(current jobs.Status) string {
 			return fmt.Sprintf("job is %s, not failed — only a failed job can be retried", current)
 		})
 }
 
-// ReplaceFailed writes a new payload onto a failed email.send job, resets
-// attempts to 0, and re-pends it under the same id (invoice email heal).
+// ReplaceFailed writes a new payload onto a failed email.send job, gives it
+// a fresh try budget (retry_base = attempts; attempts kept, as in Retry), and
+// re-pends it under the same id (invoice email heal).
 func (q *JobQueue) ReplaceFailed(ctx context.Context, job jobs.Job) error {
 	if jobIDUnusable(job.ID) {
 		return jobs.ErrRequeueNotFound
@@ -460,7 +482,7 @@ func (q *JobQueue) ReplaceFailed(ctx context.Context, job jobs.Job) error {
 	}
 	res, err := q.db.ExecContext(ctx, `
 		UPDATE jobs
-		SET payload = $2, status = 'pending', attempts = 0, run_at = NOW(),
+		SET payload = $2, status = 'pending', retry_base = attempts, run_at = NOW(),
 		    updated_at = NOW(), last_error = NULL
 		WHERE id = $1 AND status = 'failed' AND type = 'email.send'`, job.ID, payload)
 	if err != nil {

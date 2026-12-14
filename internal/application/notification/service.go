@@ -21,6 +21,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/mail"
 	"github.com/akarso/shopanda/internal/domain/media"
 	"github.com/akarso/shopanda/internal/domain/order"
+	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/domain/translation"
@@ -83,6 +84,8 @@ type Service struct {
 	siteLogo            storeidentity.LogoResolver // optional Site Identity (PR-1222)
 	invoicePDF          media.ReadableStorage      // optional — prefer sealed stored PDF over re-render
 	overrides           mail.OverrideSource        // optional — DB template overrides (PR-1212)
+	payments            payment.PaymentRepository  // optional — order payment method (PR-2106)
+	manualInstructions  func(context.Context, string) ([]string, error)
 }
 
 // Option configures optional Service fields.
@@ -167,6 +170,18 @@ func WithConfig(cfg legal.ConfigGetter) Option {
 // WithSiteLogo prefers Site Identity media logo (falls back via the resolver).
 func WithSiteLogo(r storeidentity.LogoResolver) Option {
 	return func(s *Service) { s.siteLogo = r }
+}
+
+// SetManualPaymentInstructions attaches the order payment lookup and the
+// current manual-payment paragraphs for a store. Both are required. A nil
+// service is a no-op. Lookup and load errors are logged and the confirmation
+// email still sends (PR-2106).
+func (s *Service) SetManualPaymentInstructions(payments payment.PaymentRepository, load func(context.Context, string) ([]string, error)) {
+	if s == nil {
+		return
+	}
+	s.payments = payments
+	s.manualInstructions = load
 }
 
 // SetSiteLogo attaches Site Identity after construction (wire order).
@@ -451,7 +466,8 @@ func RegisterTemplates(t *mail.Templates) {
 	t.Register("order_confirmed",
 		"Order {{.Data.OrderID}} — Confirmation",
 		"{{if .Data.FirstName}}<h1>Thank you, {{.Data.FirstName}}!</h1>{{else}}<h1>Thank you for your order!</h1>{{end}}"+
-			"<p>Your order <strong>{{.Data.OrderID}}</strong> has been paid and confirmed.</p>")
+			"<p>Your order <strong>{{.Data.OrderID}}</strong> has been paid and confirmed.</p>"+
+			"{{range .Data.PaymentInstructions}}<p style=\"white-space: pre-line;\">{{.}}</p>{{end}}")
 
 	t.Register("voucher_issued",
 		"Your vouchers for order {{.Data.OrderID}}",
@@ -630,6 +646,9 @@ func (s *Service) HandleOrderPaid(ctx context.Context, evt event.Event) error {
 		"Total":       grand.String(),
 		"Paid":        paid.String(),
 	}
+	if paras := s.manualPaymentParagraphs(ctx, data.OrderID, storeID); len(paras) > 0 {
+		ed.Data["PaymentInstructions"] = paras
+	}
 
 	msg, err := s.renderEmail(ctx, "order_confirmed", recipient.Email, ed, storeID, locale)
 	if err != nil {
@@ -644,6 +663,37 @@ func (s *Service) HandleOrderPaid(ctx context.Context, evt event.Event) error {
 		"customer_id": o.CustomerID,
 		"guest":       recipient.Guest,
 	}, data.OrderID, KindOrderConfirmed)
+}
+
+// manualPaymentParagraphs returns the current manual-payment instructions
+// when this order's payment method is manual. storeID is the default store
+// the email is already branded with: orders do not record a store. A missing
+// payment (free order), another method, or a lookup/load error yields nil
+// and does not fail the send.
+func (s *Service) manualPaymentParagraphs(ctx context.Context, orderID, storeID string) []string {
+	if s == nil || s.payments == nil || s.manualInstructions == nil {
+		return nil
+	}
+	p, err := s.payments.FindByOrderID(ctx, orderID)
+	if err != nil {
+		s.log.Error("HandleOrderPaid.payment_lookup_failed", err, map[string]interface{}{"order_id": orderID})
+		return nil
+	}
+	if p == nil || p.Method != payment.MethodManual {
+		return nil
+	}
+	paras, err := s.manualInstructions(ctx, storeID)
+	if err != nil {
+		s.log.Error("HandleOrderPaid.manual_instructions_failed", err, map[string]interface{}{
+			"order_id": orderID,
+			"store_id": storeID,
+		})
+		return nil
+	}
+	if len(paras) == 0 {
+		return nil
+	}
+	return paras
 }
 
 // orderConfirmedItems builds order_confirmed line maps: Name/Qty/Price plus
@@ -1417,8 +1467,8 @@ func emailJobPayload(msg mail.Message) map[string]interface{} {
 }
 
 // healExistingEmailJob replaces a terminal-failed invoice email.send with a
-// fresh payload and resets attempts under the same stable id. Other dedupe
-// kinds only log (order confirmation / shipment must not reset attempts on
+// fresh payload and a fresh try budget under the same stable id. Other dedupe
+// kinds only log (order confirmation / shipment must not reset the budget on
 // every order.paid republish). Pending/done jobs are left alone. A missing
 // invoice job releases the dedupe claim so the next republish can enqueue.
 func (s *Service) healExistingEmailJob(ctx context.Context, jobID, handler string, logFields map[string]interface{}, msg mail.Message, subjectKey, kind string) error {

@@ -13,6 +13,13 @@ type ListFilter struct {
 	Offset           int
 	Limit            int
 	IncludeNonActive bool
+	// WeightMissing keeps products that ship by weight but cannot be weighed:
+	// no product weight, and no variant or some variant without its own
+	// weight (PR-2115). Same rule as CartWeight.
+	WeightMissing bool
+	// Search keeps products whose name, slug or a variant SKU contains the
+	// text, case-insensitive (admin pickers, PR-2112). Empty = no filter.
+	Search string
 }
 
 // ProductRepository defines persistence operations for products.
@@ -50,4 +57,14 @@ type ProductRepository interface {
 
 	// Update persists changes to an existing product.
 	Update(ctx context.Context, p *Product) error
+}
+
+// ProductAttributeBatchWriter sets attribute values on many products at once
+// (PR-1985 admin batch edit).
+type ProductAttributeBatchWriter interface {
+	// SetAttributes writes each key of values onto the attributes of every
+	// product in ids. Keys not in values stay as they are. The write is
+	// all-or-nothing: when any id has no product, nothing is written and a
+	// NotFound error is returned.
+	SetAttributes(ctx context.Context, ids []string, values map[string]interface{}) error
 }

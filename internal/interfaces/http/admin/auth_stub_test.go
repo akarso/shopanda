@@ -56,9 +56,44 @@ func (r *authMockCustomerRepo) Create(_ context.Context, c *customer.Customer) e
 	return nil
 }
 
-func (r *authMockCustomerRepo) Update(_ context.Context, c *customer.Customer) error {
-	r.customers[c.ID] = c
+func (r *authMockCustomerRepo) UpdateProfile(_ context.Context, customerID, firstName, lastName string) error {
+	c := r.customers[customerID]
+	if c == nil {
+		return apperror.NotFound("customer not found")
+	}
+	c.FirstName = firstName
+	c.LastName = lastName
+	return nil
+}
+
+func (r *authMockCustomerRepo) SetPendingEmailNonce(_ context.Context, customerID, nonce string) error {
+	c := r.customers[customerID]
+	if c == nil {
+		return apperror.NotFound("customer not found")
+	}
+	c.SetPendingEmailNonce(nonce)
+	return nil
+}
+
+func (r *authMockCustomerRepo) ConfirmEmailChange(_ context.Context, customerID, nonce, newEmail string) error {
+	c := r.customers[customerID]
+	if c == nil || nonce == "" || c.PendingEmailNonce != nonce {
+		return apperror.NotFound("customer not found or email change link no longer valid")
+	}
+	for email, existing := range r.byEmail {
+		if existing.ID == c.ID {
+			delete(r.byEmail, email)
+		}
+	}
+	c.ApplyEmailChange(newEmail)
 	r.byEmail[c.Email] = c
+	return nil
+}
+
+func (r *authMockCustomerRepo) MarkEmailVerified(_ context.Context, customerID string) error {
+	if c := r.customers[customerID]; c != nil {
+		c.MarkEmailVerified()
+	}
 	return nil
 }
 

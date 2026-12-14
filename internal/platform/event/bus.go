@@ -169,6 +169,16 @@ func (b *Bus) dispatchAsync(evt Event) {
 	for _, h := range asyncH {
 		go func(handler Handler) {
 			defer b.wg.Done()
+			// A panicking async handler (e.g. a plugin EventJobID callback on
+			// an unexpected payload) must not exit the process (F15).
+			defer func() {
+				if rec := recover(); rec != nil {
+					b.log.Error("event.async_handler.panicked", fmt.Errorf("panic: %v", rec), map[string]interface{}{
+						"event_id":   evt.ID,
+						"event_name": evt.Name,
+					})
+				}
+			}()
 			if err := handler(handlerCtx, evt); err != nil {
 				b.log.Error("event.async_handler.failed", err, map[string]interface{}{
 					"event_id":   evt.ID,

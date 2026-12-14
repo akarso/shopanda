@@ -38,6 +38,7 @@ import (
 func registerSchedulerTasks(pluginApp *plugin.App, jobQueue domainjobs.Queue, log logger.Logger, sched domainscheduler.Scheduler) error {
 	runtime.RegisterCacheCleanup(jobQueue, cacheApp.JobType, log, sched)
 	runtime.RegisterCartRecovery(jobQueue, log, sched)
+	runtime.RegisterBackInStock(jobQueue, log, sched) // PR-1984
 	runtime.RegisterAuditRetention(jobQueue, log, sched)
 	runtime.RegisterReservationExpiry(jobQueue, log, sched)
 	if pluginApp.Config.Queue.Driver == "postgres" {

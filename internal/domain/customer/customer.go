@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
 // Status represents the lifecycle state of a customer account.
@@ -51,6 +53,12 @@ func IsAdminRole(r Role) bool {
 	default:
 		return false
 	}
+}
+
+// AdminRoleDeleteRefused is returned when a delete targets an account with an
+// admin role. Such accounts are never deleted as customers (D12).
+func AdminRoleDeleteRefused() error {
+	return apperror.Validation("account has an admin role and cannot be deleted; disable it under Admin users instead")
 }
 
 // Customer represents a registered customer account.

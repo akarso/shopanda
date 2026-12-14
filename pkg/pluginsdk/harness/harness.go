@@ -22,6 +22,9 @@ type Options struct {
 	// MediaStorage binds when CapMedia is satisfied; nil installs a stub so
 	// Host.Media() is non-nil.
 	MediaStorage media.Storage
+	// PaymentsBackend binds when CapPayments is satisfied; nil installs a stub that
+	// finds no payment, so Host.Payments() is non-nil.
+	PaymentsBackend pluginsdk.PaymentsBackend
 	// Satisfy lists capabilities to mark or bind before Init (typically CapCart).
 	Satisfy []pluginsdk.Capability
 	// DB sets App.Bootstrap.DB so Host.BootstrapDB() works when CapDB is
@@ -38,6 +41,9 @@ type Result struct {
 // AdaptInit boots pluginsdk.Adapt(p) against a minimal in-memory composition root
 // and returns a Host scoped to the plugin name.
 func AdaptInit(p pluginsdk.Plugin, opts Options) (Result, error) {
+	if opts.PaymentsBackend == nil {
+		opts.PaymentsBackend = harnessPaymentsStub{}
+	}
 	if p == nil {
 		return Result{}, fmt.Errorf("pluginsdk/harness: plugin is nil")
 	}
@@ -65,6 +71,10 @@ func AdaptInit(p pluginsdk.Plugin, opts Options) (Result, error) {
 				port = harnessJobsStub{}
 			}
 			if err := app.BindJobsPort(port); err != nil {
+				return Result{}, err
+			}
+		case pluginsdk.CapPayments:
+			if err := app.BindPaymentsPort(opts.PaymentsBackend); err != nil {
 				return Result{}, err
 			}
 		case pluginsdk.CapMedia:

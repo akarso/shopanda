@@ -45,6 +45,7 @@ func storefrontBuildSearchQuery(params storefrontListingParams, filterAttrs []ca
 		Offset:  (params.Page - 1) * params.PerPage,
 		Filters: map[string]interface{}{},
 	}
+	search.HideZeroStock(&query) // PR-1983
 	if params.CategoryID != "" {
 		query.Filters["category"] = params.CategoryID
 	}

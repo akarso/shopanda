@@ -197,6 +197,11 @@ func appendSharedProductFilters(
 	if search.FilterBoolTrue(filters[search.FilterPurchasable]) {
 		*wheres = append(*wheres, "p.search_purchasable = true")
 	}
+	// PR-1983: zero stock "hide" is resolved live (stock, product and shop
+	// settings), so no reindex is needed for the Postgres driver.
+	if search.FilterBoolTrue(filters[search.FilterHideZeroStock]) {
+		*wheres = append(*wheres, "NOT "+zeroStockHiddenSQL("p"))
+	}
 	if typeStr, ok := search.SanitizeFilterType(filters[search.FilterType]); ok {
 		*wheres = append(*wheres, fmt.Sprintf("p.type = %s", nextArg(typeStr)))
 	}
@@ -270,14 +275,12 @@ func (e *SearchEngine) Search(ctx context.Context, query search.SearchQuery) (se
 	// outer query applies ORDER BY, LIMIT, OFFSET.
 	filterArgs := make([]interface{}, len(args))
 	copy(filterArgs, args)
-	priceFilter := []string{"v.product_id = sub.id"}
-	priceOrder := "CASE WHEN pr.store_id = '' THEN 0 ELSE 1 END"
+	currencyArg, storeIDArg := "", ""
 	if query.Currency != "" {
-		priceFilter = append(priceFilter, fmt.Sprintf("pr.currency = %s", nextArg(query.Currency)))
+		currencyArg = nextArg(query.Currency)
 	}
 	if query.StoreID != "" {
-		storeIDArg := nextArg(query.StoreID)
-		priceOrder = fmt.Sprintf("CASE WHEN pr.store_id = %s THEN 0 WHEN pr.store_id = '' THEN 1 ELSE 2 END", storeIDArg)
+		storeIDArg = nextArg(query.StoreID)
 	}
 
 	limitArg := nextArg(limit)
@@ -296,36 +299,8 @@ func (e *SearchEngine) Search(ctx context.Context, query search.SearchQuery) (se
 			sub.search_visible_in_search,
 			sub.search_visible_individually,
 			sub.search_purchasable,
-			COALESCE(
-				(
-					SELECT pr.amount
-					FROM variants v
-					INNER JOIN prices pr ON pr.variant_id = v.id
-					WHERE %s
-					ORDER BY %s, pr.amount ASC, pr.created_at ASC
-					LIMIT 1
-				),
-				0
-			) AS price,
-			CASE
-				WHEN sub.type = 'grouped' THEN FALSE
-				WHEN sub.type = 'bundle' AND sub.stock_mode = 'dynamic' THEN
-					%s
-				ELSE EXISTS(
-					SELECT 1
-					FROM variants v
-					LEFT JOIN stock s ON s.variant_id = v.id
-					LEFT JOIN LATERAL (
-						SELECT COALESCE(SUM(r.quantity), 0) AS reserved_qty
-						FROM reservations r
-						WHERE r.variant_id = v.id
-						  AND r.status = 'active'
-						  AND r.expires_at > now()
-					) reserved ON TRUE
-					WHERE v.product_id = sub.id
-					  AND COALESCE(s.quantity, 0) - COALESCE(reserved.reserved_qty, 0) > 0
-				)
-			END AS in_stock
+			%s AS price,
+			%s AS in_stock
 		FROM (
 			SELECT DISTINCT ON (p.id)
 				p.id,
@@ -347,8 +322,8 @@ func (e *SearchEngine) Search(ctx context.Context, query search.SearchQuery) (se
 		) sub
 		ORDER BY %s
 		LIMIT %s OFFSET %s`,
-		strings.Join(priceFilter, " AND "), priceOrder,
-		dynamicBundleQuantityPositiveSQL("sub.id"),
+		searchPriceSQL("sub.id", currencyArg, storeIDArg),
+		searchInStockSQL("sub"),
 		sortExpr, joinClause, whereClause, sortExpr, orderBy, limitArg, offsetArg)
 
 	rows, err := e.db.QueryContext(ctx, mainQ, args...)

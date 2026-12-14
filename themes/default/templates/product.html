@@ -8,9 +8,21 @@
 <section class="product-detail-card">
     {{slot_container "pdp.gallery"}}
     {{ if .ImageURL }}
-    <div class="product-detail-card__media">
-        <img src="{{ .ImageURL }}" alt="{{ .Product.Name }}">
+    <div class="pdp-gallery" data-pdp-gallery>
+        <div class="product-detail-card__media">
+            <a class="pdp-gallery__open" href="{{ if .ImageZoomURL }}{{ .ImageZoomURL }}{{ else }}{{ .ImageURL }}{{ end }}" data-pdp-gallery-open aria-label="View larger image of {{ .Product.Name }}">
+                <img src="{{ .ImageURL }}"{{ if .ImageSrcSet }} srcset="{{ .ImageSrcSet }}" sizes="{{ .ImageSizes }}"{{ end }} alt="{{ .Product.Name }}" data-pdp-gallery-main>
+            </a>
+        </div>
+        {{ if gt (len .Gallery) 1 }}
+        <ul class="pdp-gallery__thumbs" aria-label="Product images">
+            {{ range $i, $img := .Gallery }}
+            <li><a class="pdp-gallery__thumb" href="{{ $img.ZoomURL }}" data-pdp-gallery-thumb data-src="{{ $img.URL }}" data-srcset="{{ $img.SrcSet }}" data-sizes="{{ $img.Sizes }}" data-zoom-src="{{ $img.ZoomURL }}"{{ if eq $i 0 }} aria-current="true"{{ end }}><img src="{{ $img.ThumbURL }}" alt="{{ $.Product.Name }}, {{ $img.Label }}" loading="lazy" decoding="async"></a></li>
+            {{ end }}
+        </ul>
+        {{ end }}
     </div>
+    <script src="{{ static_url "js/pdp-gallery.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
     {{ else }}
     <div class="product-detail-card__media product-detail-card__media--empty" aria-hidden="true">
         <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
@@ -62,6 +74,7 @@
             <p class="muted-note">This product is not for sale.</p>
             {{ else }}
             {{ template "_product_buy_form.html" . }}
+            {{ template "_product_notify_form.html" . }}
             {{ end }}
             {{ else }}
             <span class="muted-note">This product is not purchasable yet.</span>
@@ -76,6 +89,26 @@
 </section>
 
 {{ template "_product_details.html" . }}
+{{ if .Upsells }}
+<section class="product-recommendations product-recommendations--upsell" aria-labelledby="upsell-products-title">
+    <h2 id="upsell-products-title">You may also like</h2>
+    <div class="product-listing product-listing--grid">
+        {{ range .Upsells }}
+        {{ template "_product_card.html" . }}
+        {{ end }}
+    </div>
+</section>
+{{ end }}
+{{ if .SimilarProducts }}
+<section class="product-recommendations product-recommendations--similar" aria-labelledby="similar-products-title">
+    <h2 id="similar-products-title">Similar products</h2>
+    <div class="product-listing product-listing--grid">
+        {{ range .SimilarProducts }}
+        {{ template "_product_card.html" . }}
+        {{ end }}
+    </div>
+</section>
+{{ end }}
 {{ if .Layout.UseFragments }}
 <div id="fragment-recently-viewed" class="storefront-fragment" hx-get="/fragments/recently-viewed?add={{ .Product.ID }}" hx-trigger="load" hx-swap="outerHTML">
     <section class="recently-viewed" aria-busy="true"><p class="muted-note">Loading recently viewed…</p></section>

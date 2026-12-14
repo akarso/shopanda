@@ -81,6 +81,27 @@ parent: ../default
 
 Storefront URLs and nav items can also live under `storefront:` — see `themes/default/theme.yaml`.
 
+### Account page messages (PR-2121)
+
+Errors on account pages (sign-in, register, profile, password, email change, addresses, preferences, order claim, return request) come from the server in English. Without a theme entry they are shown as a sentence: `password must be at least 8 characters` → “Password must be at least 8 characters.” To show the shop's own wording, map the text under `storefront.messages`:
+
+```yaml
+storefront:
+  messages:
+    "password must be at least 8 characters": "Hasło musi mieć co najmniej 8 znaków."
+    "Sorry, something went wrong. Please try again later.": "Coś poszło nie tak. Spróbuj ponownie później."
+```
+
+| Rule | Behavior |
+| --- | --- |
+| Key | The English text as shown or as the server writes it; case, surrounding spaces and a final full stop are ignored |
+| Value | Shown as written; an empty value is ignored |
+| Missing entry | English sentence |
+| Text with a value inside (an id, a number from input) | Matches only that exact text |
+| Inheritance | Only the active theme's `theme.yaml`; a child theme does not inherit its parent's `messages` |
+
+Checkout errors and success notices are not covered.
+
 ---
 
 ## Theme inheritance
@@ -140,12 +161,15 @@ Start from the smallest file. A child theme copies only what it changes; everyth
 | Restyle product cards | `_product_card.html` (used by listings and carousels) | Product link, price, badges |
 | Change the listing sort / view controls | `_listing_toolbar.html` | `plp.toolbar`, the sort and view URLs |
 | Change the filter column | `_listing_filters.html` | `plp.filters`, `data-range-filter` hooks, the `range-filter.js` tag |
+| Rebuild a listing page | `product_list.html`, `category.html` | `.listing-layout` inside `main#content`, `data-listing-summary` on the result count, the `listing-filters.js` tag; the `.listing-filters`, `.listing-toolbar`, `.pagination`, `.category-subnav` classes on the controls that update in place |
 | Change pagination or breadcrumbs | `_pagination.html`, `_breadcrumbs.html` | `aria-current` on the current item |
 | Change price and stock on the product page | `_product_offer.html` | `.product-detail-card__price` for Omnibus tests and plugins |
 | Change the add-to-cart form | `_product_buy_form.html` | `data-assignment-*`, `#product-cart-status`, the `pdp-assignment.js` tag |
 | Show product details as tabs | `_product_details.html` | `pdp.details`, section heading ids, the `pdp-reviews.js` tag |
 | Rebuild the whole product page | `product.html` | `pdp.gallery`, `pdp.info`, `pdp.actions`, `pdp.details`, `layout.yaml` block names |
-| Change cart, checkout, or account pages | The page template (`cart.html`, `checkout_*.html`, `account_*.html`) | Their slot containers, form field names, and the `checkout-draft.js` tag on checkout steps |
+| Move or restyle similar products | `product.html` (`.SimilarProducts`, a list of product cards; empty when the shop switch is off or nothing qualifies) | `#similar-products-title`, `.product-recommendations` |
+| Move or restyle upsells / cross-sells | `product.html` (`.Upsells`), `cart.html` (`.CrossSells`); product cards, empty when the switch is off or nothing qualifies | `#upsell-products-title`, `#cross-sell-products-title`, `.product-recommendations` |
+| Change cart, checkout, or account pages | The page template (`cart.html`, `checkout_*.html`, `account_*.html`) | Their slot containers, form field names, the `checkout-draft.js` tag on checkout steps, and the `password-toggle.js` tag on account pages with a password field |
 | Ship your own page script | `static/js/<name>.js`, loaded with `static_url` | CSP nonce on the tag |
 
 Not covered by slots yet: content inside each product card (badges per card) needs a card-level context and is a later change.
@@ -160,7 +184,7 @@ Default theme split:
 | --- | --- | --- |
 | `layout.html` | `<head>`, `<body>`, main wrapper | `layout.head`, `layout.body_start`, `layout.main`, `layout.body_end` |
 | `_header.html` | Brand bar, search, account/cart widgets | `layout.header` (container) |
-| `_nav.html` | Primary navigation. Category links are menu items. | `layout.nav`, `layout.category_nav` |
+| `_nav.html` | Primary navigation. Category links are menu items. `.Layout.Nav` children include a category item's subcategories when **Show category tree** is on (max 3 levels); the default theme opens nested lists on hover or focus; on a touch screen from 641px the first tap on a top-level parent adds `is-submenu-open` to its `<li>` (and `aria-expanded="true"` to the link) and a second tap follows the link (`nav-disclosure.js`). A theme that keeps the script styles `li.is-submenu-open > ul` like `:hover`. | `layout.nav`, `layout.category_nav` |
 | `_footer.html` | Site footer | `layout.footer` (container) |
 | `_home_categories.html` | Home page category tiles. An image from category meta `image_url` is cropped to the tile. | `home.categories` (container) |
 | `_listing_toolbar.html` | Listing view toggle and sort menu | `plp.toolbar` (container) |
@@ -319,6 +343,8 @@ Canonical names live in `internal/application/slots/catalog.go` (`slots.Standard
 | `cart.summary` | Cart aside | Shipping estimator |
 | `checkout.progress` | Checkout steps | Step indicators |
 | `checkout.panel` | Checkout form | Extra fields |
+
+The payment template receives eligible `.PaymentMethods` with their configured labels and instruction paragraphs. The confirmation template can render `.Confirmation.PaymentInstructions` as escaped text for manual payments.
 | `checkout.summary` | Checkout aside | Order summary widgets |
 | `account.nav` | Signed-in account | Section nav extras |
 

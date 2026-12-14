@@ -1,38 +1,71 @@
 package payment
 
-import "fmt"
+import (
+	"fmt"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
+)
 
 // ProviderRegistry holds registered payment providers keyed by method.
 // Multiple methods may be active at once (e.g. manual and stripe).
 type ProviderRegistry struct {
 	providers map[PaymentMethod]Provider
 	order     []PaymentMethod
+	schemas   map[PaymentMethod]checkoutmethod.Schema
+	frozen    bool
 }
 
 // NewProviderRegistry creates an empty ProviderRegistry.
 func NewProviderRegistry() *ProviderRegistry {
 	return &ProviderRegistry{
 		providers: make(map[PaymentMethod]Provider),
+		schemas:   make(map[PaymentMethod]checkoutmethod.Schema),
 	}
 }
 
-// Register adds a payment provider. Panics when provider is nil or method already registered.
-func (r *ProviderRegistry) Register(p Provider) {
-	if r == nil {
-		panic("payment: registry must not be nil")
+// Register adds a provider and a validated schema during composition.
+func (r *ProviderRegistry) Register(p Provider, schema checkoutmethod.Schema) error {
+	if r == nil || p == nil {
+		return fmt.Errorf("payment: registry and provider are required")
 	}
-	if p == nil {
-		panic("payment: provider must not be nil")
+	if r.frozen {
+		return fmt.Errorf("payment: provider registry is frozen")
 	}
 	method := p.Method()
-	if method == "" || !method.IsValid() {
-		panic(fmt.Sprintf("payment: invalid provider method %q", method))
+	if !method.IsValid() {
+		return fmt.Errorf("payment: invalid provider method %q", method)
 	}
 	if _, exists := r.providers[method]; exists {
-		panic(fmt.Sprintf("payment: provider already registered for method %q", method))
+		return fmt.Errorf("payment: provider already registered for method %q", method)
+	}
+	schema = schema.Clone()
+	if err := schema.Validate(); err != nil {
+		return fmt.Errorf("payment: invalid schema for %q: %w", method, err)
 	}
 	r.providers[method] = p
+	r.schemas[method] = schema
 	r.order = append(r.order, method)
+	return nil
+}
+
+// Freeze closes registration. Call Register and Freeze during single-threaded
+// initialization, before publishing the frozen registry to readers.
+func (r *ProviderRegistry) Freeze() {
+	r.frozen = true
+}
+
+func (r *ProviderRegistry) Schema(method PaymentMethod) (checkoutmethod.Schema, bool) {
+	if r == nil {
+		return checkoutmethod.Schema{}, false
+	}
+	schema, ok := r.schemas[method]
+	return schema.Clone(), ok
+}
+
+func (r *ProviderRegistry) DefaultFields(method PaymentMethod) map[string]any {
+	if r == nil {
+		return nil
+	}
+	return checkoutmethod.Resolve(r.schemas[method], nil, nil).Fields
 }
 
 // Get returns the provider for method.
@@ -54,6 +87,20 @@ func (r *ProviderRegistry) Methods() []PaymentMethod {
 	return out
 }
 
+// EnabledMethods returns methods offered in checkout before stored settings are applied.
+func (r *ProviderRegistry) EnabledMethods() []PaymentMethod {
+	if r == nil {
+		return nil
+	}
+	var methods []PaymentMethod
+	for _, method := range r.order {
+		if r.schemas[method].DefaultEnabled {
+			methods = append(methods, method)
+		}
+	}
+	return methods
+}
+
 // Len returns the number of registered providers.
 func (r *ProviderRegistry) Len() int {
 	if r == nil {
@@ -68,10 +115,15 @@ func (r *ProviderRegistry) DefaultMethod() PaymentMethod {
 	if r == nil || len(r.order) == 0 {
 		return ""
 	}
-	if _, ok := r.providers[MethodManual]; ok {
+	if r.schemas[MethodManual].DefaultEnabled {
 		return MethodManual
 	}
-	return r.order[0]
+	for _, method := range r.order {
+		if r.schemas[method].DefaultEnabled {
+			return method
+		}
+	}
+	return ""
 }
 
 // Resolve selects a provider for the given method string.
@@ -85,7 +137,7 @@ func (r *ProviderRegistry) Resolve(method string) (Provider, error) {
 		m = r.DefaultMethod()
 	}
 	p, ok := r.Get(m)
-	if !ok {
+	if !ok || !r.schemas[m].DefaultEnabled {
 		return nil, fmt.Errorf("payment: method %q is unavailable", method)
 	}
 	return p, nil
@@ -99,4 +151,12 @@ func (r *ProviderRegistry) Refunder(method PaymentMethod) (Refunder, bool) {
 	}
 	ref, ok := p.(Refunder)
 	return ref, ok
+}
+
+// RefundCapability reports whether the method is registered and returns its
+// refunder when available. Disabled checkout methods can still refund.
+func (r *ProviderRegistry) RefundCapability(method PaymentMethod) (Refunder, bool) {
+	p, registered := r.Get(method)
+	refunder, _ := p.(Refunder)
+	return refunder, registered
 }

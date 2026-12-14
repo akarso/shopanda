@@ -14,7 +14,6 @@ import (
 	"github.com/akarso/shopanda/internal/application/composition"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/customer"
-	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/id"
 
@@ -250,7 +249,7 @@ func TestStorefrontHandler_AccountAddressCreate_ValidationError(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "recipient is required") {
+	if !strings.Contains(rec.Body.String(), "<p class=\"error\">Recipient is required.</p>") {
 		t.Fatalf("expected validation error; body: %s", rec.Body.String())
 	}
 	if saved, _ := addresses.ListByCustomer(context.Background(), customerID); len(saved) != 0 {
@@ -412,7 +411,7 @@ func TestStorefrontHandler_CheckoutAddress_PrefillsDefaultAddress(t *testing.T) 
 	}
 	h := storefront.NewStorefrontHandler(engine, &mockStorefrontRepo{}, newStorefrontCategoryMock(), pdp, plp, newStorefrontSearchMock()).
 		WithCart(variants, cartSvc).
-		WithCheckout([]shipping.Provider{shippingProvider}, payRegistry, checkoutSvc).
+		WithCheckout(shippingProvider, payRegistry, checkoutSvc).
 		WithAccount(authSvc, newStorefrontAccountOrderRepoStub(), &storefrontAccountDeleterStub{}).
 		WithAccountProfile(addresses, newStubConsentRepo())
 	router := newStorefrontRouter(h)

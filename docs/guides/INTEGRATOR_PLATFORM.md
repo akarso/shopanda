@@ -164,6 +164,7 @@ CSV row → parse headers → ImportContext{entity, row map} → plugin steps �
 | categories | `import:categories` | `import.category.row` |
 | customers | `import:customers` | `import.customer.row` |
 | attributes | `import:attributes` | `import.attribute.row` |
+| full catalog file | `import:catalog` | none (row hooks run on the per-entity commands only) |
 
 **ImportContext** (application layer, not domain):
 
@@ -257,7 +258,7 @@ Prefer `pluginsdk.Integration(slug).RegisterOnEvent(...)` for event→queue (env
 | Pattern | Example |
 | --- | --- |
 | PIM GraphQL enrich PDP | `RegisterCompositionStep("pdp", …)` + cached external fetch |
-| Warehouse stock pull | Sync job → upsert via stock repo port |
+| Warehouse stock pull | Sync job → `IntegrationStockSyncer.UpsertBySKU` with the warehouse count (units not yet sold; the store subtracts its own holds) |
 | ERP order export | `order.created` event → async POST to ERP |
 
 Plugins **must not** import `internal/infrastructure/postgres` — use application services or narrow ports exposed to plugins (Phase 8 documents allowed boundaries).

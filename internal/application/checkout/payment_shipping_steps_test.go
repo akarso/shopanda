@@ -8,6 +8,7 @@ import (
 
 	"github.com/akarso/shopanda/internal/application/checkout"
 	"github.com/akarso/shopanda/internal/domain/cart"
+	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/shared"
@@ -23,7 +24,9 @@ import (
 
 func shippingRegistryWith(p shipping.Provider) *shipping.ProviderRegistry {
 	reg := shipping.NewProviderRegistry()
-	reg.Register(p)
+	if err := reg.Register(p, checkoutmethod.Schema{DefaultEnabled: true}); err != nil {
+		panic(err)
+	}
 	return reg
 }
 
@@ -36,8 +39,8 @@ type mockShippingProvider047 struct {
 
 func (p *mockShippingProvider047) Method() shipping.ShippingMethod { return p.method }
 
-func (p *mockShippingProvider047) CalculateRate(_ context.Context, _ string, _ string, itemCount int) (shipping.ShippingRate, error) {
-	p.itemCount = itemCount
+func (p *mockShippingProvider047) CalculateRate(_ context.Context, req shipping.QuoteRequest) (shipping.ShippingRate, error) {
+	p.itemCount = req.ItemCount
 	return p.rate, p.err
 }
 
@@ -79,7 +82,7 @@ type mockPaymentProvider047 struct {
 
 func (p *mockPaymentProvider047) Method() payment.PaymentMethod { return p.method }
 
-func (p *mockPaymentProvider047) Initiate(_ context.Context, _ *payment.Payment) (payment.ProviderResult, error) {
+func (p *mockPaymentProvider047) Initiate(_ context.Context, _ *payment.Payment, _ map[string]any) (payment.ProviderResult, error) {
 	return p.result, p.err
 }
 
@@ -479,7 +482,9 @@ func TestSelectShippingStep_MixedCartStillRequiresShipping(t *testing.T) {
 func paymentRegistryWith(providers ...payment.Provider) *payment.ProviderRegistry {
 	reg := payment.NewProviderRegistry()
 	for _, p := range providers {
-		reg.Register(p)
+		if err := reg.Register(p, checkoutmethod.Schema{DefaultEnabled: true}); err != nil {
+			panic(err)
+		}
 	}
 	return reg
 }

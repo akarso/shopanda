@@ -113,6 +113,7 @@ Use this table before writing code. Full design rationale: [Integrator Platform 
 | --- | --- | --- | --- |
 | Custom fee / cart price rule | `RegisterPricingStep` | `before:` / `after:` / `replace:` anchors (PR-810, PR-852) | Shipped |
 | Custom promotion rule JSON type | `PromotionRules().RegisterCatalogCondition/Action` (+ cart) | Evaluated in core catalog/cart promotion steps; bootstrap must wire shared registry (PR-862) | Shipped |
+| Custom promotion condition (rules tree) | `Promotion().RegisterConditionType` | Unique id per registry (duplicate fails Init); the core evaluates the tree, so plugins do not order against each other (PR-1981) | Shipped |
 | Block or validate cart mutation | Cart hook chain (`cart.add_item.before`, `cart.validate`, …) | Lower priority runs first | Shipped |
 | Custom checkout validation | `RegisterCheckoutStep` | `start` / `end` / `before:` / `after:` anchors (PR-854) | Shipped |
 | ERP CSV column remap before DB write | Import row hook (`import.product.row`, …) | Lower priority runs first | Shipped (PR-820–823) |
@@ -249,6 +250,7 @@ CLI import:products file.csv
 | Categories | `import:categories` | `import.category.row` |
 | Customers | `import:customers` | `import.customer.row` |
 | Attributes | `import:attributes` | `import.attribute.row` |
+| Full catalog file | `import:catalog` | none (no row hooks) |
 
 **Plugin registration (shipped PR-820):**
 

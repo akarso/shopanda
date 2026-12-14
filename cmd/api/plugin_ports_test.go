@@ -279,9 +279,6 @@ func (seedBootStock) GetStock(context.Context, string) (inventory.StockEntry, er
 	return inventory.StockEntry{}, nil
 }
 func (seedBootStock) SetStock(context.Context, *inventory.StockEntry) error { return nil }
-func (seedBootStock) SetStocks(context.Context, []inventory.StockEntry) error {
-	return nil
-}
 func (seedBootStock) ListStock(context.Context, int, int) ([]inventory.StockEntry, error) {
 	return nil, nil
 }

@@ -230,3 +230,118 @@ test("scheme toggle works without storage", () => {
     page.button.listeners.click();
     assert.equal(page.attrs["data-theme"], "light");
 });
+
+// ── PR-2122: header submenus on touch tablets ──────────────────────────
+
+function node(tag, children, attrs) {
+    const classes = new Set();
+    const el = {
+        tagName: tag.toUpperCase(),
+        children: children || [],
+        parentNode: null,
+        attrs: Object.assign({}, attrs),
+        listeners: {},
+        classList: {
+            add(c) { classes.add(c); },
+            remove(c) { classes.delete(c); },
+            contains(c) { return classes.has(c); },
+        },
+        getAttribute(n) { return Object.prototype.hasOwnProperty.call(this.attrs, n) ? this.attrs[n] : null; },
+        setAttribute(n, v) { this.attrs[n] = String(v); },
+        removeAttribute(n) { delete this.attrs[n]; },
+        contains(other) {
+            for (let cur = other; cur; cur = cur.parentNode) {
+                if (cur === this) {
+                    return true;
+                }
+            }
+            return false;
+        },
+        closest(sel) {
+            for (let cur = this; cur; cur = cur.parentNode) {
+                if (sel === "a" && cur.tagName === "A") {
+                    return cur;
+                }
+            }
+            return null;
+        },
+        addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
+        fire(type, ev) { (this.listeners[type] || []).forEach((fn) => fn(ev)); },
+    };
+    el.children.forEach((c) => { c.parentNode = el; });
+    return el;
+}
+
+function touchNav(wideMatches) {
+    const deepLink = node("a", [], { href: "/c/boots/ankle" });
+    const deepItem = node("li", [deepLink, node("ul", [node("li", [node("a", [], { href: "/c/x" })])])]);
+    const shopLink = node("a", [], { href: "/shop" });
+    const shop = node("li", [shopLink, node("ul", [deepItem])]);
+    const saleLink = node("a", [], { href: "/sale" });
+    const sale = node("li", [saleLink, node("ul", [node("li", [node("a", [], { href: "/sale/a" })])])]);
+    const plainLink = node("a", [], { href: "/about" });
+    const plain = node("li", [plainLink]);
+    const nav = node("nav", [node("ul", [shop, sale, plain])]);
+    const outside = node("main", []);
+    const doc = node("document", [nav, outside]);
+    doc.querySelector = (sel) => (sel === ".site-nav" ? nav : null);
+    const media = { matches: wideMatches, listeners: [], addEventListener(t, fn) { this.listeners.push(fn); } };
+    const win = { matchMedia: () => media };
+    shell.bindTouchSubmenus(doc, win);
+    function tap(target, pointerType) {
+        doc.fire("pointerdown", { pointerType: pointerType || "touch", target });
+        let prevented = false;
+        nav.fire("click", { target, preventDefault() { prevented = true; } });
+        return prevented;
+    }
+    return { doc, nav, shop, shopLink, sale, saleLink, plainLink, deepLink, outside, media, tap };
+}
+
+test("first touch tap on a parent opens its submenu; the second follows the link", () => {
+    const p = touchNav(true);
+    assert.equal(p.tap(p.shopLink), true);
+    assert.equal(p.shop.classList.contains("is-submenu-open"), true);
+    assert.equal(p.shopLink.getAttribute("aria-expanded"), "true");
+    assert.equal(p.tap(p.shopLink), false, "second tap navigates");
+});
+
+test("touch tap opens one submenu at a time and a tap outside or Escape closes it", () => {
+    const p = touchNav(true);
+    p.tap(p.shopLink);
+    p.tap(p.saleLink);
+    assert.equal(p.shop.classList.contains("is-submenu-open"), false);
+    assert.equal(p.shopLink.getAttribute("aria-expanded"), null);
+    assert.equal(p.sale.classList.contains("is-submenu-open"), true);
+    p.doc.fire("pointerdown", { pointerType: "touch", target: p.outside });
+    assert.equal(p.sale.classList.contains("is-submenu-open"), false);
+    p.tap(p.saleLink);
+    p.doc.fire("keydown", { key: "Escape", target: p.saleLink });
+    assert.equal(p.sale.classList.contains("is-submenu-open"), false);
+});
+
+test("links without a submenu, nested parents, mouse and phones are left alone", () => {
+    const p = touchNav(true);
+    assert.equal(p.tap(p.plainLink), false);
+    p.tap(p.shopLink);
+    assert.equal(p.tap(p.deepLink), false, "nested levels are already visible in the open panel");
+    assert.equal(p.tap(p.saleLink, "mouse"), false);
+    const phone = touchNav(false);
+    assert.equal(phone.tap(phone.shopLink), false);
+});
+
+test("a keyboard Enter after a touch tap is not treated as a tap", () => {
+    const p = touchNav(true);
+    p.tap(p.plainLink);
+    p.doc.fire("keydown", { key: "Enter", target: p.shopLink });
+    let prevented = false;
+    p.nav.fire("click", { target: p.shopLink, preventDefault() { prevented = true; } });
+    assert.equal(prevented, false);
+});
+
+test("leaving the wide layout closes an open submenu", () => {
+    const p = touchNav(true);
+    p.tap(p.shopLink);
+    p.media.matches = false;
+    p.media.listeners.forEach((fn) => fn());
+    assert.equal(p.shop.classList.contains("is-submenu-open"), false);
+});

@@ -163,7 +163,9 @@ func (r *cartPortMemCarts) FindRecoveryCandidates(context.Context, time.Time, in
 func (r *cartPortMemCarts) MarkRecoveryEmailSent(context.Context, string, time.Time) (bool, error) {
 	return false, nil
 }
-func (r *cartPortMemCarts) ClearRecoveryEmailSent(context.Context, string, time.Time) error { return nil }
+func (r *cartPortMemCarts) ClearRecoveryEmailSent(context.Context, string, time.Time) error {
+	return nil
+}
 
 type cartPortPrices struct {
 	currency string
@@ -692,5 +694,67 @@ func TestCartIDFromRequest_TrimsWhitespace(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: storefrontsession.CartCookieName, Value: "   "})
 	if _, ok := storefrontsession.CartIDFromRequest(req); ok {
 		t.Fatal("whitespace cookie must be absent")
+	}
+}
+
+func TestDiscardEmptyGuestCart_KeepsCookieCart(t *testing.T) {
+	app, svc, carts, _, _ := bootCartPortFixture(t)
+	h := pluginsdk.AsHostFor(app, "acme")
+	h.Require(pluginsdk.CapCart)
+	port, _ := h.Cart()
+
+	// Shopper already has an empty guest cart in the cookie (e.g. coupon applied).
+	existing, err := svc.CreateCart(context.Background(), "", "EUR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.AddCookie(&http.Cookie{Name: storefrontsession.CartCookieName, Value: existing.ID})
+	view, err := port.EnsureStorefrontCart(req.Context(), rec, req, "EUR")
+	if err != nil || view == nil || view.ID != existing.ID {
+		t.Fatalf("Ensure must return the cookie cart, got %v %+v", err, view)
+	}
+
+	// Failed first add: the plugin discards the Ensure id.
+	if err := port.DiscardEmptyGuestCart(req.Context(), rec, req, view.ID); err != nil {
+		t.Fatalf("DiscardEmptyGuestCart: %v", err)
+	}
+	if got, _ := carts.FindByID(context.Background(), existing.ID); got == nil {
+		t.Fatal("cookie cart the request did not create must be kept")
+	}
+	if raw := rec.Header().Values("Set-Cookie"); len(raw) != 0 {
+		t.Fatalf("cookie cart must not be cleared, got Set-Cookie %v", raw)
+	}
+}
+
+func TestDiscardEmptyGuestCart_StaleCookieDiscardsCreated(t *testing.T) {
+	app, _, carts, _, _ := bootCartPortFixture(t)
+	h := pluginsdk.AsHostFor(app, "acme")
+	h.Require(pluginsdk.CapCart)
+	port, _ := h.Cart()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.AddCookie(&http.Cookie{Name: storefrontsession.CartCookieName, Value: "missing-cart"})
+	view, err := port.EnsureStorefrontCart(req.Context(), rec, req, "EUR")
+	if err != nil || view == nil || view.ID == "missing-cart" {
+		t.Fatalf("Ensure must create a new cart, got %v %+v", err, view)
+	}
+
+	if err := port.DiscardEmptyGuestCart(req.Context(), rec, req, view.ID); err != nil {
+		t.Fatalf("DiscardEmptyGuestCart: %v", err)
+	}
+	if got, _ := carts.FindByID(context.Background(), view.ID); got != nil {
+		t.Fatal("cart created by Ensure must be deleted")
+	}
+	raw := rec.Header().Values("Set-Cookie")
+	if len(raw) < 2 {
+		t.Fatalf("want Ensure Set-Cookie then clear, got %v", raw)
+	}
+	last := raw[len(raw)-1]
+	if !strings.Contains(last, storefrontsession.CartCookieName+"=") ||
+		(!strings.Contains(last, "Max-Age=0") && !strings.Contains(last, "Max-Age=-1")) {
+		t.Fatalf("last Set-Cookie must clear the cart, got %q (all=%v)", last, raw)
 	}
 }

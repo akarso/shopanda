@@ -25,6 +25,20 @@ func resolveAndBindMediaStorage(app *plugin.App, cfg *config.Config) (media.Stor
 	return st, nil
 }
 
+// checkLocalMediaWritable creates and probes media.local.base_path when the
+// active storage is the local filesystem, so serve and worker stop at startup
+// instead of failing the first upload. Other drivers are not checked.
+func checkLocalMediaWritable(st media.Storage) error {
+	local, ok := st.(*localfs.Storage)
+	if !ok {
+		return nil
+	}
+	if err := local.CheckWritable(); err != nil {
+		return fmt.Errorf("media storage: %w", err)
+	}
+	return nil
+}
+
 func resolveMediaStorage(app *plugin.App, cfg *config.Config) (media.Storage, error) {
 	if st, ok := app.MediaStorage(); ok {
 		return st, nil

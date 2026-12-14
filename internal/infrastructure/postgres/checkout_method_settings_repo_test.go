@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/infrastructure/postgres"
+	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/migrate"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -265,5 +267,148 @@ func TestCheckoutMethodSettingsRepo_FieldsSize(t *testing.T) {
 	fields["field_32"] = fields["field_32"].(string) + "x"
 	if _, err := repo.Upsert(ctx, settings); err == nil || !strings.Contains(err.Error(), "exceed 64 KiB") {
 		t.Fatalf("expected size rejection at 64 KiB + 1 byte, got %v", err)
+	}
+}
+
+func TestCheckoutMethodSettingsRepo_ConditionalWrites(t *testing.T) {
+	db := testDB(t)
+	if _, err := migrate.Run(db, "../../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	kind, code := checkoutmethod.KindShipping, "phase20_conditional"
+	raw, err := postgres.NewCheckoutMethodSettingsRepo(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := checkoutmethod.NewConditionalSchemaRepository(raw, func(checkoutmethod.Kind, string) checkoutmethod.Schema {
+		return checkoutmethod.Schema{}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		mustExec(t, db, "DELETE FROM checkout_method_settings WHERE kind = $1 AND code = $2", kind, code)
+	})
+	row := checkoutmethod.Settings{Kind: kind, Code: code, Enabled: checkoutSettingPtr(true)}
+	stale := func(err error) {
+		t.Helper()
+		if !apperror.Is(err, apperror.CodePreconditionFailed) {
+			t.Fatalf("want precondition_failed, got %v", err)
+		}
+	}
+
+	rev1, err := repo.UpsertIf(ctx, row, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = repo.UpsertIf(ctx, row, 0)
+	stale(err)
+	rev2, err := repo.UpsertIf(ctx, row, rev1)
+	if err != nil || rev2 <= rev1 {
+		t.Fatalf("update: rev=%d err=%v", rev2, err)
+	}
+	_, err = repo.UpsertIf(ctx, row, rev1)
+	stale(err)
+	stale(repo.DeleteIf(ctx, kind, code, "", rev1))
+	if err := repo.DeleteIf(ctx, kind, code, "", rev2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.UpsertIf(ctx, row, 0); err != nil {
+		t.Fatal(err)
+	}
+	stale(repo.DeleteIf(ctx, kind, code, "", rev2))
+}
+
+func TestCheckoutMethodSettingsRepo_ConcurrentWritesOneWinner(t *testing.T) {
+	db := testDB(t)
+	if _, err := migrate.Run(db, "../../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	kind, code := checkoutmethod.KindShipping, "phase20_race"
+	raw, err := postgres.NewCheckoutMethodSettingsRepo(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := checkoutmethod.NewConditionalSchemaRepository(raw, func(checkoutmethod.Kind, string) checkoutmethod.Schema {
+		return checkoutmethod.Schema{}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		mustExec(t, db, "DELETE FROM checkout_method_settings WHERE kind = $1 AND code = $2", kind, code)
+	})
+	row := checkoutmethod.Settings{Kind: kind, Code: code, Enabled: checkoutSettingPtr(true)}
+
+	race := func(name string, run func() error) {
+		t.Helper()
+		const n = 16
+		results := make(chan error, n)
+		start := make(chan struct{})
+		for i := 0; i < n; i++ {
+			go func() { <-start; results <- run() }()
+		}
+		close(start)
+		wins := 0
+		for i := 0; i < n; i++ {
+			err := <-results
+			switch {
+			case err == nil:
+				wins++
+			case apperror.Is(err, apperror.CodePreconditionFailed):
+			default:
+				t.Fatalf("%s: unexpected error %v", name, err)
+			}
+		}
+		if wins != 1 {
+			t.Fatalf("%s: %d writers won, want exactly 1", name, wins)
+		}
+	}
+
+	race("create", func() error { _, err := repo.UpsertIf(ctx, row, 0); return err })
+	current, err := raw.GetRaw(ctx, kind, code, "")
+	if err != nil || current == nil {
+		t.Fatalf("row missing: %v", err)
+	}
+	race("update", func() error { _, err := repo.UpsertIf(ctx, row, current.Revision); return err })
+	current, err = raw.GetRaw(ctx, kind, code, "")
+	if err != nil || current == nil {
+		t.Fatalf("row missing before mixed race: %v", err)
+	}
+	rev := current.Revision
+	// Updates and deletes racing on one revision: exactly one of them wins.
+	var n atomic.Int32
+	race("mixed", func() error {
+		if n.Add(1)%2 == 0 {
+			return repo.DeleteIf(ctx, kind, code, "", rev)
+		}
+		_, err := repo.UpsertIf(ctx, row, rev)
+		return err
+	})
+}
+
+func TestCheckoutMethodSettingsRepo_ConditionalCreateForMissingStore(t *testing.T) {
+	db := testDB(t)
+	if _, err := migrate.Run(db, "../../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := postgres.NewCheckoutMethodSettingsRepo(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := checkoutmethod.NewConditionalSchemaRepository(raw, func(checkoutmethod.Kind, string) checkoutmethod.Schema {
+		return checkoutmethod.Schema{}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = repo.UpsertIf(context.Background(), checkoutmethod.Settings{
+		Kind: checkoutmethod.KindShipping, Code: "phase20_nostore", StoreID: "phase20-store-that-does-not-exist",
+		Enabled: checkoutSettingPtr(true),
+	}, 0)
+	if !apperror.Is(err, apperror.CodeNotFound) {
+		t.Fatalf("want not_found, got %v", err)
 	}
 }

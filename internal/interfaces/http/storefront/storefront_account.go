@@ -1,10 +1,13 @@
 package storefront
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
@@ -65,6 +68,12 @@ type StorefrontAccountOrdersPageData struct {
 	Orders       []StorefrontAccountOrderRow
 	EmptyMessage string
 	ClaimNotice  string
+	// GuestOrderCount is the number of unclaimed guest orders under the
+	// customer's verified email; above 0 the page offers to attach them.
+	GuestOrderCount int
+	CSRFToken       string
+	SuccessMessage  string
+	ErrorMessage    string
 }
 
 type StorefrontAccountOrderItem struct {
@@ -210,8 +219,15 @@ func (h *StorefrontHandler) Login() http.HandlerFunc {
 			ClientIP: httpshared.ClientIP(r, h.trustedProxies),
 		})
 		if err != nil {
-			page.ErrorMessage = storefrontAccountErrorMessage(err)
+			page.ErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_login", page, storefrontAccountErrorStatus(err))
+			return
+		}
+		if out.MFARequired {
+			// This page has no MFA code step (PR-1931): no session, and the
+			// guest cart stays a guest cart.
+			page.ErrorMessage = h.shopMessage("This account uses two-step sign-in. Sign in through the admin panel.")
+			h.renderPageStatus(w, "account_login", page, http.StatusForbidden)
 			return
 		}
 		if err := h.syncStorefrontGuestCart(w, r, out.CustomerID); err != nil {
@@ -263,7 +279,7 @@ func (h *StorefrontHandler) Register() http.HandlerFunc {
 			LastName:  page.LastName,
 		})
 		if err != nil {
-			page.ErrorMessage = storefrontAccountErrorMessage(err)
+			page.ErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_register", page, storefrontAccountErrorStatus(err))
 			return
 		}
@@ -416,14 +432,16 @@ func (h *StorefrontHandler) AccountOrders() http.HandlerFunc {
 			rows = append(rows, storefrontAccountOrderRow(&orders[i]))
 		}
 		layout := h.layoutDataBestEffort(w, r)
-		h.renderPage(w, "account_orders", StorefrontAccountOrdersPageData{
+		page := StorefrontAccountOrdersPageData{
 			Layout:       layout,
 			Theme:        h.themeMeta(),
 			AccountNav:   storefrontAccountNav("orders"),
 			Orders:       rows,
 			EmptyMessage: "You have not placed any orders yet.",
 			ClaimNotice:  layout.ClaimNotice,
-		})
+		}
+		h.applyGuestOrderNotice(r, customerID, &page)
+		h.renderPage(w, "account_orders", page)
 	}
 }
 
@@ -491,7 +509,7 @@ func (h *StorefrontHandler) AccountProfile() http.HandlerFunc {
 			FirstName:  r.FormValue("first_name"),
 			LastName:   r.FormValue("last_name"),
 		}); err != nil {
-			page.ProfileErrorMessage = storefrontAccountErrorMessage(err)
+			page.ProfileErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_profile", page, storefrontAccountErrorStatus(err))
 			return
 		}
@@ -560,7 +578,7 @@ func (h *StorefrontHandler) AccountPassword() http.HandlerFunc {
 			NewPassword:     r.FormValue("new_password"),
 		})
 		if err != nil {
-			page.PasswordErrorMessage = storefrontAccountErrorMessage(err)
+			page.PasswordErrorMessage = h.accountErrorMessage(r, err)
 			h.renderPageStatus(w, "account_security", page, storefrontAccountErrorStatus(err))
 			return
 		}
@@ -597,11 +615,16 @@ func (h *StorefrontHandler) AccountDelete() http.HandlerFunc {
 		}
 		page := storefrontAccountSecurityPage(h, w, r, profile)
 		if !strings.EqualFold(strings.TrimSpace(r.FormValue("confirm_delete")), "delete") {
-			page.DeleteErrorMessage = "Type DELETE to confirm account removal."
+			page.DeleteErrorMessage = h.shopMessage("Type DELETE to confirm account removal.")
 			h.renderPageStatus(w, "account_security", page, http.StatusUnprocessableEntity)
 			return
 		}
 		if err := h.account.DeleteAccount(r.Context(), customerID); err != nil {
+			if apperror.Is(err, apperror.CodeValidation) {
+				page.DeleteErrorMessage = customerErrorText(err)
+				h.renderPageStatus(w, "account_security", page, http.StatusUnprocessableEntity)
+				return
+			}
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
@@ -718,11 +741,43 @@ func storefrontAccountOrderStatus(status order.OrderStatus) string {
 	return strings.ToUpper(string(status[0])) + string(status[1:])
 }
 
-func storefrontAccountErrorMessage(err error) string {
-	if apperror.Is(err, apperror.CodeValidation) || apperror.Is(err, apperror.CodeUnauthorized) || apperror.Is(err, apperror.CodeConflict) || apperror.Is(err, apperror.CodeForbidden) || apperror.Is(err, apperror.CodeNotFound) || apperror.Is(err, apperror.CodeRateLimited) {
-		return err.Error()
+// accountErrorMessage is the text an account page shows for err: the
+// shopper-facing message of a known error (apperror.Message, as checkout
+// shows it: no code prefix, no wrapped detail), else a generic sorry text. The real
+// error of the generic case is logged.
+func (h *StorefrontHandler) accountErrorMessage(r *http.Request, err error) string {
+	var appErr *apperror.Error
+	if storefrontAccountErrorStatus(err) != http.StatusInternalServerError && errors.As(err, &appErr) && appErr.Message != "" {
+		return h.shopMessage(appErr.Message)
 	}
-	return "Sorry, something went wrong. Please try again later."
+	h.log.Error("storefront.account.error", err, map[string]interface{}{
+		"path": r.URL.Path,
+	})
+	return h.shopMessage("Sorry, something went wrong. Please try again later.")
+}
+
+// shopMessage returns the active theme's wording for msg
+// (theme.yaml storefront.messages), else msg as a sentence (PR-2121).
+func (h *StorefrontHandler) shopMessage(msg string) string {
+	if text, ok := h.themeMeta().Storefront.Message(msg); ok {
+		return text
+	}
+	return tidyMessage(msg)
+}
+
+// tidyMessage turns a lower-case server text into a sentence: capital first
+// letter, full stop unless it already ends with . ! ? or ….
+func tidyMessage(msg string) string {
+	msg = strings.TrimSpace(msg)
+	if msg == "" {
+		return ""
+	}
+	first, size := utf8.DecodeRuneInString(msg)
+	msg = string(unicode.ToUpper(first)) + msg[size:]
+	if !strings.ContainsAny(msg[len(msg)-1:], ".!?") && !strings.HasSuffix(msg, "…") {
+		msg += "."
+	}
+	return msg
 }
 
 func storefrontAccountErrorStatus(err error) int {

@@ -271,3 +271,77 @@ test("admin.js wires Store Information route and omits address/logo config keys 
     assert.match(adminSrc, /data-tax-busy/);
     assert.match(adminSrc, /setTaxPanelActionsLocked/);
 });
+
+// PR-1970: the Stores screen and Settings → Store share the same fields and save target.
+test("generalStoreFieldsHTML lists the store fields with Settings validation", function () {
+    const html = ui.generalStoreFieldsHTML();
+    ["code", "name", "country", "language", "currency"].forEach(function (name) {
+        assert.match(html, new RegExp('<input name="' + name + '" required>'));
+    });
+    assert.match(html, /<input name="domain">/);
+    assert.match(html, /<input type="checkbox" name="is_default">/);
+});
+
+test("storeSaveRequest posts a new store and puts an existing one", function () {
+    assert.deepEqual(ui.storeSaveRequest(""), { method: "POST", path: "/admin/stores" });
+    assert.deepEqual(ui.storeSaveRequest(null), { method: "POST", path: "/admin/stores" });
+    assert.deepEqual(ui.storeSaveRequest("a b/1"), { method: "PUT", path: "/admin/stores/a%20b%2F1" });
+});
+
+test("Stores screen offers Add store with the shared form", function () {
+    const adminSrc = fs.readFileSync(path.join(__dirname, "dist", "admin.js"), "utf8");
+    const grid = (adminSrc.match(/function renderStoresGrid[\s\S]*?\n    }\n/) || [""])[0];
+    assert.match(grid, /stores-add-toggle/);
+    assert.match(adminSrc, /function renderStoreEditorForm/);
+    const editor = (adminSrc.match(/function renderStoreEditorForm[\s\S]*?\n    }\n/) || [""])[0];
+    assert.match(editor, /generalStoreFieldsHTML/);
+    assert.match(editor, /storeSaveRequest/);
+    assert.match(editor, /buildGeneralStorePutBody/);
+});
+
+// PR-1971: each Stores row opens the same form for editing; Domains,
+// Languages and Currencies link to it.
+test("storeEditHref points at the Stores screen editor", function () {
+    assert.equal(ui.storeEditHref("a b/1"), "/admin/store?edit=a%20b%2F1");
+    assert.equal(ui.storeEditHref(""), "/admin/store");
+});
+
+test("Stores rows open the editor; sub-screens link to it", function () {
+    const adminSrc = fs.readFileSync(path.join(__dirname, "dist", "admin.js"), "utf8");
+    const grid = (adminSrc.match(/function renderStoresGrid[\s\S]*?\n    }\n/) || [""])[0];
+    assert.match(grid, /stores-edit-btn/);
+    assert.match(grid, /adminQueryParam\("edit"\)/);
+    assert.match(grid, /renderStoreEditorForm\(container, /);
+    ["renderStoreDomainsPage", "renderStoreLanguagesPage", "renderStoreCurrenciesPage"].forEach(function (name) {
+        const fn = (adminSrc.match(new RegExp("function " + name + "[\\s\\S]*?\\n    }\\n")) || [""])[0];
+        assert.match(fn, /storeEditLinkCell\(store, canWrite\)/, name + " must link rows to the Stores editor");
+    });
+});
+
+// PR-1986: copy a store's settings into a new store.
+test("storeCopyRequest posts code and name to the copy endpoint", function () {
+    assert.deepEqual(ui.storeCopyRequest("a b/1", { code: "  pl-b2b ", name: " Poland B2B " }), {
+        method: "POST",
+        path: "/admin/stores/a%20b%2F1/copy",
+        body: { code: "pl-b2b", name: "Poland B2B" }
+    });
+    assert.deepEqual(ui.storeCopyRequest("s1", {}).body, { code: "", name: "" });
+});
+
+test("storeCopyFieldsHTML asks for a required code and an optional name", function () {
+    const html = ui.storeCopyFieldsHTML("Poland");
+    assert.match(html, /<input name="code" required>/);
+    assert.match(html, /<input name="name" placeholder="Poland">/);
+    assert.match(ui.storeCopyFieldsHTML('A"B'), /placeholder="A&quot;B"/);
+});
+
+test("Stores rows offer Copy and open the copy in the editor", function () {
+    const adminSrc = fs.readFileSync(path.join(__dirname, "dist", "admin.js"), "utf8");
+    const grid = (adminSrc.match(/function renderStoresGrid[\s\S]*?\n    }\n/) || [""])[0];
+    assert.match(grid, /stores-copy-btn/);
+    assert.match(grid, /renderStoreCopyForm\(container, /);
+    const copy = (adminSrc.match(/function renderStoreCopyForm[\s\S]*?\n    }\n/) || [""])[0];
+    assert.match(copy, /storeCopyFieldsHTML/);
+    assert.match(copy, /storeCopyRequest/);
+    assert.match(copy, /storeEditHref\(/);
+});

@@ -8,6 +8,7 @@ import (
 
 	"github.com/akarso/shopanda/internal/application/checkout"
 	orderapp "github.com/akarso/shopanda/internal/application/order"
+	"github.com/akarso/shopanda/internal/application/paymentsettle"
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/infrastructure/stripepay"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -168,7 +169,7 @@ func (h *StripeWebhookHandler) handlePaymentIntent(w http.ResponseWriter, r *htt
 	// issuer failure can finish (IssueIdempotent is a no-op on existing rows).
 	if p.Status() != payment.StatusPending {
 		if !success && p.Status() == payment.StatusFailed {
-			if err := publishPaymentFailed(h.bus, r.Context(), "payment.stripe_webhook", p, p.Status()); err != nil {
+			if err := paymentsettle.PublishFailed(r.Context(), h.bus, "payment.stripe_webhook", p, p.Status()); err != nil {
 				JSONError(w, err)
 				return
 			}
@@ -187,12 +188,12 @@ func (h *StripeWebhookHandler) handlePaymentIntent(w http.ResponseWriter, r *htt
 			return
 		}
 		if success && p.Status() == payment.StatusCompleted {
-			outcome, err := settleCompletedPayment(r.Context(), h.bus, h.settler, h.late, "payment.stripe_webhook", p)
+			outcome, err := paymentsettle.SettleCompleted(r.Context(), h.bus, h.settler, h.late, "payment.stripe_webhook", p)
 			if err != nil {
 				JSONError(w, err)
 				return
 			}
-			if refundOutcome(outcome) {
+			if paymentsettle.RefundOutcome(outcome) {
 				JSON(w, http.StatusOK, map[string]interface{}{
 					"status": string(outcome),
 				})
@@ -243,12 +244,12 @@ func (h *StripeWebhookHandler) handlePaymentIntent(w http.ResponseWriter, r *htt
 		// Payment persist already succeeded — publish failures do not
 		// HTTP 500. An order persist error does, so Stripe retries and
 		// already_processed settles the order again.
-		outcome, err := settleCompletedPayment(r.Context(), h.bus, h.settler, h.late, "payment.stripe_webhook", p)
+		outcome, err := paymentsettle.SettleCompleted(r.Context(), h.bus, h.settler, h.late, "payment.stripe_webhook", p)
 		if err != nil {
 			JSONError(w, err)
 			return
 		}
-		if refundOutcome(outcome) {
+		if paymentsettle.RefundOutcome(outcome) {
 			JSON(w, http.StatusOK, map[string]interface{}{
 				"status": string(outcome),
 			})

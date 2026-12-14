@@ -22,6 +22,10 @@ import (
 //   - Cart discounts above the cart's remaining value are capped: discount
 //     adjustments are taken in order and the ones that do not fit are
 //     reduced (down to zero), so DiscountsTotal matches what was split.
+//   - A discount with Adjustment.Lines set (a cart promotion with apply_to)
+//     goes to those lines only. Line-limited discounts are split first, in
+//     order, each over its lines' value left and capped at it; the
+//     whole-cart discounts are then split over the value left on all lines.
 //
 // The cart-level adjustments stay on PricingContext.Adjustments, so
 // FinalizeStep counts each discount once. Apply resets every share first,
@@ -42,8 +46,8 @@ func (s *CartDiscountSplitStep) Apply(_ context.Context, pctx *PricingContext) e
 		return fmt.Errorf("cart discount split: %w", err)
 	}
 
-	weights := make([]int64, len(pctx.Items))
-	value := zero
+	// left is each line's value not yet taken by a cart discount share.
+	left := make([]int64, len(pctx.Items))
 	for i := range pctx.Items {
 		item := &pctx.Items[i]
 		item.CartDiscount = zero
@@ -51,20 +55,33 @@ func (s *CartDiscountSplitStep) Apply(_ context.Context, pctx *PricingContext) e
 		if err != nil {
 			return fmt.Errorf("cart discount split: variant %s: %w", item.VariantID, err)
 		}
-		value, err = value.Add(w)
-		if err != nil {
-			return fmt.Errorf("cart discount split: variant %s: %w", item.VariantID, err)
-		}
-		weights[i] = w.Amount()
+		left[i] = w.Amount()
 	}
+	got := make([]int64, len(pctx.Items))
 
-	discount, err := capCartDiscounts(pctx, value.Amount())
-	if err != nil {
+	var wholeCart []*Adjustment
+	for j := range pctx.Adjustments {
+		adj := &pctx.Adjustments[j]
+		if adj.Type != AdjustmentDiscount || !adj.Amount.IsPositive() {
+			continue
+		}
+		if adj.Lines == nil {
+			wholeCart = append(wholeCart, adj)
+			continue
+		}
+		weights, err := lineWeights(left, adj.Lines)
+		if err != nil {
+			return fmt.Errorf("cart discount split: adjustment %q: %w", adj.Code, err)
+		}
+		if err := splitDiscounts(pctx.Currency, []*Adjustment{adj}, weights, left, got); err != nil {
+			return fmt.Errorf("cart discount split: %w", err)
+		}
+	}
+	if err := splitDiscounts(pctx.Currency, wholeCart, append([]int64(nil), left...), left, got); err != nil {
 		return fmt.Errorf("cart discount split: %w", err)
 	}
 
-	shares := splitLargestRemainder(discount, weights, value.Amount())
-	for i, share := range shares {
+	for i, share := range got {
 		m, err := shared.NewMoney(share, pctx.Currency)
 		if err != nil {
 			return fmt.Errorf("cart discount split: %w", err)
@@ -74,21 +91,53 @@ func (s *CartDiscountSplitStep) Apply(_ context.Context, pctx *PricingContext) e
 	return nil
 }
 
-// capCartDiscounts reduces positive cart-level discount adjustments, in
-// order, so their sum does not exceed limit. It returns that sum.
-func capCartDiscounts(pctx *PricingContext, limit int64) (int64, error) {
-	remaining := limit
+// lineWeights returns left for the listed line indexes and zero elsewhere.
+func lineWeights(left []int64, lines []int) ([]int64, error) {
+	weights := make([]int64, len(left))
+	for _, i := range lines {
+		if i < 0 || i >= len(left) {
+			return nil, fmt.Errorf("line index %d out of range", i)
+		}
+		weights[i] = left[i]
+	}
+	return weights, nil
+}
+
+// splitDiscounts caps adjs at the sum of weights, splits their total over
+// weights and moves each line's share from left to got.
+func splitDiscounts(currency string, adjs []*Adjustment, weights, left, got []int64) error {
 	var total int64
-	for j := range pctx.Adjustments {
-		adj := &pctx.Adjustments[j]
-		if adj.Type != AdjustmentDiscount || !adj.Amount.IsPositive() {
+	for _, w := range weights {
+		if w <= 0 {
 			continue
 		}
-		if adj.Amount.Currency() != pctx.Currency {
-			return 0, fmt.Errorf("adjustment %q: currency %s, want %s", adj.Code, adj.Amount.Currency(), pctx.Currency)
+		if total > math.MaxInt64-w {
+			return fmt.Errorf("line value total overflows")
+		}
+		total += w
+	}
+	discount, err := capDiscounts(currency, adjs, total)
+	if err != nil {
+		return err
+	}
+	for i, share := range splitLargestRemainder(discount, weights, total) {
+		got[i] += share
+		left[i] -= share
+	}
+	return nil
+}
+
+// capDiscounts reduces positive discount adjustments, in order, so their
+// sum does not exceed limit. It returns that sum.
+func capDiscounts(currency string, adjs []*Adjustment, limit int64) (int64, error) {
+	remaining := limit
+	var total int64
+	for _, adj := range adjs {
+		if adj.Amount.Currency() != currency {
+			return 0, fmt.Errorf("adjustment %q: currency %s, want %s", adj.Code, adj.Amount.Currency(), currency)
 		}
 		if adj.Amount.Amount() > remaining {
-			capped, err := shared.NewMoney(remaining, pctx.Currency)
+			capped, err := shared.NewMoney(remaining, currency)
 			if err != nil {
 				return 0, err
 			}

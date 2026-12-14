@@ -25,6 +25,9 @@ const (
 	AuditProductRead   AuditAction = "product.read"
 	AuditProductUpdate AuditAction = "product.update"
 
+	// Batch attribute edit from the product list (PR-1985)
+	AuditProductBatchAttributes AuditAction = "product.batch_attributes"
+
 	// Bundle and grouped composition (PR-1066)
 	AuditBundleComponentList   AuditAction = "product.bundle_component.list"
 	AuditBundleComponentAdd    AuditAction = "product.bundle_component.add"
@@ -54,6 +57,7 @@ const (
 	AuditProductTranslationUpdate AuditAction = "product.translation.update"
 	AuditPriceRead                AuditAction = "price.read"
 	AuditPriceUpdate              AuditAction = "price.update"
+	AuditPriceCurrencyRelabel     AuditAction = "price.currency_relabel"
 
 	// Scoped content editing (PR-E content slice)
 	AuditPageRead   AuditAction = "page.read"
@@ -86,6 +90,7 @@ const (
 	// Store operations
 	AuditStoreCreate AuditAction = "store.create"
 	AuditStoreUpdate AuditAction = "store.update"
+	AuditStoreCopy   AuditAction = "store.copy"
 
 	// Media operations
 	AuditMediaUpload AuditAction = "media.upload"
@@ -118,6 +123,10 @@ const (
 	// Stock operations
 	AuditStockRead   AuditAction = "stock.read"
 	AuditStockUpdate AuditAction = "stock.update"
+
+	// Back-in-stock sign-ups (PR-2114)
+	AuditBackInStockRead   AuditAction = "back_in_stock.read"
+	AuditBackInStockExport AuditAction = "back_in_stock.export"
 
 	// Attribute operations
 	AuditAttributeRead   AuditAction = "attribute.read"
@@ -168,6 +177,9 @@ const (
 
 	AuditPaymentList AuditAction = "payment.list"
 	AuditPaymentRead AuditAction = "payment.read"
+	// AuditPaymentMarkPaid / AuditPaymentMarkFailed: staff settled a pending plugin payment by hand (PR-2103).
+	AuditPaymentMarkPaid   AuditAction = "payment.mark_paid"
+	AuditPaymentMarkFailed AuditAction = "payment.mark_failed"
 
 	// Store credit operations
 	AuditStoreCreditRead  AuditAction = "store_credit.read"

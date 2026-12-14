@@ -43,8 +43,38 @@ func (r *stubCustomerRepo) Create(_ context.Context, c *customer.Customer) error
 	r.customers[c.ID] = c
 	return nil
 }
-func (r *stubCustomerRepo) Update(_ context.Context, c *customer.Customer) error {
-	r.customers[c.ID] = c
+func (r *stubCustomerRepo) UpdateProfile(_ context.Context, customerID, firstName, lastName string) error {
+	c := r.customers[customerID]
+	if c == nil {
+		return apperror.NotFound("customer not found")
+	}
+	c.FirstName = firstName
+	c.LastName = lastName
+	return nil
+}
+
+func (r *stubCustomerRepo) SetPendingEmailNonce(_ context.Context, customerID, nonce string) error {
+	c := r.customers[customerID]
+	if c == nil {
+		return apperror.NotFound("customer not found")
+	}
+	c.SetPendingEmailNonce(nonce)
+	return nil
+}
+
+func (r *stubCustomerRepo) ConfirmEmailChange(_ context.Context, customerID, nonce, newEmail string) error {
+	c := r.customers[customerID]
+	if c == nil || nonce == "" || c.PendingEmailNonce != nonce {
+		return apperror.NotFound("customer not found or email change link no longer valid")
+	}
+	c.ApplyEmailChange(newEmail)
+	return nil
+}
+
+func (r *stubCustomerRepo) MarkEmailVerified(_ context.Context, customerID string) error {
+	if c := r.customers[customerID]; c != nil {
+		c.MarkEmailVerified()
+	}
 	return nil
 }
 func (r *stubCustomerRepo) ListCustomers(_ context.Context, _, _ int) ([]customer.Customer, error) {

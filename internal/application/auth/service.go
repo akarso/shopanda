@@ -110,13 +110,16 @@ func (s *Service) UpdateProfile(ctx context.Context, in UpdateProfileInput) (*cu
 		return nil, apperror.NotFound("customer not found")
 	}
 
-	c.FirstName = strings.TrimSpace(in.FirstName)
-	c.LastName = strings.TrimSpace(in.LastName)
-	c.UpdatedAt = time.Now().UTC()
-
-	if err := s.customers.Update(ctx, c); err != nil {
+	firstName := strings.TrimSpace(in.FirstName)
+	lastName := strings.TrimSpace(in.LastName)
+	// Write only the profile columns so a concurrent password change, session
+	// revoke, disable or role change is not undone by this stale read.
+	if err := s.customers.UpdateProfile(ctx, c.ID, firstName, lastName); err != nil {
 		return nil, fmt.Errorf("auth service: update profile: %w", err)
 	}
+	c.FirstName = firstName
+	c.LastName = lastName
+	c.UpdatedAt = time.Now().UTC()
 
 	s.log.Info("auth.profile.updated", map[string]interface{}{
 		"customer_id": c.ID,
@@ -226,8 +229,7 @@ func (s *Service) RequestEmailChange(ctx context.Context, in RequestEmailChangeI
 	}
 
 	oldEmail := strings.TrimSpace(c.Email)
-	c.SetPendingEmailNonce(in.Nonce)
-	if err := s.customers.Update(ctx, c); err != nil {
+	if err := s.customers.SetPendingEmailNonce(ctx, c.ID, strings.TrimSpace(in.Nonce)); err != nil {
 		return fmt.Errorf("auth service: request email change: %w", err)
 	}
 
@@ -302,19 +304,21 @@ func (s *Service) ConfirmEmailChange(ctx context.Context, in ConfirmEmailChangeI
 		return nil, apperror.Conflict("email already registered")
 	}
 
-	c.ApplyEmailChange(newEmail)
-	if err := s.customers.Update(ctx, c); err != nil {
+	// Compare-and-set on the stored nonce: a link used or superseded since the
+	// read above is refused, and only the email columns are written.
+	if err := s.customers.ConfirmEmailChange(ctx, c.ID, strings.TrimSpace(in.Nonce), newEmail); err != nil {
 		// A concurrent registration may surface here as a unique-violation conflict.
 		if apperror.Is(err, apperror.CodeConflict) {
 			return nil, apperror.Conflict("email already registered")
 		}
-		// A concurrent account deletion makes the link target gone; treat it as an
-		// invalid link (4xx) rather than an internal error.
+		// A concurrent account deletion or a nonce that no longer matches makes the
+		// link invalid (4xx) rather than an internal error.
 		if apperror.Is(err, apperror.CodeNotFound) {
 			return nil, apperror.Unauthorized("invalid or expired link")
 		}
 		return nil, fmt.Errorf("auth service: confirm email change: %w", err)
 	}
+	c.ApplyEmailChange(newEmail)
 
 	s.log.Info("auth.email_change.confirmed", map[string]interface{}{
 		"customer_id": c.ID,
@@ -723,8 +727,7 @@ func (s *Service) MarkEmailVerified(ctx context.Context, customerID string) erro
 		return nil
 	}
 
-	c.MarkEmailVerified()
-	if err := s.customers.Update(ctx, c); err != nil {
+	if err := s.customers.MarkEmailVerified(ctx, c.ID); err != nil {
 		return fmt.Errorf("auth service: mark email verified: %w", err)
 	}
 
@@ -876,12 +879,8 @@ func (s *Service) ConfirmPasswordReset(ctx context.Context, in ConfirmPasswordRe
 		return fmt.Errorf("auth service: confirm reset: %w", err)
 	}
 
-	if err := s.customers.Update(ctx, c); err != nil {
-		return fmt.Errorf("auth service: confirm reset: %w", err)
-	}
-
-	// Atomic DB-level increment, consistent with Logout.
-	if err := s.customers.BumpTokenGeneration(ctx, c.ID); err != nil {
+	// One statement: new hash + session revoke; other columns are untouched.
+	if err := s.customers.ChangePasswordAndBumpTokenGeneration(ctx, c.ID, pwHash); err != nil {
 		return fmt.Errorf("auth service: confirm reset: %w", err)
 	}
 

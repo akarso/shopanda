@@ -56,7 +56,7 @@ func schemaOfferFromPublic(offer PublicOffer) map[string]interface{} {
 	out := map[string]interface{}{
 		"@type":        "Offer",
 		"price":        formatMajorUnits(*offer.Amount),
-		"availability": schemaAvailability(offer.InStock),
+		"availability": schemaAvailability(offer),
 	}
 	if offer.Currency != "" {
 		out["priceCurrency"] = offer.Currency
@@ -64,9 +64,12 @@ func schemaOfferFromPublic(offer PublicOffer) map[string]interface{} {
 	return out
 }
 
-func schemaAvailability(inStock bool) string {
-	if inStock {
+func schemaAvailability(offer PublicOffer) string {
+	if offer.InStock {
 		return "https://schema.org/InStock"
+	}
+	if offer.Backorder {
+		return "https://schema.org/BackOrder" // PR-1982
 	}
 	return "https://schema.org/OutOfStock"
 }

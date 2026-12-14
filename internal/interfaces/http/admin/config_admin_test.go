@@ -251,6 +251,49 @@ func TestConfigAdmin_Update_MarketingCartRecovery_InvalidDelay(t *testing.T) {
 	}
 }
 
+func TestConfigAdmin_PromotionTimeZone(t *testing.T) {
+	repo := newMockConfigRepo()
+	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
+
+	rec := httptest.NewRecorder()
+	h.Get().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=marketing", nil))
+	var envelope struct {
+		Data struct {
+			Entries map[string]interface{} `json:"entries"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("unmarshal: %v; body: %s", err, rec.Body.String())
+	}
+	if got := envelope.Data.Entries["marketing.promotions.time_zone"]; got != "Europe/Warsaw" {
+		t.Fatalf("default time zone = %v, want Europe/Warsaw", got)
+	}
+
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"marketing.promotions.time_zone":" America/New_York "}}`))
+	req.Header.Set("Content-Type", "application/json")
+	h.Update().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if got := repo.entries["marketing.promotions.time_zone"]; got != "America/New_York" {
+		t.Fatalf("saved time zone = %v, want America/New_York", got)
+	}
+
+	for _, bad := range []string{`"Mars/Base"`, `""`, `"Local"`, `2`} {
+		rec = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"marketing.promotions.time_zone":`+bad+`}}`))
+		req.Header.Set("Content-Type", "application/json")
+		h.Update().ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s: status = %d, want %d; body: %s", bad, rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
+		}
+		if got := repo.entries["marketing.promotions.time_zone"]; got != "America/New_York" {
+			t.Fatalf("%s: saved time zone = %v, want unchanged", bad, got)
+		}
+	}
+}
+
 func TestConfigAdmin_Update_LeavesPasswordUnchanged(t *testing.T) {
 	repo := newMockConfigRepo()
 	repo.entries["mail.smtp.password"] = "persisted-secret"

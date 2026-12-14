@@ -139,24 +139,33 @@ func (r *StoreRepo) Create(ctx context.Context, s *store.Store) error {
 		s.CreatedAt, s.UpdatedAt,
 	)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			switch pgErr.ConstraintName {
-			case "stores_code_key":
-				return apperror.Conflict("store with this code already exists")
-			case "stores_pkey":
-				return apperror.Conflict("store with this id already exists")
-			case "idx_stores_domain":
-				return apperror.Conflict("store with this domain already exists")
-			case "idx_stores_default":
-				return apperror.Conflict("a default store already exists")
-			default:
-				return apperror.Conflict("store unique constraint violation")
-			}
+		if cerr := storeUniqueConflict(err); cerr != nil {
+			return cerr
 		}
 		return fmt.Errorf("store_repo: create: %w", err)
 	}
 	return nil
+}
+
+// storeUniqueConflict maps a unique violation on stores insert to a Conflict
+// error; nil when err is not a unique violation.
+func storeUniqueConflict(err error) error {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+		return nil
+	}
+	switch pgErr.ConstraintName {
+	case "stores_code_key":
+		return apperror.Conflict("store with this code already exists")
+	case "stores_pkey":
+		return apperror.Conflict("store with this id already exists")
+	case "idx_stores_domain":
+		return apperror.Conflict("store with this domain already exists")
+	case "idx_stores_default":
+		return apperror.Conflict("a default store already exists")
+	default:
+		return apperror.Conflict("store unique constraint violation")
+	}
 }
 
 // Update persists changes to an existing store.

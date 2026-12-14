@@ -41,7 +41,7 @@ func Resolve(schema Schema, global, store *Settings) Effective {
 		if field.Secret {
 			continue
 		}
-		if value, ok := field.normalizeValue(field.Default); ok {
+		if value, ok := field.NormalizeValue(field.Default); ok {
 			result.Fields[field.Key] = value
 		}
 	}

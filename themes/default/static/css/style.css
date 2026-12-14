@@ -650,6 +650,50 @@ input {
     font-weight: 600;
 }
 
+/* PR-1977: a nested header menu (child items or a category tree) opens
+   under its parent on hover or keyboard focus; deeper levels are indented
+   inside that panel. Phones show the whole tree as an indented list. */
+@media (min-width: 641px) {
+    .site-nav li {
+        position: relative;
+    }
+
+    .site-nav li > ul {
+        display: none;
+        position: absolute;
+        top: 100%;
+        left: 0;
+        z-index: 30;
+        flex-direction: column;
+        flex-wrap: nowrap;
+        min-width: 12rem;
+        padding: var(--space-2);
+        background: var(--surface-raised);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-control);
+        box-shadow: var(--shadow-popover);
+    }
+
+    .site-nav li:hover > ul,
+    .site-nav li:focus-within > ul,
+    .site-nav li.is-submenu-open > ul {
+        display: flex;
+    }
+
+    .site-nav li li > ul {
+        display: flex;
+        position: static;
+        min-width: 0;
+        padding: 0 0 0 var(--space-3);
+        border: 0;
+        box-shadow: none;
+    }
+
+    .site-nav li li a {
+        width: 100%;
+    }
+}
+
 .site-nav a:hover,
 .site-category-menu__summary:hover,
 .site-category-menu[open] > .site-category-menu__summary {
@@ -1049,6 +1093,12 @@ input {
 .product-card__badge--out {
     background: var(--danger-soft);
     color: var(--danger);
+}
+
+/* Sold on backorder (PR-1982). */
+.product-card__badge--backorder {
+    background: var(--warning-soft);
+    color: var(--warning);
 }
 
 .listing-empty,
@@ -2105,6 +2155,10 @@ code {
         align-items: stretch;
     }
 
+    .site-nav ul ul {
+        padding-left: var(--space-3);
+    }
+
     .site-nav a,
     .site-category-menu__summary {
         width: 100%;
@@ -2664,6 +2718,148 @@ code {
     color: var(--text-muted);
 }
 
+/* PR-1990: product gallery. The main image is a link to the large size;
+   thumbnails switch it. pdp-gallery.js opens the zoom overlay. */
+.pdp-gallery {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.pdp-gallery__open {
+    display: block;
+    height: 100%;
+    min-height: 0;
+    cursor: zoom-in;
+}
+
+.pdp-gallery__thumbs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.pdp-gallery__thumb {
+    display: block;
+    width: 4.5rem;
+    height: 4.5rem;
+    overflow: hidden;
+    border: 2px solid transparent;
+    border-radius: var(--radius-control);
+    background: var(--accent-soft);
+}
+
+.pdp-gallery__thumb[aria-current="true"] {
+    border-color: var(--text);
+}
+
+.pdp-gallery__thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.pdp-lightbox {
+    width: 100vw;
+    max-width: none;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: rgba(12, 11, 10, 0.94);
+    color: #f7f4ef;
+    overflow: hidden;
+}
+
+.pdp-lightbox::backdrop {
+    background: rgba(12, 11, 10, 0.6);
+}
+
+.pdp-lightbox__stage {
+    position: absolute;
+    inset: 3.5rem 0 2.5rem;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.pdp-lightbox__img {
+    max-width: 100%;
+    max-height: 100%;
+    transform-origin: 0 0;
+    cursor: zoom-in;
+}
+
+.pdp-lightbox--zoomed .pdp-lightbox__img {
+    cursor: grab;
+}
+
+.pdp-lightbox__count,
+.pdp-lightbox__hint {
+    position: absolute;
+    left: var(--space-4);
+    margin: 0;
+    font-size: var(--font-size-sm);
+}
+
+.pdp-lightbox__count {
+    top: var(--space-4);
+}
+
+.pdp-lightbox__hint {
+    bottom: var(--space-3);
+    opacity: 0.75;
+}
+
+.pdp-lightbox__close,
+.pdp-lightbox__nav {
+    position: absolute;
+    z-index: 1;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(247, 244, 239, 0.14);
+    color: inherit;
+    font-size: 1.75rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.pdp-lightbox__close:focus-visible,
+.pdp-lightbox__nav:focus-visible {
+    outline: 2px solid #f7f4ef;
+    outline-offset: 2px;
+}
+
+.pdp-lightbox__close {
+    top: var(--space-2);
+    right: var(--space-3);
+}
+
+.pdp-lightbox__nav {
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.pdp-lightbox__nav--prev {
+    left: var(--space-3);
+}
+
+.pdp-lightbox__nav--next {
+    right: var(--space-3);
+}
+
 .product-detail-card__body {
     position: sticky;
     top: var(--space-5);
@@ -3103,3 +3299,66 @@ code {
     color: var(--text-muted);
     font-weight: 600;
 }
+
+.checkout-payment-instruction {
+    white-space: pre-line;
+}
+
+/* PR-1968: show/hide password button under account password fields. */
+.checkout-form button.password-toggle {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin-top: -0.5rem;
+    padding: 0.35rem 0.75rem;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    font-size: var(--font-size-sm);
+}
+
+.checkout-form button.password-toggle[aria-pressed="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+/* PR-1979: recommendation blocks (similar products) under the product details. */
+.product-recommendations {
+    margin-top: var(--space-7);
+}
+
+.product-recommendations h2 {
+    margin: 0 0 var(--space-3);
+    font-family: var(--font-display);
+    font-size: var(--font-size-xl);
+    font-weight: 600;
+}
+
+/* PR-1980: cross-sells sit under the cart lines; the summary keeps the right column. */
+@media (min-width: 901px) {
+    .cart-page--filled:has(> .product-recommendations--cross-sell) > .cart-summary {
+        grid-column: 2;
+        grid-row: 2 / span 2;
+    }
+}
+
+.cart-page > .product-recommendations--cross-sell {
+    margin-top: var(--space-4);
+}
+
+@media (max-width: 900px) {
+    .cart-page > .product-recommendations--cross-sell {
+        order: 1;
+    }
+}
+
+/* PR-1984: back-in-stock "Notify me" form */
+.product-notify {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-subtle);
+}
+.product-notify__title { margin: 0; }
+.product-notify label:not(.product-notify__consent) { display: grid; gap: 0.25rem; }
+.product-notify__consent { display: flex; gap: 0.5rem; align-items: flex-start; font-size: 0.875rem; }

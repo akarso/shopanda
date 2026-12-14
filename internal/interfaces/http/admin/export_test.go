@@ -1,6 +1,8 @@
 package admin
 
 import (
+	"net/http"
+
 	"github.com/akarso/shopanda/internal/domain/identity"
 	"github.com/akarso/shopanda/internal/domain/rbac"
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
@@ -24,4 +26,9 @@ func SetCacheAdminPermissionCheck(h *CacheAdminHandler, has func(identity.Role, 
 		has = rbac.HasPermission
 	}
 	h.hasPerm = has
+}
+
+// RequireKindPermissionUsing is the test hook for RequireKindPermission.
+func RequireKindPermissionUsing(has func(identity.Role, rbac.Permission) bool, kind func(*http.Request) string, shippingPerm, paymentPerm rbac.Permission) httpshared.Middleware {
+	return requireKindPermission(has, kind, shippingPerm, paymentPerm)
 }

@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/akarso/shopanda/internal/domain/payment"
@@ -9,11 +10,12 @@ import (
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/infrastructure/postgres"
 	"github.com/akarso/shopanda/internal/platform/id"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // PR-1928 (F37): every payment method the domain accepts must be storable.
 // Migration 012 allowed only 'manual', so a Stripe payment row was rejected.
-func TestPaymentRepo_StoresEveryDomainMethod(t *testing.T) {
+func TestPaymentRepo_StoresBuiltInMethods(t *testing.T) {
 	db := testDB(t)
 	ensureProductsTable(t, db)
 	t.Cleanup(func() {
@@ -47,8 +49,8 @@ func TestPaymentRepo_StoresEveryDomainMethod(t *testing.T) {
 	}
 }
 
-// Unknown methods are still refused by the database.
-func TestPaymentRepo_RefusesUnknownMethod(t *testing.T) {
+// Malformed codes are refused even when writing directly to PostgreSQL.
+func TestPaymentRepo_RefusesMalformedMethod(t *testing.T) {
 	db := testDB(t)
 	ensureProductsTable(t, db)
 	t.Cleanup(func() {
@@ -56,15 +58,15 @@ func TestPaymentRepo_RefusesUnknownMethod(t *testing.T) {
 		db.Exec("DELETE FROM orders")
 	})
 	_, err := db.Exec(`INSERT INTO payments (id, order_id, method, status, amount, currency)
-		VALUES ($1, $2, 'bitcoin', 'pending', 100, 'EUR')`, id.New(), mustInsertOrder(t, db))
-	if err == nil {
-		t.Fatal("expected the database to refuse method 'bitcoin'")
+		VALUES ($1, $2, 'Bad-Code', 'pending', 100, 'EUR')`, id.New(), mustInsertOrder(t, db))
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "payments_method_check" {
+		t.Fatalf("expected method CHECK violation, got %v", err)
 	}
 }
 
-// Same for shipments: the domain accepts weight_based and free_shipping, the
-// database only flat_rate.
-func TestShippingRepo_StoresEveryDomainMethod(t *testing.T) {
+// The original shipment constraint allowed only flat_rate.
+func TestShippingRepo_StoresBuiltInMethods(t *testing.T) {
 	db := testDB(t)
 	ensureProductsTable(t, db)
 	t.Cleanup(func() { db.Exec("DELETE FROM shipments") })

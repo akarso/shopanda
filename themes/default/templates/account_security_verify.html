@@ -26,6 +26,7 @@
         <p class="account-switch"><a href="/account/profile">Back to profile</a></p>
     </section>
 </section>
+<script src="{{ static_url "js/password-toggle.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
 {{ end }}
 
 {{ template "layout.html" . }}

@@ -60,6 +60,10 @@ type ProductImporter struct {
 	rowHooks  *RowHookRunner
 	bus       *event.Bus
 	reindex   *searchApp.ReindexService
+	images    ImageResolver
+	relations RelationStore
+	// sourceLines is set by CatalogImporter (see sourceLine).
+	sourceLines []int
 }
 
 // NewProductImporter creates a ProductImporter.
@@ -99,6 +103,19 @@ func (imp *ProductImporter) WithReindex(reindex *searchApp.ReindexService) *Prod
 	return imp
 }
 
+// ImageResolver matches an image URL to its media library asset id.
+// *media.URLResolver implements it.
+type ImageResolver interface {
+	ResolveImageURL(ctx context.Context, url string) (assetID string, err error)
+}
+
+// WithImageResolver lets image_url and gallery_images create product images
+// (PR-2131). Without it a row that sets either column fails.
+func (imp *ProductImporter) WithImageResolver(images ImageResolver) *ProductImporter {
+	imp.images = images
+	return imp
+}
+
 // requiredColumns lists the CSV headers that must be present.
 var requiredColumns = []string{"name", "slug", "sku"}
 
@@ -118,6 +135,15 @@ var requiredColumns = []string{"name", "slug", "sku"}
 // "status" is reserved for product lifecycle (PR-1081). Empty cells on create
 // are draft. A non-empty consensus that differs from the stored value on an
 // existing product is an error — CSV does not update status.
+// has_weight and weight_kg are the product weight (PR-2130), create-only like
+// the columns above: blank has_weight is the type default, blank weight_kg is
+// no weight. variant_weight_kg is each new variant's weight override.
+// image_url (featured image) and gallery_images ("|"-separated URLs) are the
+// product images (PR-2131), create-only the same way; each URL must be the
+// public URL of a media library image.
+// upsells and cross_sells are the related products (PR-2132): product slugs
+// separated by "|", in order, create-only the same way and saved after every
+// product of the file is created.
 // A CSV that previously used a free-form attribute column with one of these
 // names must rename that attribute; values in the reserved columns are never
 // stored in variant.Attributes.
@@ -126,6 +152,9 @@ var knownColumns = map[string]struct{}{
 	"pricing_mode": {}, "stock_mode": {}, "explode_order_lines": {},
 	"requires_linked_parent": {},
 	"visibility_catalog":     {}, "visibility_search": {}, "visibility_individually": {}, "visibility_purchasable": {},
+	"has_weight": {}, "weight_kg": {}, "variant_weight_kg": {},
+	"image_url": {}, "gallery_images": {},
+	"upsells": {}, "cross_sells": {},
 }
 
 // Import reads CSV rows from r and persists them as products and variants.
@@ -142,6 +171,12 @@ var knownColumns = map[string]struct{}{
 //	explode_order_lines — true or false (optional; empty → false on create; only when both modes are dynamic)
 //	requires_linked_parent — true or false (optional; empty → false on create; create-only)
 //	visibility_catalog|search|individually|purchasable — auto|visible|hidden (optional; empty → auto on create; create-only)
+//	has_weight   — true or false (optional; empty → default for the type; create-only)
+//	weight_kg    — product weight in kg, comma or dot, at most 3 decimals (optional; create-only)
+//	variant_weight_kg — variant weight override in kg (optional; empty → product weight)
+//	image_url    — featured image, a media library URL (optional; create-only)
+//	gallery_images — extra images, media library URLs separated by | (optional; at most 19; create-only)
+//	upsells, cross_sells — related product slugs separated by | (optional; at most 20 each; create-only)
 //	sku          — variant SKU (required)
 //	variant_name — variant display name (optional)
 //
@@ -198,9 +233,10 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 	groups := make(map[string][]productImportRow)
 	var allRows []productImportRow
 	result := &Result{}
-	lineNum := 1
+	csvLine := 1
 	for {
-		lineNum++
+		csvLine++
+		lineNum := sourceLine(imp.sourceLines, csvLine)
 		record, err := reader.Read()
 		if err == io.EOF {
 			break
@@ -220,25 +256,36 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 		}
 		explodeRaw, explodeOK := normalizeExplodeCell(colValRow(rowMap, "explode_order_lines"))
 		linkedRaw, linkedOK := normalizeBoolCell(colValRow(rowMap, "requires_linked_parent"))
+		hasWeightRaw, hasWeightOK := normalizeBoolCell(colValRow(rowMap, "has_weight"))
 		row := productImportRow{
-			lineNum:     lineNum,
-			name:        colValRow(rowMap, "name"),
-			slug:        colValRow(rowMap, "slug"),
-			sku:         colValRow(rowMap, "sku"),
-			desc:        colValRow(rowMap, "description"),
-			productType: colValRow(rowMap, "type"),   // case-sensitive; matches admin API
-			status:      colValRow(rowMap, "status"), // case-sensitive; matches admin API
-			pricingMode: colValRow(rowMap, "pricing_mode"),
-			stockMode:   colValRow(rowMap, "stock_mode"),
-			explodeRaw:  explodeRaw,
-			explodeOK:   explodeOK,
-			linkedRaw:   linkedRaw,
-			linkedOK:    linkedOK,
-			visCatalog:  colValRow(rowMap, "visibility_catalog"),
-			visSearch:   colValRow(rowMap, "visibility_search"),
-			visIndiv:    colValRow(rowMap, "visibility_individually"),
-			visPurch:    colValRow(rowMap, "visibility_purchasable"),
-			variantName: colValRow(rowMap, "variant_name"),
+			lineNum:          lineNum,
+			name:             colValRow(rowMap, "name"),
+			slug:             colValRow(rowMap, "slug"),
+			sku:              colValRow(rowMap, "sku"),
+			desc:             colValRow(rowMap, "description"),
+			productType:      colValRow(rowMap, "type"),   // case-sensitive; matches admin API
+			status:           colValRow(rowMap, "status"), // case-sensitive; matches admin API
+			pricingMode:      colValRow(rowMap, "pricing_mode"),
+			stockMode:        colValRow(rowMap, "stock_mode"),
+			explodeRaw:       explodeRaw,
+			explodeOK:        explodeOK,
+			linkedRaw:        linkedRaw,
+			linkedOK:         linkedOK,
+			visCatalog:       colValRow(rowMap, "visibility_catalog"),
+			visSearch:        colValRow(rowMap, "visibility_search"),
+			visIndiv:         colValRow(rowMap, "visibility_individually"),
+			visPurch:         colValRow(rowMap, "visibility_purchasable"),
+			variantName:      colValRow(rowMap, "variant_name"),
+			hasWeightRaw:     hasWeightRaw,
+			hasWeightOK:      hasWeightOK,
+			weightRaw:        colValRow(rowMap, "weight_kg"),
+			variantWeightRaw: colValRow(rowMap, "variant_weight_kg"),
+			imageURL:         colValRow(rowMap, "image_url"),
+		}
+		row.parseWeights()
+		row.parseGallery(colValRow(rowMap, "gallery_images"))
+		for i, rc := range relationColumns {
+			row.related[i] = row.parseRelated(rc.column, colValRow(rowMap, rc.column))
 		}
 		if len(attrColumns) > 0 {
 			raw := make(map[string]string, len(attrColumns))
@@ -296,6 +343,18 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			result.Errors = append(result.Errors, fmt.Sprintf("line %d: invalid requires_linked_parent %q", row.lineNum, row.linkedRaw))
 			rowFailed = true
 		}
+		if !row.hasWeightOK {
+			result.Errors = append(result.Errors, fmt.Sprintf("line %d: invalid has_weight %q", row.lineNum, row.hasWeightRaw))
+			rowFailed = true
+		}
+		for _, e := range append(row.weightErrs, row.relationErrs...) {
+			result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, e))
+			rowFailed = true
+		}
+		for _, e := range row.galleryErrs {
+			result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, e))
+			rowFailed = true
+		}
 		for _, axis := range []struct {
 			name, raw string
 		}{
@@ -316,6 +375,10 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 	}
 
 	// 3. For each group, validate and write in a transaction
+	resolvedImages := map[string]resolvedImage{}
+	slugs := &slugLookup{products: imp.products, cache: map[string]*catalog.Product{}}
+	createdBySlug := map[string]string{}
+	var relationsToSave []pendingRelations
 	for slug, rows := range groups {
 		if skipSlugGroupSiblings(slug, rows, failedLines, result) {
 			continue
@@ -423,6 +486,32 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			continue
 		}
 
+		weightType := catalog.Type(groupType)
+		if existing != nil {
+			weightType = existing.Type
+		}
+		if weightType == "" {
+			weightType = catalog.TypeSimple
+		}
+		groupHasWeight, groupWeightKey, weightErrs := groupWeight(slug, rows, weightType)
+		groupImage, groupGallery, imageErrs := groupImages(slug, rows)
+		weightErrs = append(weightErrs, imageErrs...)
+		groupRelated, relationErrs := groupRelations(slug, rows)
+		if len(relationErrs) == 0 {
+			relationErrs = imp.checkRelationRefs(ctx, groupRelated, groups, slugs)
+		}
+		weightErrs = append(weightErrs, relationErrs...)
+		if len(weightErrs) > 0 {
+			for _, row := range rows {
+				for _, msg := range weightErrs {
+					result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, msg))
+				}
+				result.Skipped++
+				failedLines[row.lineNum] = struct{}{}
+			}
+			continue
+		}
+
 		// Prepare product and variants
 		var product *catalog.Product
 		if existing != nil {
@@ -487,6 +576,19 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 				}
 				continue
 			}
+			mismatch := existingWeightMismatches(existing, groupHasWeight, groupWeightKey)
+			mismatch = append(mismatch, existingImageMismatches(existing, groupImage, groupGallery)...)
+			mismatch = append(mismatch, imp.existingRelationMismatches(ctx, existing, groupRelated, slugs)...)
+			if len(mismatch) > 0 {
+				for _, row := range rows {
+					for _, msg := range mismatch {
+						result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, msg))
+					}
+					result.Skipped++
+					failedLines[row.lineNum] = struct{}{}
+				}
+				continue
+			}
 			product = existing
 		} else {
 			p, err := catalog.NewProduct(id.New(), rows[0].name, slug)
@@ -521,6 +623,21 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 				p.RequiresLinkedParent = groupLinked == "true"
 			}
 			applyImportVisibilityModes(&p, groupVisCatalog, groupVisSearch, groupVisIndiv, groupVisPurch)
+			p.HasWeight = catalog.DefaultHasWeight(p.Type)
+			if groupHasWeight != "" {
+				p.HasWeight = groupHasWeight == "true"
+			}
+			p.WeightGrams = rows[0].weightGrams
+			if errs := imp.applyImportImages(ctx, &p, groupImage, groupGallery, resolvedImages); len(errs) > 0 {
+				for _, row := range rows {
+					for _, msg := range errs {
+						result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, msg))
+					}
+					result.Skipped++
+					failedLines[row.lineNum] = struct{}{}
+				}
+				continue
+			}
 			// Same guard as admin create/activate: downloadable + active requires
 			// at least one attached file. CSV create never attaches files, so
 			// reject the combination — import as draft, then
@@ -560,6 +677,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 				break
 			}
 			v.Name = row.variantName
+			v.WeightGrams = row.variantWeightGram
 			attrs, attrErrs := imp.parseAndValidateAttrs(row.rawAttrs, row.lineNum)
 			if len(attrErrs) > 0 {
 				for _, e := range attrErrs {
@@ -581,6 +699,14 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 		variants := make([]catalog.Variant, len(pvs))
 		for i, pv := range pvs {
 			variants[i] = pv.variant
+		}
+
+		if existing == nil && groupRelated != [2]string{} {
+			lines := make([]int, len(pvs))
+			for i, pv := range pvs {
+				lines[i] = pv.lineNum
+			}
+			relationsToSave = append(relationsToSave, pendingRelations{slug: slug, lines: lines, lists: groupRelated})
 		}
 
 		// 4. Write in transaction (when txStarter available), else direct writes
@@ -638,6 +764,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			result.Products++
 			result.Variants += len(variants)
 			createdProductIDs[product.ID] = struct{}{}
+			createdBySlug[slug] = product.ID
 			imp.publishProductCreated(ctx, product)
 		} else if existing == nil {
 			// No txStarter: direct writes (tests / non-transactional mode).
@@ -652,6 +779,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			}
 			result.Products++
 			createdProductIDs[product.ID] = struct{}{}
+			createdBySlug[slug] = product.ID
 			for i, v := range variants {
 				if err := imp.variants.Create(ctx, &v); err != nil {
 					result.Errors = append(result.Errors, fmt.Sprintf("line %d: create variant: %v", pvs[i].lineNum, err))
@@ -714,6 +842,8 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			}
 		}
 	}
+
+	imp.saveRelations(ctx, relationsToSave, createdBySlug, slugs, result)
 
 	if err := imp.triggerCreatedReindex(createdProductIDs); err != nil {
 		return result, err
@@ -785,6 +915,92 @@ type productImportRow struct {
 	visPurch    string
 	variantName string
 	rawAttrs    map[string]string
+
+	hasWeightRaw      string
+	hasWeightOK       bool
+	weightRaw         string
+	variantWeightRaw  string
+	weightGrams       *int64
+	variantWeightGram *int64
+	weightErrs        []string
+	imageURL          string
+	gallery           []string
+	galleryErrs       []string
+	related           [2][]string // per relationColumns
+	relationErrs      []string
+}
+
+// parseWeights reads weight_kg and variant_weight_kg into grams.
+func (row *productImportRow) parseWeights() {
+	g, err := catalog.ParseWeightKg(row.weightRaw)
+	if err != nil {
+		row.weightErrs = append(row.weightErrs, fmt.Sprintf("weight_kg %q: %v", row.weightRaw, err))
+	}
+	row.weightGrams = g
+	vg, err := catalog.ParseWeightKg(row.variantWeightRaw)
+	if err != nil {
+		row.weightErrs = append(row.weightErrs, fmt.Sprintf("variant_weight_kg %q: %v", row.variantWeightRaw, err))
+	}
+	row.variantWeightGram = vg
+}
+
+// weightKey is the parsed product weight for slug consensus ("" = none).
+func (row productImportRow) weightKey() string {
+	if row.weightGrams == nil {
+		return ""
+	}
+	return strconv.FormatInt(*row.weightGrams, 10)
+}
+
+func formatWeightKey(key string) string {
+	if key == "" {
+		return "none"
+	}
+	g, err := strconv.ParseInt(key, 10, 64)
+	if err != nil {
+		return key
+	}
+	return catalog.FormatWeightKg(g) + " kg"
+}
+
+// groupWeight agrees has_weight and weight_kg for a slug group: a set cell
+// wins, blanks count as the type default (has_weight) or no weight. Returns
+// row errors when the rows disagree.
+func groupWeight(slug string, rows []productImportRow, typ catalog.Type) (hasWeight string, weight string, errs []string) {
+	hasWeight, hwConflict, hwSeen := slugGroupConsensus(rows, func(r productImportRow) string { return r.hasWeightRaw }, strconv.FormatBool(catalog.DefaultHasWeight(typ)))
+	if hwConflict {
+		errs = append(errs, fmt.Sprintf("conflicting has_weight values for slug %q: %s (empty cells count as the type default when any has_weight is set)", slug, strings.Join(hwSeen, ", ")))
+	}
+	weight, wConflict, wSeen := slugGroupConsensus(rows, productImportRow.weightKey, "")
+	if wConflict {
+		shown := make([]string, len(wSeen))
+		for i, k := range wSeen {
+			shown[i] = formatWeightKey(k)
+		}
+		errs = append(errs, fmt.Sprintf("conflicting weight_kg values for slug %q: %s (empty cells count as no weight when any weight_kg is set)", slug, strings.Join(shown, ", ")))
+	}
+	return hasWeight, weight, errs
+}
+
+func existingWeightMismatches(existing *catalog.Product, hasWeight, weight string) []string {
+	var out []string
+	if hasWeight != "" && (hasWeight == "true") != existing.HasWeight {
+		out = append(out, fmt.Sprintf(
+			"has_weight updates via CSV are not supported (product %q has has_weight %v, CSV has %q)",
+			existing.Slug, existing.HasWeight, hasWeight,
+		))
+	}
+	stored := ""
+	if existing.WeightGrams != nil {
+		stored = strconv.FormatInt(*existing.WeightGrams, 10)
+	}
+	if weight != "" && weight != stored {
+		out = append(out, fmt.Sprintf(
+			"weight_kg updates via CSV are not supported (product %q has weight %s, CSV has %s)",
+			existing.Slug, formatWeightKey(stored), formatWeightKey(weight),
+		))
+	}
+	return out
 }
 
 // normalizeExplodeCell accepts empty, true, and false (case-insensitive).

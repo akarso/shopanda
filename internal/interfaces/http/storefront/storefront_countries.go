@@ -8,6 +8,7 @@ import (
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
 
+	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 )
@@ -59,7 +60,7 @@ func (h *StorefrontHandler) sellToCodes(ctx context.Context) []string {
 		}
 		return codes
 	}
-	zones, err := h.shippingZones.ListZones(ctx)
+	zones, err := checkoutmethod.LoadZones(ctx, h.shippingZones)
 	if err != nil {
 		if h.log != nil {
 			h.log.Error("storefront.sell_to.zones_failed", err, nil)

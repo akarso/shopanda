@@ -30,10 +30,10 @@ func (m *memCustomers) Create(_ context.Context, c *customer.Customer) error {
 	m.byID[c.ID] = c
 	return nil
 }
-func (m *memCustomers) Update(_ context.Context, c *customer.Customer) error {
-	m.byID[c.ID] = c
-	return nil
-}
+func (m *memCustomers) UpdateProfile(_ context.Context, _, _, _ string) error      { return nil }
+func (m *memCustomers) SetPendingEmailNonce(_ context.Context, _, _ string) error  { return nil }
+func (m *memCustomers) ConfirmEmailChange(_ context.Context, _, _, _ string) error { return nil }
+func (m *memCustomers) MarkEmailVerified(_ context.Context, _ string) error        { return nil }
 func (m *memCustomers) ListCustomers(context.Context, int, int) ([]customer.Customer, error) {
 	return nil, nil
 }

@@ -33,3 +33,9 @@ func (p *Promotion) RegisterCartCondition(ruleType string, handler extapi.CartCo
 func (p *Promotion) RegisterCartAction(ruleType string, handler extapi.CartActionHandler) error {
 	return coreApp(p.sdk.host).PromotionRules(p.sdk.plugin).RegisterCartAction(ruleType, handler)
 }
+
+// RegisterConditionType registers a condition type for promotion rules trees
+// (PR-1981). The admin rules editor lists it next to the core types.
+func (p *Promotion) RegisterConditionType(def extapi.PromotionConditionType) error {
+	return coreApp(p.sdk.host).PromotionRules(p.sdk.plugin).RegisterConditionType(def)
+}

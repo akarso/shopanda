@@ -87,3 +87,27 @@ func TestRunPluginCLICommand_SeedNeedWithoutBindFailsAssert(t *testing.T) {
 		t.Fatal("CatalogSeedPort must stay unbound when Bind skips seed")
 	}
 }
+
+// CapPayments is bound on serve only; every other process skips it, otherwise a
+// plugin that Needs it (extref) would fail to start there.
+func TestCapPaymentsIsSkippedOutsideServe(t *testing.T) {
+	has := func(list []plugin.Capability) bool {
+		for _, c := range list {
+			if c == plugin.CapPayments {
+				return true
+			}
+		}
+		return false
+	}
+	if has(serveNeedsSkip()) {
+		t.Fatal("serve binds CapPayments and must not skip it")
+	}
+	for name, list := range map[string][]plugin.Capability{
+		"worker": workerNeedsSkip(), "worker-lite": workerLiteNeedsSkip(),
+		"seed-cli": seedCLINeedsSkip(), "plugin-cli": pluginCLINeedsSkip(true), "plugin-cli-no-seed": pluginCLINeedsSkip(false),
+	} {
+		if !has(list) {
+			t.Fatalf("%s must skip CapPayments", name)
+		}
+	}
+}

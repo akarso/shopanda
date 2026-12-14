@@ -23,7 +23,7 @@ func mustNewZone(t *testing.T, name string) shipping.Zone {
 func mustNewRateTier(t *testing.T, zoneID string) shipping.RateTier {
 	t.Helper()
 	price := shared.MustNewMoney(500, "USD")
-	rt, err := shipping.NewRateTier(id.New(), zoneID, 0, 5.0, price)
+	rt, err := shipping.NewRateTier(id.New(), zoneID, 0, 5000, price)
 	if err != nil {
 		t.Fatalf("NewRateTier: %v", err)
 	}
@@ -315,8 +315,8 @@ func TestZoneRepo_CreateRateTierAndFind(t *testing.T) {
 	if got.ZoneID != z.ID {
 		t.Errorf("ZoneID: got %q, want %q", got.ZoneID, z.ID)
 	}
-	if got.MaxWeight != 5.0 {
-		t.Errorf("MaxWeight: got %v, want 5", got.MaxWeight)
+	if got.MaxGrams != 5000 {
+		t.Errorf("MaxGrams: got %v, want 5", got.MaxGrams)
 	}
 }
 
@@ -340,11 +340,11 @@ func TestZoneRepo_ListRateTiers(t *testing.T) {
 	}
 
 	rt1 := mustNewRateTier(t, z.ID)
-	rt1.MinWeight = 0
-	rt1.MaxWeight = 5.0
+	rt1.MinGrams = 0
+	rt1.MaxGrams = 5000
 	rt2 := mustNewRateTier(t, z.ID)
-	rt2.MinWeight = 5.0
-	rt2.MaxWeight = 10.0
+	rt2.MinGrams = 5000
+	rt2.MaxGrams = 10000
 	for _, rt := range []*shipping.RateTier{&rt1, &rt2} {
 		if err := repo.CreateRateTier(ctx, rt); err != nil {
 			t.Fatalf("CreateRateTier: %v", err)
@@ -359,8 +359,8 @@ func TestZoneRepo_ListRateTiers(t *testing.T) {
 		t.Fatalf("ListRateTiers: got %d, want 2", len(tiers))
 	}
 	// Should be ordered by min_weight ASC.
-	if tiers[0].MinWeight > tiers[1].MinWeight {
-		t.Errorf("expected ascending min_weight: got %v, %v", tiers[0].MinWeight, tiers[1].MinWeight)
+	if tiers[0].MinGrams > tiers[1].MinGrams {
+		t.Errorf("expected ascending min_grams: got %v, %v", tiers[0].MinGrams, tiers[1].MinGrams)
 	}
 }
 
@@ -388,7 +388,7 @@ func TestZoneRepo_UpdateRateTier(t *testing.T) {
 		t.Fatalf("CreateRateTier: %v", err)
 	}
 
-	rt.MaxWeight = 20.0
+	rt.MaxGrams = 20000
 	rt.Price = shared.MustNewMoney(1500, "USD")
 	if err := repo.UpdateRateTier(ctx, &rt); err != nil {
 		t.Fatalf("UpdateRateTier: %v", err)
@@ -398,8 +398,8 @@ func TestZoneRepo_UpdateRateTier(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FindRateTierByID: %v", err)
 	}
-	if got.MaxWeight != 20.0 {
-		t.Errorf("MaxWeight: got %v, want 20", got.MaxWeight)
+	if got.MaxGrams != 20000 {
+		t.Errorf("MaxGrams: got %v, want 20000", got.MaxGrams)
 	}
 	if got.Price.Amount() != 1500 {
 		t.Errorf("Price: got %d, want 1500", got.Price.Amount())
@@ -494,5 +494,49 @@ func TestZoneRepo_CreateZone_Nil(t *testing.T) {
 
 	if err := repo.CreateZone(ctx, nil); err == nil {
 		t.Fatal("expected error for nil zone")
+	}
+}
+
+func TestZoneRepo_RateTierGramsAndLegacyKg(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	t.Cleanup(func() {
+		db.Exec("DELETE FROM shipping_rate_tiers")
+		db.Exec("DELETE FROM shipping_zones")
+	})
+	repo, err := postgres.NewZoneRepo(db)
+	if err != nil {
+		t.Fatalf("NewZoneRepo: %v", err)
+	}
+	ctx := context.Background()
+	z := mustNewZone(t, "GramsZone")
+	if err := repo.CreateZone(ctx, &z); err != nil {
+		t.Fatalf("CreateZone: %v", err)
+	}
+	rt, err := shipping.NewRateTier(id.New(), z.ID, 1250, 2500, shared.MustNewMoney(900, "PLN"))
+	if err != nil {
+		t.Fatalf("NewRateTier: %v", err)
+	}
+	if err := repo.CreateRateTier(ctx, &rt); err != nil {
+		t.Fatalf("CreateRateTier: %v", err)
+	}
+	var minKg, maxKg string
+	if err := db.QueryRow(`SELECT min_weight::text, max_weight::text FROM shipping_rate_tiers WHERE id = $1`, rt.ID).Scan(&minKg, &maxKg); err != nil {
+		t.Fatalf("read kg: %v", err)
+	}
+	if minKg != "1.2500000000000000" && minKg != "1.25" {
+		t.Errorf("legacy min_weight = %s, want 1.25", minKg)
+	}
+
+	// A row written by an old binary (kg only) is copied to grams the way migration 148 does.
+	legacyID := id.New()
+	mustExec(t, db, `INSERT INTO shipping_rate_tiers (id, zone_id, min_weight, max_weight, price, currency) VALUES ($1, $2, 0.5, 1.25, 700, 'PLN')`, legacyID, z.ID)
+	mustExec(t, db, `UPDATE shipping_rate_tiers SET min_grams = ROUND(min_weight * 1000), max_grams = ROUND(max_weight * 1000) WHERE id = $1`, legacyID)
+	got, err := repo.FindRateTierByID(ctx, legacyID)
+	if err != nil || got == nil {
+		t.Fatalf("FindRateTierByID: %v", err)
+	}
+	if got.MinGrams != 500 || got.MaxGrams != 1250 {
+		t.Errorf("grams = %d..%d, want 500..1250", got.MinGrams, got.MaxGrams)
 	}
 }

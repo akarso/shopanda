@@ -94,6 +94,7 @@ func (h *SearchHandler) Search() http.HandlerFunc {
 		if h.visibilityFacts != nil {
 			search.ApplyVisibilityAxisFilter(&query, search.VisibilityFilterSearch)
 		}
+		search.HideZeroStock(&query) // PR-1983
 
 		result, err := h.engine.Search(r.Context(), query)
 		if err != nil {
@@ -146,6 +147,7 @@ func (h *SearchHandler) Suggest() http.HandlerFunc {
 		if h.visibilityFacts != nil {
 			search.ApplySuggestVisibilityAxisFilter(&sq, search.VisibilityFilterSearch)
 		}
+		search.HideZeroStockSuggest(&sq) // PR-1983
 
 		suggestions, err := h.engine.Suggest(r.Context(), sq)
 		if err != nil {

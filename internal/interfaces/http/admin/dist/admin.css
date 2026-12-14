@@ -1197,6 +1197,43 @@ dialog.admin-confirm button:focus-visible {
     aspect-ratio: 13 / 8;
 }
 
+/* PR-1991: which stored size the storefront shows. */
+.media-size-choice {
+    display: block;
+    max-width: 320px;
+    margin-top: 0.75rem;
+}
+
+/* PR-1990: extra product images for the storefront gallery. */
+.product-gallery-field__list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin: 0 0 0.75rem;
+    padding: 0;
+    list-style: none;
+}
+
+.product-gallery-field__item {
+    display: grid;
+    gap: 0.5rem;
+    width: 160px;
+    margin: 0;
+}
+
+.product-gallery-field__item img {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 8px;
+    background: var(--pico-secondary-background);
+}
+
+.product-gallery-field__item .media-field-actions button {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.8rem;
+}
+
 @media (max-width: 640px) {
     .media-toolbar {
         align-items: stretch;
@@ -1471,6 +1508,15 @@ form[data-add-category-form] label:has(:required)::before,
 
 .admin-tree-list > li {
     margin: 0.35rem 0;
+}
+
+/* PR-1977b: category rows are drop targets for the drag tree. */
+.category-tree-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.15rem 0;
 }
 
 .product-category-picker {
@@ -2009,10 +2055,67 @@ dialog.admin-confirm button {
 
 .menu-item-row {
     margin: 0;
+}
+
+.menu-item-card {
     padding: var(--space-3) var(--space-4);
     background: var(--surface-raised);
     border: 1px solid var(--border);
     border-radius: var(--radius-surface);
+}
+
+/* PR-1977: nested menu rows and drag-and-drop feedback. */
+.menu-item-row > .menu-structure {
+    margin: var(--space-3) 0 0 var(--space-5);
+}
+
+.menu-item-head {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-bottom: var(--space-2);
+}
+
+.menu-item-head .menu-item-kind {
+    margin: 0;
+}
+
+.menu-item-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: var(--space-2);
+}
+
+.tree-drag-handle {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-surface);
+    cursor: grab;
+    color: var(--text-muted);
+    user-select: none;
+}
+
+.tree-dragging {
+    opacity: 0.5;
+}
+
+.tree-drop-before {
+    box-shadow: 0 -3px 0 var(--accent);
+}
+
+.tree-drop-after {
+    box-shadow: 0 3px 0 var(--accent);
+}
+
+.tree-drop-inside {
+    outline: 2px dashed var(--accent);
+    outline-offset: 2px;
 }
 
 .menu-item-kind {
@@ -2030,4 +2133,75 @@ dialog.admin-confirm button {
     .menu-builder {
         grid-template-columns: 1fr;
     }
+}
+
+/* PR-1974: "Upload new" in the media picker dialog. */
+.media-picker-upload {
+    margin-bottom: 1rem;
+}
+
+.media-picker-upload progress {
+    margin-top: 0.5rem;
+}
+
+/* PR-1968: show/hide password button under admin password fields. */
+button.password-toggle {
+    display: block;
+    width: auto;
+    margin: calc(var(--pico-spacing) * -0.5) 0 var(--pico-spacing);
+    padding: 0.25rem 0.75rem;
+    font-size: 0.85rem;
+    background: transparent;
+    border: 1px solid var(--pico-muted-border-color);
+    color: var(--pico-muted-color);
+}
+
+button.password-toggle[aria-pressed="true"] {
+    border-color: var(--pico-primary-border);
+    color: var(--pico-primary);
+}
+
+/* PR-1993: product form attribute group sections */
+.product-attribute-group {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.75rem 1rem;
+    margin: 1rem 0;
+}
+
+.product-attribute-group > legend,
+.product-attribute-group > summary {
+    font-weight: 600;
+}
+
+/* Promotion rules editor (PR-1981b) */
+.promo-rules-editor { margin: 0.5rem 0 1rem; }
+.promo-rule-group { display: block; border: 1px solid var(--border, #d0d4da); border-radius: 6px; padding: 0.5rem 0.75rem; margin: 0.25rem 0; }
+.promo-rule-group--lines { border-style: dashed; }
+.promo-rule-head, .promo-rule-leaf, .promo-rule-add { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.promo-rule-children { list-style: none; margin: 0.5rem 0 0.5rem 1rem; padding: 0; display: grid; gap: 0.4rem; }
+.promo-rule-label { font-weight: 600; }
+.promo-rule-check { display: inline-flex; align-items: center; gap: 0.2rem; margin: 0; }
+.promo-rule-leaf input[type="number"] { width: 8rem; }
+.promo-rule-leaf select, .promo-rule-leaf input, .promo-rule-head select, .promo-rule-head input, .promo-rule-add select { width: auto; margin: 0; }
+.promo-rule-children > li { list-style: none; }
+.promo-rule-head input[type="number"] { width: 6rem; }
+.promo-rule-days { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; border: 0; padding: 0; margin: 0; }
+.promo-rule-leaf .promo-rule-check input[type="checkbox"] { width: 1.25em; height: 1.25em; flex: none; margin: 0; }
+.promo-rule-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* PR-2112b: product values from the server search */
+.promo-rule-products { display: grid; gap: 0.3rem; flex: 1 1 18rem; min-width: 14rem; }
+.promo-rule-chosen, .promo-rule-results { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.promo-rule-chosen > li { display: inline-flex; align-items: center; gap: 0.3rem; border: 1px solid var(--border, #d0d4da); border-radius: 4px; padding: 0.1rem 0.4rem; }
+.promo-rule-products button { margin: 0; padding: 0.15rem 0.5rem; width: auto; }
+.promo-rule-leaf .promo-rule-products input[type="search"] { width: 100%; }
+
+/* PR-1992: product weight "missing" note */
+.product-weight-missing {
+    border-left: 3px solid var(--warning);
+    background: var(--warning-soft);
+    color: var(--warning);
+    font-weight: 600;
+    padding: 0.4rem 0.6rem;
+    margin: 0.5rem 0 0;
 }

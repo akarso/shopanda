@@ -31,6 +31,7 @@ type OrderRepo struct {
 type orderExecer interface {
 	ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error)
 	PrepareContext(ctx context.Context, query string) (*sql.Stmt, error)
+	QueryRowContext(ctx context.Context, query string, args ...interface{}) *sql.Row
 }
 
 // NewOrderRepo returns a new OrderRepo backed by db.
@@ -533,8 +534,8 @@ func (r *OrderRepo) saveOn(ctx context.Context, exec orderExecer, o *order.Order
 		return nil
 	}
 	const insertItem = `INSERT INTO order_items (order_id, variant_id, sku, name, quantity, unit_price, currency, restockable,
-		voucher_codes_per_unit, voucher_max_redemptions, created_at, discount_amount, tax_amount)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`
+		voucher_codes_per_unit, voucher_max_redemptions, created_at, discount_amount, tax_amount, backordered_qty)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`
 	stmt, err := exec.PrepareContext(ctx, insertItem)
 	if err != nil {
 		return fmt.Errorf("order_repo: prepare item insert: %w", err)
@@ -546,7 +547,7 @@ func (r *OrderRepo) saveOn(ctx context.Context, exec orderExecer, o *order.Order
 			o.ID, item.VariantID, item.SKU, item.Name, item.Quantity,
 			item.UnitPrice.Amount(), item.UnitPrice.Currency(), item.Restockable,
 			nullIntPtr(item.VoucherCodesPerUnit), nullIntPtr(item.VoucherMaxRedemptions),
-			item.CreatedAt, item.Discount().Amount(), item.Tax().Amount(),
+			item.CreatedAt, item.Discount().Amount(), item.Tax().Amount(), item.BackorderedQty,
 		)
 		if err != nil {
 			return fmt.Errorf("order_repo: insert item %q: %w", item.VariantID, err)
@@ -646,14 +647,17 @@ func (r *OrderRepo) LinkToCustomer(ctx context.Context, o *order.Order) error {
 	if customerID == "" {
 		return fmt.Errorf("order_repo: link to customer: empty customer id")
 	}
-	const q = `UPDATE orders SET customer_id = $1, updated_at = $2 WHERE id = $3 AND customer_id = ''`
-	res, err := r.execer().ExecContext(ctx, q, customerID, o.UpdatedAt, o.ID)
-	if err != nil {
+	// Returns filed while the order had no customer follow the order (PR-1996).
+	const q = `WITH linked AS (
+		UPDATE orders SET customer_id = $1, updated_at = $2 WHERE id = $3 AND customer_id = '' RETURNING id
+	), moved AS (
+		UPDATE order_returns SET customer_id = $1, updated_at = $2
+		WHERE customer_id = '' AND order_id IN (SELECT id FROM linked)
+	)
+	SELECT COUNT(*) FROM linked`
+	var n int64
+	if err := r.execer().QueryRowContext(ctx, q, customerID, o.UpdatedAt, o.ID).Scan(&n); err != nil {
 		return fmt.Errorf("order_repo: link to customer: %w", err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("order_repo: link to customer rows affected: %w", err)
 	}
 	if n == 0 {
 		return fmt.Errorf("order_repo: link to customer: order not found or already linked")
@@ -662,8 +666,9 @@ func (r *OrderRepo) LinkToCustomer(ctx context.Context, o *order.Order) error {
 }
 
 // LinkToCustomerByContactEmail atomically links every unclaimed guest order
-// carrying the contact email to the customer. A single UPDATE statement keeps
-// the multi-order claim all-or-nothing. Honours WithTx for voucher stamping.
+// carrying the contact email to the customer, and moves those orders' returns
+// that have no customer to the same customer. A single statement keeps the
+// multi-order claim all-or-nothing. Honours WithTx for voucher stamping.
 func (r *OrderRepo) LinkToCustomerByContactEmail(ctx context.Context, contactEmail, customerID string, updatedAt time.Time) (int64, error) {
 	email := strings.ToLower(strings.TrimSpace(contactEmail))
 	if email == "" {
@@ -673,14 +678,18 @@ func (r *OrderRepo) LinkToCustomerByContactEmail(ctx context.Context, contactEma
 	if customerID == "" {
 		return 0, fmt.Errorf("order_repo: link by contact email: empty customer id")
 	}
-	const q = `UPDATE orders SET customer_id = $1, updated_at = $2 WHERE LOWER(contact_email) = $3 AND customer_id = ''`
-	res, err := r.execer().ExecContext(ctx, q, customerID, updatedAt, email)
-	if err != nil {
+	// Returns filed while an order had no customer follow it (PR-1996).
+	const q = `WITH linked AS (
+		UPDATE orders SET customer_id = $1, updated_at = $2
+		WHERE LOWER(contact_email) = $3 AND customer_id = '' RETURNING id
+	), moved AS (
+		UPDATE order_returns SET customer_id = $1, updated_at = $2
+		WHERE customer_id = '' AND order_id IN (SELECT id FROM linked)
+	)
+	SELECT COUNT(*) FROM linked`
+	var n int64
+	if err := r.execer().QueryRowContext(ctx, q, customerID, updatedAt, email).Scan(&n); err != nil {
 		return 0, fmt.Errorf("order_repo: link by contact email: %w", err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("order_repo: link by contact email rows affected: %w", err)
 	}
 	return n, nil
 }
@@ -688,7 +697,7 @@ func (r *OrderRepo) LinkToCustomerByContactEmail(ctx context.Context, contactEma
 // loadItems fetches all items for a single order, ordered by created_at.
 func (r *OrderRepo) loadItems(ctx context.Context, orderID string) ([]order.Item, error) {
 	const q = `SELECT variant_id, sku, name, quantity, unit_price, currency, restockable,
-		voucher_codes_per_unit, voucher_max_redemptions, created_at, discount_amount, tax_amount
+		voucher_codes_per_unit, voucher_max_redemptions, created_at, discount_amount, tax_amount, backordered_qty
 		FROM order_items WHERE order_id = $1
 		ORDER BY created_at`
 	rows, err := r.db.QueryContext(ctx, q, orderID)
@@ -702,7 +711,7 @@ func (r *OrderRepo) loadItems(ctx context.Context, orderID string) ([]order.Item
 // loadItemsBatch fetches items for multiple orders in a single query.
 func (r *OrderRepo) loadItemsBatch(ctx context.Context, orderIDs []string) (map[string][]order.Item, error) {
 	const q = `SELECT order_id, variant_id, sku, name, quantity, unit_price, currency, restockable,
-		voucher_codes_per_unit, voucher_max_redemptions, created_at, discount_amount, tax_amount
+		voucher_codes_per_unit, voucher_max_redemptions, created_at, discount_amount, tax_amount, backordered_qty
 		FROM order_items WHERE order_id = ANY($1)
 		ORDER BY order_id, created_at`
 	rows, err := r.db.QueryContext(ctx, q, orderIDs)
@@ -721,8 +730,9 @@ func (r *OrderRepo) loadItemsBatch(ctx context.Context, orderIDs []string) (map[
 		var codesPerUnit, maxRedemptions sql.NullInt64
 		var createdAt time.Time
 		var discountAmount, taxAmount int64
+		var backorderedQty int
 		if err := rows.Scan(&orderID, &variantID, &sku, &name, &quantity, &priceAmount, &priceCurrency, &restockable,
-			&codesPerUnit, &maxRedemptions, &createdAt, &discountAmount, &taxAmount); err != nil {
+			&codesPerUnit, &maxRedemptions, &createdAt, &discountAmount, &taxAmount, &backorderedQty); err != nil {
 			return nil, fmt.Errorf("order_repo: scan batch item: %w", err)
 		}
 		unitPrice, err := shared.NewMoney(priceAmount, priceCurrency)
@@ -746,6 +756,7 @@ func (r *OrderRepo) loadItemsBatch(ctx context.Context, orderIDs []string) (map[
 			DiscountAmount: discount,
 			TaxAmount:      tax,
 			Restockable:    restockable,
+			BackorderedQty: backorderedQty,
 			CreatedAt:      createdAt,
 		}
 		if codesPerUnit.Valid {
@@ -776,8 +787,9 @@ func (r *OrderRepo) scanItems(rows *sql.Rows) ([]order.Item, error) {
 		var codesPerUnit, maxRedemptions sql.NullInt64
 		var createdAt time.Time
 		var discountAmount, taxAmount int64
+		var backorderedQty int
 		if err := rows.Scan(&variantID, &sku, &name, &quantity, &priceAmount, &priceCurrency, &restockable,
-			&codesPerUnit, &maxRedemptions, &createdAt, &discountAmount, &taxAmount); err != nil {
+			&codesPerUnit, &maxRedemptions, &createdAt, &discountAmount, &taxAmount, &backorderedQty); err != nil {
 			return nil, fmt.Errorf("order_repo: scan item: %w", err)
 		}
 		unitPrice, err := shared.NewMoney(priceAmount, priceCurrency)
@@ -801,6 +813,7 @@ func (r *OrderRepo) scanItems(rows *sql.Rows) ([]order.Item, error) {
 			DiscountAmount: discount,
 			TaxAmount:      tax,
 			Restockable:    restockable,
+			BackorderedQty: backorderedQty,
 			CreatedAt:      createdAt,
 		}
 		if codesPerUnit.Valid {

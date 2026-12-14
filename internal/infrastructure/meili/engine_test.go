@@ -417,6 +417,7 @@ func TestConfigureAttributeFacets(t *testing.T) {
 		"category_ids", "price", "in_stock",
 		"type", "status",
 		"visible_in_catalog", "visible_in_search", "visible_individually", "purchasable",
+		"hidden_zero_stock",
 		"attr_color", "attr_brand",
 	}
 	if len(mock.settingsReq.FilterableAttributes) != len(want) {
@@ -516,6 +517,7 @@ func TestDefaultSettings(t *testing.T) {
 	}
 	for _, want := range []string{
 		"type", "status", "visible_in_catalog", "visible_in_search", "visible_individually", "purchasable",
+		"hidden_zero_stock",
 	} {
 		found := false
 		for _, got := range s.FilterableAttributes {
@@ -665,5 +667,17 @@ func TestBuildSearchRequest_MissingVisibilityAttrsFailOpen(t *testing.T) {
 	}
 	if !strings.Contains(req.Filter, `status = "active" OR status NOT EXISTS`) {
 		t.Fatalf("Filter = %q, want fail-open status predicate", req.Filter)
+	}
+}
+
+// PR-1983: the hide filter matches documents without the field too.
+func TestBuildFilterExpression_HideZeroStock(t *testing.T) {
+	got := buildFilterExpression(map[string]interface{}{search.FilterHideZeroStock: true}, false)
+	if !strings.Contains(got, "hidden_zero_stock != true") {
+		t.Fatalf("filter = %q, want hidden_zero_stock != true", got)
+	}
+	doc := productToDocMap(search.Product{ID: "p1", HiddenAtZeroStock: true})
+	if doc["hidden_zero_stock"] != true {
+		t.Fatalf("doc hidden_zero_stock = %v, want true", doc["hidden_zero_stock"])
 	}
 }

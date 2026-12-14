@@ -124,3 +124,71 @@ func toExtAPIPromotionItem(item *domainpricing.PricingItem) *extapi.PromotionPri
 		Currency:    item.Total.Currency(),
 	}
 }
+
+// RegisterConditionType adds a promotion rules-tree condition type (PR-1981).
+func (p *PromotionRules) RegisterConditionType(def extapi.PromotionConditionType) error {
+	if p == nil || p.registry == nil {
+		return fmt.Errorf("plugin: promotion evaluator registry not configured")
+	}
+	if def.Eval == nil {
+		return fmt.Errorf("plugin: condition type handler must not be nil")
+	}
+	ops := make([]promotion.Operator, len(def.Operators))
+	for i, op := range def.Operators {
+		ops[i] = promotion.Operator(op)
+	}
+	handler := def.Eval
+	return p.registry.RegisterConditionType(promotion.ConditionType{
+		ID:           def.ID,
+		Label:        def.Label,
+		Scope:        promotion.Scope(def.Scope),
+		Operand:      promotion.Operand(def.Operand),
+		Operators:    ops,
+		KeyLabel:     def.KeyLabel,
+		NeedsCatalog: def.NeedsCatalog,
+		Eval: func(ctx context.Context, in promotion.ConditionInput) (bool, error) {
+			return handler(ctx, toExtAPIConditionInput(in))
+		},
+	}, p.registrant)
+}
+
+func toExtAPIConditionInput(in promotion.ConditionInput) extapi.PromotionConditionInput {
+	out := extapi.PromotionConditionInput{
+		Operator: string(in.Condition.Operator),
+		Key:      in.Condition.Key,
+		Currency: in.Condition.Currency,
+		Value:    append([]byte(nil), in.Condition.Value...),
+		Compare:  in.Compare,
+	}
+	if rc := in.Cart; rc != nil {
+		out.Cart = extapi.PromotionCartView{
+			Currency:       rc.Currency,
+			SubtotalAmount: rc.Subtotal.Amount(),
+			TotalQuantity:  rc.TotalQuantity(),
+			CustomerID:     rc.CustomerID,
+			StoreID:        rc.StoreID,
+			StoreCode:      rc.StoreCode,
+			Now:            rc.LocalNow(),
+		}
+	}
+	if l := in.Line; l != nil {
+		view := &extapi.PromotionLineView{
+			VariantID:   l.VariantID,
+			Quantity:    l.Quantity,
+			ProductID:   l.ProductID,
+			SKU:         l.SKU,
+			ProductName: l.ProductName,
+			CategoryIDs: append([]string(nil), l.CategoryIDs...),
+			Attributes:  make(map[string]interface{}, len(l.Attributes)),
+		}
+		for k, v := range l.Attributes {
+			view.Attributes[k] = v
+		}
+		if l.Item != nil {
+			view.UnitAmount = l.Item.UnitPrice.Amount()
+			view.TotalAmount = l.Item.Total.Amount()
+		}
+		out.Line = view
+	}
+	return out
+}

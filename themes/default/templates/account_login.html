@@ -22,6 +22,7 @@
         <p class="account-switch"><a href="/account/register{{ if .RedirectTo }}?redirect_to={{ .RedirectTo | urlquery }}{{ end }}">Create an account</a></p>
     </section>
 </section>
+<script src="{{ static_url "js/password-toggle.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
 {{ end }}
 
 {{ template "layout.html" . }}

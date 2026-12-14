@@ -26,6 +26,7 @@ C4Component
             Component(productTranslationAdmin, "ProductTranslationAdminHandler", "HTTP", "Read/write per-language product translations for active language scope (admin)")
             Component(productPriceAdmin, "ProductPriceAdminHandler", "HTTP", "Read/write store-scoped variant prices for active store+currency scope (admin). PUT records a price_history snapshot on the same transaction as the upsert and fails closed when the history repo is unwired.")
             Component(assignmentAdmin, "AssignmentAdminHandler", "HTTP", "PR-1071 admin list/create/revoke. assignments.read for GET, assignments.write for POST (Admin, Manager, Support). List, current, and revoke return live unit facts. List returns has_more. Create calls AssignmentFlow.AdminAssign. Revoke calls ProductAssignmentService.Revoke, is idempotent, and skips a second audit. Contract is in DEVELOPER.md.")
+            Component(checkoutMethodAdminHandler, "CheckoutMethodAdminHandler", "HTTP", "PR-2005: GET /admin/checkout-methods and PUT /admin/checkout-methods/{kind}/{code}; shipping.* for shipping, settings.* for payment. Lists schema, scope rows and secret status (env var set or not, never values); saves with a required row revision (412 when stale) and audits settings.change")
             Component(pageAdmin, "PageAdminHandler", "HTTP", "Create/Update/Delete CMS pages with explicit language scope and audit (admin, content.* permissions)")
             Component(emailTemplateAdmin, "EmailTemplateAdminHandler", "HTTP", "PR-1213: list/get/put/delete/preview/test-send for transactional email templates (content.*); DB overrides via EmailTemplateRepository")
             Component(themesAdmin, "ThemesAdminHandler", "HTTP", "PR-1220/1221: GET catalog + screenshot + PUT activate store-scoped theme code (settings.*); persists appearance.active_theme")
@@ -55,9 +56,10 @@ C4Component
             Component(voucherAdmin, "VoucherAdminHandler", "HTTP", "PR-1803–1806: voucher register list/lookup/redeem/unredeem/PDF/reissue (vouchers.*); product voucher-settings on products.write.")
             Component(addressHandler, "AddressHandler", "HTTP", "JSON CRUD for saved customer addresses (GET/POST/PUT/DELETE /api/v1/account/addresses)")
             Component(shippingHandler, "ShippingRatesHandler", "HTTP", "List shipping rates")
+            Component(paymentAdminHandler, "PaymentAdminHandler", "HTTP", "Admin payment ledger (orders.read; ?order_id= for one order). PR-2103: POST /admin/payments/{id}/mark-paid (reference) and /mark-failed (orders.write) settle a pending payment of a non-core method through paymentsettle.Staff → settle service (same events as the plugin port and webhooks)")
             Component(webhookHandler, "PaymentWebhookHandler", "HTTP", "Handle payment callbacks (public). PR-1920: a success for a failed payment goes to checkout.LatePayment: revive the failed order (stock, store credit, coupon taken back in one transaction) or refund the payment")
             Component(storefrontHandler, "StorefrontHandler", "HTTP", "SSR storefront: catalog/PDP/PLP, cart, checkout (prefilled from default saved address; country list is the active shipping zones), profile-side account pages incl. saved addresses + marketing preferences, and step-up-gated account email change with re-verification (optional, gated by frontend.StorefrontHTML — enabled and not mode=headless). Guest claim JSON is always mounted. Allowlisted catalog/CMS/home HTML is stored in cache.Cache (PR-1044 full-page cache); cart/account/checkout/admin are denylisted.")
-            Component(storeAdmin, "StoreAdminHandler", "HTTP", "List, Create, Update stores (admin)")
+            Component(storeAdmin, "StoreAdminHandler", "HTTP", "List, Create, Update, Copy stores (admin)")
             Component(storeIdentityAdmin, "StoreIdentityAdminHandler", "HTTP", "PR-1202: store identity, addresses, tax identifiers + types (admin, settings.*)")
             Component(storeIdentityHandler, "StoreIdentityHandler", "HTTP", "PR-1202/1222: public GET /api/v1/store/identity (legal/contact + branding title/tagline/logo_url/favicon_url; private no-store + Vary Host; no SMTP)")
             Component(siteIdentityAdmin, "SiteIdentityAdminHandler", "HTTP", "PR-1222: GET/PUT site identity (title, tagline, logo/favicon media ids; settings.*)")
@@ -69,7 +71,8 @@ C4Component
             Component(storeIdentityService, "StoreIdentityService", "Go", "PR-1202: identity/address/tax CRUD, address placeholders, invoice→general and returns→origin→general read fallbacks, public view (+ optional Site Identity branding)")
             Component(siteIdentityService, "SiteIdentityService", "Go", "PR-1222/1223: store branding CRUD, media URL resolve, store.logo backfill; SSR layout ResolvePublic")
             Component(cartService, "CartService", "Go", "Cart management with pricing integration")
-            Component(checkoutWorkflow, "CheckoutWorkflow", "Go", "7-step ordered flow: validate → price → quote shipping → reserve → order → ship → pay. PR-1913: quote_shipping prices the rate and its VAT at the order main rate before create_order; the order stores shipping_amount + shipping_tax_amount and the charge, invoice and totals include them. PR-1912: create_order counts one coupon use (CouponUsageRepository.ConsumeUse) in the order-save transaction and stores orders.coupon_code; CouponUseReleaser gives the use back once on order.failed")
+            Component(checkoutMethodAvailability, "Checkout Method Availability", "Go", "Combines registered shipping and payment providers and scoped settings; filters by destination and order subtotal")
+            Component(checkoutWorkflow, "CheckoutWorkflow", "Go", "8-step ordered flow: validate → price → check payment → quote shipping → reserve → order → ship → pay. PR-1913: quote_shipping prices the rate and its VAT at the order main rate before create_order; the order stores shipping_amount + shipping_tax_amount and the charge, invoice and totals include them. PR-1912: create_order counts one coupon use (CouponUsageRepository.ConsumeUse) in the order-save transaction and stores orders.coupon_code; CouponUseReleaser gives the use back once on order.failed")
             Component(pricingPipeline, "PricingPipeline", "Go", "Step-based price calculation: base → catalog/cart promotions → cart discount split → tax (on net line amounts) → finalize; plugin steps at declared positions")
             Component(compositionPipeline, "CompositionPipeline", "Go, Generics", "PDP and PLP response enrichment via plugin steps, including catalog offer price and availability")
             Component(importerService, "ProductImporter", "Go", "Bulk CSV product import with attribute mapping and validation")
@@ -84,7 +87,7 @@ C4Component
             Component(catExporter, "CategoryExporter", "Go", "Exports category tree to CSV in parent-before-child order")
             Component(priceImporter, "PriceImporter", "Go", "CSV price import: SKU lookup, currency validation, upsert per variant+currency, and a price_history snapshot on that same transaction when history is configured")
             Component(priceExporter, "PriceExporter", "Go", "Paginated price export to CSV with SKU resolution")
-            Component(notifService, "NotificationService", "Go", "Listens to order.paid / ship / invoice / auth events; render-time DB→file→builtin email templates (PR-1212); enqueues email.send job")
+            Component(notifService, "NotificationService", "Go", "Listens to order.paid / ship / invoice / auth events; render-time DB→file→builtin email templates (PR-1212); manual payment instructions on order_confirmed from the default store (PR-2106); enqueues email.send job")
             Component(emailTemplateRepo, "EmailTemplateRepository", "Go, SQL", "PR-1212/1213: store-scoped email_templates overrides (name+locale); render + admin CRUD")
             Component(auditor, "Auditor", "Go", "Structured admin audit logging with best-effort DB persistence")
             Component(mediaService, "MediaService", "Go", "Upload files: validate type, save to storage, persist asset record. Delete is row-then-blob (PR-1074): count downloadable_files, delete assets row first (RESTRICT if attached), then blob; blob errors after row delete are logged and EventAssetDeleted still publishes (nil return). AssetRepo maps FK 23503 if a join still exists.")
@@ -92,6 +95,7 @@ C4Component
             Component(auditRetentionHandler, "AuditRetentionHandler", "Go", "Handles audit.retention jobs: prunes admin_audit_log by config")
             Component(reservationExpiryHandler, "ReservationExpiryHandler", "Go", "Handles inventory.reservation_expiry jobs: releases expired reservations in bounded batches, restores stock, publishes inventory.stock.updated. An expired hold of a paid order is confirmed instead (PR-1904)")
             Component(orderReservationHandler, "OrderReservationHandler", "Go", "PR-1904: order.paid confirms the order's reservations; order.failed releases them, restores stock, publishes inventory.stock.updated")
+            Component(pendingPaymentExpiry, "PendingPaymentExpiry", "Go", "PR-2102: serve-only loop every 15 min. Payments of plugin-registered methods still pending 24 h after creation (order still pending) are failed through the settle service; payment.failed fails the order. A failed plugin payment whose order is still pending gets payment.failed again")
             Component(indexUpdateSubscriber, "IndexUpdateSubscriber", "Go", "On-save search: product/price/stock/variant/category events + PR-1080 bundle-parent fan-out; debounces; scoped ReindexService.Trigger")
             Component(webhookDispatcher, "WebhookDispatcher", "Go", "Enqueues outbound webhook deliveries on domain events")
             Component(webhookDeliverHandler, "WebhookDeliverHandler", "Go", "Handles webhook.deliver jobs: POST signed payloads")
@@ -121,7 +125,7 @@ C4Component
             Component(searchProductSource, "SearchProductSource", "Go, pgx", "Reads products for reindex (Type + visibility axes via VisibilityFactsAdminSource); CountAll, paginated ListAll (PR-1079)")
             Component(reindexJobFinder, "ReindexJobFinder", "Go, pgx", "Looks up the search.reindex job carrying a given run_id in its payload, for the reconciliation sweep")
             Component(manualPay, "ManualPayProvider", "Go", "Offline payment processing")
-            Component(flatRate, "FlatRateShipProvider", "Go", "Fixed-cost shipping calculation")
+            Component(flatRate, "FlatRateShipProvider", "Go", "Quotes the schema-defined flat amount in the checkout currency")
             Component(cronScheduler, "CronScheduler", "Go", "In-process cron scheduler: implements Scheduler port, fires registered tasks on schedule, enqueues jobs into Queue")
             Component(postgresSchedulerStore, "PostgresSchedulerStore", "Go, pgx", "Cross-process scheduler registrations + enable/disable overrides: implements scheduler.Store (consumed by CronScheduler) and scheduler.Catalog (consumed by ScheduleAdminHandler) over one table")
             Component(smtpMailer, "SMTPMailer", "Go, net/smtp", "Sends email via SMTP: implements Mailer port")
@@ -130,7 +134,7 @@ C4Component
             Component(localCacheStore, "LocalCache Store[T]", "Go, generics", "Bounded, TTL+LRU, process-local (L1) cache sitting in front of Cache (L2); NOT a Cache implementation. Used by AdminRole's permission catalog (30s TTL) and StorefrontHandler's category tree (45s TTL). Evicted synchronously via direct domain events (e.g. catalog.EventCategoryUpdated) over the same-process EventBus — the TTL, not the broadcast, is the actual cross-replica staleness bound")
             Component(redisRateLimiter, "Redis Sliding-Window Limiter", "Go, Redis ZSET", "Opt-in HTTP rate-limit backend when rate_limit.driver=redis. Dedicated Redis client (200ms I/O, pool min(10*GOMAXPROCS, 64)). Shared window burst/rate seconds (µs scores) via Redis TIME + Lua. Rate-based circuit (20×100ms buckets). Fail-open by default. Not used for /readyz (in-process only).")
             Component(pgConfigRepo, "PostgresConfigRepo", "Go, pgx", "DB-backed config storage: implements config.Repository port")
-            Component(checkoutMethodSettingsRepo, "CheckoutMethodSettingsRepo", "Go, pgx", "Stores global and per-store checkout method settings. Runtime wiring is pending.")
+            Component(checkoutMethodSettingsRepo, "CheckoutMethodSettingsRepo", "Go, pgx", "Stores global and per-store checkout method settings")
         }
 
         Boundary(domain, "Domain Layer") {
@@ -140,6 +144,7 @@ C4Component
             Component(themeEngine, "ThemeEngine", "Go, html/template", "Loads theme templates with layout support; renders pages via Render(name, data)")
             Component(themeCatalog, "ThemeCatalog", "Go", "PR-1220: scans themes_dir for theme.yaml; resolves store active code to path with theme_path fallback; activate reloads ThemeEngine")
             Component(taxDomain, "TaxDomain", "Go", "TaxClass, TaxRate, TaxMode, Calculate — country-based VAT rate lookup and tax amount computation")
+            Component(checkoutMethodRegistries, "Checkout Method Registries", "Go", "Validate provider schemas during plugin init and freeze registration before serving requests")
             Component(checkoutMethodDomain, "Checkout Method Settings", "Go", "Settings validation, schema, per-field resolver, and schema-filtering repository over raw storage")
         }
 
@@ -294,7 +299,7 @@ C4Component
     Rel(mediaService, localFSStorage, "Saves files")
     Rel(mediaService, postgresRepos, "Persists asset records; counts downloadable_files before delete")
     Rel(taxDomain, postgresRepos, "Tax rate queries")
-    Rel(storeAdmin, postgresRepos, "Store CRUD")
+    Rel(storeAdmin, postgresRepos, "Store CRUD, settings copy in one transaction")
     Rel(storeAdmin, eventBus, "Publishes store.created, store.updated")
     Rel(storeIdentityAdmin, storeIdentityService, "Admin identity/address/tax API")
     Rel(storeIdentityHandler, storeIdentityService, "Public identity GET")
@@ -311,6 +316,17 @@ C4Component
     Rel(postgresJobQueue, postgres, "Job queue queries", "pgx")
     Rel(pgCacheStore, postgres, "Key-value cache and cache_tags queries", "pgx")
     Rel(pgConfigRepo, postgres, "Config key-value queries", "pgx")
+    Rel(checkoutWorkflow, checkoutMethodRegistries, "Resolves payment providers and supplies schema defaults")
+    Rel(checkoutWorkflow, checkoutMethodAvailability, "Validates payment and shipping before reserving stock")
+    Rel(storefrontHandler, checkoutMethodAvailability, "Lists payment and shipping options for the current cart")
+    Rel(shippingHandler, checkoutMethodAvailability, "Lists shipping rate previews")
+    Rel(checkoutMethodAdminHandler, checkoutMethodDomain, "Reads scope rows and writes them conditionally by revision")
+    Rel(checkoutMethodAdminHandler, checkoutMethodRegistries, "Reads registered methods and schemas")
+    Rel(checkoutMethodAvailability, checkoutMethodDomain, "Loads and resolves store settings")
+    Rel(checkoutMethodAvailability, checkoutMethodRegistries, "Looks up registered shipping and payment providers")
+    Rel(checkoutMethodAvailability, postgresRepos, "Reads active shipping zones")
+    Rel(checkoutMethodRegistries, postgresRepos, "Shipping by weight reads zone rate tiers (PR-2011)")
+    Rel(checkoutMethodDomain, checkoutMethodRegistries, "Looks up frozen payment and shipping schemas")
     Rel(checkoutMethodSettingsRepo, checkoutMethodDomain, "Implements checkoutmethod.RawRepository")
     Rel(checkoutMethodSettingsRepo, postgres, "Reads and writes checkout_method_settings", "pgx")
     Rel(jobWorker, postgresJobQueue, "Polls and claims jobs")
@@ -360,7 +376,7 @@ C4Component
     Rel(examplePlugin, eventBus, "order.created async listener via pluginApp")
 ```
 
-> **Wiring note (post PR-410–434, PR-1013, PR-1016, PR-1017, PR-1019):** `cmd/api/register_plugins.go` calls `core.Register()` for config-gated core plugins and optionally registers external plugins (e.g. `plugins/example`). A shared `Auditor` with `AuditLogRepo` is wired to admin mutation handlers. `PluginRegistry` calls `plugin.Init(pluginApp)` for each registered plugin. Before `InitAll`, serve wires an app-owned `rbac.Registry` on `pluginApp`; plugins register permissions into that instance; after `InitAll` the registry is frozen and serve `BindRuntime` so HTTP auth/catalog helpers share it (CLI/worker freeze only). Core plugins set infrastructure providers on `pluginApp` and may import `internal/infrastructure`; non-core plugins must not import `infrastructure`/`interfaces` (CI `TestImportBoundary`) and receive domain repos via `plugin.Bootstrap`. External plugins register pipeline steps, event handlers, permissions, and optional `RegisterConfig` settings. Serve composition root is explicit (no DI framework): `wire_repos.go` opens postgres repos, `wire_services.go` resolves providers and builds pipelines/workflows/handlers/event bus, `wire_routes.go` registers HTTP routes and wraps probes; `runServe` in `main.go` orchestrates DB open and server/worker/scheduler lifecycle. After HTTP drain, `runServe` stops admitting new `OnAsync` work, waits in-flight handlers with a live context for most of the 10s `Drain` budget (wait-then-cancel), then cancels stragglers; scheduler, worker, and bus drain are waited in parallel with 1s slack on `ShutdownBackground` so `event.bus.drain.timeout` can log before process exit.
+> **Wiring note (post PR-410–434, PR-1013, PR-1016, PR-1017, PR-1019):** `cmd/api/register_plugins.go` calls `core.Register()` for config-gated core plugins and optionally registers external plugins (e.g. `plugins/example`). A shared `Auditor` with `AuditLogRepo` is wired to admin mutation handlers. `PluginRegistry` calls `plugin.Init(pluginApp)` for each registered plugin. Before `InitAll`, serve wires an app-owned `rbac.Registry` on `pluginApp`; plugins register permissions into that instance; after `InitAll` the registry is frozen and serve `BindRuntime` so HTTP auth/catalog helpers share it (CLI/worker freeze only). Core plugins set infrastructure providers on `pluginApp` and may import `internal/infrastructure`; non-core plugins must not import `infrastructure`/`interfaces` (CI `TestImportBoundary`) and receive domain repos via `plugin.Bootstrap`. External plugins register pipeline steps, event handlers, permissions, and optional `RegisterConfig` settings. Serve composition root is explicit (no DI framework): `wire_repos.go` opens postgres repos, `wire_services.go` resolves providers and builds pipelines/workflows/handlers/event bus, `wire_routes.go` registers HTTP routes and wraps probes; `runServe` in `main.go` orchestrates DB open and server/worker/scheduler lifecycle. After HTTP drain, `runServe` stops admitting new `OnAsync` work, waits in-flight handlers with a live context for most of the 10s `Drain` budget (wait-then-cancel), then cancels stragglers; scheduler, worker, the role-permission reload loop (every 30 s, PR-1936), the extension-field reload loop (every 30 s, PR-1937; the dedicated worker runs it too when it loads order-line extensions) and bus drain are waited in parallel with 1s slack on `ShutdownBackground` so `event.bus.drain.timeout` can log before process exit.
 >
 > **Phase 5 (complete):** returns/RMA, customer groups, advanced promotions, EU compliance (WEEE/EPR/GPSR/Omnibus), admin MFA, merchant webhooks, plugin CLI, Kafka/SQS/GraphQL plugins. **[b2b]** features ship in `plugins/b2b/` under commercial license — see [Commercial Licensing](../COMMERCIAL.md).
 >

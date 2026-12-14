@@ -238,3 +238,26 @@ func renderAccount(t *testing.T, name string, page any) string {
 	}
 	return buf.String()
 }
+
+// PR-1996: the orders page offers to attach guest orders with a CSRF form.
+func TestStorefrontAccount_OrdersGuestNotice(t *testing.T) {
+	body := renderAccount(t, "account_orders", storefront.StorefrontAccountOrdersPageData{
+		AccountNav:      accountNav("orders"),
+		GuestOrderCount: 3,
+		CSRFToken:       "tok",
+	})
+	for _, needle := range []string{
+		`action="/account/orders/attach-guest" method="post"`,
+		`name="csrf_token" value="tok"`,
+		"3 orders were placed as a guest with your email address.",
+		"Attach them to my account",
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("orders page missing %q", needle)
+		}
+	}
+	none := renderAccount(t, "account_orders", storefront.StorefrontAccountOrdersPageData{AccountNav: accountNav("orders")})
+	if strings.Contains(none, "attach-guest") {
+		t.Fatal("guest notice shown with no guest orders")
+	}
+}

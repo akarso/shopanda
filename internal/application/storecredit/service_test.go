@@ -22,8 +22,11 @@ func (f *fakeCustomerRepo) FindByID(_ context.Context, _ string) (*customer.Cust
 func (f *fakeCustomerRepo) FindByEmail(_ context.Context, _ string) (*customer.Customer, error) {
 	return nil, nil
 }
-func (f *fakeCustomerRepo) Create(_ context.Context, _ *customer.Customer) error { return nil }
-func (f *fakeCustomerRepo) Update(_ context.Context, _ *customer.Customer) error { return nil }
+func (f *fakeCustomerRepo) Create(_ context.Context, _ *customer.Customer) error       { return nil }
+func (f *fakeCustomerRepo) UpdateProfile(_ context.Context, _, _, _ string) error      { return nil }
+func (f *fakeCustomerRepo) SetPendingEmailNonce(_ context.Context, _, _ string) error  { return nil }
+func (f *fakeCustomerRepo) ConfirmEmailChange(_ context.Context, _, _, _ string) error { return nil }
+func (f *fakeCustomerRepo) MarkEmailVerified(_ context.Context, _ string) error        { return nil }
 func (f *fakeCustomerRepo) ListCustomers(_ context.Context, _, _ int) ([]customer.Customer, error) {
 	return nil, nil
 }

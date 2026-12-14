@@ -176,11 +176,13 @@
         // Customers
         "/admin/customers": { title: "Customers", render: renderCustomersGrid, auth: true },
         "/admin/customers/groups": { title: "Customer Groups", render: renderCustomerGroupsGrid, auth: true },
+        "/admin/customers/back-in-stock": { title: "Back-in-stock sign-ups", render: renderBackInStockPage, auth: true },
         // Marketing
         "/admin/marketing/promotions": { title: "Promotions", render: renderPromotionsGrid, auth: true },
         "/admin/marketing/coupons": { title: "Coupons", render: renderCouponsGrid, auth: true },
         "/admin/marketing/vouchers": { title: "Vouchers", render: renderVouchersGrid, auth: true },
         "/admin/marketing/abandoned-cart": { title: "Abandoned Cart", render: renderAbandonedCartSettingsPage, auth: true },
+        "/admin/marketing/recommendations": { title: "Recommendations", render: renderRecommendationSettingsPage, auth: true },
         // Content
         "/admin/content/pages": { title: "Pages", render: renderPagesGrid, auth: true },
         "/admin/content/navigation": { title: "Navigation", render: renderNavigationGrid, auth: true },
@@ -208,6 +210,7 @@
         "/admin/settings/users": { title: "Users & Roles", render: renderUsersRolesPage, auth: true },
         "/admin/settings/audit": { title: "Audit Log", render: renderAuditLogPage, auth: true },
         "/admin/settings/extension-fields": { title: "Extension Fields", render: renderExtensionFieldsGrid, auth: true },
+        "/admin/settings/inventory": { title: "Inventory Settings", render: renderStockSettingsPage, auth: true },
         // Store Management
         "/admin/store": { title: "Stores", render: renderStoresGrid, auth: true },
         "/admin/store/domains": { title: "Domains", render: renderStoreDomainsPage, auth: true },
@@ -447,17 +450,43 @@
         return routes["/admin/dashboard"];
     }
     // --- Product Grid ---
+    var PRODUCTS_PAGE_SIZE = 20;
+
     function renderProductsGrid(container) {
-        container.innerHTML = pageHeader('Products', '<button type="button" id="new-product-btn">New Product</button>') + '<div id="products-grid-msg"></div><div id="products-grid"></div>';
+        container.innerHTML = pageHeader('Products', '<button type="button" id="new-product-btn">New Product</button>') + '<div id="products-filters"></div><div id="products-grid-msg"></div><div id="products-batch-attributes"></div><div id="products-grid"></div><div id="products-pager"></div>';
         document.getElementById("new-product-btn").addEventListener("click", function() { navigateTo("/admin/products/new"); });
+        var paging = ShopandaProductListPaging;
+        // Selection outlives a page change so bulk edit reaches past page 1 (PR-2111).
+        var state = { offset: 0, weightMissing: false, selection: paging.createSelection() };
+        bindProductsFilters(document.getElementById("products-filters"), state);
+        loadProductsGridPage(state);
+    }
+
+    function bindProductsFilters(box, state) {
+        box.innerHTML = ShopandaProductListPaging.filterHTML(state);
+        var toggle = box.querySelector('[data-products-filter="weight_missing"]');
+        toggle.addEventListener("change", function () {
+            state.weightMissing = toggle.checked;
+            state.offset = 0;
+            loadProductsGridPage(state);
+        });
+    }
+
+    function loadProductsGridPage(state) {
+        var paging = ShopandaProductListPaging;
         var gridBox = document.getElementById("products-grid");
         var gridMsg = document.getElementById("products-grid-msg");
+        var pagerBox = document.getElementById("products-pager");
+        if (!gridBox || !pagerBox) {
+            return;
+        }
         var canReindex = userHasPermission("search.reindex");
+        var canBatch = canBatchProductAttributes();
         // Required path: grid + products only. Type labels load after render so a
         // slow/failed forms request cannot block rows that are already available.
         Promise.all([
             api("/admin/grids/product.grid"),
-            api("/admin/products?page=1&per_page=20&sort=created_at&order=desc")
+            api(paging.pageURL(state.offset, PRODUCTS_PAGE_SIZE, state))
         ]).then(function (results) {
             var gridResponse = results[0] || {};
             var productsResponse = results[1] || {};
@@ -476,19 +505,31 @@
                 gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(productsResponse, 'Failed to load products.')) + '</p>';
                 return;
             }
-            var products = normalizeProducts(productsRaw);
+            var page = paging.pageSlice(productsRaw, PRODUCTS_PAGE_SIZE);
+            if (page.rows.length === 0 && state.offset > 0) {
+                state.offset = Math.max(0, state.offset - PRODUCTS_PAGE_SIZE);
+                loadProductsGridPage(state);
+                return;
+            }
+            var products = normalizeProducts(page.rows);
             var html = '';
             html += '<table class="admin-table admin-table-list"><thead><tr>';
+            if (canBatch) {
+                html += productBatchSelectAllHeader();
+            }
             for (var i = 0; i < grid.columns.length; i++) {
                 html += '<th scope="col">' + esc(grid.columns[i].label || grid.columns[i].name) + '</th>';
             }
             html += '<th scope="col">Action</th></tr></thead><tbody>';
             if (products.length === 0) {
-                html += emptyStateCell(grid.columns.length + 1, "No products.");
+                html += emptyStateCell(grid.columns.length + 1 + (canBatch ? 1 : 0), paging.emptyText(state));
             } else {
                 for (var j = 0; j < products.length; j++) {
                     var p = products[j];
                     html += '<tr>';
+                    if (canBatch) {
+                        html += productBatchSelectCell(p);
+                    }
                     for (var k = 0; k < grid.columns.length; k++) {
                         var col = grid.columns[k];
                         var val = p[col.name];
@@ -521,10 +562,56 @@
             }
             html += '</tbody></table>';
             gridBox.innerHTML = html;
+            pagerBox.innerHTML = paging.pagerHTML(state.offset, PRODUCTS_PAGE_SIZE, products.length, page.hasNext);
+            bindProductsPager(pagerBox, state);
+            if (canBatch) {
+                mountProductBatchAttributes(gridBox, gridMsg, state.selection);
+            }
             bindReindexRowActions(gridBox, "product-row-reindex", "products", gridMsg);
             loadProductTypeGridLabels(gridBox);
         }).catch(function (err) {
             gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load products.')) + '</p>';
+        });
+    }
+
+    // --- Product list batch attribute edit (PR-1985) ---
+    // Row checkboxes + "Update attributes"; the form and requests live in
+    // product_batch_attributes_ui.js.
+    function canBatchProductAttributes() {
+        return userHasPermission("products.write") && typeof ShopandaProductBatchAttributesUI !== "undefined";
+    }
+
+    function bindProductsPager(pagerBox, state) {
+        var buttons = pagerBox.querySelectorAll("[data-products-page]");
+        for (var i = 0; i < buttons.length; i++) {
+            buttons[i].addEventListener("click", function () {
+                var step = this.getAttribute("data-products-page") === "next" ? PRODUCTS_PAGE_SIZE : -PRODUCTS_PAGE_SIZE;
+                state.offset = Math.max(0, state.offset + step);
+                loadProductsGridPage(state);
+            });
+        }
+    }
+
+    function productBatchSelectAllHeader() {
+        return '<th scope="col"><input type="checkbox" data-batch-select-all aria-label="Select all products on this page"></th>';
+    }
+
+    function productBatchSelectCell(p) {
+        return '<td><input type="checkbox" data-batch-product-id="' + esc(p.id) + '" aria-label="Select ' + esc(p.name || p.id) + '"></td>';
+    }
+
+    function mountProductBatchAttributes(gridBox, gridMsg, selection) {
+        var host = document.getElementById("products-batch-attributes");
+        if (!host) {
+            return;
+        }
+        ShopandaProductBatchAttributesUI.mount({
+            host: host,
+            gridBox: gridBox,
+            msgBox: gridMsg,
+            selection: selection,
+            api: api,
+            errorMessage: extractErrorMessage
         });
     }
 
@@ -609,8 +696,10 @@
                     return;
                 }
 
-                tree.innerHTML = renderCategoryTreeNodes(categories);
+                var flat = window.ShopandaTreeDrag ? window.ShopandaTreeDrag.flattenTree(categories) : [];
+                tree.innerHTML = renderCategoryTreeNodes(categories, flat);
                 bindCategoryTreeActions(tree, categories, setMessage, loadCategories);
+                bindCategoryTreeMoves(tree, flat, setMessage, loadCategories);
             }).catch(function (err) {
                 tree.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load categories.')) + '</p>';
             });
@@ -623,10 +712,11 @@
         loadCategories();
     }
 
-    function renderCategoryTreeNodes(nodes) {
+    function renderCategoryTreeNodes(nodes, flat) {
         if (!Array.isArray(nodes) || nodes.length === 0) {
             return '';
         }
+        flat = flat || [];
 
         var html = '<ul class="admin-tree-list">';
         for (var i = 0; i < nodes.length; i++) {
@@ -636,15 +726,13 @@
             var reindexControl = userHasPermission('search.reindex')
                 ? ' <button type="button" class="chip category-row-reindex" data-id="' + esc(String(node.id || '')) + '">Reindex now</button>'
                 : '';
-            var orderingControls = '';
-            if (i > 0) {
-                orderingControls += ' <button type="button" aria-label="Move category ' + categoryLabel + ' up" data-category-move="up" data-category-id="' + esc(String(node.id || '')) + '">Move up</button>';
-            }
-            if (i < nodes.length - 1) {
-                orderingControls += ' <button type="button" aria-label="Move category ' + categoryLabel + ' down" data-category-move="down" data-category-id="' + esc(String(node.id || '')) + '">Move down</button>';
-            }
-            html += '<li>' +
-                '<div>' +
+            // PR-1977b: Move up / down / in / out, the keyboard alternative to dragging.
+            var orderingControls = window.ShopandaTreeDrag
+                ? ' ' + window.ShopandaTreeDrag.moveButtons(window.ShopandaTreeDrag.availableMoves(flat, String(node.id || '')), 'category ' + categoryLabel)
+                : '';
+            html += '<li data-tree-id="' + esc(String(node.id || '')) + '">' +
+                '<div class="category-tree-row" data-tree-row>' +
+                '<span class="tree-drag-handle" data-tree-handle title="Drag to move" aria-hidden="true">&#8942;</span> ' +
                 '<strong>' + esc(node.name || node.slug || node.id || '') + '</strong>' +
                 ' <span class="settings-scope-note">/' + esc(node.slug || '') + '</span>' +
                 ' <span class="settings-scope-note">position ' + esc(String(node.position == null ? 0 : node.position)) + '</span>' +
@@ -653,7 +741,7 @@
                 ' <button type="button" aria-label="Delete category ' + categoryLabel + '" data-category-delete="' + esc(String(node.id || '')) + '" data-category-name="' + esc(String(node.name || node.slug || node.id || '')) + '">Delete</button>' +
                 reindexControl +
                 '</div>' +
-                renderCategoryTreeNodes(children) +
+                renderCategoryTreeNodes(children, flat) +
                 '</li>';
         }
         html += '</ul>';
@@ -684,15 +772,6 @@
             });
         }
 
-        var moveButtons = container.querySelectorAll('[data-category-move]');
-        for (var j = 0; j < moveButtons.length; j++) {
-            moveButtons[j].addEventListener('click', function () {
-                var categoryID = this.getAttribute('data-category-id');
-                var direction = this.getAttribute('data-category-move');
-                moveCategoryOrdering(categories, categoryID, direction, setMessage, reload);
-            });
-        }
-
         // Reindex now (PR-1038): synchronous single-item path, no reload
         // needed — the category's own data didn't change, only its search
         // index entry.
@@ -719,44 +798,68 @@
         }
     }
 
-    function moveCategoryOrdering(categories, categoryID, direction, setMessage, reload) {
-        var match = findCategorySiblings(categories, categoryID);
-        if (!match || !Array.isArray(match.siblings)) {
-            setMessage('Failed to save category order.', true);
+    // bindCategoryTreeMoves wires drag-and-drop and the Move buttons on the
+    // Categories screen (PR-1977b). Each move is saved at once.
+    // categoryTreeFocus keeps keyboard focus on the moved category across
+    // the reload that follows a Move button.
+    var categoryTreeFocus = null;
+
+    function bindCategoryTreeMoves(container, flat, setMessage, reload) {
+        var tree = window.ShopandaTreeDrag;
+        if (!tree) {
             return;
         }
-
-        var fromIndex = match.index;
-        var toIndex = direction === 'up' ? fromIndex - 1 : fromIndex + 1;
-        if (toIndex < 0 || toIndex >= match.siblings.length) {
-            return;
+        var buttons = container.querySelectorAll('[data-tree-row] [data-tree-move]');
+        for (var i = 0; i < buttons.length; i++) {
+            buttons[i].addEventListener('click', function () {
+                var row = this.closest('[data-tree-id]');
+                var categoryID = row ? row.getAttribute('data-tree-id') : '';
+                var action = this.getAttribute('data-tree-move');
+                categoryTreeFocus = { id: categoryID, move: action };
+                saveCategoryTreeMove(flat, tree.moveByKey(flat, categoryID, action), setMessage, reload);
+            });
         }
-
-        var reordered = match.siblings.slice();
-        var moved = reordered.splice(fromIndex, 1)[0];
-        reordered.splice(toIndex, 0, moved);
-
-        var requests = [];
-        for (var i = 0; i < reordered.length; i++) {
-            var sibling = reordered[i] || {};
-            var nextPosition = i;
-            if (Number(sibling.position) === nextPosition) {
-                continue;
+        if (categoryTreeFocus) {
+            var focus = categoryTreeFocus;
+            categoryTreeFocus = null;
+            var rows = container.querySelectorAll('[data-tree-id]');
+            for (var r = 0; r < rows.length; r++) {
+                if (rows[r].getAttribute('data-tree-id') !== focus.id) {
+                    continue;
+                }
+                var rowEl = rows[r].querySelector('[data-tree-row]');
+                var target = rowEl && (rowEl.querySelector('[data-tree-move="' + focus.move + '"]') || rowEl.querySelector('[data-tree-move]'));
+                if (target) {
+                    target.focus();
+                }
             }
-            requests.push(api('/admin/categories/' + encodeURIComponent(String(sibling.id || '')), {
-                method: 'PUT',
-                body: JSON.stringify({ position: nextPosition })
-            }));
         }
+        tree.bindTreeDrag(container, function (dragId, targetId, place) {
+            saveCategoryTreeMove(flat, tree.moveItem(flat, dragId, targetId, place), setMessage, reload);
+        });
+    }
 
-        if (requests.length === 0) {
+    // saveCategoryTreeMove sends parent and position for each category the
+    // move changed, then reloads the tree.
+    function saveCategoryTreeMove(before, after, setMessage, reload) {
+        if (!after) {
             return;
         }
-
-        Promise.all(requests).then(function (responses) {
+        var changed = window.ShopandaTreeDrag.changedItems(before, after);
+        if (changed.length === 0) {
+            return;
+        }
+        setMessage('Saving category order…', false);
+        Promise.all(changed.map(function (item) {
+            return api('/admin/categories/' + encodeURIComponent(String(item.id || '')), {
+                method: 'PUT',
+                body: JSON.stringify({ parent_id: item.parent_id || '', position: Number(item.position) || 0 })
+            });
+        })).then(function (responses) {
             for (var k = 0; k < responses.length; k++) {
                 if (responses[k] && responses[k].error) {
                     setMessage(responses[k].error.message || 'Failed to save category order.', true);
+                    reload();
                     return;
                 }
             }
@@ -764,24 +867,8 @@
             reload();
         }).catch(function (err) {
             setMessage(extractErrorMessage(err, 'Failed to save category order.'), true);
+            reload();
         });
-    }
-
-    function findCategorySiblings(nodes, categoryID) {
-        if (!Array.isArray(nodes)) {
-            return null;
-        }
-        for (var i = 0; i < nodes.length; i++) {
-            var node = nodes[i] || {};
-            if (String(node.id || '') === String(categoryID || '')) {
-                return { siblings: nodes, index: i };
-            }
-            var nested = findCategorySiblings(node.children, categoryID);
-            if (nested) {
-                return nested;
-            }
-        }
-        return null;
     }
 
     function renderCategoryCreate(container) {
@@ -1259,7 +1346,7 @@
         var copy = {};
         var source = meta || {};
         Object.keys(source).forEach(function (key) {
-            if (key === "image_url" || key === "image_asset_id") {
+            if (key === "image_url" || key === "image_asset_id" || key === "image_size") {
                 return;
             }
             copy[key] = source[key];
@@ -1295,6 +1382,7 @@
             '<button type="button" id="choose-category-image">Choose From Library</button>' +
             '<button type="button" id="clear-category-image" class="secondary">Clear</button>' +
             '</div>' +
+            renderMediaSizeField("category-image-size", (category && category.meta || {}).image_size) +
             '</section>';
     }
 
@@ -1316,12 +1404,14 @@
             openMediaPicker(function (asset) {
                 assetInput.value = asset.id || "";
                 urlInput.value = asset.url || "";
+                refreshMediaSizeField("category-image-size", asset);
                 updatePreview();
             });
         });
         clearBtn.addEventListener("click", function () {
             assetInput.value = "";
             urlInput.value = "";
+            resetMediaSizeField("category-image-size");
             updatePreview();
         });
     }
@@ -1338,6 +1428,12 @@
             meta.image_asset_id = assetID;
         } else {
             delete meta.image_asset_id;
+        }
+        var size = mediaSizeFieldValue(form);
+        if (imageURL && size && size !== "auto") {
+            meta.image_size = size;
+        } else {
+            delete meta.image_size;
         }
         return meta;
     }
@@ -1383,7 +1479,7 @@
             '<form id="variant-create-form" class="variant-inline" style="margin-top:1rem;">' +
             '<label>SKU<input name="sku" required></label>' +
             '<label>Name<input name="name"></label>' +
-            '<label>Weight<input name="weight" type="number" step="0.01" min="0"></label>' +
+            '<label>Weight (kg)<input name="weight" type="text" inputmode="decimal" placeholder="blank = product weight"></label>' +
             '<button type="submit">Add Variant</button>' +
             '</form>' +
             '</section>' +
@@ -1440,10 +1536,9 @@
             }
 
             var html = "";
-            for (var i = 0; i < schema.fields.length; i++) {
-                html += renderSchemaField(schema.fields[i], product, translations, !!productID);
-            }
+            html += renderProductSchemaFields(schema.fields, product, translations, !!productID);
             html += renderProductMediaField(product);
+            html += renderProductGalleryField(product);
             html += '<div class="admin-form-actions"><button type="submit">' + (productID ? 'Save Product' : 'Create Product') + '</button></div>';
             form.innerHTML = html;
 
@@ -1454,13 +1549,17 @@
                 setupProductLinkedSection(typeSectionsHost, product, productID, form);
                 setupProductDownloadableSection(typeSectionsHost, product, productID, form);
                 setupProductVoucherSettings(typeSectionsHost, product, productID);
+                setupProductRelationsSection(typeSectionsHost, productID);
             }
+            setupProductStockRules(container, productID);
             setupProductTypeSectionSwitch(form, container, {
                 confirmOnChange: !!productID,
                 originalType: product && product.type ? String(product.type) : "simple"
             });
 
             setupProductMediaPicker(form, product);
+            setupProductGalleryField(form, product);
+            bindProductWeightField(form);
 
             form.addEventListener("submit", function (e) {
                 e.preventDefault();
@@ -1712,6 +1811,29 @@
         if (form) {
             form._shopandaDownloadableBound = true;
         }
+    }
+
+    // PR-1980: upsells and cross-sells; logic in product_relations_section.js.
+    function setupProductRelationsSection(typeSectionsHost, productID) {
+        var sectionAPI = (typeof ShopandaProductRelationsSection !== "undefined") ? ShopandaProductRelationsSection : null;
+        if (!sectionAPI || !typeSectionsHost) {
+            return;
+        }
+        var host = typeSectionsHost.querySelector("[data-product-relations-host]");
+        if (!host) {
+            host = document.createElement("div");
+            host.setAttribute("data-product-relations-host", "");
+            typeSectionsHost.appendChild(host);
+        }
+        if (!productID) {
+            host.innerHTML = '<h3>Related products</h3><p class="settings-scope-note">Save the product to add upsells and cross-sells.</p>';
+            return;
+        }
+        sectionAPI.bindRelationsSection(host, {
+            productID: productID,
+            api: api,
+            canWrite: userHasPermission("products.write")
+        });
     }
 
     function setupProductVoucherSettings(typeSectionsHost, product, productID) {
@@ -2905,6 +3027,9 @@
             var opts = '<label>' + label + '<select name="' + esc(name) + '"' + (field.required ? ' required' : '') + '>';
             var selected = String(value);
             var options = field.options || [];
+            if (productAttributeSelectNeedsEmptyOption(field)) {
+                opts += '<option value=""' + (selected === "" ? ' selected' : '') + '>—</option>';
+            }
             if (name === "type" && productTypeSelectNeedsUnknownOption(options, selected)) {
                 // Preserve corrupt/legacy type on save instead of coercing to first option.
                 opts += '<option value="' + esc(selected) + '" selected>' + esc(selected) + ' (unknown)</option>';
@@ -2918,6 +3043,67 @@
             return opts;
         }
         return '<label>' + label + '<input type="text" name="' + esc(name) + '" value="' + esc(String(value)) + '" ' + (field.required ? 'required' : '') + '></label>';
+    }
+
+    // Product form attribute sections (PR-1993) — helpers in product_attribute_groups.js.
+    function productAttributeGroupsAPI() {
+        return (typeof ShopandaProductAttributeGroups !== "undefined") ? ShopandaProductAttributeGroups : null;
+    }
+
+    function renderProductSchemaFields(fields, product, translations, isEdit) {
+        var render = function (f) { return renderSchemaField(f, product, translations, isEdit); };
+        var weightHTML = productWeightSectionHTML(product);
+        var groupsAPI = productAttributeGroupsAPI();
+        if (groupsAPI && groupsAPI.fieldsHTML) {
+            return groupsAPI.fieldsHTML(fields, render, { afterGroup: "basic", html: weightHTML });
+        }
+        var html = "";
+        for (var i = 0; i < fields.length; i++) {
+            html += render(fields[i]);
+        }
+        return html + weightHTML;
+    }
+
+    // Product weight (PR-1992) — helpers in product_weight_field.js.
+    function productWeightFieldAPI() {
+        return (typeof ShopandaProductWeightField !== "undefined") ? ShopandaProductWeightField : null;
+    }
+
+    function productWeightSectionHTML(product) {
+        var weightAPI = productWeightFieldAPI();
+        return weightAPI ? weightAPI.sectionHTML(product && product.weight) : "";
+    }
+
+    function appendProductWeightPayload(form, payload) {
+        var weightAPI = productWeightFieldAPI();
+        if (weightAPI) {
+            weightAPI.appendPayload(form, payload);
+        }
+    }
+
+    function bindProductWeightField(form) {
+        var weightAPI = productWeightFieldAPI();
+        if (weightAPI) {
+            weightAPI.bind(form);
+        }
+    }
+
+    function productWeightVariantCell(grams) {
+        var weightAPI = productWeightFieldAPI();
+        if (weightAPI) {
+            return weightAPI.variantCellHTML(grams);
+        }
+        return '<input data-field="weight" type="text" inputmode="decimal" aria-label="Weight in kg" value="">';
+    }
+
+    function productAttributeSelectNeedsEmptyOption(field) {
+        var groupsAPI = productAttributeGroupsAPI();
+        return !!(groupsAPI && groupsAPI.needsEmptyOption && groupsAPI.needsEmptyOption(field));
+    }
+
+    // An empty optional attribute select is sent as null, not "".
+    function productAttributeEmptySelectValue(field, value) {
+        return (value === "" && productAttributeSelectNeedsEmptyOption(field)) ? null : value;
     }
 
     function collectProductPayload(fields, form, isEdit) {
@@ -2939,7 +3125,7 @@
             } else if (f.type === "number") {
                 v = el.value === "" ? null : parseFloat(el.value);
             } else {
-                v = el.value;
+                v = productAttributeEmptySelectValue(f, el.value);
             }
 
             var api = productTypeSectionsAPI();
@@ -2954,7 +3140,12 @@
         if (form.elements.image_asset_id && (form.getAttribute("data-media-dirty") === "true" || form.elements.image_asset_id.value || form.elements.image_url.value)) {
             payload.attributes.image_asset_id = form.elements.image_asset_id.value;
             payload.attributes.image_url = form.elements.image_url.value;
+            if (form.elements.image_size) {
+                payload.attributes.image_size = mediaSizeFieldValue(form);
+            }
         }
+        appendProductGalleryPayload(form, payload);
+        appendProductWeightPayload(form, payload);
         if (Object.keys(payload.attributes).length === 0) {
             delete payload.attributes;
         }
@@ -3010,6 +3201,7 @@
             '<button type="button" id="choose-product-image">Choose From Library</button>' +
             '<button type="button" id="clear-product-image" class="secondary">Clear</button>' +
             '</div>' +
+            renderMediaSizeField("product-image-size", attrs.image_size) +
             '</section>';
     }
 
@@ -3023,6 +3215,94 @@
         }
         html += '<p>Asset ID: ' + esc(assetID || 'n/a') + '</p>';
         return html;
+    }
+
+    // Gallery images after the featured image (PR-1990); see product_gallery_field.js.
+    function renderProductGalleryField(product) {
+        if (typeof ShopandaProductGalleryField === "undefined") {
+            return "";
+        }
+        var attrs = product && product.attributes ? product.attributes : {};
+        return ShopandaProductGalleryField.sectionHTML(ShopandaProductGalleryField.fromAttributes(attrs));
+    }
+
+    function setupProductGalleryField(form, product) {
+        if (typeof ShopandaProductGalleryField === "undefined") {
+            return;
+        }
+        var attrs = product && product.attributes ? product.attributes : {};
+        form._shopandaGallery = ShopandaProductGalleryField.bind(document, ShopandaProductGalleryField.fromAttributes(attrs), {
+            openPicker: openMediaPicker
+        });
+    }
+
+    // appendProductGalleryPayload sends gallery_images only when the product
+    // had some or the list was changed, like the featured image fields.
+    function appendProductGalleryPayload(form, payload) {
+        var gallery = form && form._shopandaGallery;
+        if (!gallery) {
+            return;
+        }
+        var state = gallery.state();
+        if (state.dirty) {
+            payload.attributes[ShopandaProductGalleryField.ATTR] = state.list;
+        }
+    }
+
+    // Size choice for an attached image (PR-1991); see media_size_choice.js.
+    function renderMediaSizeField(id, current) {
+        if (typeof ShopandaMediaSizeChoice === "undefined") {
+            return "";
+        }
+        return ShopandaMediaSizeChoice.fieldHTML(id, current);
+    }
+
+    function refreshMediaSizeField(id, asset) {
+        var select = document.getElementById(id);
+        if (select && typeof ShopandaMediaSizeChoice !== "undefined") {
+            ShopandaMediaSizeChoice.setSizes(select, ShopandaMediaSizeChoice.sizesFromAsset(asset));
+        }
+    }
+
+    function resetMediaSizeField(id) {
+        var select = document.getElementById(id);
+        if (select) {
+            select.value = "auto";
+        }
+    }
+
+    function mediaSizeFieldValue(form) {
+        var select = form && form.elements ? form.elements.image_size : null;
+        if (!select || typeof ShopandaMediaSizeChoice === "undefined") {
+            return "";
+        }
+        return ShopandaMediaSizeChoice.normalize(select.value);
+    }
+
+    // Hero block image from the media library (PR-1991): keeps the asset id
+    // so the storefront can use its stored sizes. Typing a URL drops the id.
+    function renderHeroImagePickerFields(config) {
+        return '' +
+            '<input type="hidden" name="image_asset_id" value="' + esc(config.image_asset_id || "") + '">' +
+            '<div class="media-field-actions"><button type="button" id="choose-hero-image" class="secondary">Choose From Library</button></div>' +
+            renderMediaSizeField("hero-image-size", config.image_size);
+    }
+
+    function setupHeroImagePicker(form) {
+        var chooseBtn = document.getElementById("choose-hero-image");
+        if (!chooseBtn || !form.elements.image_url || !form.elements.image_asset_id) {
+            return;
+        }
+        chooseBtn.addEventListener("click", function () {
+            openMediaPicker(function (asset) {
+                form.elements.image_url.value = asset.url || "";
+                form.elements.image_asset_id.value = asset.id || "";
+                refreshMediaSizeField("hero-image-size", asset);
+            });
+        });
+        form.elements.image_url.addEventListener("input", function () {
+            form.elements.image_asset_id.value = "";
+        });
     }
 
     function setupProductMediaPicker(form, product) {
@@ -3045,6 +3325,7 @@
                 assetInput.value = asset.id || "";
                 urlInput.value = asset.url || "";
                 form.setAttribute("data-media-dirty", "true");
+                refreshMediaSizeField("product-image-size", asset);
                 updatePreview();
             });
         });
@@ -3053,6 +3334,7 @@
             assetInput.value = "";
             urlInput.value = "";
             form.setAttribute("data-media-dirty", "true");
+            resetMediaSizeField("product-image-size");
             updatePreview();
         });
     }
@@ -3089,9 +3371,9 @@
                 sku: createForm.elements.sku.value,
                 name: createForm.elements.name.value
             };
-            var w = createForm.elements.weight.value;
+            var w = createForm.elements.weight.value.trim();
             if (w !== "") {
-                payload.weight = Number(w);
+                payload.weight = w;
             }
             api("/admin/products/" + encodeURIComponent(productID) + "/variants", {
                 method: "POST",
@@ -3137,7 +3419,7 @@
             html += '<tr data-variant-id="' + esc(v.id) + '">';
             html += '<td><input data-field="sku" value="' + esc(v.sku || '') + '"></td>';
             html += '<td><input data-field="name" value="' + esc(v.name || '') + '"></td>';
-            html += '<td><input data-field="weight" type="number" step="0.01" min="0" value="' + esc(v.weight == null ? '' : String(v.weight)) + '"></td>';
+            html += '<td>' + productWeightVariantCell(v.weightGrams) + '</td>';
             if (currency) {
                 html += '<td><input data-field="price" type="number" step="1" min="0" aria-label="Store price for ' + variantLabel + '"><span class="variant-price-scope-hint settings-scope-note"></span> <button type="button" aria-label="Save price ' + variantLabel + '" class="variant-price-save-btn">Save Price</button></td>';
             } else {
@@ -3174,14 +3456,16 @@
                 var name = row.querySelector('[data-field="name"]').value;
                 var weightRaw = row.querySelector('[data-field="weight"]').value;
                 var payload = { sku: sku, name: name };
-                if (weightRaw !== "") {
-                    payload.weight = Number(weightRaw);
-                }
+                payload.weight = weightRaw.trim();
                 api("/admin/products/" + encodeURIComponent(productID) + "/variants/" + encodeURIComponent(variantID), {
                     method: "PUT",
                     body: JSON.stringify(payload)
                 }).then(function (body) {
                     if (body && body.error) {
+                        var variantMsg = document.getElementById("variant-msg");
+                        if (variantMsg) {
+                            variantMsg.innerHTML = '<p role="alert">' + esc(body.error.message || "Save variant failed") + '</p>';
+                        }
                         return;
                     }
                     reload();
@@ -3440,6 +3724,7 @@
             stockMode: pick(raw, "stock_mode", "StockMode") || "fixed",
             explodeOrderLines: !!(pick(raw, "explode_order_lines", "ExplodeOrderLines")),
             requires_linked_parent: !!(pick(raw, "requires_linked_parent", "RequiresLinkedParent")),
+            weight: { has_weight: pick(raw, "has_weight", "HasWeight"), weight_grams: pick(raw, "weight_grams", "WeightGrams") },
             attributes: pick(raw, "attributes", "Attributes") || {},
             visibilityModes: pick(raw, "visibility_modes", "VisibilityModes") || {},
             created_at: pick(raw, "created_at", "CreatedAt"),
@@ -3458,7 +3743,7 @@
                 id: pick(v, "id", "ID"),
                 sku: pick(v, "sku", "SKU"),
                 name: pick(v, "name", "Name"),
-                weight: pick(v, "weight", "Weight")
+                weightGrams: pick(v, "weight_grams", "WeightGrams")
             });
         }
         return out;
@@ -3550,7 +3835,8 @@
             link_type: pick(raw, "link_type", "LinkType") || "url",
             link_target: pick(raw, "link_target", "LinkTarget") || "",
             position: Number(pick(raw, "position", "Position")) || 0,
-            is_active: pick(raw, "is_active", "IsActive") !== false
+            is_active: pick(raw, "is_active", "IsActive") !== false,
+            show_category_tree: pick(raw, "show_category_tree", "ShowCategoryTree") === true
         };
     }
 
@@ -3669,7 +3955,8 @@
                 '<label>Subheadline<input name="subheadline" value="' + esc(config.subheadline || "") + '"></label>' +
                 '<label>CTA label<input name="cta_label" value="' + esc(config.cta_label || "") + '"></label>' +
                 '<label>CTA URL<input name="cta_url" value="' + esc(config.cta_url || "") + '"></label>' +
-                '<label>Image URL<input name="image_url" value="' + esc(config.image_url || "") + '"></label>';
+                '<label>Image URL<input name="image_url" value="' + esc(config.image_url || "") + '"></label>' +
+                renderHeroImagePickerFields(config);
         }
         if (blockType === "rich_text") {
             return '<label>Body<textarea name="body" rows="12" required>' + esc(config.body || "") + "</textarea></label>";
@@ -3690,7 +3977,9 @@
                 subheadline: form.elements.subheadline.value,
                 cta_label: form.elements.cta_label.value,
                 cta_url: form.elements.cta_url.value,
-                image_url: form.elements.image_url.value
+                image_url: form.elements.image_url.value,
+                image_asset_id: form.elements.image_asset_id ? form.elements.image_asset_id.value : "",
+                image_size: mediaSizeFieldValue(form)
             };
         }
         if (blockType === "rich_text") {
@@ -3809,39 +4098,86 @@
         if (sorted.length === 0) {
             html += '<p>No menu items yet.</p>';
         } else {
-            html += '<ol class="menu-structure">';
-            for (var i = 0; i < sorted.length; i++) {
-                var item = sorted[i];
-                var linkType = item.link_type || "url";
-                var pageHint = menuPageStorefrontHint(linkType, item.link_target, pages);
-                html += '<li class="menu-item-row" data-item-id="' + esc(item.id || "") + '" data-link-type="' + esc(linkType) + '">' +
-                    '<p class="menu-item-kind">' + esc(menuItemKindLabel(linkType)) + '</p>' +
-                    pageHint +
-                    '<label>Navigation label<input name="label" value="' + esc(item.label || "") + '" required></label>';
-                if (linkType === "url") {
-                    html += '<label>URL<input name="link_target" value="' + esc(item.link_target || "") + '" required></label>';
-                } else {
-                    html += '<input type="hidden" name="link_target" value="' + esc(item.link_target || "") + '">';
-                }
-                html += '<label>Parent<select name="parent_id"><option value="">Top level</option>';
-                for (var p = 0; p < sorted.length; p++) {
-                    var parentCandidate = sorted[p];
-                    if (String(parentCandidate.id || "") === String(item.id || "")) {
-                        continue;
-                    }
-                    var parentSelected = String(parentCandidate.id || "") === String(item.parent_id || "") ? " selected" : "";
-                    html += '<option value="' + esc(String(parentCandidate.id || "")) + '"' + parentSelected + '>' +
-                        esc(parentCandidate.label || parentCandidate.id || "") + '</option>';
-                }
-                html += '</select></label>' +
-                    '<label>Order<input name="position" type="number" min="0" step="1" value="' + esc(String(item.position || 0)) + '"></label>' +
-                    '<label class="menu-item-active"><input type="checkbox" name="is_active"' + (item.is_active !== false ? " checked" : "") + '> Active</label>' +
-                    '<button type="button" class="menu-item-remove-btn" aria-label="Remove ' + esc(item.label || "menu item") + '">Remove</button>' +
-                    '</li>';
-            }
-            html += '</ol>';
+            html += '<p class="admin-form-hint">Drag a row by its handle to reorder it; drop it on the middle of another row to nest it there. The Move buttons do the same from the keyboard.</p>' +
+                renderMenuItemRows(menuItemsInTreeOrder(sorted), "", pages);
         }
         html += '</div></div>';
+        return html;
+    }
+
+    // menuItemsInTreeOrder returns items depth first (siblings by position,
+    // then label), the order the structure list shows them. An item whose
+    // parent is missing is shown at the top level.
+    function menuItemsInTreeOrder(sorted) {
+        var ids = {};
+        var children = {};
+        var out = [];
+        sorted.forEach(function (item) {
+            ids[String(item.id || "")] = true;
+        });
+        sorted.forEach(function (item) {
+            var parent = String(item.parent_id || "");
+            if (!ids[parent] || parent === String(item.id || "")) {
+                parent = "";
+            }
+            (children[parent] = children[parent] || []).push(Object.assign({}, item, { parent_id: parent }));
+        });
+        (function walk(parent) {
+            (children[parent] || []).forEach(function (item) {
+                out.push(item);
+                walk(String(item.id || ""));
+            });
+        })("");
+        return out;
+    }
+
+    function menuItemHasChildren(ordered, itemID) {
+        return ordered.some(function (item) {
+            return String(item.parent_id || "") === itemID;
+        });
+    }
+
+    function renderMenuItemRows(ordered, parentID, pages) {
+        var html = '<ol class="menu-structure">';
+        for (var i = 0; i < ordered.length; i++) {
+            var item = ordered[i];
+            if (String(item.parent_id || "") !== parentID) {
+                continue;
+            }
+            var itemID = String(item.id || "");
+            var linkType = item.link_type || "url";
+            var name = esc(item.label || "menu item");
+            var moves = window.ShopandaTreeDrag ? window.ShopandaTreeDrag.availableMoves(ordered, itemID) : [];
+            html += '<li class="menu-item-row" data-tree-id="' + esc(itemID) + '" data-item-id="' + esc(itemID) + '" data-link-type="' + esc(linkType) + '">' +
+                '<div class="menu-item-card" data-tree-row>' +
+                '<div class="menu-item-head">' +
+                '<span class="tree-drag-handle" data-tree-handle title="Drag to move" aria-hidden="true">&#8942;</span>' +
+                '<p class="menu-item-kind">' + esc(menuItemKindLabel(linkType)) + '</p>' +
+                '</div>' +
+                menuPageStorefrontHint(linkType, item.link_target, pages) +
+                '<label>Navigation label<input name="label" value="' + esc(item.label || "") + '" required></label>';
+            if (linkType === "url") {
+                html += '<label>URL<input name="link_target" value="' + esc(item.link_target || "") + '" required></label>';
+            } else {
+                html += '<input type="hidden" name="link_target" value="' + esc(item.link_target || "") + '">';
+            }
+            html += '<input type="hidden" name="parent_id" value="' + esc(String(item.parent_id || "")) + '">' +
+                '<input type="hidden" name="position" value="' + esc(String(item.position || 0)) + '">';
+            if (linkType === "category") {
+                html += '<label class="menu-item-active"><input type="checkbox" name="show_category_tree"' + (item.show_category_tree ? " checked" : "") +
+                    '> Show category tree</label>' +
+                    '<p class="admin-form-hint">Lists this category\'s subcategories under it on the storefront, up to 3 levels.</p>';
+            }
+            html += '<label class="menu-item-active"><input type="checkbox" name="is_active"' + (item.is_active !== false ? " checked" : "") + '> Active</label>' +
+                '<div class="menu-item-actions">' +
+                (window.ShopandaTreeDrag ? window.ShopandaTreeDrag.moveButtons(moves, name) : "") +
+                '<button type="button" class="menu-item-remove-btn" aria-label="Remove ' + name + '">Remove</button>' +
+                '</div>' +
+                '</div>' +
+                (menuItemHasChildren(ordered, itemID) ? renderMenuItemRows(ordered, itemID, pages) : "") +
+                '</li>';
+        }
+        html += '</ol>';
         return html;
     }
 
@@ -3850,15 +4186,18 @@
         var items = [];
         for (var i = 0; i < rows.length; i++) {
             var row = rows[i];
-            var positionValue = parseInt(row.querySelector('[name="position"]').value, 10);
+            var card = row.querySelector(".menu-item-card") || row;
+            var positionValue = parseInt(card.querySelector('[name="position"]').value, 10);
+            var showTree = card.querySelector('[name="show_category_tree"]');
             items.push({
                 id: row.getAttribute("data-item-id") || "",
-                parent_id: row.querySelector('[name="parent_id"]').value || "",
-                label: row.querySelector('[name="label"]').value,
+                parent_id: card.querySelector('[name="parent_id"]').value || "",
+                label: card.querySelector('[name="label"]').value,
                 link_type: row.getAttribute("data-link-type") || "url",
-                link_target: row.querySelector('[name="link_target"]').value || "",
+                link_target: card.querySelector('[name="link_target"]').value || "",
                 position: isNaN(positionValue) ? 0 : positionValue,
-                is_active: row.querySelector('[name="is_active"]').checked
+                is_active: card.querySelector('[name="is_active"]').checked,
+                show_category_tree: !!(showTree && showTree.checked)
             });
         }
         return items;
@@ -3972,6 +4311,60 @@
             });
         });
 
+        bindMenuItemMoves(editorRoot, rerender);
+    }
+
+    // bindMenuItemMoves wires drag-and-drop and the Move buttons (PR-1977).
+    // A move only changes the editor; Save menu stores it.
+    function bindMenuItemMoves(editorRoot, rerender) {
+        var tree = window.ShopandaTreeDrag;
+        if (!tree) {
+            return;
+        }
+        function labelOf(items, id) {
+            for (var i = 0; i < items.length; i++) {
+                if (String(items[i].id || "") === String(id)) {
+                    return items[i].label || "Item";
+                }
+            }
+            return "Item";
+        }
+        function apply(next, id, statusText, focusMove) {
+            if (!next) {
+                return;
+            }
+            rerender(next, statusText);
+            var row = null;
+            editorRoot.querySelectorAll(".menu-item-row").forEach(function (candidate) {
+                if (candidate.getAttribute("data-item-id") === String(id)) {
+                    row = candidate;
+                }
+            });
+            if (!row || !focusMove) {
+                return;
+            }
+            var card = row.querySelector(".menu-item-card");
+            var focusEl = card && (card.querySelector('[data-tree-move="' + focusMove + '"]') || card.querySelector("[data-tree-move]"));
+            if (focusEl) {
+                focusEl.focus();
+            }
+        }
+        editorRoot.querySelectorAll(".menu-item-card [data-tree-move]").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+                var row = btn.closest(".menu-item-row");
+                var id = row ? row.getAttribute("data-item-id") || "" : "";
+                var action = btn.getAttribute("data-tree-move") || "";
+                var items = readMenuItemsFromEditor(editorRoot);
+                apply(tree.moveByKey(items, id, action), id, labelOf(items, id) + " moved. Save menu to keep it.", action);
+            });
+        });
+        var structure = editorRoot.querySelector(".menu-builder__structure");
+        if (structure) {
+            tree.bindTreeDrag(structure, function (dragId, targetId, place) {
+                var items = readMenuItemsFromEditor(editorRoot);
+                apply(tree.moveItem(items, dragId, targetId, place), dragId, labelOf(items, dragId) + " moved. Save menu to keep it.", "");
+            });
+        }
     }
 
     function renderNavigationGrid(container) {
@@ -4182,6 +4575,7 @@
             return;
         }
         panel.innerHTML = renderBlockConfigFields(blockType, config || {});
+        setupHeroImagePicker(form);
     }
 
     function renderBlockForm(container, blockID) {
@@ -4594,10 +4988,20 @@
                 unit_price: pick(it, "unit_price", "UnitPrice"),
                 discount_amount: pick(it, "discount_amount", "DiscountAmount"),
                 currency: pick(it, "currency", "Currency"),
+                backordered_qty: pick(it, "backordered_qty", "BackorderedQty"),
                 extensions: normalizeOrderItemExtensions(pick(it, "extensions", "Extensions"))
             });
         }
         return out;
+    }
+
+    // orderLineBackorderNote marks order lines sold below zero stock (PR-1982).
+    function orderLineBackorderNote(item) {
+        var n = Number(item && item.backordered_qty) || 0;
+        if (n <= 0) {
+            return '';
+        }
+        return ' <span class="badge badge-warning">' + esc(String(n)) + ' on backorder</span>';
     }
 
     function normalizeOrderItemExtensions(items) {
@@ -5267,46 +5671,117 @@
         if (initialMessage) {
             errBox.textContent = initialMessage;
         }
+        function completeLogin(token) {
+            setToken(token);
+            return loadCurrentUser().then(function (user) {
+                if (!user || !hasAdminPanelAccess(user.role)) {
+                    clearToken();
+                    errBox.textContent = "This account has no admin permissions.";
+                    return;
+                }
+                return loadContextSwitcherData().then(function () {
+                    refreshJobsNavVisibility();
+                    refreshSearchNavVisibility();
+                    refreshCacheNavVisibility();
+                    refreshAssignmentsNavVisibility();
+                    refreshVouchersNavVisibility();
+                    navigateTo("/admin/dashboard");
+                });
+            }).catch(function () {
+                clearToken();
+                errBox.textContent = "Failed to verify admin permissions";
+            });
+        }
+
+        // MFA code step (PR-1931): shown when the password login answers
+        // mfa_required. An expired challenge goes back to the password form;
+        // a locked account (429) stays here and shows the server message.
+        // One check runs at a time; after Back, a late answer is ignored
+        // (PR-1995).
+        function showCodeStep(pendingToken) {
+            var codeForm = document.createElement("form");
+            codeForm.id = "login-mfa-form";
+            codeForm.setAttribute("autocomplete", "off");
+            codeForm.innerHTML =
+                '<p class="login-note">Enter the 6-digit code from your authenticator app, or a recovery code.</p>' +
+                '<label>Authentication code<input type="text" name="code" required inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" spellcheck="false"></label>' +
+                "<button type=\"submit\">Verify</button>" +
+                '<button type="button" class="secondary" id="login-mfa-back">Back</button>';
+            form.parentNode.insertBefore(codeForm, form.nextSibling);
+            codeForm.appendChild(errBox);
+            form.hidden = true;
+            codeForm.elements.code.focus();
+            var closed = false;
+            var verifyBusy = ShopandaAdminLogin.busyGuard([codeForm.querySelector('button[type="submit"]')]);
+
+            function backToPassword(message) {
+                if (closed) {
+                    return;
+                }
+                closed = true;
+                form.appendChild(errBox);
+                errBox.textContent = message || "";
+                codeForm.parentNode.removeChild(codeForm);
+                form.hidden = false;
+                form.elements.password.value = "";
+                form.elements.password.focus();
+            }
+
+            document.getElementById("login-mfa-back").addEventListener("click", function () {
+                backToPassword("");
+            });
+            codeForm.addEventListener("submit", function (e) {
+                e.preventDefault();
+                var code = codeForm.elements.code.value;
+                verifyBusy(function () {
+                    errBox.textContent = "";
+                    return ShopandaAdminLogin.verifyCode(fetch, API_BASE, pendingToken, code)
+                        .then(function (out) {
+                            if (closed) {
+                                return;
+                            }
+                            if (out.token) {
+                                return completeLogin(out.token);
+                            }
+                            if (out.expired) {
+                                backToPassword("The sign-in challenge expired. Sign in again.");
+                                return;
+                            }
+                            errBox.textContent = out.error;
+                            codeForm.elements.code.value = "";
+                            codeForm.elements.code.focus();
+                        })
+                        .catch(function () {
+                            if (!closed) {
+                                errBox.textContent = "Network error";
+                            }
+                        });
+                });
+            });
+        }
+
+        var signInBusy = ShopandaAdminLogin.busyGuard([form.querySelector('button[type="submit"]')]);
         form.addEventListener("submit", function (e) {
             e.preventDefault();
             var email = form.elements.email.value;
             var password = form.elements.password.value;
-            errBox.textContent = "";
-
-            fetch(API_BASE + "/auth/login", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email: email, password: password })
-            })
-                .then(function (res) { return res.json().then(function (body) { return { status: res.status, body: body }; }); })
-                .then(function (result) {
-                    if (result.status !== 200 || !result.body.data || !result.body.data.token) {
-                        errBox.textContent = (result.body.error && result.body.error.message) || "Login failed";
-                        return;
-                    }
-                    setToken(result.body.data.token);
-                    loadCurrentUser().then(function (user) {
-                        if (!user || !hasAdminPanelAccess(user.role)) {
-                            clearToken();
-                            errBox.textContent = "This account has no admin permissions.";
+            signInBusy(function () {
+                errBox.textContent = "";
+                return ShopandaAdminLogin.signIn(fetch, API_BASE, email, password)
+                    .then(function (out) {
+                        if (out.token) {
+                            return completeLogin(out.token);
+                        }
+                        if (out.pendingToken) {
+                            showCodeStep(out.pendingToken);
                             return;
                         }
-                        loadContextSwitcherData().then(function () {
-                            refreshJobsNavVisibility();
-                            refreshSearchNavVisibility();
-                            refreshCacheNavVisibility();
-                            refreshAssignmentsNavVisibility();
-                            refreshVouchersNavVisibility();
-                            navigateTo("/admin/dashboard");
-                        });
-                    }).catch(function () {
-                        clearToken();
-                        errBox.textContent = "Failed to verify admin permissions";
+                        errBox.textContent = out.error;
+                    })
+                    .catch(function () {
+                        errBox.textContent = "Network error";
                     });
-                })
-                .catch(function () {
-                    errBox.textContent = "Network error";
-                });
+            });
         });
     }
 
@@ -6084,6 +6559,96 @@
         });
     }
 
+    // --- Back-in-stock sign-ups (PR-2114) ---
+    var BACK_IN_STOCK_PAGE_SIZE = 20;
+
+    function renderBackInStockPage(container) {
+        var bis = ShopandaBackInStockAdminUI;
+        var state = { offset: 0, filters: { status: "", email: "" } };
+        container.innerHTML = pageHeader('Back-in-stock sign-ups') +
+            '<p class="admin-form-hint">Shoppers who asked to be emailed when a product is back. Filter by a whole email address to answer a data access request; Export CSV includes every matching sign-up.</p>' +
+            '<div id="bis-filters"></div><div id="bis-msg" aria-live="polite"></div><div id="bis-grid"></div><div id="bis-pager"></div>';
+        var filtersBox = document.getElementById("bis-filters");
+        var msgBox = document.getElementById("bis-msg");
+        var gridBox = document.getElementById("bis-grid");
+        var pagerBox = document.getElementById("bis-pager");
+        filtersBox.innerHTML = bis.filtersHTML(state.filters);
+        var form = filtersBox.querySelector("[data-bis-filters]");
+        form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            state.filters = { status: form.elements.status.value, email: form.elements.email.value };
+            state.offset = 0;
+            load();
+        });
+        filtersBox.querySelector("[data-bis-export]").addEventListener("click", function () {
+            msgBox.innerHTML = "";
+            downloadBackInStockExport(bis.exportURL({ status: form.elements.status.value, email: form.elements.email.value }), msgBox);
+        });
+
+        function load() {
+            gridBox.innerHTML = '<p>Loading…</p>';
+            pagerBox.innerHTML = "";
+            api(bis.listURL(state.filters, state.offset, BACK_IN_STOCK_PAGE_SIZE)).then(function (body) {
+                if (body && body.error && body.error.code === "forbidden") {
+                    gridBox.innerHTML = '<p role="alert">Your account does not have customer access.</p>';
+                    return;
+                }
+                var rows = body && body.data && body.data.signups;
+                if (!Array.isArray(rows)) {
+                    gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load sign-ups.')) + '</p>';
+                    return;
+                }
+                var page = bis.pageSlice(rows, BACK_IN_STOCK_PAGE_SIZE);
+                if (page.rows.length === 0 && state.offset > 0) {
+                    state.offset = Math.max(0, state.offset - BACK_IN_STOCK_PAGE_SIZE);
+                    load();
+                    return;
+                }
+                gridBox.innerHTML = bis.rowsHTML(page.rows, formatDateTime);
+                pagerBox.innerHTML = bis.pagerHTML(state.offset, BACK_IN_STOCK_PAGE_SIZE, page.rows.length, page.hasNext);
+                var buttons = pagerBox.querySelectorAll("[data-bis-page]");
+                for (var i = 0; i < buttons.length; i++) {
+                    buttons[i].addEventListener("click", function () {
+                        var step = this.getAttribute("data-bis-page") === "next" ? BACK_IN_STOCK_PAGE_SIZE : -BACK_IN_STOCK_PAGE_SIZE;
+                        state.offset = Math.max(0, state.offset + step);
+                        load();
+                    });
+                }
+            }).catch(function (err) {
+                gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load sign-ups.')) + '</p>';
+            });
+        }
+        load();
+    }
+
+    function downloadBackInStockExport(path, msgBox) {
+        fetch(API_BASE + path, { headers: buildHeaders({}) }).then(function (res) {
+            if (res.status === 401) {
+                clearToken();
+                setLoginMessage('Your session expired. Sign in again to continue.');
+                navigateTo('/admin');
+                return Promise.reject(new Error('unauthorized'));
+            }
+            if (!res.ok) {
+                return res.json().then(function (body) {
+                    throw new Error((body && body.error && body.error.message) || 'Export failed.');
+                });
+            }
+            return res.blob();
+        }).then(function (blob) {
+            var link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = 'back-in-stock-signups.csv';
+            link.click();
+            URL.revokeObjectURL(link.href);
+        }).catch(function (err) {
+            if (err && err.message === 'unauthorized') {
+                return;
+            }
+            msgBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Export failed.')) + '</p>';
+        });
+    }
+
     function renderCustomersGrid(container) {
         container.innerHTML = '<h2>Customers</h2><div id="customers-grid"></div>';
 
@@ -6153,40 +6718,36 @@
         rolesHtml += '</tbody></table>';
         rolesGrid.innerHTML = rolesHtml;
 
-        api('/admin/customers?offset=0&limit=50').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                usersGrid.innerHTML = '<p role="alert">Your account does not have customer access.</p>';
+        if (!usersRolesUI) {
+            usersGrid.innerHTML = '<p role="alert">Failed to load users and roles.</p>';
+            return;
+        }
+        usersRolesUI.loadAll(api).then(function (result) {
+            if (result.error && result.error.code === 'forbidden') {
+                usersGrid.innerHTML = '<p role="alert">Your account does not have settings access.</p>';
+                return;
+            }
+            if (result.error) {
+                usersGrid.innerHTML = '<p role="alert">' + esc(result.error.message || 'Failed to load users and roles.') + '</p>';
                 return;
             }
 
-            var customersRaw = body && body.data && body.data.customers;
-            if (!Array.isArray(customersRaw)) {
-                usersGrid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load users and roles.')) + '</p>';
-                return;
-            }
-
-            var customers = normalizeCustomers(customersRaw);
-            var adminUsers = [];
-            for (var j = 0; j < customers.length; j++) {
-                if (hasAdminPanelAccess(customers[j] && customers[j].role)) {
-                    adminUsers.push(customers[j]);
-                }
-            }
+            var adminUsers = result.users;
 
             var usersHtml = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Verified</th>' +
                 '</tr></thead><tbody>';
 
             if (adminUsers.length === 0) {
-                usersHtml += emptyStateCell(5, "No admin users found in the current customer page.");
+                usersHtml += emptyStateCell(5, "No admin users found.");
             } else {
                 for (var k = 0; k < adminUsers.length; k++) {
-                    var user = adminUsers[k];
+                    var user = adminUsers[k] || {};
                     var fullName = ((user.first_name || '') + ' ' + (user.last_name || '')).trim();
                     usersHtml += '<tr>' +
                         '<td>' + esc(fullName || user.email || user.id || '') + '</td>' +
                         '<td>' + esc(user.email || '') + '</td>' +
-                        '<td>' + esc(user.role || '') + '</td>' +
+                        '<td>' + (usersRolesUI ? usersRolesUI.roleCellHTML(user) : esc(user.role || '')) + '</td>' +
                         '<td>' + statusBadge(user.status || 'unknown') + '</td>' +
                         '<td>' + esc(user.email_verified_at ? 'Verified' : 'Pending') + '</td>' +
                         '</tr>';
@@ -6195,8 +6756,26 @@
 
             usersHtml += '</tbody></table>';
             usersGrid.innerHTML = usersHtml;
+            wireUsersRolesControls(container, usersGrid, adminUsers);
         }).catch(function (err) {
             usersGrid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load users and roles.')) + '</p>';
+        });
+    }
+
+    // Users & Roles: role change incl. demotion to customer (PR-1997).
+    var usersRolesUI = (typeof ShopandaAdminUsersUI !== "undefined") ? ShopandaAdminUsersUI : null;
+
+    function wireUsersRolesControls(container, usersGrid, adminUsers) {
+        if (!usersRolesUI) {
+            return;
+        }
+        usersRolesUI.wire(usersGrid, adminUsers, {
+            api: api,
+            confirm: function (text) { return confirmAdmin(text, { confirmLabel: 'Remove admin access' }); },
+            onDone: function () { renderUsersRolesPage(container); },
+            onError: function (msg) {
+                usersGrid.insertAdjacentHTML('afterbegin', '<p role="alert">' + esc(msg) + '</p>');
+            }
         });
     }
 
@@ -6482,7 +7061,9 @@
     }
 
     function renderPromotionsGrid(container) {
-        container.innerHTML = pageHeader('Promotions', '<a class="button" href="/admin/marketing/promotions/new" data-link id="new-promotion-btn">New Promotion</a>') + '<div id="promotions-grid"></div>';
+        container.innerHTML = pageHeader('Promotions', '<a class="button" href="/admin/marketing/promotions/new" data-link id="new-promotion-btn">New Promotion</a>') + '<div id="promotions-grid"></div>' +
+            '<section id="promotion-time-zone"><h3>Time zone</h3><div id="promotion-time-zone-msg"></div><form id="promotion-time-zone-form"></form></section>';
+        renderPromotionTimeZoneSettings();
 
         var grid = document.getElementById("promotions-grid");
         api("/admin/promotions?offset=0&limit=50").then(function (body) {
@@ -6526,6 +7107,47 @@
         });
     }
 
+    // PR-2105: shop time zone of the date, weekday and time of day conditions.
+    function renderPromotionTimeZoneSettings() {
+        var section = document.getElementById('promotion-time-zone');
+        var form = document.getElementById('promotion-time-zone-form');
+        if (!section || !form) {
+            return;
+        }
+        api('/admin/config?group=marketing').then(function (body) {
+            if (body && body.error && body.error.code === 'forbidden') {
+                section.remove();
+                return;
+            }
+            if (!body || !body.data || typeof body.data !== 'object') {
+                setSettingsMessage('promotion-time-zone-msg', extractErrorMessage(body, 'Failed to load the time zone.'), true);
+                return;
+            }
+            var zone = String(valueOf(settingsPayloadFromResult(body).entries, 'marketing.promotions.time_zone', 'Europe/Warsaw'));
+            var zones = (typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function') ? Intl.supportedValuesOf('timeZone') : [];
+            var options = '';
+            for (var i = 0; i < zones.length; i++) {
+                options += '<option value="' + esc(zones[i]) + '"></option>';
+            }
+            form.innerHTML = '' +
+                '<label>Shop time zone<input type="text" name="time_zone" list="promotion-time-zone-list" required value="' + esc(zone) + '"></label>' +
+                '<datalist id="promotion-time-zone-list">' + options + '</datalist>' +
+                '<small class="admin-form-hint">Dates and times are in the shop time zone: the date, day of the week and time of day conditions of every promotion use it. An IANA name such as Europe/Warsaw.</small>' +
+                '<button type="submit">Save</button>';
+            form.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var value = String(form.elements.time_zone.value || '').trim();
+                if (!value) {
+                    setSettingsMessage('promotion-time-zone-msg', 'Enter a time zone such as Europe/Warsaw.', true);
+                    return;
+                }
+                saveSettingsEntries('promotion-time-zone-msg', { 'marketing.promotions.time_zone': value });
+            });
+        }).catch(function (err) {
+            setSettingsMessage('promotion-time-zone-msg', extractErrorMessage(err, 'Failed to load the time zone.'), true);
+        });
+    }
+
     function renderPromotionCreate(container) {
         renderPromotionForm(container, null);
     }
@@ -6561,6 +7183,11 @@
     function detectPromotionTemplate(promotion) {
         if (!promotion) {
             return 'percentage_catalog';
+        }
+        if (promotion.rules_format === 'tree') {
+            // Rules tree (PR-1981): the rules editor (PR-1981b) shows it,
+            // unless the action is a plugin type the guided fields lack.
+            return promotion.action_type ? 'rules' : 'advanced';
         }
         var type = promotion.type || 'catalog';
         var conditionType = promotion.condition_type || 'always';
@@ -6681,6 +7308,8 @@
     }
 
     function applyPromotionTemplate(form, template) {
+        // A guided template replaces a rules tree (PR-1981).
+        delete form.dataset.keepRulesJson;
         var typeEl = form.elements.type;
         var conditionEl = form.elements.condition_type;
         var actionEl = form.elements.action_type;
@@ -6726,6 +7355,15 @@
         var advancedPanel = document.getElementById('promotion-advanced-panel');
         var template = form.elements.promotion_template ? form.elements.promotion_template.value : 'percentage_catalog';
         var isAdvanced = template === 'advanced';
+        var isRules = template === 'rules';
+        var rulesPanel = document.getElementById('promotion-rules-panel');
+        var conditionFieldset = document.getElementById('promotion-condition-fieldset');
+        if (rulesPanel) {
+            rulesPanel.hidden = !isRules;
+        }
+        if (conditionFieldset) {
+            conditionFieldset.style.display = isRules ? 'none' : '';
+        }
         if (guidedPanel) {
             guidedPanel.style.display = isAdvanced ? 'none' : '';
         }
@@ -6733,7 +7371,9 @@
             advancedPanel.style.display = isAdvanced ? '' : 'none';
         }
         if (isAdvanced) {
-            syncPromotionAdvancedJSON(form);
+            if (form.dataset.keepRulesJson !== '1') {
+                syncPromotionAdvancedJSON(form);
+            }
             return;
         }
 
@@ -6772,7 +7412,7 @@
             conditionValueWrap.style.display = (conditionType === 'min_quantity' || conditionType === 'min_cart_total') ? '' : 'none';
         }
         if (currencyWrap) {
-            currencyWrap.style.display = (conditionType === 'min_cart_total' || actionType === 'fixed') ? '' : 'none';
+            currencyWrap.style.display = ((!isRules && conditionType === 'min_cart_total') || actionType === 'fixed') ? '' : 'none';
         }
         if (percentageWrap) {
             percentageWrap.style.display = actionType === 'percentage' ? '' : 'none';
@@ -6841,6 +7481,10 @@
 
     function setupPromotionFormInteractions(form, promotion) {
         var template = detectPromotionTemplate(promotion);
+        if (promotion && promotion.rules_format === 'tree') {
+            // Keep the stored tree JSON in the Advanced JSON fields (PR-1981).
+            form.dataset.keepRulesJson = '1';
+        }
         if (form.elements.promotion_template) {
             form.elements.promotion_template.value = template;
         }
@@ -6848,7 +7492,8 @@
         bindPromotionTiersEditor(form);
 
         form.elements.promotion_template.addEventListener('change', function () {
-            if (form.elements.promotion_template.value !== 'advanced') {
+            var picked = form.elements.promotion_template.value;
+            if (picked !== 'advanced' && picked !== 'rules') {
                 applyPromotionTemplate(form, form.elements.promotion_template.value);
             } else {
                 updatePromotionFormSections(form);
@@ -6870,6 +7515,7 @@
                 syncPromotionAdvancedJSON(form);
             });
         }
+        bindPromotionRulesEditor(form, promotion);
     }
 
     function parsePromotionAdvancedPayload(form) {
@@ -6974,6 +7620,7 @@
             '<option value="bogo"' + (template === 'bogo' ? ' selected' : '') + '>Catalog — buy X get Y</option>' +
             '<option value="percentage_cart"' + (template === 'percentage_cart' ? ' selected' : '') + '>Cart — percentage off order</option>' +
             '<option value="fixed_cart"' + (template === 'fixed_cart' ? ' selected' : '') + '>Cart — fixed amount off order</option>' +
+            '<option value="rules"' + (template === 'rules' ? ' selected' : '') + '>Rules editor (any conditions)</option>' +
             '<option value="advanced"' + (template === 'advanced' ? ' selected' : '') + '>Advanced JSON</option>' +
             '</select></label>' +
             '<div id="promotion-guided-panel">' +
@@ -6983,7 +7630,7 @@
             '<option value="cart"' + (type === 'cart' ? ' selected' : '') + '>Cart (order total)</option>' +
             '</select></label>' +
             '<label>Priority<input name="priority" type="number" value="' + esc(promotion ? String(promotion.priority || 0) : '0') + '"></label>' +
-            '<fieldset><legend>Condition</legend>' +
+            '<fieldset id="promotion-condition-fieldset"><legend>Condition</legend>' +
             '<label>When<select name="condition_type">' +
             '<option value="always"' + (conditionType === 'always' ? ' selected' : '') + '>Always</option>' +
             '<option value="min_quantity"' + (conditionType === 'min_quantity' ? ' selected' : '') + '>Minimum line quantity (catalog)</option>' +
@@ -7020,6 +7667,7 @@
             '<label>Get free quantity<input name="action_get_qty" type="number" min="1" value="' + esc(promotion ? String(promotion.action_get_qty || 1) : '1') + '"></label>' +
             '</div></fieldset>' +
             '</div>' +
+            renderPromotionRulesPanel() +
             '<div id="promotion-advanced-panel">' +
             '<p class="hint">Edit raw conditions/actions JSON. Use for unsupported rule shapes or power-user workflows.</p>' +
             '<label>Conditions<textarea name="conditions_json" rows="6">' + esc(conditionsJSON) + '</textarea></label>' +
@@ -7033,6 +7681,254 @@
             '<div style="margin-top:1rem"><button type="submit">Save</button>' +
             (promotion ? ' <button type="button" id="delete-promotion-btn" class="danger">Delete</button>' : '') +
             '</div>';
+    }
+
+    // ── Promotion rules editor (PR-1981b) ─────────────────────────────────
+    // The "Rules editor" template edits the conditions tree and the
+    // discount's apply_to filter with ShopandaPromoRules
+    // (promotion_rules_editor.js). The discount fields stay the guided ones.
+
+    function renderPromotionRulesPanel() {
+        return '<div id="promotion-rules-panel" hidden>' +
+            '<fieldset><legend>Conditions</legend>' +
+            '<p class="hint">A product condition is true when at least one cart line matches. Use “Cart lines matching…” when several conditions must hold for the same line, or to count lines or items. Dates and times are in the shop time zone (set under Marketing → Promotions). Product attributes are listed when marked “Use in promotion rules” (Catalog → Attributes).</p>' +
+            '<div id="promotion-rules-conditions" class="promo-rules-editor"></div>' +
+            '</fieldset>' +
+            '<fieldset><legend>Lines that get the discount</legend>' +
+            '<label><input type="checkbox" name="rules_apply_to_enabled"> Only cart lines matching these conditions</label>' +
+            '<p class="hint">Catalog promotion: only these lines are discounted. Cart promotion: the discount is taken from these lines’ value.</p>' +
+            '<div id="promotion-rules-apply-to" class="promo-rules-editor" hidden></div>' +
+            '</fieldset>' +
+            '</div>';
+    }
+
+    function flattenPromotionCategoryOptions(nodes, depth, out) {
+        for (var i = 0; i < (nodes || []).length; i++) {
+            var node = nodes[i];
+            out.push({ value: node.id, label: new Array(depth + 1).join('— ') + (node.name || node.id) });
+            flattenPromotionCategoryOptions(node.children, depth + 1, out);
+        }
+        return out;
+    }
+
+    function loadPromotionRuleContext() {
+        function soft(path) {
+            return api(path).then(function (body) {
+                return body && body.data ? body.data : null;
+            }).catch(function () {
+                return null;
+            });
+        }
+        return Promise.all([
+            api('/admin/promotions/rule-types'),
+            soft('/admin/categories'),
+            soft('/admin/stores'),
+            soft('/admin/attributes')
+        ]).then(function (res) {
+            var types = res[0] && res[0].data;
+            if (!types || !Array.isArray(types.condition_types)) {
+                return { error: extractErrorMessage(res[0], 'Failed to load condition types.') };
+            }
+            var stores = (res[2] && res[2].stores) || [];
+            var attrs = (res[3] && res[3].attributes) || [];
+            var lookups = {
+                categories: flattenPromotionCategoryOptions(res[1] && res[1].categories, 0, []),
+                stores: stores.map(function (st) { return { value: st.Code || st.code, label: (st.Name || st.name || '') + ' (' + (st.Code || st.code) + ')' }; }),
+                attributes: attrs.filter(function (a) { return a.use_in_promo_rules; }).map(function (a) {
+                    return { value: a.code, label: (a.label || a.code) + ' (' + a.code + ')' };
+                })
+            };
+            return {
+                types: types.condition_types,
+                operators: types.operators || [],
+                lookups: lookups,
+                defaultCurrency: stores.length ? (stores[0].Currency || stores[0].currency || '') : ''
+            };
+        }).catch(function (err) {
+            return { error: extractErrorMessage(err, 'Failed to load condition types.') };
+        });
+    }
+
+    // Product conditions store ids; names come from one product read each
+    // (PR-2112b). Ids without an answer stay shown as the id.
+    var PROMOTION_PRODUCT_LABEL_LOOKUPS = 50;
+
+    function resolvePromotionProductLabels(form) {
+        var state = form.promotionRules;
+        if (!state || !state.editors || !state.ruleCtx) {
+            return;
+        }
+        var labels = state.productLabels;
+        var ids = ShopandaPromoRules.productIDs([state.conditions, state.applyTo], state.ruleCtx).filter(function (id) {
+            return !labels[id];
+        }).slice(0, PROMOTION_PRODUCT_LABEL_LOOKUPS);
+        if (!ids.length) {
+            return;
+        }
+        Promise.all(ids.map(function (id) {
+            return api('/admin/products/' + encodeURIComponent(id)).then(function (body) {
+                var p = body && body.data && body.data.product;
+                if (p && (p.Name || p.name)) {
+                    labels[id] = p.Name || p.name;
+                }
+            }).catch(function () {});
+        })).then(function () {
+            state.editors.conditions.refresh();
+            state.editors.applyTo.refresh();
+        });
+    }
+
+    function setPromotionRulesState(form, loaded) {
+        var state = form.promotionRules;
+        if (!state) {
+            return;
+        }
+        state.conditions = loaded.conditions;
+        state.applyTo = loaded.applyTo;
+        if (form.elements.rules_apply_to_enabled) {
+            form.elements.rules_apply_to_enabled.checked = !!loaded.applyTo;
+        }
+        var applyEl = document.getElementById('promotion-rules-apply-to');
+        if (applyEl) {
+            applyEl.hidden = !loaded.applyTo;
+        }
+        if (state.editors) {
+            state.editors.conditions.setTree(loaded.conditions);
+            state.editors.applyTo.setTree(loaded.applyTo || ShopandaPromoRules.emptyGroup());
+            resolvePromotionProductLabels(form);
+        }
+    }
+
+    function readPromotionRulesFromAdvanced(form) {
+        try {
+            return ShopandaPromoRules.fromStored(
+                JSON.parse(form.elements.conditions_json.value || '{}'),
+                JSON.parse(form.elements.actions_json.value || '{}')
+            );
+        } catch (err) {
+            return null;
+        }
+    }
+
+    function promotionRulesJSON(form, guided) {
+        var state = form.promotionRules;
+        var applyTo = form.elements.rules_apply_to_enabled && form.elements.rules_apply_to_enabled.checked ? state.applyTo : null;
+        return {
+            conditions: state.conditions || ShopandaPromoRules.emptyGroup(),
+            actions: ShopandaPromoRules.actionsWithApplyTo(buildPromotionActionsJSON(guided.action_type, guided), applyTo)
+        };
+    }
+
+    function buildPromotionRulesPayload(form) {
+        if (!form.promotionRules) {
+            return { error: 'The rules editor is not available.' };
+        }
+        var guided = buildPromotionGuidedPayload(form);
+        var rules = promotionRulesJSON(form, guided);
+        var payload = {
+            name: guided.name,
+            type: guided.type,
+            priority: guided.priority,
+            active: guided.active,
+            coupon_bound: guided.coupon_bound,
+            rules_mode: 'advanced',
+            conditions: rules.conditions,
+            actions: rules.actions
+        };
+        if (guided.start_at) {
+            payload.start_at = guided.start_at;
+        }
+        if (guided.end_at) {
+            payload.end_at = guided.end_at;
+        }
+        return { payload: payload };
+    }
+
+    function bindPromotionRulesEditor(form, promotion) {
+        var panel = document.getElementById('promotion-rules-panel');
+        if (!panel || typeof ShopandaPromoRules === 'undefined') {
+            return;
+        }
+        var rules = ShopandaPromoRules;
+        var initial = promotion ? rules.fromStored(promotion.conditions, promotion.actions) : rules.fromGuided('always', 0, '');
+        var state = { conditions: initial.conditions, applyTo: initial.applyTo, editors: null };
+        form.promotionRules = state;
+        var applyBox = form.elements.rules_apply_to_enabled;
+        var condEl = document.getElementById('promotion-rules-conditions');
+        var applyEl = document.getElementById('promotion-rules-apply-to');
+        applyBox.checked = !!state.applyTo;
+        applyEl.hidden = !applyBox.checked;
+        applyBox.addEventListener('change', function () {
+            applyEl.hidden = !applyBox.checked;
+        });
+        if (form.elements.promotion_template.value === 'rules') {
+            form.dataset.keepRulesJson = '1';
+        }
+
+        condEl.innerHTML = '<p>Loading conditions…</p>';
+        loadPromotionRuleContext().then(function (ctx) {
+            if (ctx.error) {
+                condEl.innerHTML = '<p role="alert">' + esc(ctx.error) + '</p>';
+                return;
+            }
+            function currency() {
+                return readPromotionCurrency(form) || ctx.defaultCurrency;
+            }
+            state.productLabels = state.productLabels || {};
+            state.ruleCtx = { types: ctx.types };
+            function editorCtx(extra) {
+                return {
+                    types: ctx.types,
+                    operators: ctx.operators,
+                    lookups: ctx.lookups,
+                    allowLines: extra.allowLines,
+                    rootLabel: extra.rootLabel,
+                    productLabels: state.productLabels,
+                    createProductSearch: function (onChange) {
+                        return ShopandaProductRelationsSection.createSearch({ api: api, onChange: onChange });
+                    }
+                };
+            }
+            state.editors = {
+                conditions: ShopandaPromoRules.mount(condEl, state.conditions, {
+                    ctx: editorCtx({ allowLines: true, rootLabel: 'Apply when' }),
+                    defaultCurrency: currency,
+                    onChange: function (tree) { state.conditions = tree; }
+                }),
+                applyTo: ShopandaPromoRules.mount(applyEl, state.applyTo || rules.emptyGroup(), {
+                    ctx: editorCtx({ allowLines: false, rootLabel: 'Discount lines where' }),
+                    defaultCurrency: currency,
+                    onChange: function (tree) { state.applyTo = tree; }
+                })
+            };
+            state.applyTo = state.editors.applyTo.getTree();
+            if (!applyBox.checked) {
+                applyEl.hidden = true;
+            }
+            resolvePromotionProductLabels(form);
+        });
+
+        var previous = form.elements.promotion_template.value;
+        form.elements.promotion_template.addEventListener('change', function () {
+            var next = form.elements.promotion_template.value;
+            if (next === 'rules' && previous !== 'rules') {
+                var loaded = previous === 'advanced'
+                    ? readPromotionRulesFromAdvanced(form)
+                    : rules.fromGuided(form.elements.condition_type.value, form.elements.condition_value.value, readPromotionCurrency(form));
+                if (loaded) {
+                    setPromotionRulesState(form, loaded);
+                }
+            }
+            if (next === 'advanced' && previous === 'rules') {
+                var json = promotionRulesJSON(form, buildPromotionGuidedPayload(form));
+                form.elements.conditions_json.value = JSON.stringify(json.conditions, null, 2);
+                form.elements.actions_json.value = JSON.stringify(json.actions, null, 2);
+            }
+            if (next === 'rules' || (next === 'advanced' && previous === 'rules')) {
+                form.dataset.keepRulesJson = '1';
+            }
+            previous = next;
+        });
     }
 
     function renderPromotionForm(container, promotionID) {
@@ -7053,9 +7949,14 @@
             form.addEventListener('submit', function (e) {
                 e.preventDefault();
                 var template = form.elements.promotion_template ? form.elements.promotion_template.value : 'percentage_catalog';
-                var payloadResult = template === 'advanced'
-                    ? parsePromotionAdvancedPayload(form)
-                    : { payload: buildPromotionGuidedPayload(form) };
+                var payloadResult;
+                if (template === 'advanced') {
+                    payloadResult = parsePromotionAdvancedPayload(form);
+                } else if (template === 'rules') {
+                    payloadResult = buildPromotionRulesPayload(form);
+                } else {
+                    payloadResult = { payload: buildPromotionGuidedPayload(form) };
+                }
                 if (payloadResult.error) {
                     msg.innerHTML = '<p role="alert">' + esc(payloadResult.error) + '</p>';
                     return;
@@ -7068,7 +7969,7 @@
                         msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Save failed.') + '</p>';
                         return;
                     }
-                    navigate('/admin/marketing/promotions');
+                    navigateTo('/admin/marketing/promotions');
                 }).catch(function (err) {
                     msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Save failed.')) + '</p>';
                 });
@@ -7087,7 +7988,7 @@
                                     msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete promotion.') + '</p>';
                                     return;
                                 }
-                                navigate('/admin/marketing/promotions');
+                                navigateTo('/admin/marketing/promotions');
                             }).catch(function (err) {
                                 msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete promotion.')) + '</p>';
                             });
@@ -7578,6 +8479,7 @@
                 }
             }
             html += '</fieldset>' +
+                renderAttributeGroupHiddenField(group) +
                 '<div style="margin-top:1rem"><button type="submit">Save</button>' +
                 (group ? ' <button type="button" id="delete-attribute-group-btn" class="danger">Delete</button>' : '') +
                 '</div>';
@@ -7597,7 +8499,8 @@
                 }
                 var payload = {
                     label: form.elements.label.value,
-                    attributes: attributes
+                    attributes: keepAttributeGroupOrder(group, attributes),
+                    hidden: !!(form.elements.hidden && form.elements.hidden.checked)
                 };
                 if (!groupCode) {
                     payload.code = form.elements.code.value;
@@ -7674,6 +8577,68 @@
         });
     }
 
+    // PR-1993: "hide on product form" folds the group away; values are kept.
+    function renderAttributeGroupHiddenField(group) {
+        var checked = group && group.hidden ? ' checked' : '';
+        return '<label><input type="checkbox" name="hidden"' + checked + '> Hide on product form (fields are folded away, values are kept)</label>';
+    }
+
+    // Saving keeps the group's own attribute order (it is the product form
+    // order); newly ticked attributes go to the end.
+    function keepAttributeGroupOrder(group, checkedCodes) {
+        var groupsAPI = productAttributeGroupsAPI();
+        if (groupsAPI && groupsAPI.keepOrder) {
+            return groupsAPI.keepOrder(group && group.attributes, checkedCodes);
+        }
+        return checkedCodes;
+    }
+
+    // --- Stock rules (PR-1982) ---
+
+    function stockRulesUI() {
+        return (typeof ShopandaStockRulesAdminUI !== "undefined") ? ShopandaStockRulesAdminUI : null;
+    }
+
+    // inventoryQtyCell marks a negative quantity (units owed on backorder).
+    function inventoryQtyCell(n) {
+        var ui = stockRulesUI();
+        return ui ? ui.quantityCellHTML(n) : esc(String(Number(n) || 0));
+    }
+
+    function inventoryBackorderStatus() {
+        return '<span class="badge badge-danger">backorder</span>';
+    }
+
+    function renderStockSettingsPage(container) {
+        var ui = stockRulesUI();
+        if (!ui) {
+            container.innerHTML = '<h2>Inventory Settings</h2><p role="alert">Inventory settings script is missing.</p>';
+            return;
+        }
+        ui.mountShopPage(container, api);
+    }
+
+    // setupProductStockRules adds the "Stock rules" section after the
+    // variants panel on an existing product.
+    function setupProductStockRules(container, productID) {
+        var ui = stockRulesUI();
+        if (!ui || !productID || !container) {
+            return;
+        }
+        var anchor = container.querySelector("#variant-panel");
+        if (!anchor || !anchor.parentNode) {
+            return;
+        }
+        var section = container.querySelector("#product-stock-rules-panel");
+        if (!section) {
+            section = document.createElement("section");
+            section.id = "product-stock-rules-panel";
+            section.style.marginTop = "2rem";
+            anchor.parentNode.insertBefore(section, anchor.nextSibling);
+        }
+        ui.mountProductSection(section, productID, api);
+    }
+
     function renderInventoryGrid(container) {
         container.innerHTML =
             '<h2>Inventory</h2>' +
@@ -7712,16 +8677,18 @@
                 } else {
                     for (var i = 0; i < items.length; i++) {
                         var item = items[i];
-                        var status = item.low_stock
+                        var status = Number(item.available) < 0
+                            ? inventoryBackorderStatus()
+                            : item.low_stock
                             ? statusBadge("low-stock", "low stock")
-                            : (item.quantity > 0 ? statusBadge("in-stock", "in stock") : statusBadge("out-of-stock", "out of stock"));
+                            : (item.available > 0 ? statusBadge("in-stock", "in stock") : statusBadge("out-of-stock", "out of stock"));
                         html += '<tr data-variant-id="' + esc(item.variant_id || '') + '">' +
                             '<td>' + esc(item.sku || '') + '</td>' +
                             '<td>' + esc(item.product_name || '') + '</td>' +
                             '<td>' + esc(item.variant_name || '') + '</td>' +
-                            '<td class="num">' + esc(String(item.quantity || 0)) + '</td>' +
+                            '<td class="num">' + inventoryQtyCell(item.quantity) + '</td>' +
                             '<td class="num">' + esc(String(item.reserved || 0)) + '</td>' +
-                            '<td class="num">' + esc(String(item.available || 0)) + '</td>' +
+                            '<td class="num">' + inventoryQtyCell(item.available) + '</td>' +
                             '<td>' + status + '</td>' +
                             '<td><input type="number" min="0" class="inventory-qty-input" value="' + esc(String(item.quantity || 0)) + '" style="width:5rem"> ' +
                             '<button type="button" class="inventory-save-btn">Save</button></td>' +
@@ -7729,8 +8696,10 @@
                     }
                 }
                 html += '</tbody></table>';
+                html += '<p class="hint">On hand is every unit not yet sold, including reserved ones. Enter that number; the store subtracts units reserved in open checkouts and unpaid orders, and Available is what customers can buy.</p>';
+                html += '<p class="hint">A negative number is units owed to customers who bought on backorder. When new stock arrives, enter the units received minus the units owed.</p>';
                 if (typeof threshold === "number") {
-                    html += '<p class="hint">Low stock badge applies when on-hand quantity is below ' + esc(String(threshold)) + '.</p>';
+                    html += '<p class="hint">Low stock badge applies when available quantity is below ' + esc(String(threshold)) + '.</p>';
                 }
                 grid.innerHTML = html;
 
@@ -8985,7 +9954,15 @@
     }
 
     function renderStoresGrid(container) {
-        container.innerHTML = '<h2>Stores</h2><div id="stores-grid"></div>';
+        var canWrite = userHasPermission("settings.write");
+        container.innerHTML = pageHeader('Stores', canWrite ? '<button type="button" id="stores-add-toggle">Add store</button>' : '') +
+            '<div id="stores-msg"></div><div id="stores-editor" hidden></div><div id="stores-grid"></div>';
+        var addToggle = document.getElementById("stores-add-toggle");
+        if (addToggle) {
+            addToggle.addEventListener("click", function () {
+                renderStoreEditorForm(container, null);
+            });
+        }
 
         var grid = document.getElementById("stores-grid");
         api("/admin/stores").then(function (body) {
@@ -9003,10 +9980,11 @@
             var stores = normalizeStores(storesRaw);
             var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Name</th><th>Code</th><th>Domain</th><th>Language</th><th>Currency</th><th>Default</th>' +
+                (canWrite ? '<th>Actions</th>' : '') +
                 '</tr></thead><tbody>';
 
             if (stores.length === 0) {
-                html += emptyStateCell(6, "No stores found.");
+                html += emptyStateCell(canWrite ? 7 : 6, canWrite ? "No stores yet. Use Add store to create one." : "No stores found.");
             } else {
                 for (var i = 0; i < stores.length; i++) {
                     var store = stores[i];
@@ -9017,19 +9995,170 @@
                         '<td>' + esc(store.language || '') + '</td>' +
                         '<td>' + esc(store.currency || '') + '</td>' +
                         '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
+                        (canWrite ? '<td><button type="button" class="stores-edit-btn" data-store-id="' + esc(store.id || '') + '">Edit</button> ' +
+                            '<button type="button" class="stores-copy-btn secondary" data-store-id="' + esc(store.id || '') + '">Copy</button></td>' : '') +
                         '</tr>';
                 }
             }
 
             html += '</tbody></table>';
             grid.innerHTML = html;
+            if (!canWrite) {
+                return;
+            }
+            var editButtons = grid.querySelectorAll('.stores-edit-btn');
+            for (var b = 0; b < editButtons.length; b++) {
+                editButtons[b].addEventListener('click', function () {
+                    renderStoreEditorForm(container, findStoreByID(stores, this.getAttribute('data-store-id')));
+                });
+            }
+            var copyButtons = grid.querySelectorAll('.stores-copy-btn');
+            for (var c = 0; c < copyButtons.length; c++) {
+                copyButtons[c].addEventListener('click', function () {
+                    renderStoreCopyForm(container, findStoreByID(stores, this.getAttribute('data-store-id')));
+                });
+            }
+            var editID = adminQueryParam("edit");
+            if (editID && findStoreByID(stores, editID)) {
+                renderStoreEditorForm(container, findStoreByID(stores, editID));
+            }
         }).catch(function (err) {
             grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load stores.')) + '</p>';
         });
     }
 
+    // renderStoreEditorForm opens the Settings → Store fields on the Stores
+    // screen (PR-1970). store null adds a store; saving reloads the list and
+    // the header store switcher.
+    function renderStoreEditorForm(container, store) {
+        var host = document.getElementById("stores-editor");
+        if (!host || !storeInfoUI) {
+            return;
+        }
+        var title = store ? 'Edit store ' + (store.name || store.code || store.id || '') : 'Add store';
+        host.innerHTML = '<section><h3>' + esc(title) + '</h3><form id="stores-editor-form">' +
+            storeInfoUI.generalStoreFieldsHTML() +
+            '<div class="admin-form-actions"><button type="submit">Save store</button> ' +
+            '<button type="button" class="secondary" id="stores-editor-cancel">Cancel</button></div>' +
+            '</form></section>';
+        host.hidden = false;
+        var form = document.getElementById("stores-editor-form");
+        storeInfoUI.applyGeneralStoreValues({
+            code: form.elements.code,
+            name: form.elements.name,
+            domain: form.elements.domain,
+            country: form.elements.country,
+            language: form.elements.language,
+            currency: form.elements.currency,
+            is_default: form.elements.is_default
+        }, store || {});
+        form.elements.code.focus();
+        document.getElementById("stores-editor-cancel").addEventListener("click", function () {
+            clearStoreEditQuery();
+            host.hidden = true;
+            host.innerHTML = '';
+        });
+        form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            var payload = storeInfoUI.buildGeneralStorePutBody({
+                code: form.elements.code.value,
+                name: form.elements.name.value,
+                domain: form.elements.domain.value,
+                country: form.elements.country.value,
+                language: form.elements.language.value,
+                currency: form.elements.currency.value,
+                is_default: !!form.elements.is_default.checked
+            });
+            var target = storeInfoUI.storeSaveRequest(store && store.id);
+            var submit = form.querySelector('button[type="submit"]');
+            submit.disabled = true;
+            api(target.path, { method: target.method, body: JSON.stringify(payload) }).then(function (response) {
+                submit.disabled = false;
+                if (response && response.error) {
+                    setSettingsMessage('stores-msg', extractErrorMessage(response, 'Failed to save store.'), true);
+                    return;
+                }
+                clearStoreEditQuery();
+                renderStoresGrid(container);
+                setSettingsMessage('stores-msg', 'Store saved.', false);
+                loadContextSwitcherData();
+            }).catch(function (err) {
+                submit.disabled = false;
+                setSettingsMessage('stores-msg', extractErrorMessage(err, 'Failed to save store.'), true);
+            });
+        });
+    }
+
+    // renderStoreCopyForm copies a store's settings into a new store
+    // (PR-1986): the admin types the new code, the server copies the store
+    // record and its per-store settings, then the copy opens in the editor.
+    function renderStoreCopyForm(container, source) {
+        var host = document.getElementById("stores-editor");
+        if (!host || !source || !storeInfoUI) {
+            return;
+        }
+        clearStoreEditQuery();
+        host.innerHTML = '<section><h3>' + esc('Copy store ' + (source.name || source.code || source.id || '')) + '</h3>' +
+            '<p class="settings-scope-note">Copies the store settings: country, language, currency, store information, addresses, tax IDs, site identity, email templates, and shipping and payment method settings. Prices and products are not copied. The copy has no domain and is not the default store.</p>' +
+            '<form id="stores-copy-form">' + storeInfoUI.storeCopyFieldsHTML(source.name || '') +
+            '<div class="admin-form-actions"><button type="submit">Copy store</button> ' +
+            '<button type="button" class="secondary" id="stores-copy-cancel">Cancel</button></div>' +
+            '</form></section>';
+        host.hidden = false;
+        var form = document.getElementById("stores-copy-form");
+        form.elements.code.focus();
+        document.getElementById("stores-copy-cancel").addEventListener("click", function () {
+            host.hidden = true;
+            host.innerHTML = '';
+        });
+        form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            var req = storeInfoUI.storeCopyRequest(source.id, {
+                code: form.elements.code.value,
+                name: form.elements.name.value
+            });
+            var submit = form.querySelector('button[type="submit"]');
+            submit.disabled = true;
+            api(req.path, { method: req.method, body: JSON.stringify(req.body) }).then(function (response) {
+                submit.disabled = false;
+                if (response && response.error) {
+                    setSettingsMessage('stores-msg', extractErrorMessage(response, 'Failed to copy store.'), true);
+                    return;
+                }
+                var copied = normalizeStore(response && response.data && response.data.store);
+                if (copied && copied.id) {
+                    history.replaceState(null, "", storeInfoUI.storeEditHref(copied.id));
+                }
+                renderStoresGrid(container);
+                setSettingsMessage('stores-msg', 'Store copied. Check its settings, for example the country, and save.', false);
+                loadContextSwitcherData();
+            }).catch(function (err) {
+                submit.disabled = false;
+                setSettingsMessage('stores-msg', extractErrorMessage(err, 'Failed to copy store.'), true);
+            });
+        });
+    }
+
+    // clearStoreEditQuery drops ?edit= so a reload of the list after save or
+    // cancel does not reopen the editor.
+    function clearStoreEditQuery() {
+        if (adminQueryParam("edit")) {
+            history.replaceState(null, "", location.pathname);
+        }
+    }
+
+    // storeEditLinkCell links a Domains / Languages / Currencies row to the
+    // store editor on the Stores screen (PR-1971).
+    function storeEditLinkCell(store, canWrite) {
+        if (!canWrite) {
+            return '';
+        }
+        return '<td><a href="' + esc(storeInfoUI ? storeInfoUI.storeEditHref(store.id) : '/admin/store') + '" data-link>Edit</a></td>';
+    }
+
     function renderStoreDomainsPage(container) {
         container.innerHTML = '<h2>Domains</h2><div id="store-domains-grid"></div>';
+        var canWrite = userHasPermission("settings.write");
 
         var grid = document.getElementById('store-domains-grid');
         api('/admin/stores').then(function (body) {
@@ -9047,10 +10176,11 @@
             var stores = normalizeStores(storesRaw);
             var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Store</th><th>Domain</th><th>Language</th><th>Default</th>' +
+                (canWrite ? '<th>Actions</th>' : '') +
                 '</tr></thead><tbody>';
 
             if (stores.length === 0) {
-                html += emptyStateCell(4, "No store domains found.");
+                html += emptyStateCell(canWrite ? 5 : 4, "No store domains found.");
             } else {
                 for (var i = 0; i < stores.length; i++) {
                     var store = stores[i];
@@ -9059,6 +10189,7 @@
                         '<td>' + esc(store.domain || '') + '</td>' +
                         '<td>' + esc(store.language || '') + '</td>' +
                         '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
+                        storeEditLinkCell(store, canWrite) +
                         '</tr>';
                 }
             }
@@ -9072,6 +10203,7 @@
 
     function renderStoreLanguagesPage(container) {
         container.innerHTML = '<h2>Languages</h2><div id="store-languages-grid"></div>';
+        var canWrite = userHasPermission("settings.write");
 
         var grid = document.getElementById('store-languages-grid');
         api('/admin/stores').then(function (body) {
@@ -9089,10 +10221,11 @@
             var stores = normalizeStores(storesRaw);
             var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Store</th><th>Language</th><th>Domain</th><th>Default</th>' +
+                (canWrite ? '<th>Actions</th>' : '') +
                 '</tr></thead><tbody>';
 
             if (stores.length === 0) {
-                html += emptyStateCell(4, "No store languages found.");
+                html += emptyStateCell(canWrite ? 5 : 4, "No store languages found.");
             } else {
                 for (var i = 0; i < stores.length; i++) {
                     var store = stores[i];
@@ -9101,6 +10234,7 @@
                         '<td>' + esc(store.language || '') + '</td>' +
                         '<td>' + esc(store.domain || '') + '</td>' +
                         '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
+                        storeEditLinkCell(store, canWrite) +
                         '</tr>';
                 }
             }
@@ -9114,6 +10248,7 @@
 
     function renderStoreCurrenciesPage(container) {
         container.innerHTML = '<h2>Currencies</h2><div id="store-currencies-grid"></div>';
+        var canWrite = userHasPermission("settings.write");
 
         var grid = document.getElementById('store-currencies-grid');
         api('/admin/stores').then(function (body) {
@@ -9131,10 +10266,11 @@
             var stores = normalizeStores(storesRaw);
             var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                 '<th>Store</th><th>Currency</th><th>Language</th><th>Domain</th><th>Default</th>' +
+                (canWrite ? '<th>Actions</th>' : '') +
                 '</tr></thead><tbody>';
 
             if (stores.length === 0) {
-                html += emptyStateCell(5, "No store currencies found.");
+                html += emptyStateCell(canWrite ? 6 : 5, "No store currencies found.");
             } else {
                 for (var i = 0; i < stores.length; i++) {
                     var store = stores[i];
@@ -9144,6 +10280,7 @@
                         '<td>' + esc(store.language || '') + '</td>' +
                         '<td>' + esc(store.domain || '') + '</td>' +
                         '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
+                        storeEditLinkCell(store, canWrite) +
                         '</tr>';
                 }
             }
@@ -9599,6 +10736,7 @@
             '<label>Priority<input name="priority" type="number" value="' + esc(zone ? String(zone.priority || 0) : '0') + '"></label>' +
             (isEdit ? '<label><input type="checkbox" name="active"' + (zone.active ? ' checked' : '') + '> Active</label>' : '') +
             '<label>Free shipping threshold (minor units, 0 = disabled)<input name="free_shipping_threshold" type="number" min="0" value="' + esc(zone ? String(zone.free_shipping_threshold || 0) : '0') + '"></label>' +
+            '<p class="admin-form-hint">Not used at checkout. Use the Free shipping method under Shipping methods.</p>' +
             '<label>Free shipping currency<input name="free_shipping_currency" value="' + esc(zone ? (zone.free_shipping_currency || 'EUR') : 'EUR') + '"></label>' +
             '<div style="margin-top:0.75rem">' +
             '<button type="submit">' + (isEdit ? 'Save zone' : 'Create zone') + '</button> ' +
@@ -9676,7 +10814,7 @@
             }
 
             var html = '' +
-                '<p class="admin-form-hint">Weight values are in kilograms. Max weight 0 means no upper limit.</p>' +
+                '<p class="admin-form-hint">Weight values are in kilograms, with a comma or a dot (e.g. 1,25), up to 3 decimals. Max weight 0 or empty means no upper limit.</p>' +
                 '<table class="admin-table"><thead><tr><th>Min kg</th><th>Max kg</th><th>Price</th><th>Actions</th></tr></thead><tbody>';
             if (rates.length === 0) {
                 html += emptyStateCell(4, "No rate tiers yet.");
@@ -9684,8 +10822,8 @@
                 for (var i = 0; i < rates.length; i++) {
                     var rate = rates[i];
                     html += '<tr>' +
-                        '<td>' + esc(String(rate.min_weight || 0)) + '</td>' +
-                        '<td>' + esc(String(rate.max_weight || 0)) + '</td>' +
+                        '<td>' + esc(ShopandaProductWeightField.formatKgNumber(rate.min_weight) || '0') + '</td>' +
+                        '<td>' + (Number(rate.max_weight) > 0 ? esc(ShopandaProductWeightField.formatKgNumber(rate.max_weight)) : 'no limit') + '</td>' +
                         '<td>' + esc(formatMoney(Number(rate.price || 0), rate.currency || 'EUR')) + '</td>' +
                         '<td><button type="button" class="shipping-rate-delete-btn danger" data-rate-id="' + esc(rate.id || '') + '">Delete</button></td>' +
                         '</tr>';
@@ -9694,8 +10832,8 @@
             html += '</tbody></table>' +
                 '<h5>Add rate tier</h5>' +
                 '<form id="shipping-rate-create-form">' +
-                '<label>Min weight (kg)<input name="min_weight" type="number" min="0" step="0.01" value="0"></label>' +
-                '<label>Max weight (kg, 0 = unlimited)<input name="max_weight" type="number" min="0" step="0.01" value="0"></label>' +
+                '<label>Min weight (kg)<input name="min_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
+                '<label>Max weight (kg, 0 = unlimited)<input name="max_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
                 '<label>Price (minor units)<input name="price" type="number" min="0" required></label>' +
                 '<label>Currency<input name="currency" value="EUR"></label>' +
                 '<div style="margin-top:0.75rem"><button type="submit">Add rate</button></div>' +
@@ -9707,8 +10845,9 @@
             createForm.addEventListener('submit', function (e) {
                 e.preventDefault();
                 var payload = {
-                    min_weight: parseFloat(createForm.elements.min_weight.value) || 0,
-                    max_weight: parseFloat(createForm.elements.max_weight.value) || 0,
+                    // Sent as typed: the server reads "1,25" or "1.25" and refuses anything else.
+                    min_weight: createForm.elements.min_weight.value.trim(),
+                    max_weight: createForm.elements.max_weight.value.trim(),
                     price: parseInt(createForm.elements.price.value, 10) || 0,
                     currency: createForm.elements.currency.value || 'EUR'
                 };
@@ -9755,11 +10894,152 @@
         });
     }
 
+    var checkoutMethodsUI = (typeof ShopandaCheckoutMethodsAdminUI !== "undefined") ? ShopandaCheckoutMethodsAdminUI : null;
+
+    // loadCheckoutMethodsPanel mounts the method table and inline editor for kind
+    // "shipping" or "payment" at the active settings scope (scope.storeID). The
+    // flow lives in ShopandaCheckoutMethodsAdminUI.createController; this only binds the DOM.
+    function loadCheckoutMethodsPanel(kind, panelID, msgID, scope, emptyText) {
+        var panel = document.getElementById(panelID);
+        var msg = document.getElementById(msgID);
+        if (!panel) {
+            return;
+        }
+        if (!checkoutMethodsUI) {
+            panel.innerHTML = '<p role="alert">Method settings could not load because a page script is missing. Reload the page.</p>';
+            return;
+        }
+        if (checkoutMethodsUI.apiVersion !== 3) {
+            panel.innerHTML = '<p role="alert">Method settings could not load because a page script is out of date. Reload the page (Ctrl+F5 if it persists).</p>';
+            return;
+        }
+        panel.innerHTML = '<div data-method-table><p>Loading methods…</p></div><div data-method-editor></div>';
+        var tableEl = panel.querySelector('[data-method-table]');
+        var editorEl = panel.querySelector('[data-method-editor]');
+        var ctrl = null;
+
+        function bindTable() {
+            Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-switch]'), function (box) {
+                // Never trust the browser's checkbox state after a repaint: the markup is the truth.
+                box.checked = box.hasAttribute('checked');
+                box.addEventListener('change', function () { ctrl.toggle(box.getAttribute('data-method-switch'), box.checked); });
+            });
+            Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-scope]'), function (btn) {
+                btn.addEventListener('click', function () { ctrl.setDefaultScope(btn.getAttribute('data-method-scope') === 'default'); });
+            });
+            Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-edit]'), function (btn) {
+                btn.addEventListener('click', function () { ctrl.edit(btn.getAttribute('data-method-edit')); });
+            });
+        }
+
+        function bindEditor() {
+            var form = editorEl.querySelector('form');
+            if (!form) {
+                return;
+            }
+            var escapeKey = function (key) {
+                return (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(key) : String(key).replace(/["\\]/g, '\\$&');
+            };
+            var syncInherit = function (toggle) {
+                // Only toggles marked data-method-lock ("Use default") disable their field.
+                if (!toggle.hasAttribute('data-method-lock')) {
+                    return;
+                }
+                var field = form.querySelector('[data-method-field="' + escapeKey(toggle.getAttribute('data-method-inherit')) + '"]');
+                if (field) {
+                    field.disabled = toggle.checked;
+                }
+            };
+            Array.prototype.forEach.call(form.querySelectorAll('[data-method-inherit]'), function (toggle) {
+                syncInherit(toggle);
+                toggle.addEventListener('change', function () { syncInherit(toggle); });
+            });
+            form.querySelector('[data-method-cancel]').addEventListener('click', function () { ctrl.cancel(); });
+            var submit = function (force) {
+                var state = { values: {}, inherit: {} };
+                Array.prototype.forEach.call(form.querySelectorAll('[data-method-field]'), function (input) {
+                    state.values[input.getAttribute('data-method-field')] = input.type === 'checkbox' ? input.checked : input.value;
+                });
+                Array.prototype.forEach.call(form.querySelectorAll('[data-method-inherit]'), function (toggle) {
+                    state.inherit[toggle.getAttribute('data-method-inherit')] = toggle.checked;
+                });
+                ctrl.save(form.getAttribute('data-method-form'), state, force === true);
+            };
+            form.addEventListener('submit', function (ev) { ev.preventDefault(); submit(false); });
+            var forceBtn = form.querySelector('[data-method-force]');
+            forceBtn.style.display = 'none';
+            forceBtn.addEventListener('click', function () { submit(true); });
+            // Any edit after a warning withdraws the offer; the next Save warns again if needed.
+            form.addEventListener('input', function () { forceBtn.hidden = true; forceBtn.style.display = 'none'; });
+            form.addEventListener('change', function () { forceBtn.hidden = true; forceBtn.style.display = 'none'; });
+        }
+
+        ctrl = checkoutMethodsUI.createController({
+            api: api,
+            kind: kind,
+            scope: scope,
+            emptyText: emptyText,
+            zonesURL: kind === 'shipping' ? '/admin/shipping/zones' : '',
+            zoneHint: 'Countries could not be checked against your shipping zones here, so they are saved as entered.',
+            confirm: function (text) { return confirmAdmin(text); },
+            view: {
+                renderTable: function (html) { tableEl.innerHTML = html; bindTable(); },
+                // Reset the checkboxes in place so keyboard focus stays on the switch.
+                restoreSwitches: function () {
+                    Array.prototype.forEach.call(tableEl.querySelectorAll('[data-method-switch]'), function (box) {
+                        box.checked = box.hasAttribute('checked');
+                    });
+                },
+                renderEditor: function (html) { editorEl.innerHTML = html || ''; bindEditor(); },
+                setMessage: function (text, isError) {
+                    // While an editor is open its messages appear next to the form, not above the table.
+                    var inner = editorEl.querySelector('[data-method-form-msg]');
+                    if (inner && text) {
+                        setShippingZonesMessage(msg, '', false);
+                        setShippingZonesMessage(inner, text, isError);
+                    } else {
+                        if (inner) { setShippingZonesMessage(inner, '', false); }
+                        setShippingZonesMessage(msg, text, isError);
+                    }
+                },
+                offerForce: function (on) {
+                    var btn = editorEl.querySelector('[data-method-force]');
+                    if (btn) { btn.hidden = !on; btn.style.display = on ? '' : 'none'; }
+                },
+                setBusy: function (busy) {
+                    panel.setAttribute('aria-busy', busy ? 'true' : 'false');
+                    // The fieldset keeps each field's own locked state while the whole form is frozen.
+                    var fields = editorEl.querySelector('[data-method-fields]');
+                    if (fields) {
+                        fields.disabled = busy;
+                    }
+                    Array.prototype.forEach.call(panel.querySelectorAll('[data-method-save], [data-method-force], [data-method-switch], [data-method-edit], [data-method-scope]'), function (el) {
+                        if (el.hasAttribute('data-method-edit') || el.hasAttribute('data-method-scope') || el.hasAttribute('data-method-force')) {
+                            el.disabled = busy;
+                            return;
+                        }
+                        el.disabled = busy || el.hasAttribute('data-method-fixed') ||
+                            (el.hasAttribute('data-method-switch') && editorEl.querySelector('form') !== null);
+                    });
+                },
+                showLoadError: function (text, retryable) {
+                    var canRetry = retryable !== false;
+                    tableEl.innerHTML = '<p role="alert">' + esc(text) + (canRetry ? ' <button type="button" data-method-retry>Retry</button>' : '') + '</p>';
+                    if (canRetry) {
+                        tableEl.querySelector('[data-method-retry]').addEventListener('click', function () { ctrl.load(); });
+                    }
+                }
+            }
+        });
+        ctrl.load();
+    }
+
     function renderShippingSettingsPage(container) {
         container.innerHTML =
             '<h2>Shipping</h2>' +
             '<div id="shipping-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
+            '<section><h3>Shipping methods</h3><div id="shipping-methods-msg"></div><div id="shipping-methods-panel"></div></section>' +
             '<section><h3>Tax Rules</h3><div id="settings-tax-msg"></div><form id="settings-tax-form"></form></section>' +
             '<section><h3>EU Price Indication (Omnibus)</h3><div id="settings-legal-msg"></div><form id="settings-legal-form"></form></section>' +
             '<section><h3>Shipping Zones</h3><div id="shipping-zones-msg"></div><div id="shipping-zones-panel"></div></section>' +
@@ -9778,6 +11058,7 @@
             renderSettingsScopeBanner(stores, activeScope, 'shipping-scope-banner');
             renderTaxSettingsForm(container, taxPayload.entries, taxPayload.fieldScopes, activeScope.storeID);
             renderLegalSettingsForm(container, legalPayload.entries, legalPayload.fieldScopes, activeScope.storeID);
+            loadCheckoutMethodsPanel('shipping', 'shipping-methods-panel', 'shipping-methods-msg', activeScope, 'No shipping methods.');
             loadShippingZonesPanel();
         }).catch(function () {
             container.innerHTML = '<h2>Shipping</h2><p role="alert">Failed to load shipping settings.</p>';
@@ -9789,21 +11070,59 @@
             '<h2>Payments</h2>' +
             '<div id="payments-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
+            '<section><h3>Payment methods</h3><div id="payment-methods-msg"></div><div id="payment-methods-panel"></div></section>' +
             '<section><h3>Currency & Display</h3><div id="settings-currency-msg"></div><form id="settings-currency-form"></form></section>' +
             '</div>';
 
+        // The methods panel must not depend on the currency settings call: a failure there
+        // only affects the currency form, and the scope falls back to the header selection.
         Promise.all([
-            api('/admin/stores'),
-            api('/admin/config?group=currency')
+            api('/admin/stores').catch(function (err) { console.error('payments page: stores failed', err); return null; }),
+            api('/admin/config?group=currency').catch(function (err) { console.error('payments page: currency failed', err); return null; })
         ]).then(function (results) {
             var stores = normalizeStores(results[0] && results[0].data && results[0].data.stores ? results[0].data.stores : []);
-            var currencyPayload = settingsPayloadFromResult(results[1]);
+            var currencyPayload = null;
+            if (results[1]) {
+                try {
+                    currencyPayload = settingsPayloadFromResult(results[1]);
+                } catch (err) {
+                    console.error('payments page: currency payload unreadable', err);
+                }
+            }
             var activeScope = resolveSettingsScope([currencyPayload]);
 
-            renderSettingsScopeBanner(stores, activeScope, 'payments-scope-banner');
-            renderCurrencySettingsForm(container, currencyPayload.entries, currencyPayload.fieldScopes, activeScope.storeID);
-        }).catch(function () {
-            container.innerHTML = '<h2>Payments</h2><p role="alert">Failed to load payment settings.</p>';
+            if (results[0]) {
+                renderSettingsScopeBanner(stores, activeScope, 'payments-scope-banner');
+            } else {
+                var banner = document.getElementById('payments-scope-banner');
+                if (banner) {
+                    banner.innerHTML = '<p role="alert">The store list could not be loaded, so the scope below may not be the one you expect. Reload the page.</p>';
+                }
+            }
+            loadCheckoutMethodsPanel('payment', 'payment-methods-panel', 'payment-methods-msg', activeScope, 'No payment methods.');
+            if (currencyPayload) {
+                renderCurrencySettingsForm(container, currencyPayload.entries, currencyPayload.fieldScopes, activeScope.storeID);
+            } else {
+                var currencyMsg = document.getElementById('settings-currency-msg');
+                if (currencyMsg) {
+                    // One function renders the error and wires its Retry, so every failure gets a working button.
+                    var showCurrencyError = function (text) {
+                        currencyMsg.innerHTML = '<p role="alert">' + esc(text) + ' <button type="button" id="settings-currency-retry">Retry</button></p>';
+                        document.getElementById('settings-currency-retry').addEventListener('click', retryCurrency);
+                    };
+                    var retryCurrency = function () {
+                        api('/admin/config?group=currency').then(function (res) {
+                            var payload = settingsPayloadFromResult(res);
+                            currencyMsg.innerHTML = '';
+                            renderCurrencySettingsForm(container, payload.entries, payload.fieldScopes, activeScope.storeID);
+                        }).catch(function (err) {
+                            console.error('payments page: currency retry failed', err);
+                            showCurrencyError('Still could not load currency settings.');
+                        });
+                    };
+                    showCurrencyError('Failed to load currency settings.');
+                }
+            }
         });
     }
 
@@ -9816,6 +11135,8 @@
         order_shipped: "Order shipped",
         invoice_created: "Invoice created",
         cart_recovery: "Cart recovery",
+        back_in_stock: "Back in stock",
+        back_in_stock_confirm: "Back-in-stock confirmation",
         password_reset: "Password reset",
         email_verification: "Email verification",
         security_verification: "Security verification",
@@ -10499,6 +11820,60 @@
             saveSettingsEntries('abandoned-cart-msg', {
                 'marketing.cart_recovery.enabled': !!form.elements.cart_recovery_enabled.checked,
                 'marketing.cart_recovery.delay_hours': delay
+            });
+        });
+    }
+
+    // PR-1979: storefront recommendation switches (Marketing → Recommendations).
+    function renderRecommendationSettingsPage(container) {
+        container.innerHTML =
+            '<h2>Recommendations</h2>' +
+            '<p class="admin-form-hint">Choose which product suggestions the storefront shows.</p>' +
+            '<div class="settings-grid">' +
+            '<section><h3>Product page</h3><div id="recommendations-msg"></div><form id="recommendations-form"></form></section>' +
+            '</div>';
+
+        api('/admin/config?group=marketing').then(function (body) {
+            if (body && body.error) {
+                if (body.error.code === 'forbidden') {
+                    container.innerHTML = '<h2>Recommendations</h2><p role="alert">Your account does not have settings access.</p>';
+                    return;
+                }
+                container.innerHTML = '<h2>Recommendations</h2><p role="alert">' + esc(extractErrorMessage(body, 'Failed to load recommendation settings.')) + '</p>';
+                return;
+            }
+            if (!body || !body.data || typeof body.data !== 'object') {
+                container.innerHTML = '<h2>Recommendations</h2><p role="alert">' + esc(extractErrorMessage(body, 'Failed to load recommendation settings.')) + '</p>';
+                return;
+            }
+            renderRecommendationSettingsForm(settingsPayloadFromResult(body).entries);
+        }).catch(function (err) {
+            container.innerHTML = '<h2>Recommendations</h2><p role="alert">' + esc(extractErrorMessage(err, 'Failed to load recommendation settings.')) + '</p>';
+        });
+    }
+
+    function renderRecommendationSettingsForm(settings) {
+        var form = document.getElementById('recommendations-form');
+        if (!form) {
+            return;
+        }
+        var similar = truthy(valueOf(settings, 'marketing.similar_products.enabled', true));
+        var upsell = truthy(valueOf(settings, 'marketing.upsell.enabled', true));
+        var crossSell = truthy(valueOf(settings, 'marketing.cross_sell.enabled', true));
+        form.innerHTML = '' +
+            '<label><input type="checkbox" name="similar_products_enabled" ' + (similar ? 'checked' : '') + '> Show similar products on the product page</label>' +
+            '<small class="admin-form-hint">Up to 8 products from the same category, the ones sharing the most attribute values first. Hidden and not purchasable products are left out.</small>' +
+            '<label><input type="checkbox" name="upsell_enabled" ' + (upsell ? 'checked' : '') + '> Show upsells on the product page</label>' +
+            '<small class="admin-form-hint">The products picked under Related products → Upsells on each product form, in that order.</small>' +
+            '<label><input type="checkbox" name="cross_sell_enabled" ' + (crossSell ? 'checked' : '') + '> Show cross-sells in the cart</label>' +
+            '<small class="admin-form-hint">The cross-sells of the products in the cart, without products already in it.</small>' +
+            '<button type="submit">Save</button>';
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            saveSettingsEntries('recommendations-msg', {
+                'marketing.similar_products.enabled': !!form.elements.similar_products_enabled.checked,
+                'marketing.upsell.enabled': !!form.elements.upsell_enabled.checked,
+                'marketing.cross_sell.enabled': !!form.elements.cross_sell_enabled.checked
             });
         });
     }
@@ -13134,13 +14509,7 @@
             : 'No store selected in the header; editing the primary/default store.';
         form.innerHTML = '' +
             '<p class="settings-scope-note">Store code, name, domain, country, language, and currency. Legal contact fields are on <a href="/admin/settings/store-information" data-link>Store Information</a>. ' + esc(scopeNote) + '</p>' +
-            '<label>Code<input name="code" required></label>' +
-            '<label>Name<input name="name" required></label>' +
-            '<label>Domain / URL<input name="domain"></label>' +
-            '<label>Country<input name="country" required></label>' +
-            '<label>Language<input name="language" required></label>' +
-            '<label>Currency<input name="currency" required></label>' +
-            '<label><input type="checkbox" name="is_default"> Default store</label>' +
+            storeInfoUI.generalStoreFieldsHTML() +
             '<div class="admin-form-actions"><button type="submit">Save Store</button></div>';
         if (storeInfoUI && storeInfoUI.applyGeneralStoreValues) {
             storeInfoUI.applyGeneralStoreValues({
@@ -13161,6 +14530,7 @@
             form.elements.currency.value = store.currency || "";
             form.elements.is_default.checked = !!store.is_default;
         }
+        setupStorePriceCurrencyWarning(form, store);
 
         form.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -13176,18 +14546,8 @@
             var payload = storeInfoUI && storeInfoUI.buildGeneralStorePutBody
                 ? storeInfoUI.buildGeneralStorePutBody(fields)
                 : fields;
-            var storeReq;
-            if (store && store.id) {
-                storeReq = api('/admin/stores/' + encodeURIComponent(store.id), {
-                    method: 'PUT',
-                    body: JSON.stringify(payload)
-                });
-            } else {
-                storeReq = api('/admin/stores', {
-                    method: 'POST',
-                    body: JSON.stringify(payload)
-                });
-            }
+            var target = storeInfoUI.storeSaveRequest(store && store.id);
+            var storeReq = api(target.path, { method: target.method, body: JSON.stringify(payload) });
             storeReq.then(function (response) {
                 if (response && response.error) {
                     setSettingsMessage('settings-store-msg', extractErrorMessage(response, 'Failed to save store settings.'), true);
@@ -13197,6 +14557,66 @@
                 renderSettingsPage(container);
             }).catch(function (err) {
                 setSettingsMessage('settings-store-msg', extractErrorMessage(err, 'Failed to save store settings.'), true);
+            });
+        });
+    }
+
+    // PR-1972: warn on Settings → Store when price rows are in another
+    // currency than the store, and offer to relabel them (amount unchanged).
+    function setupStorePriceCurrencyWarning(form, store) {
+        var ui = (typeof ShopandaPriceCurrencyAdminUI !== "undefined") ? ShopandaPriceCurrencyAdminUI : null;
+        if (!ui || !form || !form.parentNode || !store || !store.id || !userHasPermission("products.read")) {
+            return;
+        }
+        var old = document.getElementById('settings-store-price-currency');
+        if (old && old.parentNode) {
+            old.parentNode.removeChild(old);
+        }
+        var host = document.createElement('div');
+        host.id = 'settings-store-price-currency';
+        form.parentNode.insertBefore(host, form);
+        loadStorePriceCurrencyWarning(ui, host, store.id, '');
+    }
+
+    function loadStorePriceCurrencyWarning(ui, host, storeID, notice) {
+        var noticeHTML = notice ? '<p class="admin-alert" role="status">' + esc(notice) + '</p>' : '';
+        api(ui.mixURL(storeID)).then(function (body) {
+            var mix = body && !body.error ? body.data : null;
+            if (!mix) {
+                host.innerHTML = noticeHTML;
+                return;
+            }
+            host.innerHTML = noticeHTML + ui.warningHTML(mix, userHasPermission("products.write"));
+            var btn = document.getElementById('price-currency-relabel');
+            if (btn) {
+                btn.addEventListener('click', function () {
+                    relabelStorePriceCurrency(ui, host, storeID, mix, btn);
+                });
+            }
+        }).catch(function () {
+            host.innerHTML = noticeHTML;
+        });
+    }
+
+    function relabelStorePriceCurrency(ui, host, storeID, mix, btn) {
+        confirmAdmin(ui.confirmText(mix), { danger: false, confirmLabel: 'Move prices' }).then(function (confirmed) {
+            if (!confirmed) {
+                return;
+            }
+            btn.disabled = true;
+            api(ui.relabelURL(storeID), {
+                method: 'POST',
+                body: JSON.stringify({ currency: mix.store_currency })
+            }).then(function (res) {
+                if (!res || res.error || !res.data) {
+                    btn.disabled = false;
+                    showAdminToast(extractErrorMessage(res, 'Failed to move prices.'), 'danger');
+                    return;
+                }
+                loadStorePriceCurrencyWarning(ui, host, storeID, ui.resultText(res.data));
+            }).catch(function (err) {
+                btn.disabled = false;
+                showAdminToast(extractErrorMessage(err, 'Failed to move prices.'), 'danger');
             });
         });
     }
@@ -13662,14 +15082,20 @@
         }
     }
 
+    var MEDIA_PICKER_PAGE_SIZE = 24;
+
     function openMediaPicker(onSelect) {
+        var paging = ShopandaMediaPickerPaging;
         var overlay = document.createElement("div");
         overlay.className = "media-modal-overlay";
         overlay.innerHTML = '' +
             '<div class="media-modal">' +
             '<header><h3>Select Image</h3><button type="button" id="close-media-modal" class="secondary">Close</button></header>' +
+            '<div id="media-picker-upload"></div>' +
+            '<div id="media-picker-search"></div>' +
             '<div id="media-picker-msg"></div>' +
             '<div id="media-picker-grid" class="media-grid"></div>' +
+            '<div id="media-picker-pager"></div>' +
             '</div>';
         document.body.appendChild(overlay);
 
@@ -13686,26 +15112,87 @@
 
         var msg = document.getElementById("media-picker-msg");
         var grid = document.getElementById("media-picker-grid");
-        api("/admin/media?offset=0&limit=100").then(function (body) {
-            var assets = normalizeAssets(body && body.data && body.data.assets ? body.data.assets : []);
-            renderMediaAssets(grid, assets, function (asset) {
-                onSelect(asset);
-                close();
-            }, function () {
-                api("/admin/media?offset=0&limit=100").then(function (refreshBody) {
-                    renderMediaAssets(grid, normalizeAssets(refreshBody && refreshBody.data && refreshBody.data.assets ? refreshBody.data.assets : []), function (asset) {
-                        onSelect(asset);
-                        close();
-                    }, function () {}, function (text, isError) {
-                        msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
-                    });
-                });
-            }, function (text, isError) {
-                msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
-            });
-        }).catch(function () {
-            grid.innerHTML = '<p role="alert">Failed to load media library.</p>';
+        var pager = document.getElementById("media-picker-pager");
+        var searchBox = document.getElementById("media-picker-search");
+        var state = { search: "", offset: 0 };
+
+        function choose(asset) {
+            onSelect(asset);
+            close();
+        }
+
+        function showMessage(text, isError) {
+            msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
+        }
+
+        mountMediaPickerUpload(document.getElementById("media-picker-upload"), msg, choose);
+
+        searchBox.innerHTML = paging.searchHTML(state.search);
+        var searchForm = searchBox.querySelector("[data-media-picker-search]");
+        searchForm.addEventListener("submit", function (e) {
+            e.preventDefault();
+            state.search = searchForm.elements.q.value.trim();
+            state.offset = 0;
+            showMessage("", false);
+            load();
         });
+
+        function load() {
+            pager.innerHTML = "";
+            api(paging.listURL(state.search, state.offset, MEDIA_PICKER_PAGE_SIZE)).then(function (body) {
+                if (body && body.error) {
+                    grid.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to load media library.') + '</p>';
+                    return;
+                }
+                var page = paging.pageSlice(normalizeAssets(body && body.data && body.data.assets ? body.data.assets : []), MEDIA_PICKER_PAGE_SIZE);
+                if (page.rows.length === 0 && state.offset > 0) {
+                    state.offset = Math.max(0, state.offset - MEDIA_PICKER_PAGE_SIZE);
+                    load();
+                    return;
+                }
+                if (page.rows.length === 0) {
+                    grid.innerHTML = '<p>' + esc(paging.emptyText(state.search)) + '</p>';
+                } else {
+                    renderMediaAssets(grid, page.rows, choose, load, showMessage);
+                }
+                pager.innerHTML = paging.pagerHTML(state.offset, MEDIA_PICKER_PAGE_SIZE, page.rows.length, page.hasNext);
+                var buttons = pager.querySelectorAll("[data-media-picker-page]");
+                for (var i = 0; i < buttons.length; i++) {
+                    buttons[i].addEventListener("click", function () {
+                        var step = this.getAttribute("data-media-picker-page") === "next" ? MEDIA_PICKER_PAGE_SIZE : -MEDIA_PICKER_PAGE_SIZE;
+                        state.offset = Math.max(0, state.offset + step);
+                        load();
+                    });
+                }
+            }).catch(function () {
+                grid.innerHTML = '<p role="alert">Failed to load media library.</p>';
+            });
+        }
+        load();
+    }
+
+    // mountMediaPickerUpload adds "Upload new" to the media picker (PR-1974).
+    // The uploaded file is selected right away, as if picked from the list.
+    function mountMediaPickerUpload(host, msg, onUploaded) {
+        if (!host || typeof ShopandaMediaPickerUpload === "undefined") {
+            return;
+        }
+        host.innerHTML = ShopandaMediaPickerUpload.controlsHTML();
+        ShopandaMediaPickerUpload.bind(
+            document.getElementById("media-picker-upload-input"),
+            document.getElementById("media-picker-upload-progress"),
+            {
+                upload: function (file, onProgress) {
+                    return uploadAsset(file, onProgress);
+                },
+                normalize: normalizeAssets,
+                onUploaded: onUploaded,
+                showMessage: function (text, isError) {
+                    msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
+                },
+                errorMessage: extractErrorMessage
+            }
+        );
     }
 
     function openAssetPreview(asset, onSelect) {
@@ -14298,7 +15785,7 @@
     }
 
     function findPaymentForOrder(orderID) {
-        return api("/admin/payments?offset=0&limit=200").then(function (body) {
+        return api("/admin/payments?order_id=" + encodeURIComponent(orderID)).then(function (body) {
             if (body && body.error) {
                 return { error: body };
             }
@@ -14310,6 +15797,70 @@
             }
             return { payment: null };
         });
+    }
+
+    // PR-2103: a pending plugin payment (method loaded, renamed or removed) can be
+    // marked paid or failed by hand.
+    function renderOrderSettleForm(payment) {
+        if (!payment || payment.settle_by_hand !== true || !userHasPermission("orders.write")) {
+            return "";
+        }
+        return '<div id="order-settle"><h4>Settle by hand</h4>' +
+            '<p class="settings-scope-note">This payment uses the plugin method <strong>' + esc(payment.method || "") + '</strong> and is still pending. ' +
+            'Mark it paid when the provider or your bank confirms the money (enter its transaction id). ' +
+            'Mark it failed when the money will not arrive: the order fails and its stock, coupon use and store credit go back.</p>' +
+            '<label>Reference <input id="order-settle-reference" maxlength="128" autocomplete="off"></label> ' +
+            '<button type="button" id="order-mark-paid-btn">Mark payment paid</button>' +
+            '<label>Reason (optional) <input id="order-settle-reason" maxlength="500" autocomplete="off"></label> ' +
+            '<button type="button" id="order-mark-failed-btn">Mark payment failed</button>' +
+            '<div id="order-settle-msg"></div></div>';
+    }
+
+    function bindOrderSettleForm(payment, onDone) {
+        var paidBtn = document.getElementById("order-mark-paid-btn");
+        var failedBtn = document.getElementById("order-mark-failed-btn");
+        var msg = document.getElementById("order-settle-msg");
+        if (!paidBtn || !failedBtn || !msg || !payment) {
+            return;
+        }
+        function send(action, body, buttons) {
+            buttons.forEach(function (b) { b.disabled = true; });
+            msg.innerHTML = "<p>Saving…</p>";
+            api("/admin/payments/" + encodeURIComponent(payment.id) + "/" + action, {
+                method: "POST",
+                body: JSON.stringify(body)
+            }).then(function (res) {
+                if (res && res.error) {
+                    msg.innerHTML = '<p role="alert">' + esc(res.error.message || "Failed to update the payment.") + "</p>";
+                    buttons.forEach(function (b) { b.disabled = false; });
+                    return;
+                }
+                onDone();
+            }).catch(function (err) {
+                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to update the payment.")) + "</p>";
+                buttons.forEach(function (b) { b.disabled = false; });
+            });
+        }
+        paidBtn.onclick = function () {
+            var reference = String(document.getElementById("order-settle-reference").value || "").trim();
+            if (!reference) {
+                msg.innerHTML = '<p role="alert">Enter the reference of the payment (provider or bank transaction id).</p>';
+                return;
+            }
+            confirmAdmin("Mark this payment paid with reference " + reference + "? The order becomes paid.").then(function (ok) {
+                if (ok) {
+                    send("mark-paid", { reference: reference }, [paidBtn, failedBtn]);
+                }
+            });
+        };
+        failedBtn.onclick = function () {
+            var reason = String(document.getElementById("order-settle-reason").value || "").trim();
+            confirmAdmin("Mark this payment failed? The order fails and its stock, coupon use and store credit go back.").then(function (ok) {
+                if (ok) {
+                    send("mark-failed", { reason: reason }, [paidBtn, failedBtn]);
+                }
+            });
+        };
     }
 
     function probeRefundRoute(orderID) {
@@ -14368,7 +15919,7 @@
         if (!refundRouteAvailable) {
             return {
                 eligible: false,
-                reason: "Refund API is not available. Enable the Stripe payment provider with refund support in Operations → Payments."
+                reason: "Refund API is not available. Stripe must be installed and keyed in the server environment; ask your technical operator."
             };
         }
         if (!userHasPermission("orders.write")) {
@@ -14405,17 +15956,21 @@
 
             return probeRefundRoute(order.id).then(function (refundRouteAvailable) {
                 var eligibility = evaluateOrderRefundEligibility(order, payment, refundRouteAvailable);
-                var html = '<div id="order-refund-msg"></div>' + paymentSummary;
+                var html = '<div id="order-refund-msg"></div>' + paymentSummary + renderOrderSettleForm(payment);
 
                 if (eligibility.eligible && payment) {
                     var refundLabel = formatMoney(Number(payment.amount || 0), payment.currency || order.currency);
                     html += '<p class="settings-scope-note">Only full refunds are supported. The refund amount must match the captured Stripe payment (' + esc(refundLabel) + ").</p>" +
+                        (Number(order.store_credit_applied || 0) > 0
+                            ? '<p class="settings-scope-note">Store credit used on this order goes back to the customer\'s balance (less what refunded returns already gave back).</p>'
+                            : "") +
                         '<button type="button" id="order-refund-btn">Issue full refund</button>';
                 } else if (eligibility.reason) {
                     html += '<p class="settings-scope-note">' + esc(eligibility.reason) + "</p>";
                 }
 
                 mountEl.innerHTML = html;
+                bindOrderSettleForm(payment, handleRoute);
 
                 var refundBtn = document.getElementById("order-refund-btn");
                 var refundMsg = document.getElementById("order-refund-msg");
@@ -14519,7 +16074,7 @@
                             extHtml += "</ul>";
                         }
                         itemsHtml += '<tr>' +
-                            '<td>' + esc(it.name || '') + '</td>' +
+                            '<td>' + esc(it.name || '') + orderLineBackorderNote(it) + '</td>' +
                             '<td>' + esc(it.sku || '') + '</td>' +
                             '<td class="num">' + esc(String(qty)) + '</td>' +
                             '<td class="num">' + formatMoney(unit, it.currency || order.currency) + '</td>' +

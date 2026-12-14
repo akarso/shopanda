@@ -65,9 +65,21 @@ func runImportProducts(cfg *config.Config, log logger.Logger) error {
 			return nil, fmt.Errorf("rewrite repo: %w", err)
 		}
 		registerImportProductsBusListeners(bus, rewriteRepo, log)
+		relationRepo, err := postgres.NewProductRelationRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("product relation repo: %w", err)
+		}
 		imp := importer.NewProductImporter(productRepo, variantRepo, conn).
 			WithRowHooks(regs.Import).
-			WithBus(bus)
+			WithBus(bus).
+			WithRelations(relationRepo)
+		assetRepo, err := postgres.NewAssetRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("asset repo: %w", err)
+		}
+		if images := importImageResolver(regs.ImportApp, cfg, assetRepo, log); images != nil {
+			imp = imp.WithImageResolver(images)
+		}
 		if reindexSvc, _, reindexConn, err := newSearchReindexService(cfg, log); err == nil {
 			defer reindexConn.Close()
 			imp = imp.WithReindex(reindexSvc)
@@ -124,8 +136,13 @@ func runExportProducts(cfg *config.Config, log logger.Logger) error {
 		if err != nil {
 			return nil, fmt.Errorf("variant repo: %w", err)
 		}
+		relationRepo, err := postgres.NewProductRelationRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("product relation repo: %w", err)
+		}
 		result, err := exporter.NewProductExporter(productRepo, variantRepo).
 			WithRowHooks(regs.Export).
+			WithRelations(relationRepo).
 			Export(ctx, f)
 		if err != nil {
 			return nil, fmt.Errorf("export: %w", err)
@@ -208,6 +225,104 @@ func runImportStock(cfg *config.Config, log logger.Logger) error {
 		if err != nil {
 			// Preserve summary (e.g. reindex failure after successful writes).
 			return outcome, fmt.Errorf("import stock: %w", err)
+		}
+		return outcome, nil
+	})
+}
+
+// runImportCatalog imports products_full.csv: category, product, variant,
+// stock and price per row, plus the product-category link (PR-1967,
+// PR-1988). Row hooks are
+// not run (the per-entity commands keep them).
+func runImportCatalog(cfg *config.Config, log logger.Logger) error {
+	path, err := requireIOPath("import:catalog")
+	if err != nil {
+		return err
+	}
+	return runIOCommand(cfg, log, ioCommandOpts{
+		Kind:          ioImport,
+		Path:          path,
+		StartEvent:    "import.catalog.start",
+		CompleteEvent: "import.catalog.complete",
+		RowErrorEvent: "import.catalog.row_error",
+		RowErrorWarn:  true,
+		FailMessage:   "import completed with %d errors",
+	}, func(ctx context.Context, conn *sql.DB, f *os.File, _ ioRegs) (*ioOutcome, error) {
+		categoryRepo, err := postgres.NewCategoryRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("category repo: %w", err)
+		}
+		productRepo, err := postgres.NewProductRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("product repo: %w", err)
+		}
+		variantRepo, err := postgres.NewVariantRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("variant repo: %w", err)
+		}
+		stockRepo, err := postgres.NewStockRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("stock repo: %w", err)
+		}
+		storeRepo, err := postgres.NewStoreRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("store repo: %w", err)
+		}
+		priceRepo, err := postgres.NewPriceRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("price repo: %w", err)
+		}
+		priceHistoryRepo, err := postgres.NewPriceHistoryRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("price history repo: %w", err)
+		}
+		rewriteRepo, err := postgres.NewRewriteRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("rewrite repo: %w", err)
+		}
+		// Same bus as import:products: rewrite.Subscriber writes /<slug>.
+		bus := event.NewBus(log)
+		registerImportProductsBusListeners(bus, rewriteRepo, log)
+		imp := importer.NewCatalogImporter(categoryRepo, productRepo, variantRepo, stockRepo, productRepo, conn).
+			WithPrices(storeRepo, priceRepo, priceHistoryRepo).
+			WithBus(bus)
+		if bundleParents, err := postgres.NewBundleComponentRepo(conn); err == nil {
+			imp = imp.WithBundleParents(bundleParents)
+		} else {
+			log.Warn("import.catalog.bundle_parents_unavailable", map[string]interface{}{"error": err.Error()})
+		}
+		if reindexSvc, _, reindexConn, err := newSearchReindexService(cfg, log); err == nil {
+			defer reindexConn.Close()
+			imp = imp.WithReindex(reindexSvc)
+		} else {
+			log.Warn("import.catalog.reindex_service_unavailable", map[string]interface{}{"error": err.Error()})
+		}
+		result, err := imp.Import(ctx, f)
+		bus.BeginShutdown()
+		bus.Drain(10 * time.Second)
+		if result == nil {
+			if err != nil {
+				return nil, fmt.Errorf("import catalog: %w", err)
+			}
+			return &ioOutcome{}, nil
+		}
+		outcome := &ioOutcome{
+			Fields: map[string]interface{}{
+				"rows":               result.Rows,
+				"categories_created": result.CategoriesCreated,
+				"products_created":   result.ProductsCreated,
+				"variants_created":   result.VariantsCreated,
+				"stock_updated":      result.StockUpdated,
+				"prices_written":     result.PricesWritten,
+				"category_links":     result.CategoryLinks,
+				"skipped":            result.Skipped,
+			},
+			Errors:       result.Errors,
+			Warnings:     result.Warnings,
+			WarningEvent: "import.catalog.row_warning",
+		}
+		if err != nil {
+			return outcome, fmt.Errorf("import catalog: %w", err)
 		}
 		return outcome, nil
 	})

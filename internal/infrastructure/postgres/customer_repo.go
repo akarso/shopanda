@@ -103,39 +103,80 @@ func (r *CustomerRepo) Create(ctx context.Context, c *customer.Customer) error {
 	return nil
 }
 
-// Update persists changes to an existing customer.
-func (r *CustomerRepo) Update(ctx context.Context, c *customer.Customer) error {
-	if !c.Role.IsValid() {
-		return apperror.Validation("invalid customer role")
+// UpdateProfile writes only the customer's first and last name.
+func (r *CustomerRepo) UpdateProfile(ctx context.Context, customerID, firstName, lastName string) error {
+	const q = `UPDATE customers SET first_name = $1, last_name = $2, updated_at = $3 WHERE id = $4`
+
+	result, err := r.exec(ctx, q, firstName, lastName, time.Now().UTC(), customerID)
+	if err != nil {
+		return fmt.Errorf("customer_repo: update profile: %w", err)
 	}
-	updatedAt := time.Now().UTC()
+	return requireCustomerRow(result, "update profile")
+}
 
+// SetPendingEmailNonce writes only the pending email-change nonce.
+func (r *CustomerRepo) SetPendingEmailNonce(ctx context.Context, customerID, nonce string) error {
+	const q = `UPDATE customers SET pending_email_nonce = $1, updated_at = $2 WHERE id = $3`
+
+	result, err := r.exec(ctx, q, nonce, time.Now().UTC(), customerID)
+	if err != nil {
+		return fmt.Errorf("customer_repo: set pending email nonce: %w", err)
+	}
+	return requireCustomerRow(result, "set pending email nonce")
+}
+
+// ConfirmEmailChange switches the email, marks it verified and clears the
+// pending nonce, only while the stored nonce still equals nonce
+// (compare-and-set). A used or superseded nonce, or a missing customer,
+// returns apperror.NotFound; a taken email returns apperror.Conflict.
+func (r *CustomerRepo) ConfirmEmailChange(ctx context.Context, customerID, nonce, newEmail string) error {
+	if nonce == "" {
+		return apperror.NotFound("customer not found or email change link no longer valid")
+	}
+	now := time.Now().UTC()
 	const q = `UPDATE customers
-		SET email = $1, first_name = $2, last_name = $3,
-			password_hash = $4, token_generation = $5, email_verified_at = $6, role = $7, status = $8, pending_email_nonce = $9, updated_at = $10
-		WHERE id = $11`
+		SET email = $1, email_verified_at = $2, pending_email_nonce = '', updated_at = $2
+		WHERE id = $3 AND pending_email_nonce = $4`
 
-	result, err := r.exec(ctx, q,
-		c.Email, c.FirstName, c.LastName,
-		c.PasswordHash, c.TokenGeneration, c.EmailVerifiedAt, string(c.Role), string(c.Status), c.PendingEmailNonce,
-		updatedAt, c.ID,
-	)
+	result, err := r.exec(ctx, q, newEmail, now, customerID, nonce)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 			return apperror.Conflict("customer with this email already exists")
 		}
-		return fmt.Errorf("customer_repo: update: %w", err)
+		return fmt.Errorf("customer_repo: confirm email change: %w", err)
 	}
-
 	rows, err := result.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("customer_repo: update rows affected: %w", err)
+		return fmt.Errorf("customer_repo: confirm email change rows affected: %w", err)
+	}
+	if rows == 0 {
+		return apperror.NotFound("customer not found or email change link no longer valid")
+	}
+	return nil
+}
+
+// MarkEmailVerified sets email_verified_at only while it is still null.
+// An already verified or missing customer is a no-op.
+func (r *CustomerRepo) MarkEmailVerified(ctx context.Context, customerID string) error {
+	const q = `UPDATE customers SET email_verified_at = $1, updated_at = $1
+		WHERE id = $2 AND email_verified_at IS NULL`
+
+	if _, err := r.exec(ctx, q, time.Now().UTC(), customerID); err != nil {
+		return fmt.Errorf("customer_repo: mark email verified: %w", err)
+	}
+	return nil
+}
+
+// requireCustomerRow maps zero affected rows to apperror.NotFound.
+func requireCustomerRow(result sql.Result, op string) error {
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("customer_repo: %s rows affected: %w", op, err)
 	}
 	if rows == 0 {
 		return apperror.NotFound("customer not found")
 	}
-	c.UpdatedAt = updatedAt
 	return nil
 }
 
@@ -314,11 +355,13 @@ func (r *CustomerRepo) ChangePasswordAndBumpTokenGeneration(ctx context.Context,
 	return nil
 }
 
-// Delete removes a customer by ID.
+// Delete removes a customer by ID. Only role customer is removed, in the same
+// statement, so a concurrent promotion cannot slip through; an existing
+// admin-role row returns customer.AdminRoleDeleteRefused.
 func (r *CustomerRepo) Delete(ctx context.Context, id string) error {
-	const q = `DELETE FROM customers WHERE id = $1`
+	const q = `DELETE FROM customers WHERE id = $1 AND role = $2`
 
-	result, err := r.exec(ctx, q, id)
+	result, err := r.exec(ctx, q, id, string(customer.RoleCustomer))
 	if err != nil {
 		return fmt.Errorf("customer_repo: delete: %w", err)
 	}
@@ -327,10 +370,18 @@ func (r *CustomerRepo) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return fmt.Errorf("customer_repo: delete rows affected: %w", err)
 	}
-	if rows == 0 {
-		return apperror.NotFound("customer not found")
+	if rows > 0 {
+		return nil
 	}
-	return nil
+
+	var exists bool
+	if err := r.queryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1)`, id).Scan(&exists); err != nil {
+		return fmt.Errorf("customer_repo: delete check: %w", err)
+	}
+	if exists {
+		return customer.AdminRoleDeleteRefused()
+	}
+	return apperror.NotFound("customer not found")
 }
 
 // queryRow delegates to tx or db.

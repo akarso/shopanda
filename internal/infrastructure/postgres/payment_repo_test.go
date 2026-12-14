@@ -295,3 +295,29 @@ func TestPaymentRepo_List(t *testing.T) {
 		t.Fatalf("status = %q", refunded[0].Status())
 	}
 }
+
+func TestPaymentRepo_OpenMethodCode(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	ctx := context.Background()
+	orderID := mustInsertOrder(t, db)
+	record, err := payment.NewPayment(id.New(), orderID, "payu", shared.MustNewMoney(500, "EUR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		mustExec(t, db, "DELETE FROM payments WHERE order_id = $1", orderID)
+		mustExec(t, db, "DELETE FROM orders WHERE id = $1", orderID)
+	})
+	repo, err := postgres.NewPaymentRepo(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Create(ctx, &record); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.FindByID(ctx, record.ID)
+	if err != nil || got == nil || got.Method != "payu" {
+		t.Fatalf("plugin method round trip: %+v, %v", got, err)
+	}
+}

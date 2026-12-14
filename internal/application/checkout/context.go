@@ -3,6 +3,7 @@ package checkout
 import (
 	"strings"
 
+	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/order"
 )
@@ -41,14 +42,16 @@ type Input struct {
 // Context carries data through the checkout workflow.
 // Each step may read and mutate this context.
 type Context struct {
-	CartID     string
-	Cart       *cart.Cart
-	CustomerID string
-	Currency   string
-	Input      Input
-	Order      *order.Order
-	Meta       map[string]interface{}
-	Trace      []TraceEntry
+	CartID              string
+	Cart                *cart.Cart
+	CustomerID          string
+	Currency            string
+	Input               Input
+	Order               *order.Order
+	Meta                map[string]interface{}
+	Trace               []TraceEntry
+	paymentOption       *checkoutmethod.PaymentOption
+	requiresZeroPayable bool
 }
 
 // TraceEntry records the result of a single step execution.

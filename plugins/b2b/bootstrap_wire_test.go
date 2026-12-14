@@ -80,7 +80,16 @@ func (s *wireStubCustomerRepo) FindByEmail(context.Context, string) (*customer.C
 	return nil, nil
 }
 func (s *wireStubCustomerRepo) Create(context.Context, *customer.Customer) error { return nil }
-func (s *wireStubCustomerRepo) Update(context.Context, *customer.Customer) error { return nil }
+func (s *wireStubCustomerRepo) UpdateProfile(context.Context, string, string, string) error {
+	return nil
+}
+func (s *wireStubCustomerRepo) SetPendingEmailNonce(context.Context, string, string) error {
+	return nil
+}
+func (s *wireStubCustomerRepo) ConfirmEmailChange(context.Context, string, string, string) error {
+	return nil
+}
+func (s *wireStubCustomerRepo) MarkEmailVerified(context.Context, string) error { return nil }
 func (s *wireStubCustomerRepo) ListCustomers(context.Context, int, int) ([]customer.Customer, error) {
 	return nil, nil
 }

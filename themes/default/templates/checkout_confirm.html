@@ -12,6 +12,9 @@
         {{ if .Confirmation.TotalText }}<p class="checkout-confirmation__total">{{ .Confirmation.TotalText }}</p>{{ end }}
         {{ if .Confirmation.OrderID }}<p class="muted-note">Reference {{ .Confirmation.OrderID }}</p>{{ end }}
         <p>{{ .Confirmation.Notice }}</p>
+        {{ range .Confirmation.PaymentInstructions }}
+        <p class="checkout-payment-instruction">{{ . }}</p>
+        {{ end }}
         {{ if .ErrorMessage }}
         <p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>
         {{ end }}
@@ -76,6 +79,8 @@
             });
         })();
         </script>
+        {{ else if .StripeDisabled }}
+        <p class="muted-note">Card payment is currently unavailable. Contact the shop for help completing your order.</p>
         {{ else if .StripeMisconfigured }}
         <p class="muted-note">Card payment cannot be completed on this page right now. Your order is reserved — contact the shop or try again later.</p>
         {{ else if .StripePending }}

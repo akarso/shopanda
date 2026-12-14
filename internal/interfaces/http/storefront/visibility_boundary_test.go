@@ -105,6 +105,7 @@ func TestPublicProductVisibilityRoutes_Contract(t *testing.T) {
 // productVisibilityWireExclusions are public routes that look product-adjacent
 // in wire_routes.go but are intentionally not axis-gated (must stay listed).
 var productVisibilityWireExclusions = map[string]string{
+	"GET /api/v1/checkout/payment-methods":            "authenticated payment settings preview without product payloads",
 	"GET /api/v1/categories":                          "category tree only — no product payloads",
 	"GET /api/v1/categories/{id}":                     "category entity only",
 	"GET /api/v1/pages/{slug}":                        "CMS page JSON without carousel hydration (blocks are separate)",
