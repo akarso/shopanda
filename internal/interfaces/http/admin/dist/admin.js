@@ -10386,8 +10386,8 @@
                         "<p><strong>Balance:</strong> " + esc(formatMoney(balanceAmount, balanceCurrency)) + "</p>" +
                         "<label>Currency <select id=\"customer-store-credit-currency\">" + currencyOptions + "</select></label>" +
                         "<form id=\"customer-store-credit-issue-form\" style=\"margin-top:1rem\">" +
-                        "<label>Issue amount<input name=\"amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required placeholder=\"25.00\"></label>" +
-                        "<p class=\"settings-scope-note\">Enter the amount in major units (e.g. 25.00 " + esc(balanceCurrency) + ").</p>" +
+                        "<label>Issue amount<input name=\"amount\" type=\"number\" min=\"" + esc(ShopandaAdminMoney.moneyStep(balanceCurrency)) + "\" step=\"" + esc(ShopandaAdminMoney.moneyStep(balanceCurrency)) + "\" required></label>" +
+                        "<p class=\"settings-scope-note\">Enter the amount in major units (e.g. " + esc(formatMoney(ShopandaAdminMoney.toMinorUnits(25, balanceCurrency), balanceCurrency)) + ").</p>" +
                         "<label>Note<input name=\"note\" placeholder=\"Goodwill credit\"></label>" +
                         "<div style=\"margin-top:0.75rem\"><button type=\"submit\">Issue credit</button></div>" +
                         "</form>" +
@@ -10431,7 +10431,7 @@
                                 return;
                             }
                             var payload = {
-                                amount: Math.round(amountValue * 100),
+                                amount: ShopandaAdminMoney.toMinorUnits(amountValue, balanceCurrency),
                                 note: issueForm.elements.note.value
                             };
                             storeCreditApi(
@@ -16364,9 +16364,10 @@
         return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
     }
 
+    // formatMoney shows minor units in the currency's decimals and the
+    // browser locale ("$1,234.50", "¥1,235"); see admin_money.js (PR-2204).
     function formatMoney(amount, currency) {
-        var val = (amount / 100).toFixed(2);
-        return currency ? currency + " " + val : val;
+        return ShopandaAdminMoney.formatMoney(amount, currency);
     }
 
     function esc(str) {

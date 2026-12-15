@@ -6,7 +6,7 @@
 | [PR-2201](PR-2201.md) | done | Locale formatter; order and invoice emails show money in major units (bug) |
 | [PR-2202](PR-2202.md) | done | Storefront and invoice PDF money by format locale; drop unused `currency.display_format` |
 | [PR-2203](PR-2203.md) | done | Dates in a locale pattern (storefront, emails, invoice) |
-| PR-2204 | planned | Admin money uses the currency's decimals (JPY, KWD) |
+| [PR-2204](PR-2204.md) | done | Admin money uses the currency's decimals (JPY, KWD) |
 | PR-2205 | planned | Machine price strings (JSON-LD, Omnibus, filters) use the currency's decimals |
 | PR-2210 | planned | Regional settings per store: format locale, time zone, weight unit, first day of week |
 | PR-2211 | planned | Shopper-facing dates in the store time zone |

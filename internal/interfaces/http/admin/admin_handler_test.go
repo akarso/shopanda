@@ -89,6 +89,9 @@ func TestAdminHandler_IndexHTML(t *testing.T) {
 	if feedbackPos < 0 || feedbackPos > adminPos {
 		t.Fatal("index.html must load admin_feedback.js before admin.js")
 	}
+	if moneyPos := strings.Index(body, `src="/admin/admin_money.js"`); moneyPos < 0 || moneyPos > adminPos {
+		t.Fatal("index.html must load admin_money.js before admin.js (PR-2204)")
+	}
 }
 
 func TestAdminHandler_VendoredAssets(t *testing.T) {
