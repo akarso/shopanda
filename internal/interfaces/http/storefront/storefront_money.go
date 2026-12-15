@@ -10,10 +10,10 @@ import (
 	"github.com/akarso/shopanda/internal/domain/store"
 )
 
-// storefrontMoney returns the money formatter for the request store: its
-// language and country, "pl" + "PL" → "1234,50 zł" (PR-2202). No store
-// formats like English.
-func storefrontMoney(ctx context.Context) locale.Formatter {
+// storefrontLocale returns the formatter for the request store: its
+// language and country, "pl" + "PL" → "1234,50 zł", "15.12.2026" (PR-2202,
+// PR-2203). No store formats money like English and dates as ISO.
+func storefrontLocale(ctx context.Context) locale.Formatter {
 	st := store.FromContext(ctx)
 	if st == nil {
 		return locale.New("")

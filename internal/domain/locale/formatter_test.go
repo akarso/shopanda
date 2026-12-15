@@ -2,6 +2,7 @@ package locale_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/shared"
@@ -63,6 +64,29 @@ func TestExponent(t *testing.T) {
 	for code, want := range cases {
 		if got := locale.Exponent(code); got != want {
 			t.Errorf("Exponent(%q) = %d, want %d", code, got, want)
+		}
+	}
+}
+
+// PR-2203: dates use a per-locale pattern, in UTC until the store time zone
+// arrives (PR-2211). Unknown locales keep ISO.
+func TestFormatter_Date(t *testing.T) {
+	// 23:30 on 15 Dec UTC; a +01:00 input is the same instant.
+	at := time.Date(2026, 12, 15, 23, 30, 0, 0, time.UTC)
+	cases := []struct{ tag, want string }{
+		{"en-US", "12/15/2026"},
+		{"en-GB", "15/12/2026"},
+		{"en-PL", "15/12/2026"},
+		{"pl-PL", "15.12.2026"},
+		{"pl", "15.12.2026"},
+		{"de-AT", "15.12.2026"},
+		{"en", "2026-12-15"},
+		{"fr-FR", "2026-12-15"},
+		{"", "2026-12-15"},
+	}
+	for _, c := range cases {
+		if got := locale.New(c.tag).Date(at.In(time.FixedZone("x", -5*3600))); got != c.want {
+			t.Errorf("New(%q).Date = %q, want %q", c.tag, got, c.want)
 		}
 	}
 }

@@ -947,8 +947,8 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		form := h.cartFormForProduct(r, product)
 		h.applyConfigurableSellPrice(r, form, ctx)
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
-		withOmnibusText(storefrontMoney(r.Context()), ctx.Blocks)
-		imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(storefrontMoney(r.Context()), product, form, ctx)
+		withOmnibusText(storefrontLocale(r.Context()), ctx.Blocks)
+		imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(storefrontLocale(r.Context()), product, form, ctx)
 		backorder := storefrontOfferBackorder(stockKnown, inStock, ctx)
 		if backorder {
 			availability = storefrontBackorderLabel
@@ -2000,7 +2000,7 @@ func (h *StorefrontHandler) buildListingPageData(r *http.Request, layout Storefr
 		Query:         params.Query,
 		ResultSummary: resultSummary,
 		EmptyMessage:  emptyMessage,
-		Products:      h.withZeroStockLabels(r.Context(), h.withCardImages(r.Context(), storefrontCards(storefrontMoney(r.Context()), ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta)))),
+		Products:      h.withZeroStockLabels(r.Context(), h.withCardImages(r.Context(), storefrontCards(storefrontLocale(r.Context()), ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta)))),
 		Pagination:    storefrontPagination(r, params, result.Total),
 		SortOptions:   storefrontSortLinks(r, params),
 		Filters:       storefrontInteractiveFilters(r, params, result, allCategories, activeCategory, layeredNavAttrs, searchMode, advancedSearchAttrs, listingCurrency(r, ctx)),

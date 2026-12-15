@@ -392,7 +392,7 @@ func (h *StorefrontHandler) buildCartPageResponse(w http.ResponseWriter, r *http
 }
 
 func (h *StorefrontHandler) buildCartPageData(r *http.Request, layout StorefrontLayoutData, currentCart *cart.Cart) (StorefrontCartPageData, error) {
-	money := storefrontMoney(r.Context())
+	money := storefrontLocale(r.Context())
 	page := StorefrontCartPageData{
 		Layout:       layout,
 		Theme:        h.themeMeta(),
@@ -430,7 +430,7 @@ func (h *StorefrontHandler) buildCartPageData(r *http.Request, layout Storefront
 }
 
 func (h *StorefrontHandler) storefrontCartItem(r *http.Request, cartID string, item cart.Item, lineTotal shared.Money) (StorefrontCartItem, error) {
-	money := storefrontMoney(r.Context())
+	money := storefrontLocale(r.Context())
 	view := StorefrontCartItem{
 		ProductName:   item.VariantID,
 		VariantID:     item.VariantID,
@@ -651,7 +651,7 @@ func combinationLabel(options []catalog.ConfigurableOption, selections []catalog
 // variant returns hideCatalogPrice so the page does not keep the first
 // variant's amount.
 func (h *StorefrontHandler) prepareConfigurablePrices(r *http.Request, form *StorefrontCartFormData, bindings []catalog.ConfigurableVariantBinding) ([]catalog.ConfigurableVariantBinding, bool) {
-	money := storefrontMoney(r.Context())
+	money := storefrontLocale(r.Context())
 	if h.configurablePrices == nil {
 		return nil, true
 	}

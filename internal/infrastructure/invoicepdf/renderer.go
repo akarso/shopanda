@@ -94,7 +94,7 @@ func (r *Renderer) Render(inv invoice.Invoice, seller invoice.SellerBlock) ([]by
 
 	pdf.SetFont(fontFamily, "", 10)
 	writeWrapped(pdf, fmt.Sprintf("Invoice #: %d", inv.InvoiceNumber()), 6)
-	writeWrapped(pdf, fmt.Sprintf("Date: %s", inv.CreatedAt().Format("2006-01-02")), 6)
+	writeWrapped(pdf, fmt.Sprintf("Date: %s", locale.New(inv.FormatLocale()).Date(inv.CreatedAt())), 6)
 	writeWrapped(pdf, fmt.Sprintf("Order: %s", inv.OrderID()), 6)
 	writeWrapped(pdf, fmt.Sprintf("Customer: %s", inv.CustomerID()), 6)
 	pdf.Ln(6)

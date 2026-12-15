@@ -10,6 +10,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/customer"
 	"github.com/akarso/shopanda/internal/domain/mail"
 	"github.com/akarso/shopanda/internal/domain/order"
+	"github.com/akarso/shopanda/internal/domain/store"
 	domainvoucher "github.com/akarso/shopanda/internal/domain/voucher"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/id"
@@ -191,5 +192,59 @@ func TestResendVoucherIssued_ForceEnqueuesNewJobWhenOriginalJobIDStillQueued(t *
 	}
 	if q.enqueued[1].ID == firstJobID {
 		t.Fatalf("force resend reused job id %s — must enqueue a new pending job", firstJobID)
+	}
+}
+
+type capturingVoucherPDF struct{ doc domainvoucher.PDFDocument }
+
+func (c *capturingVoucherPDF) Render(doc domainvoucher.PDFDocument) ([]byte, error) {
+	c.doc = doc
+	return []byte("%PDF-voucher"), nil
+}
+
+// PR-2203: the voucher PDF issue date follows the order language and the
+// store country (UTC day until PR-2211).
+func TestHandleVoucherIssued_IssuedAtByFormatLocale(t *testing.T) {
+	tmpl := mail.NewTemplates()
+	notification.RegisterTemplates(tmpl)
+	issued := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	vid := id.New()
+	code, err := domainvoucher.GenerateCode()
+	if err != nil {
+		t.Fatalf("GenerateCode: %v", err)
+	}
+	v, err := domainvoucher.NewVoucher(vid, code, "ord-1", "ord-1/var-1", id.New(), "var-1", "cust-1", 0, 1, issued)
+	if err != nil {
+		t.Fatalf("NewVoucher: %v", err)
+	}
+	custRepo := &mockCustomerRepo{
+		findByID: func(_ context.Context, cid string) (*customer.Customer, error) {
+			c, _ := customer.NewCustomer(cid, "buyer@example.com")
+			return &c, nil
+		},
+	}
+	ordRepo := &mockOrderRepo{
+		findByID: func(_ context.Context, oid string) (*order.Order, error) {
+			return &order.Order{ID: oid, CustomerID: "cust-1", Language: "pl"}, nil
+		},
+	}
+	st, err := store.NewStore("store-1", "main", "Main", "PLN", "PL", "pl", "shop.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdf := &capturingVoucherPDF{}
+	svc := newTestService(t, tmpl, custRepo, ordRepo, &mockQueue{ignoreID: true},
+		notification.WithStoreIdentity(nil, &defaultStoreStub{st: &st}),
+		notification.WithVouchers(&memVoucherListRepo{rows: []domainvoucher.Voucher{*v}}),
+		notification.WithVoucherPDF(pdf),
+	)
+	if err := svc.HandleVoucherIssued(context.Background(), event.New(
+		domainvoucher.EventVoucherIssued, "test",
+		domainvoucher.IssuedData{OrderID: "ord-1", CustomerID: "cust-1", VoucherIDs: []string{vid}},
+	)); err != nil {
+		t.Fatalf("HandleVoucherIssued: %v", err)
+	}
+	if pdf.doc.IssuedAt != "15.12.2026" {
+		t.Fatalf("IssuedAt = %q, want 15.12.2026", pdf.doc.IssuedAt)
 	}
 }

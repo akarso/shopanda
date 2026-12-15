@@ -609,7 +609,7 @@ func (s *Service) HandleOrderPaid(ctx context.Context, evt event.Event) error {
 		return err
 	}
 	displayLang := s.orderDisplayLanguage(ctx, o, st.Language)
-	money := st.moneyFormatter(displayLang)
+	money := st.formatter(displayLang)
 	tmplItems := s.orderConfirmedItems(ctx, o, displayLang, money)
 
 	// Total is goods net + shipping + fees + tax (the invoice total); Paid is
@@ -1188,19 +1188,19 @@ func (s *Service) HandleVoucherIssued(ctx context.Context, evt event.Event) erro
 	if issuedAt.IsZero() {
 		issuedAt = time.Now().UTC()
 	}
+	storeID, locale, st, ed, err := s.beginEmail(ctx, o, "voucher_issued")
+	if err != nil {
+		return err
+	}
 	pdfBytes, err := s.voucherPDF.Render(domainvoucher.PDFDocument{
 		OrderID:    data.OrderID,
 		CustomerID: data.CustomerID,
-		IssuedAt:   issuedAt.UTC().Format("2006-01-02"),
+		IssuedAt:   st.formatter(s.orderDisplayLanguage(ctx, o, st.Language)).Date(issuedAt),
 		Codes:      codes,
 	})
 	if err != nil {
 		s.log.Error("HandleVoucherIssued.pdf_render_failed", err, map[string]interface{}{"order_id": data.OrderID})
 		return fmt.Errorf("notification: render voucher PDF: %w", err)
-	}
-	storeID, locale, _, ed, err := s.beginEmail(ctx, o, "voucher_issued")
-	if err != nil {
-		return err
 	}
 	ed.Data = map[string]interface{}{
 		"OrderID":   data.OrderID,
@@ -1317,7 +1317,7 @@ func (s *Service) HandleInvoiceCreated(ctx context.Context, evt event.Event) err
 	if err != nil {
 		return err
 	}
-	money := st.moneyFormatter(s.orderDisplayLanguage(ctx, o, st.Language))
+	money := st.formatter(s.orderDisplayLanguage(ctx, o, st.Language))
 
 	items := inv.Items()
 	tmplItems := make([]map[string]interface{}, len(items))
