@@ -28,19 +28,24 @@ func NewStoreRepo(db *sql.DB) (*StoreRepo, error) {
 	return &StoreRepo{db: db}, nil
 }
 
-const storeColumns = `id, code, name, currency, country, language, domain, is_default, created_at, updated_at`
+const storeColumns = `id, code, name, currency, country, language, domain, is_default, created_at, updated_at, extra_languages`
 
 func hydrateStore(scan func(dest ...interface{}) error) (*store.Store, error) {
 	var id, code, name, currency, country, language, domain string
 	var isDefault bool
 	var createdAt, updatedAt time.Time
+	var extra []string
 
-	err := scan(&id, &code, &name, &currency, &country, &language, &domain, &isDefault, &createdAt, &updatedAt)
+	err := scan(&id, &code, &name, &currency, &country, &language, &domain, &isDefault, &createdAt, &updatedAt, pgTypeScanner(&extra))
 	if err != nil {
 		return nil, err
 	}
 
-	return store.NewStoreFromDB(id, code, name, currency, country, language, domain, isDefault, createdAt, updatedAt), nil
+	s := store.NewStoreFromDB(id, code, name, currency, country, language, domain, isDefault, createdAt, updatedAt)
+	if len(extra) > 0 {
+		s.ExtraLanguages = extra
+	}
+	return s, nil
 }
 
 // FindByID returns a store by its ID.
@@ -132,11 +137,11 @@ func (r *StoreRepo) Create(ctx context.Context, s *store.Store) error {
 	if s == nil {
 		return fmt.Errorf("store_repo: create: store must not be nil")
 	}
-	const q = `INSERT INTO stores (id, code, name, currency, country, language, domain, is_default, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
+	const q = `INSERT INTO stores (id, code, name, currency, country, language, domain, is_default, created_at, updated_at, extra_languages)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
 	_, err := r.db.ExecContext(ctx, q,
 		s.ID, s.Code, s.Name, s.Currency, s.Country, s.Language, s.Domain, s.IsDefault,
-		s.CreatedAt, s.UpdatedAt,
+		s.CreatedAt, s.UpdatedAt, storeExtraLanguages(s),
 	)
 	if err != nil {
 		if cerr := storeUniqueConflict(err); cerr != nil {
@@ -145,6 +150,14 @@ func (r *StoreRepo) Create(ctx context.Context, s *store.Store) error {
 		return fmt.Errorf("store_repo: create: %w", err)
 	}
 	return nil
+}
+
+// storeExtraLanguages is the extra_languages column value: never NULL.
+func storeExtraLanguages(s *store.Store) []string {
+	if s.ExtraLanguages == nil {
+		return []string{}
+	}
+	return s.ExtraLanguages
 }
 
 // storeUniqueConflict maps a unique violation on stores insert to a Conflict
@@ -174,10 +187,10 @@ func (r *StoreRepo) Update(ctx context.Context, s *store.Store) error {
 		return fmt.Errorf("store_repo: update: store must not be nil")
 	}
 	newUpdatedAt := time.Now().UTC()
-	const q = `UPDATE stores SET code = $1, name = $2, currency = $3, country = $4, language = $5, domain = $6, is_default = $7, updated_at = $8 WHERE id = $9`
+	const q = `UPDATE stores SET code = $1, name = $2, currency = $3, country = $4, language = $5, domain = $6, is_default = $7, updated_at = $8, extra_languages = $10 WHERE id = $9`
 	res, err := r.db.ExecContext(ctx, q,
 		s.Code, s.Name, s.Currency, s.Country, s.Language, s.Domain, s.IsDefault,
-		newUpdatedAt, s.ID,
+		newUpdatedAt, s.ID, storeExtraLanguages(s),
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError

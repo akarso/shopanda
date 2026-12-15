@@ -75,6 +75,9 @@ func TestStoreRepo_CopySettings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
+	if err := target.SetExtraLanguages([]string{"de"}); err != nil { // PR-2230
+		t.Fatal(err)
+	}
 	if err := repo.CopySettings(ctx, src.ID, &target); err != nil {
 		t.Fatalf("CopySettings: %v", err)
 	}
@@ -83,7 +86,7 @@ func TestStoreRepo_CopySettings(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("FindByID: %v %v", got, err)
 	}
-	if got.Code != "copy-new" || got.IsDefault || got.Domain != "" {
+	if got.Code != "copy-new" || got.IsDefault || got.Domain != "" || len(got.ExtraLanguages) != 1 || got.ExtraLanguages[0] != "de" {
 		t.Fatalf("copied store = %+v", got)
 	}
 

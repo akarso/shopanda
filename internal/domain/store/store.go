@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -10,14 +11,17 @@ import (
 
 // Store represents a storefront context with its own currency and locale.
 type Store struct {
-	ID        string
-	Code      string
-	Name      string
-	Currency  string
-	Country   string
-	Language  string
-	Domain    string
-	IsDefault bool
+	ID       string
+	Code     string
+	Name     string
+	Currency string
+	Country  string
+	Language string
+	// ExtraLanguages are the languages the store offers besides Language
+	// (PR-2230); shoppers may choose only among Languages().
+	ExtraLanguages []string
+	Domain         string
+	IsDefault      bool
 
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -72,6 +76,49 @@ func NormalizeLanguage(v string) (string, error) {
 		return "", errors.New("store language must be a valid BCP 47 tag (e.g. en, pt-BR)")
 	}
 	return tag.String(), nil
+}
+
+// MaxExtraLanguages bounds the extra languages of one store.
+const MaxExtraLanguages = 20
+
+// SetExtraLanguages replaces the extra languages, normalized like Language.
+// Blank entries are skipped; the primary language, a repeat or an invalid
+// tag is an error and leaves the store unchanged.
+func (s *Store) SetExtraLanguages(langs []string) error {
+	out := make([]string, 0, len(langs))
+	seen := map[string]struct{}{strings.ToLower(s.Language): {}}
+	for _, raw := range langs {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		lang, err := NormalizeLanguage(raw)
+		if err != nil {
+			return fmt.Errorf("store extra language %q: %w", strings.TrimSpace(raw), err)
+		}
+		key := strings.ToLower(lang)
+		if _, dup := seen[key]; dup {
+			if strings.EqualFold(lang, s.Language) {
+				return fmt.Errorf("store extra language %q is the primary language", lang)
+			}
+			return fmt.Errorf("store extra language %q is listed twice", lang)
+		}
+		seen[key] = struct{}{}
+		out = append(out, lang)
+	}
+	if len(out) > MaxExtraLanguages {
+		return fmt.Errorf("a store can offer at most %d extra languages", MaxExtraLanguages)
+	}
+	s.ExtraLanguages = out
+	return nil
+}
+
+// Languages returns the primary language followed by the extra languages.
+func (s *Store) Languages() []string {
+	out := make([]string, 0, 1+len(s.ExtraLanguages))
+	if s.Language != "" {
+		out = append(out, s.Language)
+	}
+	return append(out, s.ExtraLanguages...)
 }
 
 func newStore(id, code, name, currency, country, language, domain string, isDefault bool) (Store, error) {

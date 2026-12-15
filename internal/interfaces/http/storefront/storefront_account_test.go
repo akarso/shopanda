@@ -928,6 +928,10 @@ func TestStorefrontHandler_AccountOrderDetail_OrderLineDisplayLanguageFromQuery(
 	if err != nil {
 		t.Fatalf("NewDefaultStore: %v", err)
 	}
+	// ?lang= picks only among the store's languages (PR-2230).
+	if err := st.SetExtraLanguages([]string{"pl"}); err != nil {
+		t.Fatal(err)
+	}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/account/orders/ord-lang?lang=pl", nil)
 	req = req.WithContext(auth.WithIdentity(store.WithStore(req.Context(), &st), id))
