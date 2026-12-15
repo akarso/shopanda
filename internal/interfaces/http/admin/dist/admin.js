@@ -7727,7 +7727,9 @@
             api('/admin/promotions/rule-types'),
             soft('/admin/categories'),
             soft('/admin/stores'),
-            soft('/admin/attributes')
+            soft('/admin/attributes'),
+            // Shop first day of the week for the weekday boxes (PR-2216).
+            soft('/admin/regional')
         ]).then(function (res) {
             var types = res[0] && res[0].data;
             if (!types || !Array.isArray(types.condition_types)) {
@@ -7746,7 +7748,8 @@
                 types: types.condition_types,
                 operators: types.operators || [],
                 lookups: lookups,
-                defaultCurrency: stores.length ? (stores[0].Currency || stores[0].currency || '') : ''
+                defaultCurrency: stores.length ? (stores[0].Currency || stores[0].currency || '') : '',
+                firstDayOfWeek: (res[4] && res[4].first_day_of_week) || ''
             };
         }).catch(function (err) {
             return { error: extractErrorMessage(err, 'Failed to load condition types.') };
@@ -7885,6 +7888,7 @@
                     types: ctx.types,
                     operators: ctx.operators,
                     lookups: ctx.lookups,
+                    firstDayOfWeek: ctx.firstDayOfWeek,
                     allowLines: extra.allowLines,
                     rootLabel: extra.rootLabel,
                     productLabels: state.productLabels,
