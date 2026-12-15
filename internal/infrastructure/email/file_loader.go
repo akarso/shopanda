@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/akarso/shopanda/internal/domain/mail"
 )
@@ -48,24 +47,11 @@ func (f *FileLoader) Load(name string) (subject, body string, err error) {
 	return subject, body, nil
 }
 
-// parseTemplate splits template content into subject and body.
-// The subject is extracted from the first line if it matches:
+// parseTemplate splits template content into subject and body
+// (mail.SplitSubject):
 //
 //	<!-- Subject: Order {{.Data.OrderID}} — Confirmation -->
-//
-// Everything after the subject line becomes the body.
 func parseTemplate(content string) (subject, body string) {
-	const prefix = "<!-- Subject:"
-	const suffix = "-->"
-
-	first, rest, _ := strings.Cut(content, "\n")
-	first = strings.TrimSpace(first)
-
-	if strings.HasPrefix(first, prefix) && strings.HasSuffix(first, suffix) {
-		subject = strings.TrimSpace(first[len(prefix) : len(first)-len(suffix)])
-		body = strings.TrimLeft(rest, "\r\n")
-		return subject, body
-	}
-
-	return "", content
+	subject, body, _ = mail.SplitSubject(content)
+	return subject, body
 }

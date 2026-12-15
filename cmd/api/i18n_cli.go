@@ -15,9 +15,9 @@ import (
 
 // Defaults for i18n extract, relative to the repository root.
 const (
-	i18nDefaultTemplates = "themes/default/templates"
+	i18nDefaultTemplates = "themes/default/templates,templates/emails"
 	i18nDefaultJS        = "themes/default/static/js"
-	i18nDefaultGo        = "internal"
+	i18nDefaultGo        = "internal,cmd"
 	i18nDefaultSource    = "i18n/packs/en.yaml"
 )
 
@@ -54,16 +54,18 @@ func runI18n(w io.Writer, args []string) error {
 // dirList splits a -templates/-js/-go value. A default directory that does
 // not exist is skipped (a fork without that part); a given one must exist.
 func dirList(value, def string) []string {
-	if value == def {
-		if _, err := os.Stat(def); err != nil {
-			return nil
-		}
-	}
 	var out []string
 	for _, d := range strings.Split(value, ",") {
-		if d = strings.TrimSpace(d); d != "" {
-			out = append(out, d)
+		d = strings.TrimSpace(d)
+		if d == "" {
+			continue
 		}
+		if value == def {
+			if _, err := os.Stat(d); err != nil {
+				continue // a default directory this checkout does not have
+			}
+		}
+		out = append(out, d)
 	}
 	return out
 }

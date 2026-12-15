@@ -338,7 +338,7 @@ func (h *RecoveryHandler) recoveryItems(ctx context.Context, c *domainCart.Cart,
 			"Quantity":  item.Quantity,
 			"UnitPrice": money.Money(item.UnitPrice),
 			"LineTotal": money.Money(lineTotal),
-			// Price kept for older file/builtin templates that still read it.
+			// Price kept for older or merchant templates that still read it.
 			"Price": money.Money(item.UnitPrice),
 		})
 	}

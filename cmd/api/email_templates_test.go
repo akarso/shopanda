@@ -1,6 +1,7 @@
 package main
 
 import (
+	"html"
 	"io"
 	"os"
 	"path/filepath"
@@ -303,7 +304,7 @@ func TestLoadFileEmailTemplates_RepoTree(t *testing.T) {
 		if strings.TrimSpace(msg.Subject) == "" {
 			t.Fatalf("%s empty subject", name)
 		}
-		if needle := fileOnly[name]; needle != "" && !strings.Contains(msg.Body, needle) {
+		if needle := fileOnly[name]; needle != "" && !strings.Contains(html.UnescapeString(msg.Body), needle) {
 			t.Fatalf("%s missing file-only body %q (LoadDir may not have overwritten)\n%s", name, needle, msg.Body)
 		}
 		if href := actionHrefs[name]; href != "" && !strings.Contains(msg.Body, href) {

@@ -345,7 +345,7 @@ func (s *Service) sendConfirmation(ctx context.Context, sub inventory.BackInStoc
 		"ProductName":    product.Name,
 		"ConfirmURL":     confirmURL,
 		"UnsubscribeURL": unsubscribeURL,
-		"ExpiresIn":      "48 hours",
+		"ExpiresIn":      ConfirmTokenTTL,
 	})
 	if err != nil {
 		return err
@@ -371,6 +371,10 @@ func (s *Service) render(ctx context.Context, name string, sub inventory.BackInS
 	if s.cfg.Brand != nil {
 		ed = s.cfg.Brand.BrandStoreEmailData(ctx, storeID, base)
 		ed.StoreURL = base
+	}
+	// A link lifetime is worded in the email's language (PR-2237).
+	if ttl, ok := data["ExpiresIn"].(time.Duration); ok {
+		data["ExpiresIn"] = s.cfg.Templates.Tn(locale, "{count} hour", int(ttl/time.Hour))
 	}
 	ed.Data = data
 	res, err := mail.RenderWithOverrides(ctx, s.cfg.Templates, s.cfg.Overrides, storeID, name, locale, sub.Email, ed)

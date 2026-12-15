@@ -31,6 +31,7 @@ import (
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/id"
 	"github.com/akarso/shopanda/internal/platform/logger"
+	"github.com/akarso/shopanda/templates"
 )
 
 // JobTypeEmailSend is the job type for email delivery.
@@ -461,89 +462,21 @@ func New(
 	return s
 }
 
-// RegisterTemplates registers built-in fallback templates.
-// File-based templates loaded via LoadDir overwrite these.
+// DefaultTemplateNames are the emails this service sends; their defaults
+// are the files built into the binary (templates/emails, PR-2237).
+var DefaultTemplateNames = []string{
+	"order_confirmed", "voucher_issued", "password_reset", "email_verification",
+	"security_verification", "email_change_verification", "email_change_notice",
+	"order_shipped", "invoice_created", "cart_recovery", "order_claim",
+}
+
+// RegisterTemplates registers the default templates built into the binary.
+// File-based templates loaded via LoadDir overwrite these. Panics when a
+// built-in file is missing or does not parse (a build error).
 func RegisterTemplates(t *mail.Templates) {
-	t.Register("order_confirmed",
-		"Order {{.Data.OrderID}} — Confirmation",
-		"{{if .Data.FirstName}}<h1>Thank you, {{.Data.FirstName}}!</h1>{{else}}<h1>Thank you for your order!</h1>{{end}}"+
-			"<p>Your order <strong>{{.Data.OrderID}}</strong> has been paid and confirmed.</p>"+
-			"{{range .Data.PaymentInstructions}}<p style=\"white-space: pre-line;\">{{.}}</p>{{end}}")
-
-	t.Register("voucher_issued",
-		"Your vouchers for order {{.Data.OrderID}}",
-		"{{if .Data.FirstName}}<h1>Hi {{.Data.FirstName}},</h1>{{else}}<h1>Your vouchers</h1>{{end}}"+
-			"<p>Vouchers for order <strong>{{.Data.OrderID}}</strong> are attached as a PDF.</p>"+
-			"<ul>{{range .Data.Codes}}<li><code>{{.}}</code></li>{{end}}</ul>")
-
-	t.Register("password_reset",
-		"Reset your password",
-		"<h1>Password Reset</h1>"+
-			"<p>Hi {{.Data.FirstName}},</p>"+
-			"<p><a href=\"{{.Data.ResetURL}}\">Reset Password</a></p>"+
-			"<p>This link expires in {{.Data.ExpiresIn}}.</p>")
-
-	t.Register("email_verification",
-		"Verify your email address",
-		"<h1>Verify Your Email</h1>"+
-			"<p>Hi {{.Data.FirstName}},</p>"+
-			"<p><a href=\"{{.Data.VerifyURL}}\">Verify your account email address</a></p>"+
-			"<p>This link is time-limited.</p>")
-
-	t.Register("security_verification",
-		"Verify your security access",
-		"<h1>Verify Security Access</h1>"+
-			"<p>Hi {{.Data.FirstName}},</p>"+
-			"<p><a href=\"{{.Data.VerifyURL}}\">Verify access to your account security settings</a></p>"+
-			"<p>This link is time-limited and only works while you are signed in.</p>")
-
-	t.Register("email_change_verification",
-		"Confirm your new email address",
-		"<h1>Confirm Your New Email</h1>"+
-			"<p>Hi {{.Data.FirstName}},</p>"+
-			"<p>Confirm <strong>{{.Data.NewEmail}}</strong> as the new email for your account.</p>"+
-			"<p><a href=\"{{.Data.VerifyURL}}\">Confirm new email address</a></p>"+
-			"<p>This link is time-limited. Your current email keeps working until you confirm.</p>")
-
-	t.Register("email_change_notice",
-		"A change to your account email was requested",
-		"<h1>Email Change Requested</h1>"+
-			"<p>Hi {{.Data.FirstName}},</p>"+
-			"<p>Someone requested to change your account email to <strong>{{.Data.NewEmail}}</strong>.</p>"+
-			"<p>The change only takes effect after the new address is confirmed. "+
-			"If this wasn't you, change your password immediately.</p>")
-
-	t.Register("order_shipped",
-		"Order {{.Data.OrderID}} — Shipped",
-		"<h1>Your order is on its way!</h1>"+
-			"<p>Your order <strong>{{.Data.OrderID}}</strong> has been shipped.</p>"+
-			"{{if .Data.TrackingNumber}}<p>Tracking: {{.Data.TrackingNumber}}</p>{{end}}")
-
-	t.Register("invoice_created",
-		"Invoice #{{.Data.InvoiceNumber}} for Order {{.Data.OrderID}}",
-		"<h1>Your Invoice</h1>"+
-			"<p>Hi{{if .Data.FirstName}} {{.Data.FirstName}}{{end}},</p>"+
-			"<p>Invoice <strong>#{{.Data.InvoiceNumber}}</strong> for order "+
-			"<strong>{{.Data.OrderID}}</strong> is attached as a PDF.</p>"+
-			"<p>Total: <strong>{{.Data.Total}}</strong></p>")
-
-	t.Register("cart_recovery",
-		"You left items in your cart",
-		"<h1>Complete your order</h1>"+
-			"{{if .Data.FirstName}}<p>Hi {{.Data.FirstName}},</p>{{end}}"+
-			"<p>You still have {{.Data.ItemCount}} item(s) waiting in your cart.</p>"+
-			"<ul>{{range .Data.Items}}<li>{{.Name}} × {{.Quantity}} — {{.Price}}</li>{{end}}</ul>"+
-			"<p><a href=\"{{.Data.CartURL}}\">Return to your cart</a></p>")
-
-	t.Register("order_claim",
-		"Claim your guest order",
-		"<h1>Claim Your Order</h1>"+
-			"<p>Use the link below to claim your guest order and view it in your account:</p>"+
-			"<p><a href=\"{{.Data.ClaimURL}}\">Claim your guest order</a></p>"+
-			"<p style=\"word-break: break-all; font-size: 13px; color: #666666;\">Or copy this link:<br>{{.Data.ClaimURL}}</p>"+
-			"<p>This link expires in <strong>{{.Data.ExpiresIn}}</strong>.</p>"+
-			"<p style=\"color: #999999; font-size: 13px; margin-top: 24px;\">"+
-			"If you did not place an order with us, you can safely ignore this email.</p>")
+	if err := mail.RegisterFS(t, templates.Emails, templates.EmailsDir, DefaultTemplateNames...); err != nil {
+		panic(err.Error())
+	}
 }
 
 // orderRecipient resolves the notification recipient for an order.
@@ -827,7 +760,7 @@ func (s *Service) HandlePasswordReset(ctx context.Context, evt event.Event) erro
 	ed.Data = map[string]interface{}{
 		"FirstName": cust.FirstName,
 		"ResetURL":  resetURL.String(),
-		"ExpiresIn": "1 hour",
+		"ExpiresIn": s.templates.Tn(locale, "{count} hour", 1),
 	}
 
 	msg, err := s.renderEmail(ctx, "password_reset", cust.Email, ed, storeID, locale)

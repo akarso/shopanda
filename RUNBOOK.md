@@ -388,6 +388,8 @@ Product docs: [docs/README.md](docs/README.md). Phase roadmaps and PR specs stay
 
 ## Email template overrides
 
+- **Email language (PR-2237).** Default emails are translated through the language packs, in the language used for the template lookup (order language, else the store's). The `worker` loads packs too (`i18n.packs_dir`, same `i18n.catalog.loaded` line; an invalid pack stops it starting). A saved merchant template still replaces the whole email. An English email for a Polish order means no Polish pack, or a `templates/emails` copy on disk without `t`. The built-in emails are the files in `templates/emails`; voucher and back-in-stock emails now have files there too.
+
 - Save, delete, preview, and test send always target the default store, including when the header switcher shows another store.
 - Writable names are `order_confirmed`, `order_shipped`, `invoice_created`, and `cart_recovery`. `password_reset`, `order_claim`, and `voucher_issued` stay on the file or builtin.
 - A request for locale `pl` uses the `pl` row, then the empty-locale row, then the file. A blank locale save writes the empty-locale row, so it replaces the file for every locale that has no row of its own.

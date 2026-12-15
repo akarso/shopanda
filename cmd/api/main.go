@@ -1001,14 +1001,15 @@ func (e storefrontOrderClaimEmailer) SendClaimEmail(ctx context.Context, contact
 		ctx = context.Background()
 	}
 
-	ed := e.brand.BrandEmailData(ctx, strings.TrimRight(strings.TrimSpace(e.storeURL), "/"))
-	ed.Data = map[string]interface{}{
-		"ClaimURL":  claimLink,
-		"ExpiresIn": formatClaimTokenTTL(e.tokenTTL),
-	}
 	// order_claim is not overridable: a FindDefault failure must not block the
 	// file/builtin body (same fail-open as auth mail via prepareEmailStore).
 	storeID, locale := e.resolveStoreLocale(ctx)
+	expires := formatClaimTokenTTL(e.templates, locale, e.tokenTTL)
+	ed := e.brand.BrandEmailData(ctx, strings.TrimRight(strings.TrimSpace(e.storeURL), "/"))
+	ed.Data = map[string]interface{}{
+		"ClaimURL":  claimLink,
+		"ExpiresIn": expires,
+	}
 	res, err := mail.RenderWithOverrides(ctx, e.templates, e.overrides, storeID, "order_claim", locale, contactEmail, ed)
 	if err != nil {
 		return fmt.Errorf("storefront order claim emailer: render: %w", err)
@@ -1023,9 +1024,10 @@ func (e storefrontOrderClaimEmailer) SendClaimEmail(ctx context.Context, contact
 	if !claimBodyContainsURL(msg.Body, claimLink) {
 		return fmt.Errorf("storefront order claim emailer: rendered body missing claim URL")
 	}
-	msg.Text = "Use the link below to claim your guest order and view it in your account:\n\n" +
-		claimLink + "\n\nThis link expires in " + formatClaimTokenTTL(e.tokenTTL) + ".\n\n" +
-		"If you did not place an order with us, you can safely ignore this email.\n"
+	tr := e.templates
+	msg.Text = tr.T(locale, "Use the link below to claim your guest order and view it in your account:") + "\n\n" +
+		claimLink + "\n\n" + tr.T(locale, "This link expires in {time}.", "time", expires) + "\n\n" +
+		tr.T(locale, "If you did not place an order with us, you can safely ignore this email.") + "\n"
 	if !strings.Contains(msg.Text, claimLink) {
 		return fmt.Errorf("storefront order claim emailer: plain text missing claim URL")
 	}
@@ -1068,26 +1070,19 @@ func (e storefrontOrderClaimEmailer) resolveStoreLocale(ctx context.Context) (st
 	return storeID, locale
 }
 
-func formatClaimTokenTTL(d time.Duration) string {
+func formatClaimTokenTTL(tr *mail.Templates, lang string, d time.Duration) string {
 	if d <= 0 {
 		d = storefront.DefaultSecurityEmailTokenTTL
 	}
 	// Truncate toward zero so the advertised lifetime never exceeds ExpiresAt.
-	mins := int(d / time.Minute)
-	if mins >= 1 {
-		if mins == 1 {
-			return "1 minute"
-		}
-		return fmt.Sprintf("%d minutes", mins)
+	if mins := int(d / time.Minute); mins >= 1 {
+		return tr.Tn(lang, "{count} minute", mins)
 	}
 	secs := int(d / time.Second)
 	if secs < 1 {
-		return "less than 1 second"
+		return tr.T(lang, "less than 1 second")
 	}
-	if secs == 1 {
-		return "1 second"
-	}
-	return fmt.Sprintf("%d seconds", secs)
+	return tr.Tn(lang, "{count} second", secs)
 }
 
 // setupWorker creates a job queue, worker, mail handler, and cache cleanup
@@ -1126,7 +1121,14 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 	}
 	jobWorker.Register(cacheApp.NewCleanupHandler(ed, log))
 
+	// PR-2237: the worker renders cart recovery and back-in-stock emails,
+	// so it reads the same wording catalog as serve.
+	messageCatalog, err := loadMessageCatalog(cfg.I18n.PacksDir, log)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
 	mailTemplates := mail.NewTemplates()
+	mailTemplates.SetMessages(messageCatalog)
 	notification.RegisterTemplates(mailTemplates)
 	backinstock.RegisterTemplates(mailTemplates) // PR-1984
 	emailLayout, err := loadFileEmailTemplates(mailTemplates, defaultEmailTemplatesDir, log)
