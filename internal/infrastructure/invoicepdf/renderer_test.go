@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 
 	"github.com/akarso/shopanda/internal/domain/invoice"
@@ -393,6 +394,35 @@ func TestRenderer_Render_MoneyByFormatLocale(t *testing.T) {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s %s: PDF text missing %q\n---\n%s\n---", c.tag, c.currency, want, text)
 			}
+		}
+	}
+}
+
+// PR-2203: the invoice date follows the sealed format locale (UTC day until
+// PR-2211); invoices without one stay ISO.
+func TestRenderer_Render_DateByFormatLocale(t *testing.T) {
+	for _, c := range []struct{ tag, want string }{
+		{"pl-PL", "Date: 15.12.2026"},
+		{"en-US", "Date: 12/15/2026"},
+		{"", "Date: 2026-12-15"},
+	} {
+		item, err := invoice.NewItem("v-1", "SKU-1", "Shirt", 1, shared.MustNewMoney(1000, "EUR"))
+		if err != nil {
+			t.Fatalf("NewItem: %v", err)
+		}
+		inv := invoice.NewInvoiceFromDB("inv-d", 7, "ord-d", "cust-1", "EUR",
+			shared.MustNewMoney(1000, "EUR"), shared.MustNewMoney(0, "EUR"), shared.MustNewMoney(1000, "EUR"),
+			time.Date(2026, 12, 15, 22, 0, 0, 0, time.UTC))
+		if err := inv.SetItemsFromDB([]invoice.Item{item}); err != nil {
+			t.Fatalf("SetItemsFromDB: %v", err)
+		}
+		inv.SetFormatLocale(c.tag)
+		pdf, err := invoicepdf.NewRenderer().Render(inv, invoice.SellerBlock{})
+		if err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		if text := extractUTF16PDFStrings(t, pdf); !strings.Contains(text, c.want) {
+			t.Errorf("%q: PDF text missing %q\n%s", c.tag, c.want, text)
 		}
 	}
 }

@@ -79,7 +79,7 @@ func (h *StorefrontHandler) recommendationCards(ctx context.Context, products []
 			return nil, err
 		}
 	}
-	cards := offerCards(storefrontMoney(ctx), listing.Products, listing.Currency, composition.PriceIndicationsFromMeta(listing.Meta), composition.OffersFromMeta(listing.Meta))
+	cards := offerCards(storefrontLocale(ctx), listing.Products, listing.Currency, composition.PriceIndicationsFromMeta(listing.Meta), composition.OffersFromMeta(listing.Meta))
 	return h.withCardImages(ctx, cards), nil
 }
 

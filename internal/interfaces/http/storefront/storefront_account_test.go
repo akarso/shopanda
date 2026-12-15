@@ -1094,6 +1094,55 @@ func TestStorefrontHandler_AccountOrders_RendersCustomerOrders(t *testing.T) {
 	}
 }
 
+// PR-2203: the order date follows the store's date pattern (UTC day until
+// PR-2211); without a store it stays ISO.
+func TestStorefrontHandler_AccountOrders_DateByStore(t *testing.T) {
+	engine := createTestTheme(t)
+	authSvc, _ := newStorefrontAuthService(t)
+	out, err := authSvc.Register(context.Background(), appAuth.RegisterInput{Email: "ada@example.com", Password: "password123", FirstName: "Ada", LastName: "Lovelace"})
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	item, err := order.NewItem("var-1", "SKU-1", "Widget", 1, shared.MustNewMoney(1500, "PLN"))
+	if err != nil {
+		t.Fatalf("NewItem: %v", err)
+	}
+	o, err := order.NewOrder("ord-1", out.CustomerID, "", "PLN", []order.Item{item})
+	if err != nil {
+		t.Fatalf("NewOrder: %v", err)
+	}
+	o.CreatedAt = time.Date(2026, 12, 15, 21, 0, 0, 0, time.UTC)
+	orders := newStorefrontAccountOrderRepoStub()
+	orders.byID[o.ID] = &o
+	orders.byCustomer[out.CustomerID] = []order.Order{o}
+	h := storefront.NewStorefrontHandler(engine, &mockStorefrontRepo{}, newStorefrontCategoryMock(),
+		composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), newStorefrontSearchMock()).
+		WithAccount(authSvc, orders, &storefrontAccountDeleterStub{})
+	id, err := identity.NewIdentity(out.CustomerID, identity.RoleCustomer)
+	if err != nil {
+		t.Fatalf("NewIdentity: %v", err)
+	}
+	for _, c := range []struct {
+		st   *store.Store
+		want string
+	}{
+		{&store.Store{ID: "pl", Language: "pl", Country: "PL", Currency: "PLN"}, "<span>15.12.2026</span>"},
+		{&store.Store{ID: "us", Language: "en", Country: "US", Currency: "PLN"}, "<span>12/15/2026</span>"},
+		{nil, "<span>2026-12-15</span>"},
+	} {
+		req := httptest.NewRequest("GET", "/account/orders", nil)
+		ctx := auth.WithIdentity(req.Context(), id)
+		if c.st != nil {
+			ctx = store.WithStore(ctx, c.st)
+		}
+		rec := httptest.NewRecorder()
+		newStorefrontRouter(h).ServeHTTP(rec, req.WithContext(ctx))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), c.want) {
+			t.Fatalf("store %+v: status %d, want %q in %s", c.st, rec.Code, c.want, rec.Body.String())
+		}
+	}
+}
+
 func TestStorefrontHandler_AccountProfile_Update(t *testing.T) {
 	engine := createTestTheme(t)
 	pdp := composition.NewPipeline[composition.ProductContext]()

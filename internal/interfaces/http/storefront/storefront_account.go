@@ -429,7 +429,7 @@ func (h *StorefrontHandler) AccountOrders() http.HandlerFunc {
 			return
 		}
 		rows := make([]StorefrontAccountOrderRow, 0, len(orders))
-		money := storefrontMoney(r.Context())
+		money := storefrontLocale(r.Context())
 		for i := range orders {
 			rows = append(rows, storefrontAccountOrderRow(money, &orders[i]))
 		}
@@ -715,11 +715,11 @@ func storefrontAccountSecurityPage(h *StorefrontHandler, w http.ResponseWriter, 
 	}
 }
 
-func storefrontAccountOrderRow(money locale.Formatter, o *order.Order) StorefrontAccountOrderRow {
+func storefrontAccountOrderRow(loc locale.Formatter, o *order.Order) StorefrontAccountOrderRow {
 	return StorefrontAccountOrderRow{
 		ID:        o.ID,
-		DateText:  o.CreatedAt.UTC().Format("2006-01-02"),
-		TotalText: storefrontOrderTotalText(money, o),
+		DateText:  loc.Date(o.CreatedAt),
+		TotalText: storefrontOrderTotalText(loc, o),
 		Status:    storefrontAccountOrderStatus(o.Status()),
 		URL:       "/account/orders/" + o.ID,
 	}

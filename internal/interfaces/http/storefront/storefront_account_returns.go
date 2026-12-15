@@ -8,6 +8,7 @@ import (
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
 	returnsApp "github.com/akarso/shopanda/internal/application/returns"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/order"
 	domainReturns "github.com/akarso/shopanda/internal/domain/returns"
 	"github.com/akarso/shopanda/internal/domain/theme"
@@ -48,8 +49,9 @@ func (h *StorefrontHandler) AccountReturns() http.HandlerFunc {
 			return
 		}
 		rows := make([]StorefrontAccountReturnRow, 0, len(list))
+		loc := storefrontLocale(r.Context())
 		for i := range list {
-			rows = append(rows, storefrontAccountReturnRow(&list[i]))
+			rows = append(rows, storefrontAccountReturnRow(loc, &list[i]))
 		}
 		h.renderPage(w, "account_returns", StorefrontAccountReturnsPageData{
 			Layout:       h.layoutDataBestEffort(w, r),
@@ -182,7 +184,7 @@ func (h *StorefrontHandler) renderOrderDetailWithMessage(w http.ResponseWriter, 
 }
 
 func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r *http.Request, o *order.Order, customerID string) (StorefrontAccountOrderDetailPageData, error) {
-	money := storefrontMoney(r.Context())
+	loc := storefrontLocale(r.Context())
 	items, err := h.storefrontOrderLineItems(r.Context(), o)
 	if err != nil {
 		return StorefrontAccountOrderDetailPageData{}, err
@@ -194,28 +196,28 @@ func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r
 		AccountNav: storefrontAccountNav("orders"),
 		CSRFToken:  httpshared.CSRFToken(r),
 		OrderID:    o.ID,
-		DateText:   o.CreatedAt.UTC().Format("2006-01-02"),
+		DateText:   loc.Date(o.CreatedAt),
 		Status:     storefrontAccountOrderStatus(o.Status()),
-		TotalText:  storefrontOrderTotalText(money, o),
-		TaxText:    formatStorefrontMoney(money, o.TaxAmount.Amount(), o.TaxAmount.Currency()),
+		TotalText:  storefrontOrderTotalText(loc, o),
+		TaxText:    formatStorefrontMoney(loc, o.TaxAmount.Amount(), o.TaxAmount.Currency()),
 		Items:      items,
 		BackURL:    "/account/orders",
 		ReturnsURL: "/account/returns",
 	}
 
 	if subtotal, err := o.Subtotal(); err == nil {
-		page.SubtotalText = formatStorefrontMoney(money, subtotal.Amount(), subtotal.Currency())
+		page.SubtotalText = formatStorefrontMoney(loc, subtotal.Amount(), subtotal.Currency())
 	} else {
-		page.SubtotalText = formatStorefrontMoney(money, o.TotalAmount.Amount(), o.TotalAmount.Currency())
+		page.SubtotalText = formatStorefrontMoney(loc, o.TotalAmount.Amount(), o.TotalAmount.Currency())
 	}
 	if o.DiscountAmount.IsPositive() {
-		page.DiscountText = "-" + formatStorefrontMoney(money, o.DiscountAmount.Amount(), o.DiscountAmount.Currency())
+		page.DiscountText = "-" + formatStorefrontMoney(loc, o.DiscountAmount.Amount(), o.DiscountAmount.Currency())
 	}
 	if o.ShippingAmount.IsPositive() {
-		page.ShippingText = formatStorefrontMoney(money, o.ShippingAmount.Amount(), o.ShippingAmount.Currency())
+		page.ShippingText = formatStorefrontMoney(loc, o.ShippingAmount.Amount(), o.ShippingAmount.Currency())
 	}
 	if o.FeeAmount.IsPositive() {
-		page.FeesText = formatStorefrontMoney(money, o.FeeAmount.Amount(), o.FeeAmount.Currency())
+		page.FeesText = formatStorefrontMoney(loc, o.FeeAmount.Amount(), o.FeeAmount.Currency())
 	}
 
 	if h.returns != nil {
@@ -226,7 +228,7 @@ func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r
 					ID:       list[i].ID,
 					Status:   storefrontReturnStatus(list[i].Status()),
 					Reason:   list[i].Reason,
-					DateText: list[i].CreatedAt.UTC().Format("2006-01-02"),
+					DateText: loc.Date(list[i].CreatedAt),
 					URL:      "/account/returns",
 				})
 			}
@@ -247,13 +249,13 @@ func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r
 	return page, nil
 }
 
-func storefrontAccountReturnRow(ret *domainReturns.Return) StorefrontAccountReturnRow {
+func storefrontAccountReturnRow(loc locale.Formatter, ret *domainReturns.Return) StorefrontAccountReturnRow {
 	return StorefrontAccountReturnRow{
 		ID:        ret.ID,
 		OrderID:   ret.OrderID,
 		Status:    storefrontReturnStatus(ret.Status()),
 		Reason:    ret.Reason,
-		DateText:  ret.CreatedAt.UTC().Format("2006-01-02"),
+		DateText:  loc.Date(ret.CreatedAt),
 		URL:       "/account/orders/" + ret.OrderID,
 		CanCancel: ret.Status() == domainReturns.StatusRequested,
 	}

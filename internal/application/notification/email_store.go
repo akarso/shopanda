@@ -11,8 +11,9 @@ type emailStore struct {
 	Country  string
 }
 
-// moneyFormatter formats email money for lang (the order or display
-// language) and the store country: "pl" + "PL" → "28,29 zł" (PR-2201).
-func (st emailStore) moneyFormatter(lang string) locale.Formatter {
+// formatter formats email money and dates for lang (the order or display
+// language) and the store country: "pl" + "PL" → "28,29 zł" (PR-2201),
+// "15.12.2026" (PR-2203).
+func (st emailStore) formatter(lang string) locale.Formatter {
 	return locale.New(locale.Tag(lang, st.Country))
 }

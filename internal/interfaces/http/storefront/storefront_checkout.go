@@ -361,7 +361,7 @@ func (h *StorefrontHandler) CheckoutConfirm() http.HandlerFunc {
 			StoreCurrency:  scope.StoreCurrency,
 			OrderID:        cctx.Order.ID,
 			Status:         string(cctx.Order.Status()),
-			TotalText:      storefrontCheckoutDisplayTotal(storefrontMoney(r.Context()), cctx),
+			TotalText:      storefrontCheckoutDisplayTotal(storefrontLocale(r.Context()), cctx),
 			Notice:         storefrontCheckoutConfirmationNotice(payment.PaymentMethod(paymentMethod)),
 			ContinueURL:    "/products",
 			NeedsShipping:  needsShipping,
@@ -1114,7 +1114,7 @@ func (h *StorefrontHandler) renderShippingChoices(w http.ResponseWriter, page St
 }
 
 func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Cart, country string, subtotal shared.Money) ([]StorefrontCheckoutRate, error) {
-	money := storefrontMoney(r.Context())
+	money := storefrontLocale(r.Context())
 	const unavailable = "No shipping method is available for this cart right now."
 	if h.shippingAvailability == nil {
 		return nil, apperror.Validation(unavailable)

@@ -10,7 +10,7 @@ import (
 )
 
 // PR-2202: storefront money follows the request store's language + country.
-func TestStorefrontMoney_ByStore(t *testing.T) {
+func TestStorefrontLocale_MoneyByStore(t *testing.T) {
 	cases := []struct {
 		st   *store.Store
 		cur  string
@@ -26,7 +26,7 @@ func TestStorefrontMoney_ByStore(t *testing.T) {
 		if c.st != nil {
 			ctx = store.WithStore(ctx, c.st)
 		}
-		if got := formatStorefrontMoney(storefrontMoney(ctx), 123450, c.cur); got != c.want {
+		if got := formatStorefrontMoney(storefrontLocale(ctx), 123450, c.cur); got != c.want {
 			t.Errorf("store %+v: %q, want %q", c.st, got, c.want)
 		}
 	}
