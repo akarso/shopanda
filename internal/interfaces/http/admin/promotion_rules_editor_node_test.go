@@ -36,7 +36,7 @@ func TestAdminShell_LoadsPromotionRulesEditorBeforeAdminJS(t *testing.T) {
 		t.Fatal("promotion_rules_editor.js is not served")
 	}
 	admin := serveAdminAsset(t, "/admin/admin.js")
-	for _, want := range []string{"ShopandaPromoRules.mount", "promotion-rules-panel", "buildPromotionRulesPayload", "/admin/promotions/rule-types"} {
+	for _, want := range []string{"ShopandaPromoRules.mount", "promotion-rules-panel", "buildPromotionRulesPayload", "/admin/promotions/rule-types", "/admin/regional", "firstDayOfWeek: ctx.firstDayOfWeek"} {
 		if !strings.Contains(admin, want) {
 			t.Fatalf("admin.js must wire the rules editor: missing %q", want)
 		}

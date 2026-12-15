@@ -8,6 +8,42 @@
     "use strict";
 
     var WEEKDAYS = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
+    var WEEK_STARTS = { monday: "mon", sunday: "sun", saturday: "sat" };
+
+    // weekdayOrder lists the weekday keys starting on the shop's first day of
+    // the week (PR-2216: "monday", "sunday" or "saturday"; else Monday).
+    function weekdayOrder(firstDay) {
+        var start = 0;
+        for (var i = 0; i < WEEKDAYS.length; i++) {
+            if (WEEKDAYS[i][0] === WEEK_STARTS[firstDay]) {
+                start = i;
+            }
+        }
+        var out = [];
+        for (var j = 0; j < WEEKDAYS.length; j++) {
+            out.push(WEEKDAYS[(start + j) % WEEKDAYS.length][0]);
+        }
+        return out;
+    }
+
+    function weekdayLabel(key) {
+        for (var i = 0; i < WEEKDAYS.length; i++) {
+            if (WEEKDAYS[i][0] === key) {
+                return WEEKDAYS[i][1];
+            }
+        }
+        return key;
+    }
+
+    function weekdayIndex(key) {
+        for (var i = 0; i < WEEKDAYS.length; i++) {
+            if (WEEKDAYS[i][0] === key) {
+                return i;
+            }
+        }
+        return WEEKDAYS.length;
+    }
+
     var LINE_COUNT_OPS = [["gte", "at least"], ["gt", "more than"], ["eq", "exactly"], ["lte", "at most"], ["lt", "less than"]];
     var LOOKUP_OPERANDS = { category: "categories", product: "products", store: "stores" };
     var PRODUCT_RESULTS = 20;
@@ -188,6 +224,10 @@
                         out.push(operand === "currency" ? b.toUpperCase() : b);
                     }
                 }
+            }
+            if (operand === "weekday") {
+                // Stored in mon…sun order whatever the display order (PR-2216).
+                out.sort(function (a, b) { return weekdayIndex(a) - weekdayIndex(b); });
             }
             return out;
         }
@@ -427,9 +467,10 @@
             var list = Array.isArray(value) ? value : [];
             if (operand === "weekday") {
                 var boxes = "";
-                for (var i = 0; i < WEEKDAYS.length; i++) {
-                    boxes += '<label class="promo-rule-check"><input type="checkbox" data-field="value" value="' + WEEKDAYS[i][0] + '"' +
-                        (list.indexOf(WEEKDAYS[i][0]) >= 0 ? " checked" : "") + "> " + WEEKDAYS[i][1] + "</label>";
+                var days = weekdayOrder(ctx.firstDayOfWeek);
+                for (var i = 0; i < days.length; i++) {
+                    boxes += '<label class="promo-rule-check"><input type="checkbox" data-field="value" value="' + days[i] + '"' +
+                        (list.indexOf(days[i]) >= 0 ? " checked" : "") + "> " + weekdayLabel(days[i]) + "</label>";
                 }
                 return '<fieldset class="promo-rule-days"><legend class="promo-rule-hidden">' + esc(label) + "</legend>" + boxes + "</fieldset>";
             }
@@ -778,7 +819,8 @@
         productResultsHTML: productResultsHTML,
         applyChange: applyChange,
         renderEditor: renderEditor,
-        mount: mount
+        mount: mount,
+        weekdayOrder: weekdayOrder
     };
 
     if (typeof module !== "undefined" && module.exports) {

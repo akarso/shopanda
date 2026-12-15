@@ -3,6 +3,7 @@ package storefront
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/akarso/shopanda/internal/application/composition"
 	"github.com/akarso/shopanda/internal/domain/locale"
@@ -25,6 +26,21 @@ func storefrontLocale(ctx context.Context) locale.Formatter {
 		return locale.New("")
 	}
 	return locale.New(locale.Tag(st.Language, st.Country))
+}
+
+// storefrontLocaleData is the request store's regional settings for
+// templates (PR-2216): the setting, else the store country's default (CLDR),
+// else Monday without a store.
+func storefrontLocaleData(ctx context.Context) StorefrontLocaleData {
+	s, ok := httpshared.RegionalSettings(ctx)
+	if !ok {
+		ref := locale.StoreRef{}
+		if st := store.FromContext(ctx); st != nil {
+			ref = locale.StoreRef{ID: st.ID, Language: st.Language, Country: st.Country}
+		}
+		s = locale.DefaultSettings(ref)
+	}
+	return StorefrontLocaleData{FirstDayOfWeek: strings.ToLower(s.FirstDayOfWeek.String())}
 }
 
 // formatStorefrontMoney formats minor units for shoppers. An empty currency

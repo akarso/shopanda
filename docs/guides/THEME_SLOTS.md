@@ -225,6 +225,7 @@ SSR fills `StorefrontLayoutData` from Appearance → Site Identity. Child themes
 | `.Layout.TaxIDLine` | Imprint-public tax IDs (`NIP: …`). Other types stay off the footer |
 | `.Layout.EmailGeneral` | General contact email |
 | `.Layout.StoreHours` | Opening hours |
+| `.Layout.Locale.FirstDayOfWeek` | First day of the week for the request store (PR-2216): `monday`, `sunday` or `saturday`. The store's `locale.first_day_of_week`, else the shop one, else the store country's default (CLDR: `sunday` for US, `saturday` for some Middle East countries, else `monday`). Use it to start a calendar or a weekday list. With the full-page cache on, a changed setting shows on cached pages after their TTL or a cache clear |
 
 Do not hardcode marketing taglines or fake Legal/Privacy labels. Logo `alt` should be empty when `SiteName` is already visible text in the same link. The default `_footer.html` keeps the WEEE producer line next to the copyright.
 

@@ -211,6 +211,13 @@ type StorefrontLayoutData struct {
 	CSPEnabled          bool
 	CSPNonce            string
 	ClaimNotice         string
+	Locale              StorefrontLocaleData
+}
+
+// StorefrontLocaleData is the request store's regional settings for theme
+// authors (PR-2216), e.g. to start a calendar on the right day.
+type StorefrontLocaleData struct {
+	FirstDayOfWeek string // "monday", "sunday" or "saturday"
 }
 
 type StorefrontHomePageData struct {
@@ -1759,6 +1766,7 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 		Assets:              h.resolveStorefrontAssets(r),
 		CSPEnabled:          h.cspEnabled && cspNonce != "",
 		CSPNonce:            cspNonce,
+		Locale:              storefrontLocaleData(r.Context()),
 	}
 }
 

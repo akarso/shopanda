@@ -96,7 +96,7 @@ Money and numbers by format locale; dates in a locale pattern (still UTC until T
 | PR-2213 | The product page shows `Weight: 1.25 kg` (`storefront_product_details.go:145-151`, `catalog.FormatWeightKg`). | `Formatter.Weight(grams)` in the store's `locale.weight_unit` and decimal separator: kg up to 3 decimals; lb per Q2. 1 lb = 453.59237 g, 1 oz = 28.349523125 g (exact). | done |
 | PR-2214 | Admin entry and display are kg only. See "PR-2214 notes". | The admin JS converts in the shop's `locale.weight_unit`; the API contract stays kg. | done |
 | PR-2215 | Product CSV has `weight_kg` / `variant_weight_kg` only (`internal/application/exporter/products.go:23`; importer from PR-2130). | Import also accepts `weight_lb` / `variant_weight_lb`; both kg and lb set on one row is an error. Export writes the shop unit's columns. Both names stay reserved (not attributes). | done |
-| PR-2216 | No first day of the week. The promotion editor lists weekdays Monday first (`internal/interfaces/http/admin/dist/promotion_rules_editor.js:10`). | The promotion editor orders weekdays by the shop setting. Templates get `.Locale.FirstDayOfWeek` (theme authors' calendars). Stored weekday keys (`mon`…`sun`) do not change. | planned |
+| PR-2216 | No first day of the week. The promotion editor lists weekdays Monday first (`internal/interfaces/http/admin/dist/promotion_rules_editor.js:10`). | The promotion editor orders weekdays by the shop setting. Templates get `.Locale.FirstDayOfWeek` (theme authors' calendars). Stored weekday keys (`mon`…`sun`) do not change. | done |
 
 ### PR-2210 notes
 

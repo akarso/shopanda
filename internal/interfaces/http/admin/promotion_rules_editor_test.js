@@ -194,3 +194,24 @@ test("admin.js searches products for rules instead of preloading 100", () => {
     assert.match(admin, /createProductSearch: function \(onChange\) \{\s*return ShopandaProductRelationsSection\.createSearch\(\{ api: api, onChange: onChange \}\);/);
     assert.match(admin, /ShopandaPromoRules\.productIDs\(/);
 });
+
+// PR-2216: weekday boxes start on the shop's first day; stored values keep
+// the mon…sun order whatever the display order.
+test("weekday boxes follow the first day of the week", () => {
+    const r = load();
+    assert.deepEqual(r.weekdayOrder("sunday"), ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]);
+    assert.deepEqual(r.weekdayOrder("saturday"), ["sat", "sun", "mon", "tue", "wed", "thu", "fri"]);
+    assert.deepEqual(r.weekdayOrder("monday"), ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
+    assert.deepEqual(r.weekdayOrder(""), ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
+    assert.deepEqual(r.weekdayOrder("friday"), ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
+
+    const tree = r.emptyGroup();
+    tree.conditions.push({ type: "weekday", operator: "in", value: ["sun"] });
+    const days = (html) => (html.match(/data-field="value" value="(\w+)"/g) || []).map((m) => m.slice(26, -1));
+    assert.deepEqual(days(r.renderEditor(tree, ctx)), ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
+    const sunFirst = r.renderEditor(tree, Object.assign({}, ctx, { firstDayOfWeek: "sunday" }));
+    assert.deepEqual(days(sunFirst), ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]);
+    assert.match(sunFirst, /value="sun" checked> Sun/);
+
+    assert.deepEqual(r.valueFromParts("weekday", "in", ["sun", "mon", "sat"]), ["mon", "sat", "sun"]);
+});
