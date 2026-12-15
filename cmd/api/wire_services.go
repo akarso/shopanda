@@ -1247,7 +1247,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	// Seal seller_snapshot + store PDF on order.paid; invoice.created → email attachment.
 	bus.OnAsync(order.EventOrderPaid, invoiceSvc.HandleOrderPaid)
 
-	statsAdmin := admin.NewStatsAdminHandler(repos.statsRepo)
+	statsAdmin := admin.NewStatsAdminHandler(repos.statsRepo).WithRegionalConfig(repos.configRepo)
 	authHandler := storefront.NewAuthHandler(authService, cfg.RateLimit.TrustedProxies...)
 	adminMFAHandler := admin.NewAdminMFAHandler(mfaService)
 	var verifierOpts []webhook.Option
@@ -1347,7 +1347,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	eprExporter := exporter.NewEprExporter(repos.productRepo, repos.variantRepo, repos.configRepo)
 	eprReportAdmin := admin.NewEprReportHandler(eprExporter)
 	ossExporter := exporter.NewOssExporter(repos.orderRepo, repos.configRepo)
-	ossReportAdmin := admin.NewOssReportHandler(ossExporter)
+	ossReportAdmin := admin.NewOssReportHandler(ossExporter).WithRegionalConfig(repos.configRepo)
 	paymentAdmin := admin.NewPaymentAdminHandler(repos.paymentRepo, sharedAuditor).
 		WithStaffSettle(paymentsettle.NewStaff(repos.paymentRepo, repos.orderRepo, paymentSettle))
 
@@ -1471,7 +1471,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	contentBlockHandler := storefront.NewContentBlockHandler(repos.contentBlockRepo, repos.pageRepo, blockResolver)
 	contentBlockAdmin := admin.NewContentBlockAdminHandler(repos.contentBlockRepo, sharedAuditor)
 	couponAdmin := admin.NewCouponAdminHandlerWithAuditor(repos.couponRepo, repos.promotionRepo, sharedAuditor)
-	promotionAdmin := admin.NewPromotionAdminHandlerWithAuditor(repos.promotionRepo, sharedAuditor).WithEvaluators(promotionEvaluators)
+	promotionAdmin := admin.NewPromotionAdminHandlerWithAuditor(repos.promotionRepo, sharedAuditor).WithEvaluators(promotionEvaluators).WithRegionalConfig(repos.configRepo)
 	attributeAdmin := admin.NewAttributeAdminHandlerWithAuditor(attributeStore, sharedAuditor).
 		WithDiscoveryFacetSync(discoveryFacetSync)
 	extensionFieldAdmin := admin.NewExtensionFieldAdminHandlerWithAuditor(extensionFieldService, sharedAuditor)

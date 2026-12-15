@@ -7,7 +7,6 @@ import (
 	"io"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/akarso/shopanda/internal/domain/legal"
@@ -179,25 +178,4 @@ func (exp *OssExporter) writeSummaryRows(writer *csv.Writer, rows []order.TaxSna
 		count++
 	}
 	return count, nil
-}
-
-// ParseReportDate parses YYYY-MM-DD in UTC. Empty input returns zero time.
-func ParseReportDate(raw string) (time.Time, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return time.Time{}, nil
-	}
-	t, err := time.Parse("2006-01-02", raw)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid date %q: use YYYY-MM-DD", raw)
-	}
-	return t.UTC(), nil
-}
-
-// ReportDateRangeEnd returns the exclusive upper bound for a report ending on date.
-func ReportDateRangeEnd(date time.Time) time.Time {
-	if date.IsZero() {
-		return time.Time{}
-	}
-	return date.Add(24 * time.Hour)
 }

@@ -262,7 +262,7 @@ For a complete operator-focused setup, including Docker, health checks, and envi
 | `import:prices <file.csv>` | Import prices from CSV |
 | `export:prices <file.csv>` | Export prices to CSV |
 | `export:epr <file.csv>` | Export EPR packaging metadata (`--include-empty`) |
-| `export:oss <file.csv>` | Export OSS/IOSS tax report (`--summary`, `--from=YYYY-MM-DD`, `--to=YYYY-MM-DD`) |
+| `export:oss <file.csv>` | Export OSS/IOSS tax report (`--summary`, `--from=YYYY-MM-DD`, `--to=YYYY-MM-DD`; whole days in the shop time zone) |
 | `jobs:list` | List background jobs (`--type=X`, `--status=Y`, `--limit=N`, `--offset=N`, `--json`) |
 | `jobs:show <id>` | Show a job's full detail (`--json`) |
 | `jobs:retry <id>` | Retry a failed job (full try budget again; `attempts` keep counting) |

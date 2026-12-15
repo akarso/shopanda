@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akarso/shopanda/internal/interfaces/http/admin"
 
@@ -601,5 +602,71 @@ func TestPromotionAdminHandler_Create_AdvancedRulesJSON_RejectsNullActions(t *te
 
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
+	}
+}
+
+type promotionZoneConfig map[string]interface{}
+
+func (c promotionZoneConfig) Get(_ context.Context, key string) (interface{}, error) {
+	return c[key], nil
+}
+
+// PR-2212: start/end are entered and shown in the shop time zone. A value
+// with an offset (API clients) keeps its instant.
+func TestPromotionAdminHandler_StartEndInShopTimeZone(t *testing.T) {
+	cases := []struct {
+		name      string
+		cfg       promotionZoneConfig
+		startAt   string
+		wantUTC   time.Time
+		wantLocal string
+		wantZone  string
+	}{
+		{"local in shop zone", promotionZoneConfig{"locale.time_zone": "Europe/Warsaw", "store::store-eu::locale.time_zone": "Asia/Tokyo"}, "2026-07-01T00:00", time.Date(2026, 6, 30, 22, 0, 0, 0, time.UTC), "2026-07-01T00:00", "Europe/Warsaw"},
+		{"offset kept", promotionZoneConfig{"locale.time_zone": "Europe/Warsaw"}, "2026-07-01T00:00:00Z", time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), "2026-07-01T02:00", "Europe/Warsaw"},
+		{"no regional config", nil, "2026-07-01T00:00", time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), "2026-07-01T00:00", "UTC"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var saved *promotion.Promotion
+			repo := &mockPromotionAdminRepo{saveFn: func(_ context.Context, p *promotion.Promotion) error {
+				saved = p
+				return nil
+			}}
+			h := admin.NewPromotionAdminHandlerWithAuditor(repo, adminapp.NewAuditor(&auditSink{}))
+			if c.cfg != nil {
+				h = h.WithRegionalConfig(c.cfg)
+			}
+			payload := catalogPromotionPayload("Summer")
+			payload["start_at"] = c.startAt
+			payload["end_at"] = "2026-08-31T23:59"
+			rec := httptest.NewRecorder()
+			req := withAdminFullScope(httptest.NewRequest("POST", "/api/v1/admin/promotions", promotionBody(t, payload)), "admin-1", "store-eu", "en", "USD")
+			newPromotionAdminRouter(h).ServeHTTP(rec, req)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
+			}
+			if saved == nil || saved.StartAt == nil || !saved.StartAt.Equal(c.wantUTC) {
+				t.Fatalf("saved start = %v, want %v", saved.StartAt, c.wantUTC)
+			}
+			promo := parsePageBody(t, rec)["data"].(map[string]interface{})["promotion"].(map[string]interface{})
+			if promo["start_at"] != c.wantUTC.Format(time.RFC3339) {
+				t.Errorf("start_at = %v, want %s", promo["start_at"], c.wantUTC.Format(time.RFC3339))
+			}
+			if promo["start_at_local"] != c.wantLocal || promo["end_at_local"] != "2026-08-31T23:59" || promo["time_zone"] != c.wantZone {
+				t.Errorf("local = %v / %v in %v, want %s / 2026-08-31T23:59 in %s", promo["start_at_local"], promo["end_at_local"], promo["time_zone"], c.wantLocal, c.wantZone)
+			}
+		})
+	}
+
+	repo := &mockPromotionAdminRepo{}
+	h := admin.NewPromotionAdminHandlerWithAuditor(repo, adminapp.NewAuditor(&auditSink{})).WithRegionalConfig(promotionZoneConfig{})
+	payload := catalogPromotionPayload("Bad")
+	payload["start_at"] = "01.07.2026"
+	rec := httptest.NewRecorder()
+	req := withAdminFullScope(httptest.NewRequest("POST", "/api/v1/admin/promotions", promotionBody(t, payload)), "admin-1", "store-eu", "en", "USD")
+	newPromotionAdminRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad date: status = %d, want 422; body: %s", rec.Code, rec.Body.String())
 	}
 }

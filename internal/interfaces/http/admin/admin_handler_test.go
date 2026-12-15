@@ -1114,6 +1114,14 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if strings.Contains(normalizedBody, "marketing.promotions.time_zone") || strings.Contains(normalizedBody, "promotion-time-zone-form") {
 		t.Fatalf("promotions page still edits the Phase 21 time zone key")
 	}
+	for _, expected := range []string{"promotionLocalTime", "_local", "Start and end are in the shop time zone"} {
+		if !strings.Contains(normalizedBody, expected) {
+			t.Fatalf("expected promotion local time wiring %q in JS", expected)
+		}
+	}
+	if strings.Contains(normalizedBody, ":00Z") {
+		t.Fatalf("promotion form still sends start/end as UTC (:00Z)")
+	}
 	if strings.Contains(normalizedBody, "Dates and times are UTC") {
 		t.Fatalf("rule builder hint still says dates and times are UTC")
 	}
