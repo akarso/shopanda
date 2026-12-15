@@ -465,3 +465,33 @@ func assertPanics(t *testing.T, name string, fn func()) {
 	}()
 	fn()
 }
+
+// PR-2212: cron fields are read in UTC whatever the process time zone:
+// "0 3 * * *" fires at 03:00 UTC, also when the clock is in +02:00.
+func TestScheduler_Tick_MatchesInUTC(t *testing.T) {
+	var count atomic.Int32
+	s := New(testLogger{})
+	s.Register("three-utc", "0 3 * * *", func() { count.Add(1) })
+	plus2 := time.FixedZone("UTC+2", 2*3600)
+	s.tick(time.Date(2026, 4, 7, 5, 0, 0, 0, plus2)) // 03:00 UTC
+	s.wg.Wait()
+	if got := count.Load(); got != 1 {
+		t.Fatalf("03:00 UTC as 05:00+02:00: fired %d times, want 1", got)
+	}
+	s.tick(time.Date(2026, 4, 8, 3, 0, 0, 0, plus2)) // 01:00 UTC
+	s.wg.Wait()
+	if got := count.Load(); got != 1 {
+		t.Fatalf("03:00+02:00 (01:00 UTC) fired: count %d, want 1", got)
+	}
+}
+
+func TestNextRun_UTC(t *testing.T) {
+	plus2 := time.FixedZone("UTC+2", 2*3600)
+	next, err := NextRun("0 3 * * *", time.Date(2026, 4, 7, 4, 0, 0, 0, plus2)) // 02:00 UTC
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := time.Date(2026, 4, 7, 3, 0, 0, 0, time.UTC); !next.Equal(want) || next.Location() != time.UTC {
+		t.Fatalf("next = %v, want %v in UTC", next, want)
+	}
+}

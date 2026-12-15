@@ -1,6 +1,9 @@
 package admin
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // DashboardStats holds the overview numbers for the admin dashboard.
 type DashboardStats struct {
@@ -24,8 +27,10 @@ type RecentOrder struct {
 
 // StatsRepository provides read-only aggregations for the admin dashboard.
 type StatsRepository interface {
-	// GetDashboardStats returns the overview statistics.
-	// lowStockThreshold defines the quantity below which a variant is
-	// considered low-stock. recentLimit caps the number of recent orders.
-	GetDashboardStats(ctx context.Context, lowStockThreshold, recentLimit int) (DashboardStats, error)
+	// GetDashboardStats returns the overview statistics. todayStart is the
+	// first instant of "today" (orders and revenue today), midnight in the
+	// shop or store time zone (PR-2212). lowStockThreshold defines the
+	// quantity below which a variant is considered low-stock. recentLimit
+	// caps the number of recent orders.
+	GetDashboardStats(ctx context.Context, todayStart time.Time, lowStockThreshold, recentLimit int) (DashboardStats, error)
 }

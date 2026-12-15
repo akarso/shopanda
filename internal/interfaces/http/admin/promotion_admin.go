@@ -9,6 +9,7 @@ import (
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
 	"github.com/akarso/shopanda/internal/application/admin"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/promotion"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/id"
@@ -20,6 +21,7 @@ type PromotionAdminHandler struct {
 	promotions promotion.PromotionRepository
 	auditor    *admin.Auditor
 	evaluators *promotion.EvaluatorRegistry
+	regional   locale.ConfigGetter
 }
 
 // NewPromotionAdminHandler creates a PromotionAdminHandler with a default auditor.
@@ -84,6 +86,9 @@ type adminPromotionResponse struct {
 	CouponBound      bool                         `json:"coupon_bound"`
 	StartAt          string                       `json:"start_at,omitempty"`
 	EndAt            string                       `json:"end_at,omitempty"`
+	StartAtLocal     string                       `json:"start_at_local,omitempty"`
+	EndAtLocal       string                       `json:"end_at_local,omitempty"`
+	TimeZone         string                       `json:"time_zone"`
 	ConditionType    string                       `json:"condition_type"`
 	ConditionValue   int                          `json:"condition_value"`
 	ActionType       string                       `json:"action_type"`
@@ -126,7 +131,21 @@ func formatOptionalTime(t *time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-func parseOptionalTime(raw *string) (*time.Time, error) {
+// promotionLocalLayout is the admin form's datetime-local value.
+const promotionLocalLayout = "2006-01-02T15:04"
+
+// formatLocalTime is t in the shop time zone for the admin form (PR-2212).
+func formatLocalTime(t *time.Time, loc *time.Location) string {
+	if t == nil {
+		return ""
+	}
+	return t.In(loc).Format(promotionLocalLayout)
+}
+
+// parseOptionalTime reads a start or end: RFC 3339 with an offset (kept as
+// that instant), or a local "2026-07-01T00:00[:00]" in the shop time zone
+// (PR-2212). Stored in UTC.
+func parseOptionalTime(raw *string, loc *time.Location) (*time.Time, error) {
 	if raw == nil {
 		return nil, nil
 	}
@@ -136,13 +155,34 @@ func parseOptionalTime(raw *string) (*time.Time, error) {
 	}
 	parsed, err := time.Parse(time.RFC3339, trimmed)
 	if err != nil {
-		return nil, apperror.Validation("invalid datetime format; use RFC3339")
+		parsed, err = time.ParseInLocation(promotionLocalLayout, trimmed, loc)
+	}
+	if err != nil {
+		parsed, err = time.ParseInLocation(promotionLocalLayout+":05", trimmed, loc)
+	}
+	if err != nil {
+		return nil, apperror.Validation("invalid datetime format; use 2026-07-01T00:00 (shop time zone) or RFC3339")
 	}
 	utc := parsed.UTC()
 	return &utc, nil
 }
 
-func (h *PromotionAdminHandler) toResponse(p *promotion.Promotion) (adminPromotionResponse, error) {
+// WithRegionalConfig enters and shows start/end in the shop time zone
+// (PR-2212). Promotions are shared, so not a store's. Without it, UTC.
+func (h *PromotionAdminHandler) WithRegionalConfig(cfg locale.ConfigGetter) *PromotionAdminHandler {
+	h.regional = cfg
+	return h
+}
+
+// timeZone is the shop time zone of start/end for one request.
+func (h *PromotionAdminHandler) timeZone(r *http.Request) (*time.Location, error) {
+	if h.regional == nil {
+		return time.UTC, nil
+	}
+	return locale.ResolveTimeZone(r.Context(), h.regional, "")
+}
+
+func (h *PromotionAdminHandler) toResponse(p *promotion.Promotion, loc *time.Location) (adminPromotionResponse, error) {
 	format := "legacy"
 	var rules admin.PromotionRuleForm
 	if admin.IsPromotionRuleTree(p.Conditions, p.Actions) {
@@ -166,6 +206,9 @@ func (h *PromotionAdminHandler) toResponse(p *promotion.Promotion) (adminPromoti
 		CouponBound:      p.CouponBound,
 		StartAt:          formatOptionalTime(p.StartAt),
 		EndAt:            formatOptionalTime(p.EndAt),
+		StartAtLocal:     formatLocalTime(p.StartAt, loc),
+		EndAtLocal:       formatLocalTime(p.EndAt, loc),
+		TimeZone:         loc.String(),
 		ConditionType:    rules.ConditionType,
 		ConditionValue:   rules.ConditionValue,
 		ActionType:       rules.ActionType,
@@ -288,7 +331,7 @@ func applyGuidedRules(p *promotion.Promotion, req promotionWriteRequest, mergeRu
 	return nil
 }
 
-func (h *PromotionAdminHandler) applyWriteRequest(p *promotion.Promotion, req promotionWriteRequest, mergeRules bool) error {
+func (h *PromotionAdminHandler) applyWriteRequest(p *promotion.Promotion, req promotionWriteRequest, mergeRules bool, loc *time.Location) error {
 	if req.Name != "" {
 		name := strings.TrimSpace(req.Name)
 		if name == "" {
@@ -313,14 +356,14 @@ func (h *PromotionAdminHandler) applyWriteRequest(p *promotion.Promotion, req pr
 		p.CouponBound = *req.CouponBound
 	}
 	if req.StartAt != nil {
-		startAt, err := parseOptionalTime(req.StartAt)
+		startAt, err := parseOptionalTime(req.StartAt, loc)
 		if err != nil {
 			return err
 		}
 		p.StartAt = startAt
 	}
 	if req.EndAt != nil {
-		endAt, err := parseOptionalTime(req.EndAt)
+		endAt, err := parseOptionalTime(req.EndAt, loc)
 		if err != nil {
 			return err
 		}
@@ -389,6 +432,11 @@ func (h *PromotionAdminHandler) RuleTypes() http.HandlerFunc {
 // List handles GET /api/v1/admin/promotions.
 func (h *PromotionAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		loc, err := h.timeZone(r)
+		if err != nil {
+			httpshared.JSONError(w, err)
+			return
+		}
 		offset, limit, err := httpshared.ParsePagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
@@ -403,7 +451,7 @@ func (h *PromotionAdminHandler) List() http.HandlerFunc {
 
 		result := make([]adminPromotionResponse, 0, len(promotions))
 		for i := range promotions {
-			resp, err := h.toResponse(&promotions[i])
+			resp, err := h.toResponse(&promotions[i], loc)
 			if err != nil {
 				httpshared.JSONError(w, err)
 				return
@@ -420,6 +468,11 @@ func (h *PromotionAdminHandler) List() http.HandlerFunc {
 // Get handles GET /api/v1/admin/promotions/{id}.
 func (h *PromotionAdminHandler) Get() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		loc, err := h.timeZone(r)
+		if err != nil {
+			httpshared.JSONError(w, err)
+			return
+		}
 		promotionID := r.PathValue("id")
 		if promotionID == "" {
 			verr := apperror.Validation("promotion id is required")
@@ -441,7 +494,7 @@ func (h *PromotionAdminHandler) Get() http.HandlerFunc {
 			return
 		}
 
-		resp, err := h.toResponse(p)
+		resp, err := h.toResponse(p, loc)
 		if err != nil {
 			h.audit(r, admin.AuditPromotionRead, promotionID, nil, err)
 			httpshared.JSONError(w, err)
@@ -458,6 +511,11 @@ func (h *PromotionAdminHandler) Get() http.HandlerFunc {
 // Create handles POST /api/v1/admin/promotions.
 func (h *PromotionAdminHandler) Create() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		loc, err := h.timeZone(r)
+		if err != nil {
+			httpshared.JSONError(w, err)
+			return
+		}
 		var req promotionWriteRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			verr := apperror.Validation("invalid request body")
@@ -491,7 +549,7 @@ func (h *PromotionAdminHandler) Create() http.HandlerFunc {
 			p.CouponBound = *req.CouponBound
 		}
 
-		if err := h.applyWriteRequest(&p, req, false); err != nil {
+		if err := h.applyWriteRequest(&p, req, false, loc); err != nil {
 			h.audit(r, admin.AuditPromotionCreate, "", nil, err)
 			httpshared.JSONError(w, err)
 			return
@@ -503,7 +561,7 @@ func (h *PromotionAdminHandler) Create() http.HandlerFunc {
 			return
 		}
 
-		resp, err := h.toResponse(&p)
+		resp, err := h.toResponse(&p, loc)
 		if err != nil {
 			h.audit(r, admin.AuditPromotionCreate, p.ID, nil, err)
 			httpshared.JSONError(w, err)
@@ -520,6 +578,11 @@ func (h *PromotionAdminHandler) Create() http.HandlerFunc {
 // Update handles PUT /api/v1/admin/promotions/{id}.
 func (h *PromotionAdminHandler) Update() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		loc, err := h.timeZone(r)
+		if err != nil {
+			httpshared.JSONError(w, err)
+			return
+		}
 		promotionID := r.PathValue("id")
 		if promotionID == "" {
 			verr := apperror.Validation("promotion id is required")
@@ -549,7 +612,7 @@ func (h *PromotionAdminHandler) Update() http.HandlerFunc {
 			return
 		}
 
-		if err := h.applyWriteRequest(p, req, true); err != nil {
+		if err := h.applyWriteRequest(p, req, true, loc); err != nil {
 			h.audit(r, admin.AuditPromotionUpdate, promotionID, nil, err)
 			httpshared.JSONError(w, err)
 			return
@@ -561,7 +624,7 @@ func (h *PromotionAdminHandler) Update() http.HandlerFunc {
 			return
 		}
 
-		resp, err := h.toResponse(p)
+		resp, err := h.toResponse(p, loc)
 		if err != nil {
 			h.audit(r, admin.AuditPromotionUpdate, promotionID, nil, err)
 			httpshared.JSONError(w, err)

@@ -7499,15 +7499,12 @@
             conditions: conditions,
             actions: actions
         };
+        // PR-2212: local time in the shop time zone; the server converts it.
         if (form.elements.start_at.value) {
-            payload.start_at = form.elements.start_at.value.length === 16
-                ? form.elements.start_at.value + ':00Z'
-                : form.elements.start_at.value;
+            payload.start_at = String(form.elements.start_at.value).trim();
         }
         if (form.elements.end_at.value) {
-            payload.end_at = form.elements.end_at.value.length === 16
-                ? form.elements.end_at.value + ':00Z'
-                : form.elements.end_at.value;
+            payload.end_at = String(form.elements.end_at.value).trim();
         }
         return { payload: payload };
     }
@@ -7534,17 +7531,26 @@
             payload.action_buy_qty = parseInt(form.elements.action_buy_qty.value, 10) || 0;
             payload.action_get_qty = parseInt(form.elements.action_get_qty.value, 10) || 0;
         }
+        // PR-2212: local time in the shop time zone; the server converts it.
         if (form.elements.start_at.value) {
-            payload.start_at = form.elements.start_at.value.length === 16
-                ? form.elements.start_at.value + ':00Z'
-                : form.elements.start_at.value;
+            payload.start_at = String(form.elements.start_at.value).trim();
         }
         if (form.elements.end_at.value) {
-            payload.end_at = form.elements.end_at.value.length === 16
-                ? form.elements.end_at.value + ':00Z'
-                : form.elements.end_at.value;
+            payload.end_at = String(form.elements.end_at.value).trim();
         }
         return payload;
+    }
+
+    // PR-2212: start/end as the server shows them in the shop time zone.
+    // Older responses without *_local fall back to the UTC value.
+    function promotionLocalTime(promotion, key) {
+        if (!promotion) {
+            return '';
+        }
+        if (promotion[key + '_local']) {
+            return String(promotion[key + '_local']);
+        }
+        return promotion[key] ? String(promotion[key]).substring(0, 16) : '';
     }
 
     function renderPromotionFormFields(promotion) {
@@ -7632,8 +7638,9 @@
             '<label>Actions<textarea name="actions_json" rows="8">' + esc(actionsJSON) + '</textarea></label>' +
             '<button type="button" class="secondary" id="promotion-sync-json-btn">Sync from guided fields</button>' +
             '</div>' +
-            '<label>Start at<input name="start_at" value="' + esc(promotion && promotion.start_at ? String(promotion.start_at).substring(0, 16) : '') + '" placeholder="2026-01-01T00:00"></label>' +
-            '<label>End at<input name="end_at" value="' + esc(promotion && promotion.end_at ? String(promotion.end_at).substring(0, 16) : '') + '" placeholder="2026-12-31T23:59"></label>' +
+            '<label>Start at<input name="start_at" value="' + esc(promotionLocalTime(promotion, 'start_at')) + '" placeholder="2026-01-01T00:00"></label>' +
+            '<label>End at<input name="end_at" value="' + esc(promotionLocalTime(promotion, 'end_at')) + '" placeholder="2026-12-31T23:59"></label>' +
+            '<small class="admin-form-hint">Start and end are in the shop time zone' + (promotion && promotion.time_zone ? ' (' + esc(promotion.time_zone) + ')' : '') + ', set under Settings → Localization.</small>' +
             '<label><input type="checkbox" name="active"' + (isActive ? ' checked' : '') + '> Active</label>' +
             '<label><input type="checkbox" name="coupon_bound"' + (couponBound ? ' checked' : '') + '> Requires coupon code</label>' +
             '<div style="margin-top:1rem"><button type="submit">Save</button>' +

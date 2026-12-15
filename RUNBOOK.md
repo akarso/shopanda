@@ -1055,6 +1055,12 @@ Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forw
 - **After upgrade:** fixed-amount and minimum-cart-total promotions saved before PR-1914 have no currency and **do not apply** until an admin sets one (Marketing → Promotions → edit → Currency). Renaming or deactivating them still works without a currency.
 - Find them: `SELECT id, name, type FROM promotions WHERE (actions->>'type' = 'fixed' AND actions->>'currency' IS NULL) OR (conditions->>'type' = 'min_cart_total' AND conditions->>'currency' IS NULL);`
 
+### Calendar boundaries (PR-2212)
+
+- **Dashboard "today"** and the **OSS report** days (`from`/`to`, default quarter) are midnights in the time zone of the admin's selected store, else the shop `locale.time_zone`. `app export:oss` uses the shop zone. Before PR-2212 they were UTC midnights. Orders carry no store, so the counts are shop-wide either way.
+- **Promotion start/end:** the admin sends local `2026-07-01T00:00`; the server reads it in the shop time zone and stores UTC. API clients that send RFC 3339 with an offset are unchanged. Responses add `start_at_local`, `end_at_local` and `time_zone`. Promotions saved before PR-2212 from the admin form were entered as UTC: one saved as "00:00" now shows as 01:00 or 02:00 in Warsaw. Check them: `SELECT id, name, start_at, end_at FROM promotions WHERE start_at IS NOT NULL OR end_at IS NOT NULL;`
+- **Scheduler:** cron specs are read in **UTC** on every host, whatever `TZ` the process has (`audit.retention` `0 3 * * *` = 03:00 UTC). Before PR-2212 they followed the process time zone; containers are usually UTC, so most installs see no change.
+
 ### Shopper dates and format locale (PR-2211)
 
 - Dates on storefront account pages and in emails are taken in the store time zone (`store::<id>::locale.time_zone`, else the shop `locale.time_zone`, default `Europe/Warsaw`). Before PR-2211 they were UTC days.
