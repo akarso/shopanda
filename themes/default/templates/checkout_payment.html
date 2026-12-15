@@ -1,8 +1,8 @@
-{{ define "title" }}Checkout: Payment{{ end }}
+{{ define "title" }}{{ t "Checkout: Payment" }}{{ end }}
 
 {{ define "content" }}
 <section class="checkout-shell">
-    <h1>Payment</h1>
+    <h1>{{ t "Payment" }}</h1>
 
     {{slot_container "checkout.progress"}}
     {{ template "_checkout_progress.html" . }}
@@ -25,10 +25,10 @@
                 <p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>
                 {{ end }}
                 {{ if .NoPaymentRequired }}
-                <p>No payment is required.</p>
+                <p>{{ t "No payment is required." }}</p>
                 {{ else if gt (len .PaymentMethods) 1 }}
                 <fieldset class="checkout-payment-options">
-                    <legend>Payment method</legend>
+                    <legend>{{ t "Payment method" }}</legend>
                     {{ range .PaymentMethods }}
                     <label class="checkout-payment-option">
                         <input type="radio" name="payment_method" value="{{ .Method }}"{{ if .Selected }} checked{{ end }}>
@@ -57,8 +57,8 @@
                 </div>
                 {{ end }}
                 <div class="checkout-actions">
-                    <a class="chip" href="/checkout/address">Start over</a>
-                    {{ if or .NoPaymentRequired .Payment.Method (gt (len .PaymentMethods) 1) }}<button type="submit">Place Order</button>{{ end }}
+                    <a class="chip" href="/checkout/address">{{ t "Start over" }}</a>
+                    {{ if or .NoPaymentRequired .Payment.Method (gt (len .PaymentMethods) 1) }}<button type="submit">{{ t "Place Order" }}</button>{{ end }}
                 </div>
             </form>
         </section>
@@ -66,9 +66,9 @@
 
         {{slot_container "checkout.summary"}}
         <aside class="checkout-summary-panel">
-            <h2>Review</h2>
+            <h2>{{ t "Review" }}</h2>
             <div class="checkout-summary-panel__totals">
-                <span>Subtotal</span>
+                <span>{{ t "Subtotal" }}</span>
                 <strong>{{ .Summary.SubtotalText }}</strong>
             </div>
             {{ if .SelectedRate }}

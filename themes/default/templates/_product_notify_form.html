@@ -4,19 +4,19 @@
 <form class="product-notify" action="/back-in-stock" method="post">
     <input type="hidden" name="product_id" value="{{ .ProductID }}">
     <input type="hidden" name="redirect_to" value="/products/{{ $.Product.Slug }}">
-    <p class="product-notify__title"><strong>Out of stock.</strong> Get one email when it is back.</p>
+    <p class="product-notify__title"><strong>{{ t "Out of stock." }}</strong> {{ t "Get one email when it is back." }}</p>
     {{ if .SignedIn }}
-    <button type="submit">Notify me</button>
+    <button type="submit">{{ t "Notify me" }}</button>
     {{ else }}
-    <label>Email
+    <label>{{ t "Email" }}
         <input type="email" name="email" autocomplete="email" required maxlength="254">
     </label>
     <label class="product-notify__consent">
         <input type="checkbox" name="consent" value="1" required>
         {{ .ConsentText }}
     </label>
-    <button type="submit">Notify me</button>
-    <small class="muted-note">We will send a link to confirm your address first.</small>
+    <button type="submit">{{ t "Notify me" }}</button>
+    <small class="muted-note">{{ t "We will send a link to confirm your address first." }}</small>
     {{ end }}
 </form>
 {{ end }}

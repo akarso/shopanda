@@ -25,7 +25,7 @@
             <span class="product-card__badge product-card__badge--out">{{ .Availability }}</span>
             {{ end }}
             {{ if .ShowOmnibus }}
-            <span class="price-indication muted-note">Lowest in 30 days: {{ if .OmnibusText }}{{ .OmnibusText }}{{ else }}{{ .OmnibusCurrency }} {{ .OmnibusLowest30d }}{{ end }}</span>
+            <span class="price-indication muted-note">{{ $lowest := .OmnibusText }}{{ if not .OmnibusText }}{{ $lowest = printf "%v %v" .OmnibusCurrency .OmnibusLowest30d }}{{ end }}{{ t "Lowest in 30 days: {price}" "price" $lowest }}</span>
             {{ end }}
         </div>
         {{ end }}

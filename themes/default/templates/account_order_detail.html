@@ -1,11 +1,11 @@
-{{ define "title" }}Order{{ end }}
+{{ define "title" }}{{ t "Order" }}{{ end }}
 
 {{ define "content" }}
 <section class="account-shell account-shell--app">
     <div class="account-nav-slot">{{ template "_account_nav.html" . }}</div>
     <div class="account-main">
-        <h1>Order</h1>
-        <p class="muted-note">Reference {{ .OrderID }}</p>
+        <h1>{{ t "Order" }}</h1>
+        <p class="muted-note">{{ t "Reference {id}" "id" .OrderID }}</p>
         <p class="muted-note">{{ .DateText }} · {{ .Status }}</p>
 
         {{ if .SuccessMessage }}<p class="account-notice">{{ .SuccessMessage }}</p>{{ end }}
@@ -14,36 +14,36 @@
         <section class="account-panel">
             {{ if .SubtotalText }}
             <div class="checkout-summary-panel__totals">
-                <span>Subtotal</span>
+                <span>{{ t "Subtotal" }}</span>
                 <strong>{{ .SubtotalText }}</strong>
             </div>
             {{ end }}
             {{ if .DiscountText }}
             <div class="checkout-summary-panel__totals">
-                <span>Discount</span>
+                <span>{{ t "Discount" }}</span>
                 <strong>{{ .DiscountText }}</strong>
             </div>
             {{ end }}
             {{ if .ShippingText }}
             <div class="checkout-summary-panel__totals">
-                <span>Shipping</span>
+                <span>{{ t "Shipping" }}</span>
                 <strong>{{ .ShippingText }}</strong>
             </div>
             {{ end }}
             {{ if .FeesText }}
             <div class="checkout-summary-panel__totals">
-                <span>Fees</span>
+                <span>{{ t "Fees" }}</span>
                 <strong>{{ .FeesText }}</strong>
             </div>
             {{ end }}
             {{ if .TaxText }}
             <div class="checkout-summary-panel__totals">
-                <span>Tax</span>
+                <span>{{ t "Tax" }}</span>
                 <strong>{{ .TaxText }}</strong>
             </div>
             {{ end }}
             <div class="checkout-summary-panel__totals">
-                <span>Total</span>
+                <span>{{ t "Total" }}</span>
                 <strong>{{ .TotalText }}</strong>
             </div>
             <ul class="checkout-summary-panel__items">
@@ -51,7 +51,7 @@
                 <li>
                     <div>
                         <strong>{{ .Name }}</strong>
-                        <span>{{ .SKU }} · Qty {{ .Quantity }}{{ if .DiscountText }} · Discount {{ .DiscountText }}{{ end }}</span>
+                        <span>{{ .SKU }} · {{ t "Qty {qty}" "qty" .Quantity }}{{ if .DiscountText }} · {{ t "Discount {amount}" "amount" .DiscountText }}{{ end }}</span>
                         {{ if .Extensions }}
                         <ul class="cart-row__extensions">
                             {{ range .Extensions }}
@@ -72,14 +72,14 @@
                 {{ end }}
             </ul>
             <p class="account-links">
-                <a href="{{ .BackURL }}">Back to orders</a>
-                <a href="{{ .ReturnsURL }}">View returns</a>
+                <a href="{{ .BackURL }}">{{ t "Back to orders" }}</a>
+                <a href="{{ .ReturnsURL }}">{{ t "View returns" }}</a>
             </p>
         </section>
 
         {{ if .Returns }}
         <section class="account-panel">
-            <h2>Return requests</h2>
+            <h2>{{ t "Return requests" }}</h2>
             <ul class="checkout-summary-panel__items">
                 {{ range .Returns }}
                 <li>
@@ -95,20 +95,20 @@
 
         {{ if .CanRequestReturn }}
         <section class="account-panel">
-            <h2>Request a return</h2>
+            <h2>{{ t "Request a return" }}</h2>
             <form class="checkout-form" action="/account/orders/{{ .OrderID }}/returns" method="post">
                 <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
                 <label>
-                    <span>Reason</span>
-                    <input name="reason" required maxlength="500" placeholder="Describe why you are returning items">
+                    <span>{{ t "Reason" }}</span>
+                    <input name="reason" required maxlength="500" placeholder="{{ t "Describe why you are returning items" }}">
                 </label>
                 {{ range .ReturnableLines }}
                 <label>
-                    <span>{{ .Name }} ({{ .SKU }}) — max {{ .Returnable }}</span>
+                    <span>{{ t "{name} ({sku}) — max {max}" "name" .Name "sku" .SKU "max" .Returnable }}</span>
                     <input type="number" name="qty_{{ .VariantID }}" min="0" max="{{ .Returnable }}" value="0">
                 </label>
                 {{ end }}
-                <button type="submit">Submit return request</button>
+                <button type="submit">{{ t "Submit return request" }}</button>
             </form>
         </section>
         {{ end }}

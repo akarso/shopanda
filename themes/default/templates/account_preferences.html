@@ -1,10 +1,10 @@
-{{ define "title" }}Preferences{{ end }}
+{{ define "title" }}{{ t "Preferences" }}{{ end }}
 
 {{ define "content" }}
 <section class="account-shell account-shell--app">
     <div class="account-nav-slot">{{ template "_account_nav.html" . }}</div>
     <div class="account-main">
-        <h1>Preferences</h1>
+        <h1>{{ t "Preferences" }}</h1>
         <section class="account-panel">
             {{ if .SuccessMessage }}<p class="account-notice">{{ .SuccessMessage }}</p>{{ end }}
             {{ if .ErrorMessage }}<p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>{{ end }}
@@ -12,9 +12,9 @@
                 <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
                 <label class="account-check">
                     <input type="checkbox" name="marketing" value="1" {{ if .Marketing }}checked{{ end }}>
-                    <span>Send me marketing emails about products and offers.</span>
+                    <span>{{ t "Send me marketing emails about products and offers." }}</span>
                 </label>
-                <button type="submit">Save preferences</button>
+                <button type="submit">{{ t "Save preferences" }}</button>
             </form>
         </section>
     </div>

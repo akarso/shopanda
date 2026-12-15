@@ -1,18 +1,18 @@
-{{ define "title" }}Shopping Cart{{ end }}
+{{ define "title" }}{{ t "Shopping Cart" }}{{ end }}
 
 {{ define "content" }}
 <section id="cart-page" class="cart-page{{ if .Items }} cart-page--filled{{ end }}">
-    <h1>Shopping Cart</h1>
+    <h1>{{ t "Shopping Cart" }}</h1>
 
     {{ if .Items }}
     {{slot_container "cart.items"}}
-    <section class="cart-table" aria-label="Cart items">
+    <section class="cart-table" aria-label="{{ t "Cart items" }}">
         {{ range .Items }}
         <article class="cart-row">
             <div class="cart-row__details">
                 <h2>{{ if .ProductSlug }}<a href="/products/{{ .ProductSlug }}">{{ .ProductName }}</a>{{ else }}{{ .ProductName }}{{ end }}</h2>
                 {{ if or .VariantName .VariantSKU }}<p>{{ if .VariantName }}{{ .VariantName }}{{ end }}{{ if and .VariantName .VariantSKU }} · {{ end }}{{ .VariantSKU }}</p>{{ end }}
-                {{ if .Backorder }}<p><span class="product-card__badge product-card__badge--backorder">Available on backorder</span></p>{{ end }}
+                {{ if .Backorder }}<p><span class="product-card__badge product-card__badge--backorder">{{ t "Available on backorder" }}</span></p>{{ end }}
                 {{ if .Extensions }}
                 <ul class="cart-row__extensions">
                     {{ range .Extensions }}
@@ -24,21 +24,21 @@
             <div class="cart-row__price">{{ .UnitPriceText }}</div>
             <form class="cart-row__qty" action="/cart/update" method="post" hx-post="/cart/update" hx-target="#cart-page" hx-select="#cart-page" hx-swap="outerHTML">
                 <input type="hidden" name="variant_id" value="{{ .VariantID }}">
-                <label class="sr-only" for="qty-{{ .VariantID }}">Quantity for {{ .ProductName }}</label>
+                <label class="sr-only" for="qty-{{ .VariantID }}">{{ t "Quantity for {product}" "product" .ProductName }}</label>
                 <input id="qty-{{ .VariantID }}" name="quantity" type="number" min="1" step="1" value="{{ .Quantity }}">
-                <button type="submit">Update</button>
+                <button type="submit">{{ t "Update" }}</button>
             </form>
             <div class="cart-row__total">{{ .LineTotalText }}</div>
             <form class="cart-row__remove" action="/cart/remove" method="post" hx-post="/cart/remove" hx-target="#cart-page" hx-select="#cart-page" hx-swap="outerHTML">
                 <input type="hidden" name="variant_id" value="{{ .VariantID }}">
-                <button type="submit">Remove</button>
+                <button type="submit">{{ t "Remove" }}</button>
             </form>
         </article>
         {{ end }}
     </section>
     {{ if .CrossSells }}
     <section class="product-recommendations product-recommendations--cross-sell" aria-labelledby="cross-sell-products-title">
-        <h2 id="cross-sell-products-title">Complete your order</h2>
+        <h2 id="cross-sell-products-title">{{ t "Complete your order" }}</h2>
         <div class="product-listing product-listing--grid">
             {{ range .CrossSells }}
             {{ template "_product_card.html" . }}
@@ -50,21 +50,21 @@
 
     {{slot_container "cart.summary"}}
     <aside class="cart-summary">
-        <h2>Summary</h2>
+        <h2>{{ t "Summary" }}</h2>
         <div>
-            <span>Subtotal</span>
+            <span>{{ t "Subtotal" }}</span>
             <strong>{{ .Summary.SubtotalText }}</strong>
         </div>
         <div class="cart-summary__actions">
-            <a class="chip" href="/products">Continue shopping</a>
-            <a class="button-link" href="/checkout/address">Checkout</a>
+            <a class="chip" href="/products">{{ t "Continue shopping" }}</a>
+            <a class="button-link" href="/checkout/address">{{ t "Checkout" }}</a>
         </div>
     </aside>
     {{/slot_container}}
     {{ else }}
     <section class="listing-empty">
         <h2>{{ .EmptyMessage }}</h2>
-        <a class="button-link" href="/products">Browse products</a>
+        <a class="button-link" href="/products">{{ t "Browse products" }}</a>
     </section>
     {{ end }}
 </section>
