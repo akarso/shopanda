@@ -1,7 +1,6 @@
 package storefront
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -200,10 +199,10 @@ func (h *StorefrontHandler) Login() http.HandlerFunc {
 		if r.Method == http.MethodGet {
 			page.RedirectTo = storefrontSafeRedirectPath(r.URL.Query().Get("redirect_to"), "/account/orders")
 			if r.URL.Query().Get("password_changed") == "1" {
-				page.SuccessMessage = "Password changed. Sign in again to continue."
+				page.SuccessMessage = h.T(r.Context(), "Password changed. Sign in again to continue.")
 			}
 			if r.URL.Query().Get("logged_out") == "1" {
-				page.SuccessMessage = "You have been signed out."
+				page.SuccessMessage = h.T(r.Context(), "You have been signed out.")
 			}
 			h.renderPage(w, r, "account_login", page)
 			return
@@ -228,7 +227,7 @@ func (h *StorefrontHandler) Login() http.HandlerFunc {
 		if out.MFARequired {
 			// This page has no MFA code step (PR-1931): no session, and the
 			// guest cart stays a guest cart.
-			page.ErrorMessage = h.shopMessage(r.Context(), "This account uses two-step sign-in. Sign in through the admin panel.")
+			page.ErrorMessage = h.T(r.Context(), "This account uses two-step sign-in. Sign in through the admin panel.")
 			h.renderPageStatus(w, r, "account_login", page, http.StatusForbidden)
 			return
 		}
@@ -260,7 +259,7 @@ func (h *StorefrontHandler) Register() http.HandlerFunc {
 		if r.Method == http.MethodGet {
 			page.RedirectTo = storefrontSafeRedirectPath(r.URL.Query().Get("redirect_to"), "/account/orders")
 			if r.URL.Query().Get("account_deleted") == "1" {
-				page.SuccessMessage = "Account deleted. You can create a new one any time."
+				page.SuccessMessage = h.T(r.Context(), "Account deleted. You can create a new one any time.")
 			}
 			h.renderPage(w, r, "account_register", page)
 			return
@@ -440,7 +439,7 @@ func (h *StorefrontHandler) AccountOrders() http.HandlerFunc {
 			Theme:        h.themeMeta(r.Context()),
 			AccountNav:   storefrontAccountNav("orders"),
 			Orders:       rows,
-			EmptyMessage: "You have not placed any orders yet.",
+			EmptyMessage: h.T(r.Context(), "You have not placed any orders yet."),
 			ClaimNotice:  layout.ClaimNotice,
 		}
 		h.applyGuestOrderNotice(r, customerID, &page)
@@ -474,7 +473,7 @@ func (h *StorefrontHandler) AccountOrderDetail() http.HandlerFunc {
 			return
 		}
 		if r.URL.Query().Get("return_requested") == "1" {
-			page.SuccessMessage = "Return request submitted. We will review it shortly."
+			page.SuccessMessage = h.T(r.Context(), "Return request submitted. We will review it shortly.")
 		}
 		h.renderPage(w, r, "account_order_detail", page)
 	}
@@ -498,7 +497,7 @@ func (h *StorefrontHandler) AccountProfile() http.HandlerFunc {
 		page := storefrontAccountProfilePage(h, w, r, profile)
 		if r.Method == http.MethodGet {
 			if r.URL.Query().Get("updated") == "1" {
-				page.SuccessMessage = "Profile updated."
+				page.SuccessMessage = h.T(r.Context(), "Profile updated.")
 			}
 			h.renderPage(w, r, "account_profile", page)
 			return
@@ -543,7 +542,7 @@ func (h *StorefrontHandler) AccountSecurity() http.HandlerFunc {
 		}
 		page := storefrontAccountSecurityPage(h, w, r, profile)
 		if r.URL.Query().Get("email_change") == "sent" {
-			page.EmailChangeMessage = "Check your new email address for a link to confirm the change. Your current email stays active until you confirm."
+			page.EmailChangeMessage = h.T(r.Context(), "Check your new email address for a link to confirm the change. Your current email stays active until you confirm.")
 		}
 		h.renderPage(w, r, "account_security", page)
 	}
@@ -618,13 +617,13 @@ func (h *StorefrontHandler) AccountDelete() http.HandlerFunc {
 		}
 		page := storefrontAccountSecurityPage(h, w, r, profile)
 		if !strings.EqualFold(strings.TrimSpace(r.FormValue("confirm_delete")), "delete") {
-			page.DeleteErrorMessage = h.shopMessage(r.Context(), "Type DELETE to confirm account removal.")
+			page.DeleteErrorMessage = h.T(r.Context(), "Type DELETE to confirm account removal.")
 			h.renderPageStatus(w, r, "account_security", page, http.StatusUnprocessableEntity)
 			return
 		}
 		if err := h.account.DeleteAccount(r.Context(), customerID); err != nil {
 			if apperror.Is(err, apperror.CodeValidation) {
-				page.DeleteErrorMessage = customerErrorText(err)
+				page.DeleteErrorMessage = h.customerErrorText(r.Context(), err)
 				h.renderPageStatus(w, r, "account_security", page, http.StatusUnprocessableEntity)
 				return
 			}
@@ -756,16 +755,7 @@ func (h *StorefrontHandler) accountErrorMessage(r *http.Request, err error) stri
 	h.log.Error("storefront.account.error", err, map[string]interface{}{
 		"path": r.URL.Path,
 	})
-	return h.shopMessage(r.Context(), "Sorry, something went wrong. Please try again later.")
-}
-
-// shopMessage returns the active theme's wording for msg
-// (theme.yaml storefront.messages), else msg as a sentence (PR-2121).
-func (h *StorefrontHandler) shopMessage(ctx context.Context, msg string) string {
-	if text, ok := h.themeMeta(ctx).Storefront.Message(msg); ok {
-		return text
-	}
-	return tidyMessage(msg)
+	return h.T(r.Context(), "Sorry, something went wrong. Please try again later.")
 }
 
 // tidyMessage turns a lower-case server text into a sentence: capital first

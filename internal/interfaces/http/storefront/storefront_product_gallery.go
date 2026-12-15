@@ -2,7 +2,6 @@ package storefront
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	mediaApp "github.com/akarso/shopanda/internal/application/media"
@@ -97,7 +96,7 @@ func (h *StorefrontHandler) storefrontProductGallery(ctx context.Context, attrs 
 			Sizes:    main.Sizes,
 			ThumbURL: ref.url,
 			ZoomURL:  ref.url,
-			Label:    fmt.Sprintf("Image %d of %d", i+1, len(refs)),
+			Label:    h.T(ctx, "Image {n} of {total}", "n", i+1, "total", len(refs)),
 		}
 		if r, ok := sizes[ref.assetID]; ok && ref.assetID != "" {
 			if small := r.Size("small"); small != "" {

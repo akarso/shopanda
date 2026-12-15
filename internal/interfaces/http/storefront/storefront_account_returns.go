@@ -59,7 +59,7 @@ func (h *StorefrontHandler) AccountReturns() http.HandlerFunc {
 			AccountNav:   storefrontAccountNav("returns"),
 			CSRFToken:    httpshared.CSRFToken(r),
 			Returns:      rows,
-			EmptyMessage: "You have not requested any returns yet.",
+			EmptyMessage: h.T(r.Context(), "You have not requested any returns yet."),
 		})
 	}
 }

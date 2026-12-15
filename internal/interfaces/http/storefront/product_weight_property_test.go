@@ -11,7 +11,7 @@ import (
 func TestStorefrontProductWeightProperty(t *testing.T) {
 	g := int64(1250)
 	props := []StorefrontProductProperty{{Label: "Brand", Value: "Northline"}}
-	got := withStorefrontProductWeight(locale.New("en-US"), props, &catalog.Product{Type: catalog.TypeSimple, HasWeight: true, WeightGrams: &g})
+	got := withStorefrontProductWeight(storefrontText{}, locale.New("en-US"), props, &catalog.Product{Type: catalog.TypeSimple, HasWeight: true, WeightGrams: &g})
 	if len(got) != 2 || got[1] != (StorefrontProductProperty{Label: "Weight", Value: "1.25\u00a0kg"}) {
 		t.Fatalf("properties = %+v", got)
 	}
@@ -21,7 +21,7 @@ func TestStorefrontProductWeightProperty(t *testing.T) {
 		{Type: catalog.TypeVirtual, HasWeight: true, WeightGrams: &g},
 		nil,
 	} {
-		if got := withStorefrontProductWeight(locale.New(""), nil, p); len(got) != 0 {
+		if got := withStorefrontProductWeight(storefrontText{}, locale.New(""), nil, p); len(got) != 0 {
 			t.Fatalf("no weight line expected for %+v, got %+v", p, got)
 		}
 	}
@@ -38,7 +38,7 @@ func TestStorefrontProductWeightProperty_UnitAndLocale(t *testing.T) {
 		{locale.Settings{Format: "pl-PL", WeightUnit: locale.WeightKg}, "0,68\u00a0kg"},
 		{locale.Settings{Format: "en-US", WeightUnit: locale.WeightLb}, "1.5\u00a0lb"},
 	} {
-		got := withStorefrontProductWeight(locale.ForSettings(c.s), nil, p)
+		got := withStorefrontProductWeight(storefrontText{}, locale.ForSettings(c.s), nil, p)
 		if len(got) != 1 || got[0].Value != c.want {
 			t.Errorf("%+v: properties = %+v, want %q", c.s, got, c.want)
 		}

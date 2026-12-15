@@ -54,11 +54,11 @@ func (h *StorefrontHandler) applyGuestOrderNotice(r *http.Request, customerID st
 				page.SuccessMessage = "1 guest order was added to your account."
 			}
 		} else {
-			page.SuccessMessage = "There were no guest orders left to add."
+			page.SuccessMessage = h.T(r.Context(), "There were no guest orders left to add.")
 		}
 	}
 	if r.URL.Query().Get("guest_attach") == "failed" {
-		page.ErrorMessage = h.shopMessage(r.Context(), "We could not add your guest orders. Make sure your email address is verified and try again.")
+		page.ErrorMessage = h.T(r.Context(), "We could not add your guest orders. Make sure your email address is verified and try again.")
 	}
 	n, err := h.guestOrders.CountGuestOrders(r.Context(), customerID)
 	if err != nil {

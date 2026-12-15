@@ -39,7 +39,7 @@ var storefrontHiddenProductAttrs = map[string]struct{}{
 
 // storefrontProductProperties turns product attributes into labeled rows.
 // Image fields stay on the gallery. Unknown codes are shown with a readable label.
-func storefrontProductProperties(attrs map[string]interface{}, defs []catalog.Attribute) []StorefrontProductProperty {
+func storefrontProductProperties(tx storefrontText, attrs map[string]interface{}, defs []catalog.Attribute) []StorefrontProductProperty {
 	if len(attrs) == 0 {
 		return nil
 	}
@@ -65,7 +65,7 @@ func storefrontProductProperties(attrs map[string]interface{}, defs []catalog.At
 		if _, ok := seen[code]; ok {
 			return
 		}
-		value, ok := storefrontPropertyValue(attrs[code])
+		value, ok := storefrontPropertyValue(tx, attrs[code])
 		if !ok {
 			return
 		}
@@ -98,7 +98,7 @@ func storefrontProductProperties(attrs map[string]interface{}, defs []catalog.At
 	return out
 }
 
-func storefrontPropertyValue(v interface{}) (string, bool) {
+func storefrontPropertyValue(tx storefrontText, v interface{}) (string, bool) {
 	switch typed := v.(type) {
 	case nil:
 		return "", false
@@ -110,7 +110,7 @@ func storefrontPropertyValue(v interface{}) (string, bool) {
 		return text, true
 	case bool:
 		if typed {
-			return "Yes", true
+			return tx.T("Yes"), true
 		}
 		return "No", true
 	case float64:
@@ -143,12 +143,12 @@ func storefrontHumanizeAttrCode(code string) string {
 	return strings.Join(words, " ")
 }
 
-// withStorefrontProductWeight adds a "Weight" row when the product ships by
+// withStorefrontProductWeight adds a h.T(r.Context(), "Weight") row when the product ships by
 // weight and has a weight entered (PR-1992), in the store's weight unit and
 // format locale: "1.25 kg", "1,25 kg", "1.5 lb", "8 oz" (PR-2213).
-func withStorefrontProductWeight(f locale.Formatter, props []StorefrontProductProperty, p *catalog.Product) []StorefrontProductProperty {
+func withStorefrontProductWeight(tx storefrontText, f locale.Formatter, props []StorefrontProductProperty, p *catalog.Product) []StorefrontProductProperty {
 	if p == nil || !p.ShipsByWeight() || p.WeightGrams == nil {
 		return props
 	}
-	return append(props, StorefrontProductProperty{Label: "Weight", Value: f.Weight(*p.WeightGrams)})
+	return append(props, StorefrontProductProperty{Label: tx.T("Weight"), Value: f.Weight(*p.WeightGrams)})
 }

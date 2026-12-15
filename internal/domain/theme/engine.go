@@ -9,16 +9,19 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/akarso/shopanda/internal/domain/i18n"
 )
 
 // Option configures theme loading.
 type Option func(*loadOptions)
 
 type loadOptions struct {
-	slots     SlotSource
-	fragment  FragmentFunc
-	staticURL StaticURLFunc
-	messages  Messages
+	slots      SlotSource
+	fragment   FragmentFunc
+	staticURL  StaticURLFunc
+	messages   Messages
+	themePacks i18n.Layer
 }
 
 // StaticURLFunc maps a theme static path ("js/x.js") to its public URL,
@@ -64,6 +67,10 @@ func NewEngine(resolved ResolvedTemplates, meta Theme, opts ...Option) (*Engine,
 		}
 	}
 
+	messages, err := composeMessages(cfg)
+	if err != nil {
+		return nil, err
+	}
 	layoutFile := resolved.LayoutFile
 
 	funcMap := slotFuncMap(cfg.slots)
@@ -87,7 +94,7 @@ func NewEngine(resolved ResolvedTemplates, meta Theme, opts ...Option) (*Engine,
 		theme:       meta,
 		pages:       pages,
 		staticRoots: append([]string(nil), resolved.StaticRoots...),
-		messages:    cfg.messages,
+		messages:    messages,
 		clones:      map[string]map[string]*template.Template{},
 	}, nil
 }

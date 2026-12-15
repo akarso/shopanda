@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"html/template"
 	"strings"
+
+	"github.com/akarso/shopanda/internal/domain/i18n"
 )
 
 // Messages is the wording catalog behind the t / tn template functions
@@ -19,6 +21,57 @@ func WithMessages(m Messages) Option {
 	return func(o *loadOptions) {
 		o.messages = m
 	}
+}
+
+// WithThemePacks puts the theme's own packs (<theme>/i18n/*.yaml, PR-2235)
+// above the catalog given by WithMessages, which must be an *i18n.Catalog
+// or nil.
+func WithThemePacks(layer i18n.Layer) Option {
+	return func(o *loadOptions) {
+		o.themePacks = layer
+	}
+}
+
+// composeMessages applies WithThemePacks.
+func composeMessages(o loadOptions) (Messages, error) {
+	if o.themePacks == nil {
+		return o.messages, nil
+	}
+	if o.messages == nil {
+		return (*i18n.Catalog)(nil).WithLayer(o.themePacks), nil
+	}
+	base, ok := o.messages.(*i18n.Catalog)
+	if !ok {
+		return nil, fmt.Errorf("theme: theme packs need an *i18n.Catalog, got %T", o.messages)
+	}
+	return base.WithLayer(o.themePacks), nil
+}
+
+// Translate is t for Go code (PR-2235): msgid in lang, placeholders filled
+// from name, value pairs. Bad arguments leave the text unfilled. A nil
+// engine or one without messages gives the msgid.
+func (e *Engine) Translate(lang, msgid string, args ...interface{}) string {
+	text := msgid
+	if e != nil && e.messages != nil {
+		text = e.messages.Lookup(lang, msgid)
+	}
+	if out, err := fillPlaceholders(msgid, text, args); err == nil {
+		return out
+	}
+	return text
+}
+
+// TranslatePlural is tn for Go code: the plural form of msgid for n, with
+// {count} filled.
+func (e *Engine) TranslatePlural(lang, msgid string, n int, args ...interface{}) string {
+	text := msgid
+	if e != nil && e.messages != nil {
+		text = e.messages.Plural(lang, msgid, n)
+	}
+	if out, err := fillPlaceholders(msgid, text, append([]interface{}{"count", n}, args...)); err == nil {
+		return out
+	}
+	return text
 }
 
 // maxLanguageClones bounds the cached per-language template sets. The
@@ -163,4 +216,14 @@ func (e *Engine) languagePage(lang, name string) (*template.Template, error) {
 // for code that parses theme templates outside an Engine (tests, tools).
 func SourceTextFuncs() template.FuncMap {
 	return translateFuncs(nil, "")
+}
+
+// FillPlaceholders fills {name} in text from name, value pairs, as t does;
+// bad arguments leave text unchanged. For wording that does not come from
+// the catalog (theme.yaml storefront.messages).
+func FillPlaceholders(text string, args ...interface{}) string {
+	if out, err := fillPlaceholders(text, text, args); err == nil {
+		return out
+	}
+	return text
 }

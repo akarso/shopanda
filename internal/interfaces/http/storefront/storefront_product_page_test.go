@@ -15,7 +15,7 @@ func TestStorefrontProductPurchaseSummary_UsesOfferWhenFormHasNoPrice(t *testing
 	ctx.Currency = "PLN"
 	ctx.Meta[composition.MetaOffer] = composition.PublicOffer{Amount: &amount, Currency: "PLN", InStock: true}
 
-	imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(locale.New(""), product, &StorefrontCartFormData{}, ctx)
+	imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(storefrontText{}, locale.New(""), product, &StorefrontCartFormData{}, ctx)
 	if imageURL != "/media/mouse.jpg" || priceText != "PLN\u00a049.99" || availability != "In stock" || !stockKnown || !inStock {
 		t.Fatalf("image=%q price=%q availability=%q known=%v inStock=%v", imageURL, priceText, availability, stockKnown, inStock)
 	}
@@ -25,7 +25,7 @@ func TestStorefrontProductPurchaseSummary_KeepsFormPriceAndRangeWithoutAmount(t 
 	ctx := composition.NewProductContext(&catalog.Product{Name: "Shirt"})
 	ctx.Meta[composition.MetaOffer] = composition.PublicOffer{InStock: true}
 
-	_, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(locale.New(""), nil, &StorefrontCartFormData{PriceText: "From EUR 10.00 to EUR 20.00"}, ctx)
+	_, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(storefrontText{}, locale.New(""), nil, &StorefrontCartFormData{PriceText: "From EUR 10.00 to EUR 20.00"}, ctx)
 	if priceText != "From EUR 10.00 to EUR 20.00" || availability != "In stock" || !stockKnown || !inStock {
 		t.Fatalf("price=%q availability=%q known=%v inStock=%v", priceText, availability, stockKnown, inStock)
 	}
@@ -45,7 +45,7 @@ func TestStorefrontProductPurchaseSummary_RangeFollowsOmnibusSellPrice(t *testin
 		},
 	}}
 
-	_, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(locale.New(""), nil, &StorefrontCartFormData{}, ctx)
+	_, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(storefrontText{}, locale.New(""), nil, &StorefrontCartFormData{}, ctx)
 	if priceText != "From EUR 10.00 to EUR 25.00" || availability != "In stock" || !stockKnown || !inStock {
 		t.Fatalf("price=%q availability=%q known=%v inStock=%v", priceText, availability, stockKnown, inStock)
 	}
@@ -56,7 +56,7 @@ func TestStorefrontProductPurchaseSummary_HideCatalogPriceDropsPrice(t *testing.
 	ctx := composition.NewProductContext(&catalog.Product{Name: "Shirt"})
 	ctx.Meta[composition.MetaOffer] = composition.PublicOffer{Amount: &amount, Currency: "EUR", InStock: true}
 
-	_, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(locale.New(""), nil, &StorefrontCartFormData{
+	_, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(storefrontText{}, locale.New(""), nil, &StorefrontCartFormData{
 		PriceText:        "EUR 1.00",
 		HideCatalogPrice: true,
 	}, ctx)

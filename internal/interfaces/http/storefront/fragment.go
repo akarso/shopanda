@@ -29,8 +29,8 @@ var storefrontGreetingFragmentTemplate = template.Must(template.New("storefront-
 ))
 
 var storefrontRecentlyViewedTemplate = template.Must(template.New("storefront-recently-viewed").Parse(`
-<section class="recently-viewed" aria-label="Recently viewed">
-    <h2>Recently viewed</h2>
+<section class="recently-viewed" aria-label="{{ .Heading }}">
+    <h2>{{ .Heading }}</h2>
     {{ if .Items }}
     <ul>
         {{ range .Items }}
@@ -50,6 +50,7 @@ type recentlyViewedItem struct {
 type recentlyViewedData struct {
 	Items        []recentlyViewedItem
 	EmptyMessage string
+	Heading      string
 }
 
 // withFragmentCacheControl forces Cache-Control: no-store on every fragment
@@ -92,9 +93,9 @@ func (h *StorefrontHandler) GreetingFragment() http.HandlerFunc {
 	return withFragmentCacheControl(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		identity := platformAuth.IdentityFrom(r.Context())
-		label := "Account"
+		label := h.T(r.Context(), "Account")
 		if !identity.IsGuest() {
-			label = h.storefrontAccountDisplayName(identity.UserID, identity.DisplayName)
+			label = h.storefrontAccountDisplayName(r.Context(), identity.UserID, identity.DisplayName)
 		}
 		var buf bytes.Buffer
 		if err := storefrontGreetingFragmentTemplate.Execute(&buf, label); err != nil {
@@ -121,7 +122,7 @@ func (h *StorefrontHandler) RecentlyViewedFragment() http.HandlerFunc {
 				resolved[p.ID] = recentlyViewedItemFromProduct(p)
 			}
 		}
-		data := recentlyViewedData{EmptyMessage: "No recently viewed products yet."}
+		data := recentlyViewedData{EmptyMessage: h.T(r.Context(), "No recently viewed products yet."), Heading: h.T(r.Context(), "Recently viewed")}
 		if len(ids) > 0 && h.repo != nil {
 			// Skip IDs already gated via recentlyViewedVisible (the ?add= path)
 			// to avoid a second facts round trip for the same product.
@@ -156,7 +157,7 @@ func (h *StorefrontHandler) RecentlyViewedFragment() http.HandlerFunc {
 			}
 			data.Items = items
 			if len(items) == 0 {
-				data.EmptyMessage = "Recently viewed products are no longer available."
+				data.EmptyMessage = h.T(r.Context(), "Recently viewed products are no longer available.")
 			}
 		}
 		var buf bytes.Buffer

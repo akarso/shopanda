@@ -83,6 +83,8 @@ Storefront URLs and nav items can also live under `storefront:` — see `themes/
 
 ### Account page messages (PR-2121)
 
+> **Superseded by `i18n/<lang>.yaml` (PR-2235).** `storefront.messages` keeps working, but only in the store's primary language: it has no language of its own. For other languages, and for new themes, put the wording in the theme's [language files](#theme-language-files-i18nlangyaml-pr-2235).
+
 Errors on account pages (sign-in, register, profile, password, email change, addresses, preferences, order claim, return request) come from the server in English. Without a theme entry they are shown as a sentence: `password must be at least 8 characters` → “Password must be at least 8 characters.” To show the shop's own wording, map the text under `storefront.messages`:
 
 ```yaml
@@ -99,8 +101,27 @@ storefront:
 | Missing entry | English sentence |
 | Text with a value inside (an id, a number from input) | Matches only that exact text |
 | Inheritance | Only the active theme's `theme.yaml`; a child theme does not inherit its parent's `messages` |
+| Language | Only when the request is in the store's primary language (PR-2235); other languages read the packs |
+| Scope | Every storefront text that comes from Go: server errors, flashes, labels, checkout notices (PR-2235) |
 
-Checkout errors and success notices are not covered.
+### Theme language files: `i18n/<lang>.yaml` (PR-2235)
+
+A theme may ship language packs in its own `i18n/` directory, in the [pack format](LANGUAGE_PACKS.md#file-format):
+
+```text
+themes/my-shop/
+  theme.yaml
+  i18n/
+    pl.yaml      # language: pl
+```
+
+| Rule | Behavior |
+| --- | --- |
+| Covers | `t` / `tn` in the theme's templates and every storefront text from Go |
+| Precedence | Above installed and core packs, below `storefront.messages` in the primary language |
+| Inheritance | A child theme's files win over its parent's, message by message |
+| Errors | An invalid file fails the theme load (startup or activation), naming the file |
+| Reload | Read when the theme is loaded (startup or activation) |
 
 ### Translated text: `t` and `tn` (PR-2232)
 
