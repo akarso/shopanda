@@ -27,6 +27,6 @@
 | [PR-2237b](PR-2237b.md) | done | Invoice PDF labels in a sealed language |
 | [PR-2238](PR-2238.md) | done | Core packs (English, Polish) and coverage test |
 | [PR-2239](PR-2239.md) | done | Merchant wording overrides: layer, admin API, page cache purge, reload |
-| PR-2239b | planned | Admin screen Storefront wording |
+| [PR-2239b](PR-2239b.md) | done | Admin screen Storefront wording |
 
 A PR spec (`PR-<id>.md`) is written when the PR is done.

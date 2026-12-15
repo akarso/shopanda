@@ -231,7 +231,7 @@ Today the storefront has no translation system for its own text: the wording is 
 | PR-2237b | Invoice PDF labels ("Invoice #", "Subtotal:", "Qty", `invoicepdf/renderer.go`) from the pack in a label language sealed on the invoice at issue (owner: seal it; one column and migration; older invoices use the format locale's language). | done |
 | PR-2238 | Core packs per Q5: complete `pl.yaml`. A unit test runs `i18n check` on every core pack (no missing msgids, valid plurals). | done |
 | PR-2239 | Merchant overrides, backend (split, owner): override layer above theme packs and `theme.yaml` messages, backed by the `translations` table (plural forms as JSON, owner); admin API to list, save (checked like `i18n check`) and delete; saving purges the page cache for that language; serve and worker reload every 60 s (owner). Permission like other content settings. | done |
-| PR-2239b | Admin screen **Storefront wording** (English UI) on the PR-2239 API: choose a language, list msgids with the pack value and an override field (one field per plural form), filter, save and reset. | planned |
+| PR-2239b | Admin screen **Storefront wording** (English UI) on the PR-2239 API: choose a language, list msgids with the pack value and an override field (one field per plural form), filter, save and reset. | done |
 
 ## Order
 
