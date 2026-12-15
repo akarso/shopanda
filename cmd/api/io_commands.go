@@ -141,9 +141,14 @@ func runExportProducts(cfg *config.Config, log logger.Logger) error {
 		if err != nil {
 			return nil, fmt.Errorf("product relation repo: %w", err)
 		}
+		unit, err := shopWeightUnit(ctx, conn)
+		if err != nil {
+			return nil, fmt.Errorf("export: weight unit: %w", err)
+		}
 		result, err := exporter.NewProductExporter(productRepo, variantRepo).
 			WithRowHooks(regs.Export).
 			WithRelations(relationRepo).
+			WithWeightUnit(unit).
 			Export(ctx, f)
 		if err != nil {
 			return nil, fmt.Errorf("export: %w", err)
@@ -160,6 +165,30 @@ func runExportProducts(cfg *config.Config, log logger.Logger) error {
 			WarningEvent: "export.products.warning",
 		}, nil
 	})
+}
+
+// shopWeightUnit is the shop locale.weight_unit (store-scoped values do not
+// apply: product weights are shared), defaulting from the default store's
+// country, as in the admin (PR-2214). Product export writes its columns
+// (PR-2215).
+func shopWeightUnit(ctx context.Context, conn *sql.DB) (string, error) {
+	storeRepo, err := postgres.NewStoreRepo(conn)
+	if err != nil {
+		return "", fmt.Errorf("store repo: %w", err)
+	}
+	st, err := storeRepo.FindDefault(ctx)
+	if err != nil {
+		return "", err
+	}
+	ref := locale.StoreRef{}
+	if st != nil {
+		ref.Language, ref.Country = st.Language, st.Country
+	}
+	settings, err := locale.ResolveSettings(ctx, postgres.NewConfigRepo(conn), ref)
+	if err != nil {
+		return "", err
+	}
+	return settings.WeightUnit, nil
 }
 
 func runImportStock(cfg *config.Config, log logger.Logger) error {
