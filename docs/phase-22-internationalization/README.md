@@ -30,7 +30,7 @@ A US store needs `$1,234.50`, `12/15/2026` in a US time zone, weight in lb and E
 
 ## Status
 
-**In progress.** PR-2200 is the plan; Track A: PR-2201 (locale formatter, email money) PR-2202 (storefront and invoice PDF money) PR-2203 (dates), PR-2204 (admin money decimals) and PR-2205 (machine price decimals) are done, so Track A is complete. Track B: PR-2210 (regional settings) PR-2211 (dates in the store time zone) PR-2212 (calendar boundaries) and PR-2213 (storefront weight) are done. Next: PR-2214. Per-PR status: [`prs/README.md`](prs/README.md).
+**In progress.** PR-2200 is the plan; Track A: PR-2201 (locale formatter, email money) PR-2202 (storefront and invoice PDF money) PR-2203 (dates), PR-2204 (admin money decimals) and PR-2205 (machine price decimals) are done, so Track A is complete. Track B: PR-2210 (regional settings) PR-2211 (dates in the store time zone) PR-2212 (calendar boundaries), PR-2213 (storefront weight) and PR-2214 (admin weight unit) are done. Next: PR-2215. Per-PR status: [`prs/README.md`](prs/README.md).
 
 ## Relationship
 

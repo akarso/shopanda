@@ -307,6 +307,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 		}
 	}
 	router.Handle("GET /api/v1/admin/config", requireSettingsRead(rt.configAdmin.Get()))
+	// PR-2214: resolved shop regional settings for pages that convert weights.
+	router.Handle("GET /api/v1/admin/regional", admin.RequireAnyPermission(rbac.ProductsRead, rbac.ShippingRead, rbac.SettingsRead)(rt.regionalAdmin.Get()))
 	router.Handle("PUT /api/v1/admin/config", requireSettingsWrite(rt.configAdmin.Update()))
 	router.Handle("POST /api/v1/admin/config/test-email", requireSettingsWrite(rt.configAdmin.TestEmail()))
 	router.Handle("GET /api/v1/admin/users", requireSettingsRead(rt.adminUserHandler.List()))
