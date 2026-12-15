@@ -10,6 +10,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/customer"
 	"github.com/akarso/shopanda/internal/domain/legal"
 	"github.com/akarso/shopanda/internal/domain/theme"
+	"github.com/akarso/shopanda/internal/domain/translation"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/id"
 )
@@ -95,11 +96,11 @@ func (h *StorefrontHandler) AccountAddresses() http.HandlerFunc {
 		}
 		switch r.URL.Query().Get("saved") {
 		case "1":
-			page.SuccessMessage = "Address saved."
+			page.SuccessMessage = h.T(r.Context(), "Address saved.")
 		case "default":
-			page.SuccessMessage = "Default address updated."
+			page.SuccessMessage = h.T(r.Context(), "Default address updated.")
 		case "deleted":
-			page.SuccessMessage = "Address removed."
+			page.SuccessMessage = h.T(r.Context(), "Address removed.")
 		}
 		h.renderPage(w, r, "account_addresses", page)
 	}
@@ -268,7 +269,7 @@ func (h *StorefrontHandler) AccountPreferences() http.HandlerFunc {
 		}
 		if r.Method == http.MethodGet {
 			if r.URL.Query().Get("updated") == "1" {
-				page.SuccessMessage = "Preferences updated."
+				page.SuccessMessage = h.T(r.Context(), "Preferences updated.")
 			}
 			h.renderPage(w, r, "account_preferences", page)
 			return
@@ -305,7 +306,7 @@ func (h *StorefrontHandler) buildAddressesPage(w http.ResponseWriter, r *http.Re
 	}
 	rows := make([]StorefrontAccountAddressRow, 0, len(addresses))
 	for i := range addresses {
-		rows = append(rows, storefrontAccountAddressRow(&addresses[i]))
+		rows = append(rows, storefrontAccountAddressRow(translation.LanguageFromContext(r.Context()), &addresses[i]))
 	}
 	page := StorefrontAccountAddressesPageData{
 		Layout:       h.layoutDataBestEffort(w, r),
@@ -316,15 +317,15 @@ func (h *StorefrontHandler) buildAddressesPage(w http.ResponseWriter, r *http.Re
 		Countries:    h.checkoutCountryOptions(r.Context(), form.Country),
 		Form:         form,
 		FormAction:   "/account/addresses",
-		FormTitle:    "Add an address",
-		SubmitLabel:  "Save address",
+		FormTitle:    h.T(r.Context(), "Add an address"),
+		SubmitLabel:  h.T(r.Context(), "Save address"),
 		Editing:      editing,
-		EmptyMessage: "You have not saved any addresses yet.",
+		EmptyMessage: h.T(r.Context(), "You have not saved any addresses yet."),
 	}
 	if editing {
 		page.FormAction = "/account/addresses/" + form.ID
-		page.FormTitle = "Edit address"
-		page.SubmitLabel = "Update address"
+		page.FormTitle = h.T(r.Context(), "Edit address")
+		page.SubmitLabel = h.T(r.Context(), "Update address")
 	}
 	return page, nil
 }
@@ -343,8 +344,8 @@ func (h *StorefrontHandler) applyAddressEditForm(ctx context.Context, page *Stor
 	page.Form = form
 	page.Editing = true
 	page.FormAction = "/account/addresses/" + addr.ID
-	page.FormTitle = "Edit address"
-	page.SubmitLabel = "Update address"
+	page.FormTitle = h.T(ctx, "Edit address")
+	page.SubmitLabel = h.T(ctx, "Update address")
 	page.Countries = h.checkoutCountryOptions(ctx, form.Country)
 }
 
@@ -372,13 +373,13 @@ func (h *StorefrontHandler) findOwnedAddress(r *http.Request, customerID, addres
 	return addr, nil
 }
 
-func storefrontAccountAddressRow(a *customer.Address) StorefrontAccountAddressRow {
+func storefrontAccountAddressRow(lang string, a *customer.Address) StorefrontAccountAddressRow {
 	lines := []string{a.Street}
 	cityLine := strings.TrimSpace(strings.TrimSpace(a.Postcode+" ") + a.City)
 	if cityLine != "" {
 		lines = append(lines, cityLine)
 	}
-	if country := storefrontCountryLabel(a.Country); country != "" {
+	if country := storefrontCountryLabel(lang, a.Country); country != "" {
 		lines = append(lines, country)
 	}
 	return StorefrontAccountAddressRow{

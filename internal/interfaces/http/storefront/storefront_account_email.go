@@ -101,7 +101,7 @@ func (h *StorefrontHandler) AccountEmailChangeConfirm() http.HandlerFunc {
 		}
 		customerID, newEmail, nonce, ok := h.security.verifyEmailChangeToken(token)
 		if !ok {
-			page.ErrorMessage = h.shopMessage(r.Context(), "This email change link is invalid or has expired.")
+			page.ErrorMessage = h.T(r.Context(), "This email change link is invalid or has expired.")
 			h.renderPageStatus(w, r, "account_verify_email", page, http.StatusUnauthorized)
 			return
 		}
@@ -112,10 +112,10 @@ func (h *StorefrontHandler) AccountEmailChangeConfirm() http.HandlerFunc {
 		}); err != nil {
 			switch {
 			case apperror.Is(err, apperror.CodeConflict):
-				page.ErrorMessage = h.shopMessage(r.Context(), "That email address is already in use by another account.")
+				page.ErrorMessage = h.T(r.Context(), "That email address is already in use by another account.")
 				h.renderPageStatus(w, r, "account_verify_email", page, http.StatusConflict)
 			case apperror.Is(err, apperror.CodeUnauthorized):
-				page.ErrorMessage = h.shopMessage(r.Context(), "This email change link is invalid or has expired.")
+				page.ErrorMessage = h.T(r.Context(), "This email change link is invalid or has expired.")
 				h.renderPageStatus(w, r, "account_verify_email", page, http.StatusUnauthorized)
 			default:
 				h.log.Error("storefront.account.email_change_failed", err, map[string]interface{}{
@@ -127,7 +127,7 @@ func (h *StorefrontHandler) AccountEmailChangeConfirm() http.HandlerFunc {
 			return
 		}
 		page.ContinueURL = "/account/security"
-		page.SuccessMessage = "Your email address has been updated. Sign in with your new address next time."
+		page.SuccessMessage = h.T(r.Context(), "Your email address has been updated. Sign in with your new address next time.")
 		h.renderPage(w, r, "account_verify_email", page)
 	}
 }

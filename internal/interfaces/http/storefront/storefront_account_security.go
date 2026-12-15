@@ -548,14 +548,14 @@ func (h *StorefrontHandler) AccountVerifyEmail() http.HandlerFunc {
 			customerID, redirectTo, ok := h.security.verifyEmailToken(token, storefrontEmailTokenPurposeAccountEmail)
 			if !ok {
 				page.ContinueURL = "/account/login"
-				page.ErrorMessage = h.shopMessage(r.Context(), "This email verification link is invalid or has expired.")
+				page.ErrorMessage = h.T(r.Context(), "This email verification link is invalid or has expired.")
 				h.renderPageStatus(w, r, "account_verify_email", page, http.StatusUnauthorized)
 				return
 			}
 			if err := h.auth.MarkEmailVerified(r.Context(), customerID); err != nil {
 				if apperror.Is(err, apperror.CodeNotFound) {
 					page.ContinueURL = "/account/login"
-					page.ErrorMessage = h.shopMessage(r.Context(), "This email verification link is invalid or has expired.")
+					page.ErrorMessage = h.T(r.Context(), "This email verification link is invalid or has expired.")
 					h.renderPageStatus(w, r, "account_verify_email", page, http.StatusUnauthorized)
 					return
 				}
@@ -567,12 +567,12 @@ func (h *StorefrontHandler) AccountVerifyEmail() http.HandlerFunc {
 				return
 			}
 			page.ContinueURL = storefrontSafeRedirectPath(redirectTo, storefrontEmailVerificationDefaultRedirect)
-			page.SuccessMessage = "Your email address is verified."
+			page.SuccessMessage = h.T(r.Context(), "Your email address is verified.")
 			h.renderPage(w, r, "account_verify_email", page)
 			return
 		}
 		if r.URL.Query().Get("sent") == "1" {
-			page.SuccessMessage = "Check your email for a verification link to confirm this address."
+			page.SuccessMessage = h.T(r.Context(), "Check your email for a verification link to confirm this address.")
 			h.renderPage(w, r, "account_verify_email", page)
 			return
 		}
@@ -623,7 +623,7 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 		if token := strings.TrimSpace(r.URL.Query().Get("email_token")); token != "" {
 			redirectTo, ok := h.security.verifySecurityEmailToken(token, customerID)
 			if !ok {
-				page.ErrorMessage = h.shopMessage(r.Context(), "This verification link is invalid or has expired.")
+				page.ErrorMessage = h.T(r.Context(), "This verification link is invalid or has expired.")
 				h.renderPageStatus(w, r, "account_security_verify", page, http.StatusUnauthorized)
 				return
 			}
@@ -638,7 +638,7 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 			return
 		}
 		if r.URL.Query().Get("email_sent") == "1" {
-			page.SuccessMessage = "We sent a secure verification link to your email."
+			page.SuccessMessage = h.T(r.Context(), "We sent a secure verification link to your email.")
 		}
 		if h.security.hasFreshSession(r, customerID) {
 			http.Redirect(w, r, page.RedirectTo, http.StatusSeeOther)

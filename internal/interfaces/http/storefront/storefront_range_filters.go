@@ -141,7 +141,7 @@ func parseStorefrontRangeFilters(q url.Values) map[string]storefrontRangeBound {
 	return out
 }
 
-func storefrontPriceFilterGroup(r *http.Request, params storefrontListingParams, result search.SearchResult, currency string) *StorefrontFilterGroup {
+func storefrontPriceFilterGroup(tx storefrontText, r *http.Request, params storefrontListingParams, result search.SearchResult, currency string) *StorefrontFilterGroup {
 	if !result.HasPriceRange || result.PriceMin >= result.PriceMax {
 		return nil
 	}
@@ -157,7 +157,7 @@ func storefrontPriceFilterGroup(r *http.Request, params storefrontListingParams,
 	}
 	valueMin = clampDecimal(valueMin, boundMin, boundMax)
 	valueMax = clampDecimal(valueMax, boundMin, boundMax)
-	name := "Price"
+	name := tx.T("Price")
 	if currency != "" {
 		name = "Price · " + currency
 	}
@@ -168,8 +168,8 @@ func storefrontPriceFilterGroup(r *http.Request, params storefrontListingParams,
 			Action:   r.URL.Path,
 			MinName:  "price_min",
 			MaxName:  "price_max",
-			MinLabel: "Minimum price",
-			MaxLabel: "Maximum price",
+			MinLabel: tx.T("Minimum price"),
+			MaxLabel: tx.T("Maximum price"),
 			BoundMin: boundMin,
 			BoundMax: boundMax,
 			ValueMin: valueMin,

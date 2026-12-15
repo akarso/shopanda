@@ -156,7 +156,7 @@ func (h *StorefrontHandler) ClaimOrderSearch() http.HandlerFunc {
 		})
 
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
-			"message": "If any orders exist for this email, a claim link has been sent.",
+			"message": h.T(r.Context(), "If any orders exist for this email, a claim link has been sent."),
 		})
 	}
 }
@@ -256,7 +256,7 @@ func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 				"path": r.URL.Path,
 			})
 			page.ClaimToken = ""
-			page.ErrorMessage = h.shopMessage(r.Context(), "This claim link is invalid or has expired. Request a new one from the order search.")
+			page.ErrorMessage = h.T(r.Context(), "This claim link is invalid or has expired. Request a new one from the order search.")
 			h.renderPageStatus(w, r, "account_orders_claim", page, http.StatusForbidden)
 			return
 		}
@@ -276,7 +276,7 @@ func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 		}
 		page.Orders = rows
 		if len(rows) == 0 {
-			page.EmptyMessage = "There are no unclaimed orders for this email address."
+			page.EmptyMessage = h.T(r.Context(), "There are no unclaimed orders for this email address.")
 		}
 
 		if r.Method != http.MethodPost {
@@ -290,7 +290,7 @@ func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 		page.FirstName = strings.TrimSpace(r.FormValue("first_name"))
 		page.LastName = strings.TrimSpace(r.FormValue("last_name"))
 		if len(rows) == 0 {
-			page.ErrorMessage = h.shopMessage(r.Context(), "There are no unclaimed orders for this email address.")
+			page.ErrorMessage = h.shopMessage(r.Context(), h.T(r.Context(), "There are no unclaimed orders for this email address."))
 			h.renderPageStatus(w, r, "account_orders_claim", page, http.StatusUnprocessableEntity)
 			return
 		}
@@ -399,7 +399,7 @@ func (h *StorefrontHandler) ClaimLink() http.HandlerFunc {
 			CustomerID: customerID,
 			Email:      email,
 			Token:      token,
-			Message:    "Account created successfully. Your order has been linked to your account.",
+			Message:    h.T(r.Context(), "Account created successfully. Your order has been linked to your account."),
 		}
 
 		httpshared.JSON(w, http.StatusOK, resp)

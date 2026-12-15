@@ -79,14 +79,14 @@ func (h *StorefrontHandler) recommendationCards(ctx context.Context, products []
 			return nil, err
 		}
 	}
-	cards := offerCards(storefrontLocale(ctx), listing.Products, listing.Currency, composition.PriceIndicationsFromMeta(listing.Meta), composition.OffersFromMeta(listing.Meta))
+	cards := offerCards(h.text(ctx), storefrontLocale(ctx), listing.Products, listing.Currency, composition.PriceIndicationsFromMeta(listing.Meta), composition.OffersFromMeta(listing.Meta))
 	return h.withCardImages(ctx, cards), nil
 }
 
 // offerCards builds product cards from listing offers (price and stock per
 // product) instead of search hits. A product without an offer shows no price
 // and no stock badge.
-func offerCards(money locale.Formatter, products []*catalog.Product, currency string, indications map[string]map[string]interface{}, offers map[string]composition.PublicOffer) []StorefrontProductCard {
+func offerCards(tx storefrontText, money locale.Formatter, products []*catalog.Product, currency string, indications map[string]map[string]interface{}, offers map[string]composition.PublicOffer) []StorefrontProductCard {
 	out := make([]StorefrontProductCard, 0, len(products))
 	for _, product := range products {
 		if product == nil {
@@ -109,9 +109,9 @@ func offerCards(money locale.Formatter, products []*catalog.Product, currency st
 			}
 			card.StockKnown = true
 			card.InStock = offer.InStock
-			card.Availability = "Out of stock"
+			card.Availability = tx.T("Out of stock")
 			if offer.InStock {
-				card.Availability = "In stock"
+				card.Availability = tx.T("In stock")
 			}
 		}
 		if data, ok := indications[product.ID]; ok && data != nil {

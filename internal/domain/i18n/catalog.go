@@ -172,6 +172,17 @@ func NewCatalog(layers ...Layer) *Catalog {
 	return c
 }
 
+// WithLayer returns a catalog with top above c's layers (PR-2235: a
+// theme's own packs above the shop's). c is not changed; a nil c gives a
+// catalog of top alone.
+func (c *Catalog) WithLayer(top Layer) *Catalog {
+	layers := []Layer{top}
+	if c != nil {
+		layers = append(layers, c.layers...)
+	}
+	return NewCatalog(layers...)
+}
+
 // Lookup returns the text of msgid in lang (a plural message gives its
 // other form), else msgid.
 func (c *Catalog) Lookup(lang, msgid string) string {

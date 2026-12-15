@@ -131,3 +131,32 @@ func TestNewPackLayer_LaterPackWins(t *testing.T) {
 		t.Fatalf("Languages = %v", got)
 	}
 }
+
+// PR-2235: a theme layer goes on top of the shop catalog.
+func TestCatalog_WithLayer(t *testing.T) {
+	core, err := i18n.NewPack("core/pl.yaml", "pl", map[string]i18n.Message{
+		"Cart": {Text: "Koszyk"}, "Home": {Text: "Strona główna"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	themePack, err := i18n.NewPack("theme/pl.yaml", "pl", map[string]i18n.Message{"Cart": {Text: "Twój koszyk"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := i18n.NewCatalog(i18n.NewPackLayer(core))
+	layered := base.WithLayer(i18n.NewPackLayer(themePack))
+	if got := layered.Lookup("pl", "Cart"); got != "Twój koszyk" {
+		t.Errorf("theme layer: %q", got)
+	}
+	if got := layered.Lookup("pl-PL", "Home"); got != "Strona główna" {
+		t.Errorf("falls through to base: %q", got)
+	}
+	if got := base.Lookup("pl", "Cart"); got != "Koszyk" {
+		t.Errorf("base unchanged: %q", got)
+	}
+	var none *i18n.Catalog
+	if got := none.WithLayer(i18n.NewPackLayer(themePack)).Lookup("pl", "Cart"); got != "Twój koszyk" {
+		t.Errorf("nil base: %q", got)
+	}
+}

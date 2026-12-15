@@ -10,7 +10,7 @@ import (
 )
 
 func TestStorefrontCards_UnindexedOmitsPriceLine(t *testing.T) {
-	cards := storefrontCards(locale.New(""), []*catalog.Product{{
+	cards := storefrontCards(storefrontText{}, locale.New(""), []*catalog.Product{{
 		ID:          "p-missing",
 		Name:        "Loose",
 		Slug:        "loose",
@@ -26,7 +26,7 @@ func TestStorefrontCards_UnindexedOmitsPriceLine(t *testing.T) {
 }
 
 func TestStorefrontCards_IndexedPriceIsTheLine(t *testing.T) {
-	cards := storefrontCards(locale.New(""), []*catalog.Product{{
+	cards := storefrontCards(storefrontText{}, locale.New(""), []*catalog.Product{{
 		ID:          "p1",
 		Name:        "Mouse",
 		Slug:        "mouse",
@@ -47,7 +47,7 @@ func TestStorefrontCards_IndexedPriceIsTheLine(t *testing.T) {
 // offer step found no price row in that currency.
 func TestStorefrontCards_NoPriceInCurrencyOmitsPriceLine(t *testing.T) {
 	amount := int64(4999)
-	cards := storefrontCards(locale.New(""), []*catalog.Product{
+	cards := storefrontCards(storefrontText{}, locale.New(""), []*catalog.Product{
 		{ID: "p-eur", Name: "Euro only", Slug: "euro-only"},
 		{ID: "p-pln", Name: "Zloty", Slug: "zloty"},
 		{ID: "p-unknown", Name: "No offer entry", Slug: "no-offer"},

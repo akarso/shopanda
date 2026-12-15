@@ -38,12 +38,21 @@ English plural forms (`1 item`, `2 items`) come from an `en` pack like any other
 Highest first. Each layer that has no text for the message falls through to the next:
 
 1. Merchant override in the database (later PR).
-2. The active theme's `i18n/<lang>.yaml` (later PR).
-3. Installed packs from `i18n.packs_dir`.
-4. Core packs built into the binary (`i18n/packs/*.yaml`).
-5. The msgid itself.
+2. Storefront only: the theme's `theme.yaml` `storefront.messages`, when the request is in the store's primary language (PR-2121; superseded, see [THEME_SLOTS.md](THEME_SLOTS.md#account-page-messages-pr-2121)).
+3. The active theme's `i18n/<lang>.yaml`; a child theme's files over its parent's (PR-2235).
+4. Installed packs from `i18n.packs_dir`.
+5. Core packs built into the binary (`i18n/packs/*.yaml`).
+6. The msgid itself.
 
 Each layer tries the full language chain before the next layer: for `pl-PL` that is `pl-PL`, then `pl`. So an installed `pl.yaml` wins over a core `pl-PL.yaml`.
+
+## Storefront text from Go (PR-2235)
+
+Labels, flashes, checkout notices and errors that storefront handlers build in Go go through the same catalog in the request language: `h.T(ctx, "Cart ({count})", "count", n)`, `h.Tn(ctx, "{count} item", n)`. `extract` finds these calls like template `t`.
+
+Server error messages are written by services in English (`cart is empty`). The storefront looks up their sentence form (`Cart is empty.`); a pack translates that msgid. Without a translation the service's text is shown as before. The sentences a shopper can see are listed in the storefront's server message list, so `extract` puts them in `en.yaml`; add a message there when a service gains one.
+
+Country names on checkout and in saved addresses come from CLDR in the request language (`Niemcy` for `DE` in `pl`), not from packs.
 
 ## Tooling: `i18n extract` and `i18n check`
 

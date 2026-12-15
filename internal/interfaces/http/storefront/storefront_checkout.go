@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
@@ -158,7 +157,7 @@ func (h *StorefrontHandler) CheckoutAddress() http.HandlerFunc {
 			page.PrimaryAction = "/checkout/payment"
 		}
 		page.SecondaryURL = "/cart"
-		page.SecondaryLabel = "Back to cart"
+		page.SecondaryLabel = h.T(r.Context(), "Back to cart")
 		h.renderPage(w, r, "checkout_address", page)
 	}
 }
@@ -179,7 +178,7 @@ func (h *StorefrontHandler) CheckoutShipping() http.HandlerFunc {
 			return
 		}
 		if !page.NeedsShipping {
-			page.Progress = storefrontCheckoutProgress("payment", false)
+			page.Progress = storefrontCheckoutProgress(h.text(r.Context()), "payment", false)
 			if !h.loadCheckoutPaymentMethods(w, r, currentCart, &page) {
 				return
 			}
@@ -188,7 +187,7 @@ func (h *StorefrontHandler) CheckoutShipping() http.HandlerFunc {
 			}
 			page.PrimaryAction = "/checkout/confirm"
 			page.SecondaryURL = "/checkout/address"
-			page.SecondaryLabel = "Start over"
+			page.SecondaryLabel = h.T(r.Context(), "Start over")
 			h.renderPage(w, r, "checkout_payment", page)
 			return
 		}
@@ -197,12 +196,12 @@ func (h *StorefrontHandler) CheckoutShipping() http.HandlerFunc {
 			h.renderCheckoutRatesError(w, r, page, err)
 			return
 		}
-		page.Progress = storefrontCheckoutProgress("shipping", true)
+		page.Progress = storefrontCheckoutProgress(h.text(r.Context()), "shipping", true)
 		page.Rates = rates
 		page.SelectedRate = storefrontFindCheckoutRate(rates, strings.TrimSpace(r.FormValue("shipping_method")))
 		page.PrimaryAction = "/checkout/payment"
 		page.SecondaryURL = "/checkout/address"
-		page.SecondaryLabel = "Edit address"
+		page.SecondaryLabel = h.T(r.Context(), "Edit address")
 		h.renderPage(w, r, "checkout_shipping", page)
 	}
 }
@@ -234,17 +233,17 @@ func (h *StorefrontHandler) CheckoutPayment() http.HandlerFunc {
 			}
 			selected = storefrontFindCheckoutRate(rates, strings.TrimSpace(r.FormValue("shipping_method")))
 			if selected == nil {
-				page.Progress = storefrontCheckoutProgress("shipping", true)
+				page.Progress = storefrontCheckoutProgress(h.text(r.Context()), "shipping", true)
 				page.Rates = rates
-				page.ErrorMessage = "Select a shipping method to continue."
+				page.ErrorMessage = h.T(r.Context(), "Select a shipping method to continue.")
 				page.PrimaryAction = "/checkout/payment"
 				page.SecondaryURL = "/checkout/address"
-				page.SecondaryLabel = "Edit address"
+				page.SecondaryLabel = h.T(r.Context(), "Edit address")
 				h.renderPageStatus(w, r, "checkout_shipping", page, http.StatusUnprocessableEntity)
 				return
 			}
 		}
-		page.Progress = storefrontCheckoutProgress("payment", needsShipping)
+		page.Progress = storefrontCheckoutProgress(h.text(r.Context()), "payment", needsShipping)
 		page.Rates = rates
 		page.SelectedRate = selected
 		if !h.loadCheckoutPaymentMethods(w, r, currentCart, &page) {
@@ -255,7 +254,7 @@ func (h *StorefrontHandler) CheckoutPayment() http.HandlerFunc {
 		}
 		page.PrimaryAction = "/checkout/confirm"
 		page.SecondaryURL = "/checkout/address"
-		page.SecondaryLabel = "Start over"
+		page.SecondaryLabel = h.T(r.Context(), "Start over")
 		h.renderPage(w, r, "checkout_payment", page)
 	}
 }
@@ -286,9 +285,9 @@ func (h *StorefrontHandler) CheckoutConfirm() http.HandlerFunc {
 					return
 				}
 				if len(rates) != 1 {
-					message := "Select a shipping method to continue."
+					message := h.T(r.Context(), "Select a shipping method to continue.")
 					if err != nil {
-						message = storefrontCheckoutErrorMessage(err)
+						message = h.storefrontCheckoutErrorMessage(r.Context(), err)
 					}
 					h.renderShippingChoices(w, r, page, rates, message, http.StatusUnprocessableEntity)
 					return
@@ -296,7 +295,7 @@ func (h *StorefrontHandler) CheckoutConfirm() http.HandlerFunc {
 				shippingMethod = rates[0].Method
 			}
 		}
-		page.Progress = storefrontCheckoutProgress("payment", needsShipping)
+		page.Progress = storefrontCheckoutProgress(h.text(r.Context()), "payment", needsShipping)
 		if !h.loadCheckoutPaymentMethods(w, r, currentCart, &page) {
 			return
 		}
@@ -362,7 +361,7 @@ func (h *StorefrontHandler) CheckoutConfirm() http.HandlerFunc {
 			OrderID:        cctx.Order.ID,
 			Status:         string(cctx.Order.Status()),
 			TotalText:      storefrontCheckoutDisplayTotal(storefrontLocale(r.Context()), cctx),
-			Notice:         storefrontCheckoutConfirmationNotice(payment.PaymentMethod(paymentMethod)),
+			Notice:         storefrontCheckoutConfirmationNotice(h.text(r.Context()), payment.PaymentMethod(paymentMethod)),
 			ContinueURL:    "/products",
 			NeedsShipping:  needsShipping,
 			StripePending:  !skipped && paymentMethod == string(payment.MethodStripe),
@@ -408,7 +407,7 @@ func (h *StorefrontHandler) CheckoutPaymentReturn() http.HandlerFunc {
 		page.Confirmation = &StorefrontCheckoutConfirmation{
 			OrderID:     orderID,
 			ContinueURL: "/products",
-			Notice:      "Checking payment status. You will receive a confirmation email when the payment is recorded.",
+			Notice:      h.T(r.Context(), "Checking payment status. You will receive a confirmation email when the payment is recorded."),
 		}
 		// Prefer HMAC confirm flash for this order (guest SCA just finished).
 		// Otherwise only the owning logged-in customer may see lines / View Order.
@@ -531,10 +530,10 @@ func (h *StorefrontHandler) emptyCheckoutConfirmPage(w http.ResponseWriter, r *h
 	return StorefrontCheckoutPageData{
 		Layout:         h.layoutDataBestEffort(w, r),
 		Theme:          h.themeMeta(r.Context()),
-		Progress:       storefrontCheckoutProgress("confirm", false),
+		Progress:       storefrontCheckoutProgress(h.text(r.Context()), "confirm", false),
 		CSRFToken:      httpshared.CSRFToken(r),
 		SecondaryURL:   "/products",
-		SecondaryLabel: "Continue Shopping",
+		SecondaryLabel: h.T(r.Context(), "Continue Shopping"),
 	}
 }
 
@@ -549,7 +548,7 @@ func (h *StorefrontHandler) serveCheckoutConfirmGet(w http.ResponseWriter, r *ht
 		return
 	}
 	page := h.emptyCheckoutConfirmPage(w, r)
-	page.Progress = storefrontCheckoutProgress("confirm", flash.NeedsShipping)
+	page.Progress = storefrontCheckoutProgress(h.text(r.Context()), "confirm", flash.NeedsShipping)
 	page.Confirmation = &StorefrontCheckoutConfirmation{
 		OrderID:      flash.OrderID,
 		Status:       flash.Status,
@@ -795,14 +794,14 @@ func (h *StorefrontHandler) checkoutAddressPageFromPost(w http.ResponseWriter, r
 	if err := page.Address.Validate(); err != nil {
 		page.ErrorMessage = err.Error()
 		page.SecondaryURL = "/cart"
-		page.SecondaryLabel = "Back to cart"
+		page.SecondaryLabel = h.T(r.Context(), "Back to cart")
 		h.renderPageStatus(w, r, "checkout_address", page, http.StatusUnprocessableEntity)
 		return nil, StorefrontCheckoutPageData{}, false
 	}
 	if message := h.unsoldCountryMessage(r.Context(), page.Address.Country); message != "" {
 		page.ErrorMessage = message
 		page.SecondaryURL = "/cart"
-		page.SecondaryLabel = "Back to cart"
+		page.SecondaryLabel = h.T(r.Context(), "Back to cart")
 		h.renderPageStatus(w, r, "checkout_address", page, http.StatusUnprocessableEntity)
 		return nil, StorefrontCheckoutPageData{}, false
 	}
@@ -810,7 +809,7 @@ func (h *StorefrontHandler) checkoutAddressPageFromPost(w http.ResponseWriter, r
 		if err := storefrontCheckoutContactEmailValidate(page.ContactEmail); err != nil {
 			page.ErrorMessage = err.Error()
 			page.SecondaryURL = "/cart"
-			page.SecondaryLabel = "Back to cart"
+			page.SecondaryLabel = h.T(r.Context(), "Back to cart")
 			h.renderPageStatus(w, r, "checkout_address", page, http.StatusUnprocessableEntity)
 			return nil, StorefrontCheckoutPageData{}, false
 		}
@@ -950,7 +949,7 @@ func (h *StorefrontHandler) renderCheckoutResume(w http.ResponseWriter, r *http.
 	switch storefrontCheckoutResumeStep(state.Step) {
 	case "shipping":
 		if !needsShipping {
-			page.Progress = storefrontCheckoutProgress("payment", false)
+			page.Progress = storefrontCheckoutProgress(h.text(r.Context()), "payment", false)
 			if !h.loadCheckoutPaymentMethods(w, r, currentCart, &page) {
 				return true
 			}
@@ -959,16 +958,16 @@ func (h *StorefrontHandler) renderCheckoutResume(w http.ResponseWriter, r *http.
 			}
 			page.PrimaryAction = "/checkout/confirm"
 			page.SecondaryURL = "/checkout/address"
-			page.SecondaryLabel = "Start over"
+			page.SecondaryLabel = h.T(r.Context(), "Start over")
 			h.renderPage(w, r, "checkout_payment", page)
 			return true
 		}
-		page.Progress = storefrontCheckoutProgress("shipping", true)
+		page.Progress = storefrontCheckoutProgress(h.text(r.Context()), "shipping", true)
 		page.Rates = rates
 		page.SelectedRate = storefrontFindCheckoutRate(rates, state.ShippingMethod)
 		page.PrimaryAction = "/checkout/payment"
 		page.SecondaryURL = "/checkout/address"
-		page.SecondaryLabel = "Edit address"
+		page.SecondaryLabel = h.T(r.Context(), "Edit address")
 		h.renderPage(w, r, "checkout_shipping", page)
 		return true
 	case "payment":
@@ -979,7 +978,7 @@ func (h *StorefrontHandler) renderCheckoutResume(w http.ResponseWriter, r *http.
 				return false
 			}
 		}
-		page.Progress = storefrontCheckoutProgress("payment", needsShipping)
+		page.Progress = storefrontCheckoutProgress(h.text(r.Context()), "payment", needsShipping)
 		page.Rates = rates
 		page.SelectedRate = selectedRate
 		if !h.loadCheckoutPaymentMethods(w, r, currentCart, &page) {
@@ -999,7 +998,7 @@ func (h *StorefrontHandler) renderCheckoutResume(w http.ResponseWriter, r *http.
 		}
 		page.PrimaryAction = "/checkout/confirm"
 		page.SecondaryURL = "/checkout/address"
-		page.SecondaryLabel = "Start over"
+		page.SecondaryLabel = h.T(r.Context(), "Start over")
 		h.renderPage(w, r, "checkout_payment", page)
 		return true
 	default:
@@ -1021,7 +1020,7 @@ func (h *StorefrontHandler) buildCheckoutPageData(w http.ResponseWriter, r *http
 	return StorefrontCheckoutPageData{
 		Layout:         layout,
 		Theme:          h.themeMeta(r.Context()),
-		Progress:       storefrontCheckoutProgress(step, needsShipping),
+		Progress:       storefrontCheckoutProgress(h.text(r.Context()), step, needsShipping),
 		Items:          cartPage.Items,
 		Summary:        cartPage.Summary,
 		Countries:      h.checkoutCountryOptions(r.Context(), ""),
@@ -1029,7 +1028,7 @@ func (h *StorefrontHandler) buildCheckoutPageData(w http.ResponseWriter, r *http
 		NeedsShipping:  needsShipping,
 		PrimaryAction:  primary,
 		SecondaryURL:   "/cart",
-		SecondaryLabel: "Back to cart",
+		SecondaryLabel: h.T(r.Context(), "Back to cart"),
 	}, nil
 }
 
@@ -1059,7 +1058,7 @@ func (h *StorefrontHandler) renderCheckoutRatesError(w http.ResponseWriter, r *h
 	if status >= 500 {
 		logger.WithContext(h.log, r.Context()).Error("storefront.checkout.shipping_rates_failed", err, nil)
 	}
-	page.ErrorMessage = storefrontCheckoutErrorMessage(err)
+	page.ErrorMessage = h.storefrontCheckoutErrorMessage(r.Context(), err)
 	h.renderPageStatus(w, r, "checkout_address", page, status)
 }
 
@@ -1072,10 +1071,10 @@ func (h *StorefrontHandler) renderConfirmPaymentError(w http.ResponseWriter, r *
 		}
 		selected := storefrontFindCheckoutRate(rates, shippingMethod)
 		if selected == nil {
-			message := storefrontCheckoutErrorMessage(checkoutErr)
-			detail := "The selected shipping method is unavailable. Choose another method."
+			message := h.storefrontCheckoutErrorMessage(r.Context(), checkoutErr)
+			detail := h.T(r.Context(), "The selected shipping method is unavailable. Choose another method.")
 			if err != nil {
-				detail = storefrontCheckoutErrorMessage(err)
+				detail = h.storefrontCheckoutErrorMessage(r.Context(), err)
 			}
 			if message != detail {
 				message += " " + detail
@@ -1086,10 +1085,10 @@ func (h *StorefrontHandler) renderConfirmPaymentError(w http.ResponseWriter, r *
 		page.Rates = rates
 		page.SelectedRate = selected
 	}
-	page.ErrorMessage = storefrontCheckoutErrorMessage(checkoutErr)
+	page.ErrorMessage = h.storefrontCheckoutErrorMessage(r.Context(), checkoutErr)
 	page.PrimaryAction = "/checkout/confirm"
 	page.SecondaryURL = "/checkout/address"
-	page.SecondaryLabel = "Start over"
+	page.SecondaryLabel = h.T(r.Context(), "Start over")
 	h.renderPageStatus(w, r, "checkout_payment", page, storefrontCheckoutErrorStatus(checkoutErr))
 }
 
@@ -1099,17 +1098,17 @@ func (h *StorefrontHandler) renderShippingSelectionError(w http.ResponseWriter, 
 		h.renderCheckoutRatesError(w, r, page, err)
 		return
 	}
-	h.renderShippingChoices(w, r, page, rates, storefrontCheckoutErrorMessage(selectionErr), http.StatusUnprocessableEntity)
+	h.renderShippingChoices(w, r, page, rates, h.storefrontCheckoutErrorMessage(r.Context(), selectionErr), http.StatusUnprocessableEntity)
 }
 
 func (h *StorefrontHandler) renderShippingChoices(w http.ResponseWriter, r *http.Request, page StorefrontCheckoutPageData, rates []StorefrontCheckoutRate, message string, status int) {
-	page.Progress = storefrontCheckoutProgress("shipping", true)
+	page.Progress = storefrontCheckoutProgress(h.text(r.Context()), "shipping", true)
 	page.Rates = rates
 	page.SelectedRate = nil
 	page.ErrorMessage = message
 	page.PrimaryAction = "/checkout/payment"
 	page.SecondaryURL = "/checkout/address"
-	page.SecondaryLabel = "Edit address"
+	page.SecondaryLabel = h.T(r.Context(), "Edit address")
 	h.renderPageStatus(w, r, "checkout_shipping", page, status)
 }
 
@@ -1205,18 +1204,18 @@ func (a StorefrontCheckoutAddress) Validate() error {
 	}
 }
 
-func storefrontCheckoutProgress(step string, needsShipping bool) []StorefrontCheckoutProgressStep {
+func storefrontCheckoutProgress(tx storefrontText, step string, needsShipping bool) []StorefrontCheckoutProgressStep {
 	steps := []StorefrontCheckoutProgressStep{
-		{Label: "Address", URL: "/checkout/address"},
+		{Label: tx.T("Address"), URL: "/checkout/address"},
 	}
 	stepNames := []string{"address"}
 	if needsShipping {
-		steps = append(steps, StorefrontCheckoutProgressStep{Label: "Shipping", URL: "/checkout/shipping"})
+		steps = append(steps, StorefrontCheckoutProgressStep{Label: tx.T("Shipping"), URL: "/checkout/shipping"})
 		stepNames = append(stepNames, "shipping")
 	}
 	steps = append(steps,
-		StorefrontCheckoutProgressStep{Label: "Payment", URL: "/checkout/payment"},
-		StorefrontCheckoutProgressStep{Label: "Confirm", URL: "/checkout/confirm"},
+		StorefrontCheckoutProgressStep{Label: tx.T("Payment"), URL: "/checkout/payment"},
+		StorefrontCheckoutProgressStep{Label: tx.T("Confirm"), URL: "/checkout/confirm"},
 	)
 	stepNames = append(stepNames, "payment", "confirm")
 	// Digital carts skip shipping; treat a stale "shipping" step as payment.
@@ -1298,7 +1297,7 @@ func (h *StorefrontHandler) paymentRequiredForShipping(r *http.Request, currentC
 
 func (h *StorefrontHandler) loadCheckoutPaymentMethods(w http.ResponseWriter, r *http.Request, currentCart *cart.Cart, page *StorefrontCheckoutPageData) bool {
 	if h.paymentAvailability == nil {
-		page.PaymentMethods = storefrontCheckoutPaymentMethods(h.payments)
+		page.PaymentMethods = storefrontCheckoutPaymentMethods(h.text(r.Context()), h.payments)
 		return true
 	}
 	ctx := r.Context()
@@ -1327,13 +1326,13 @@ func (h *StorefrontHandler) loadCheckoutPaymentMethods(w http.ResponseWriter, r 
 		if status >= 500 {
 			logger.WithContext(h.log, ctx).Error("storefront.checkout.payment_methods_failed", err, nil)
 		}
-		page.ErrorMessage = storefrontCheckoutErrorMessage(err)
+		page.ErrorMessage = h.storefrontCheckoutErrorMessage(r.Context(), err)
 		h.renderPageStatus(w, r, "checkout_address", *page, status)
 		return false
 	}
 	page.PaymentMethods = make([]StorefrontCheckoutPayment, 0, len(options))
 	for _, option := range options {
-		view := storefrontCheckoutPaymentView(option.Provider)
+		view := storefrontCheckoutPaymentView(h.text(r.Context()), option.Provider)
 		view.Label = option.Title
 		if option.Code == payment.MethodManual {
 			view.Instructions = option.Instructions()
@@ -1345,7 +1344,7 @@ func (h *StorefrontHandler) loadCheckoutPaymentMethods(w http.ResponseWriter, r 
 		page.Payment = page.PaymentMethods[0]
 	}
 	if len(options) == 0 {
-		page.ErrorMessage = "No payment method is available for this cart right now."
+		page.ErrorMessage = h.T(r.Context(), "No payment method is available for this cart right now.")
 		if page.NeedsShipping && page.SelectedRate == nil {
 			h.renderConfirmPaymentError(w, r, *page, currentCart, strings.TrimSpace(r.FormValue("shipping_method")), apperror.Validation(page.ErrorMessage))
 			return false
@@ -1356,9 +1355,9 @@ func (h *StorefrontHandler) loadCheckoutPaymentMethods(w http.ResponseWriter, r 
 	return true
 }
 
-func storefrontCheckoutPaymentMethods(registry *payment.ProviderRegistry) []StorefrontCheckoutPayment {
+func storefrontCheckoutPaymentMethods(tx storefrontText, registry *payment.ProviderRegistry) []StorefrontCheckoutPayment {
 	if registry == nil || registry.Len() == 0 {
-		return []StorefrontCheckoutPayment{storefrontCheckoutPaymentView(nil)}
+		return []StorefrontCheckoutPayment{storefrontCheckoutPaymentView(tx, nil)}
 	}
 	methods := registry.EnabledMethods()
 	views := make([]StorefrontCheckoutPayment, 0, len(methods))
@@ -1367,12 +1366,12 @@ func storefrontCheckoutPaymentMethods(registry *payment.ProviderRegistry) []Stor
 		if !ok {
 			continue
 		}
-		view := storefrontCheckoutPaymentView(provider)
+		view := storefrontCheckoutPaymentView(tx, provider)
 		view.Selected = i == 0 && len(methods) == 1
 		views = append(views, view)
 	}
 	if len(views) == 0 {
-		return []StorefrontCheckoutPayment{storefrontCheckoutPaymentView(nil)}
+		return []StorefrontCheckoutPayment{storefrontCheckoutPaymentView(tx, nil)}
 	}
 	return views
 }
@@ -1394,12 +1393,12 @@ func storefrontFindCheckoutPayment(methods []StorefrontCheckoutPayment, method s
 	return nil
 }
 
-func storefrontCheckoutPaymentView(provider payment.Provider) StorefrontCheckoutPayment {
-	view := StorefrontCheckoutPayment{Method: "manual", Label: "Manual payment"}
+func storefrontCheckoutPaymentView(tx storefrontText, provider payment.Provider) StorefrontCheckoutPayment {
+	view := StorefrontCheckoutPayment{Method: "manual", Label: tx.T("Manual payment")}
 	if provider == nil {
 		view.IsManual = true
 		view.Instructions = []string{
-			"Place the order. The confirmation page has the bank transfer details.",
+			tx.T("Place the order. The confirmation page has the bank transfer details."),
 		}
 		return view
 	}
@@ -1409,12 +1408,12 @@ func storefrontCheckoutPaymentView(provider payment.Provider) StorefrontCheckout
 		view.Label = "Stripe"
 		view.IsStripe = true
 		view.Instructions = []string{
-			"Place the order, then enter your card on the next page.",
+			tx.T("Place the order, then enter your card on the next page."),
 		}
 	case payment.MethodManual:
 		view.IsManual = true
 		view.Instructions = []string{
-			"Place the order. The confirmation page has the bank transfer details.",
+			tx.T("Place the order. The confirmation page has the bank transfer details."),
 		}
 	default:
 		view.Label = view.Method
@@ -1422,14 +1421,14 @@ func storefrontCheckoutPaymentView(provider payment.Provider) StorefrontCheckout
 	return view
 }
 
-func storefrontCheckoutConfirmationNotice(method payment.PaymentMethod) string {
+func storefrontCheckoutConfirmationNotice(tx storefrontText, method payment.PaymentMethod) string {
 	if method == payment.MethodStripe {
-		return "Your order is created and Stripe payment confirmation is still required."
+		return tx.T("Your order is created and Stripe payment confirmation is still required.")
 	}
 	if method == payment.MethodManual {
-		return "Your order has been placed and manual payment instructions are ready."
+		return tx.T("Your order has been placed and manual payment instructions are ready.")
 	}
-	return "Your order has been placed."
+	return tx.T("Your order has been placed.")
 }
 
 // storefrontCheckoutDisplayTotal is the total shown where the shopper pays:
@@ -1445,28 +1444,15 @@ func storefrontCheckoutDisplayTotal(money locale.Formatter, cctx *checkoutApp.Co
 	return formatStorefrontMoney(money, payable.Amount(), payable.Currency())
 }
 
-func storefrontCheckoutErrorMessage(err error) string {
+func (h *StorefrontHandler) storefrontCheckoutErrorMessage(ctx context.Context, err error) string {
 	if err == nil {
 		return ""
 	}
 	// Mask only true 500s; deliberate unavailable (503) keeps Message.
 	if storefrontCheckoutErrorStatus(err) == http.StatusInternalServerError {
-		return "Sorry, something went wrong. Please try again later."
+		return h.T(ctx, "Sorry, something went wrong. Please try again later.")
 	}
-	return customerErrorText(err)
-}
-
-// customerErrorText is the string shown to a shopper. apperror.Message is
-// that string; Error() keeps wrapped detail for logs.
-func customerErrorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	var appErr *apperror.Error
-	if errors.As(err, &appErr) && appErr.Message != "" {
-		return appErr.Message
-	}
-	return err.Error()
+	return h.customerErrorText(ctx, err)
 }
 
 func storefrontCheckoutErrorStatus(err error) int {

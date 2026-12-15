@@ -393,6 +393,22 @@ var storefrontSortOptions = []struct {
 	{Value: "name_desc", Label: "Name Z-A", SearchSort: "-name"},
 }
 
+// sortLabel is the shopper's label of a sort option: msgids are listed
+// here for i18n extract.
+func sortLabel(tx storefrontText, value, fallback string) string {
+	switch value {
+	case "newest":
+		return tx.T("Newest")
+	case "oldest":
+		return tx.T("Oldest")
+	case "name_asc":
+		return tx.T("Name A-Z")
+	case "name_desc":
+		return tx.T("Name Z-A")
+	}
+	return fallback
+}
+
 const storefrontCategoryCacheTTL = 45 * time.Second
 
 const storefrontDefaultPerPage = 12
@@ -895,13 +911,13 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		h.applyConfigurableSellPrice(r, form, ctx)
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
 		withOmnibusText(storefrontLocale(r.Context()), ctx.Blocks)
-		imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(storefrontLocale(r.Context()), product, form, ctx)
+		imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(h.text(r.Context()), storefrontLocale(r.Context()), product, form, ctx)
 		backorder := storefrontOfferBackorder(stockKnown, inStock, ctx)
 		if backorder {
-			availability = storefrontBackorderLabel
+			availability = h.T(r.Context(), "Available on backorder")
 		}
 		if stockKnown && !inStock && !backorder && h.showsZeroQuantity(r.Context(), product.ID) {
-			availability = storefrontZeroQuantityLabel // PR-1983
+			availability = h.T(r.Context(), "0 in stock") // PR-1983
 		}
 		gallery := h.storefrontProductGallery(r.Context(), product.Attributes)
 		imageZoomURL, imageSrcSet, imageSizes := "", "", ""
@@ -935,7 +951,7 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			NeedsAssignmentStamp:      needsStamp,
 			AssignmentAssignLaterOnly: assignLaterOnly,
 			AssignmentLeaves:          assignmentLeaves,
-			Properties:                withStorefrontProductWeight(storefrontLocale(r.Context()), storefrontProductProperties(product.Attributes, attrDefs), product),
+			Properties:                withStorefrontProductWeight(h.text(r.Context()), storefrontLocale(r.Context()), storefrontProductProperties(h.text(r.Context()), product.Attributes, attrDefs), product),
 		}
 		cacheapp.AddPageTags(r.Context(), cacheapp.ProductTag(product.ID))
 		cacheapp.AddPageTags(r.Context(), cacheapp.StockRulesTag()) // PR-1982
@@ -946,9 +962,8 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 	})
 }
 
-// storefrontBackorderLabel is the PDP availability text for a product sold
+// "Available on backorder" is the PDP availability text for a product sold
 // on backorder (PR-1982).
-const storefrontBackorderLabel = "Available on backorder"
 
 // storefrontOfferBackorder reports that the PDP offer has nothing on hand
 // but sells on backorder, so Add to cart stays enabled.
@@ -964,7 +979,7 @@ func storefrontOfferBackorder(stockKnown, inStock bool, ctx *composition.Product
 // A configurable range clears the cart-form price; storefrontSellPriceText copies
 // the 30-day sell_price back so the offer row matches Omnibus.
 // HideCatalogPrice drops the price and the stock badge after a failed bound-price load.
-func storefrontProductPurchaseSummary(money locale.Formatter, product *catalog.Product, form *StorefrontCartFormData, ctx *composition.ProductContext) (imageURL, priceText, availability string, stockKnown, inStock bool) {
+func storefrontProductPurchaseSummary(tx storefrontText, money locale.Formatter, product *catalog.Product, form *StorefrontCartFormData, ctx *composition.ProductContext) (imageURL, priceText, availability string, stockKnown, inStock bool) {
 	if product != nil {
 		imageURL = imageURLFromAttrs(product.Attributes)
 	}
@@ -983,9 +998,9 @@ func storefrontProductPurchaseSummary(money locale.Formatter, product *catalog.P
 	}
 	stockKnown = true
 	inStock = offer.InStock
-	availability = "Out of stock"
+	availability = tx.T("Out of stock")
 	if inStock {
-		availability = "In stock"
+		availability = tx.T("In stock")
 	}
 	if priceText == "" && offer.Amount != nil {
 		currency := offer.Currency
@@ -1570,11 +1585,11 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 	}
 	cartLabel := themeCfg.CartLabel
 	if cartLabel == "" {
-		cartLabel = "Cart (0)"
+		cartLabel = h.T(r.Context(), "Cart ({count})", "count", 0)
 	}
 	if cacheable {
-		if strings.HasPrefix(strings.ToLower(cartLabel), "cart") {
-			cartLabel = "Cart"
+		if themeCfg.CartLabel == "" || strings.HasPrefix(strings.ToLower(cartLabel), "cart") {
+			cartLabel = h.T(r.Context(), "Cart")
 		}
 	} else {
 		cartLabel = h.cartLabelBestEffort(r, cartLabel)
@@ -1594,14 +1609,14 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 	}
 	accountSignedIn := customerID != ""
 	accountURL := accountLoginURL
-	accountLabel := "Account"
-	accountName := "Sign in"
+	accountLabel := h.T(r.Context(), "Account")
+	accountName := h.T(r.Context(), "Sign in")
 	if accountSignedIn {
 		accountURL = accountProfileURL
 		if cacheable {
-			accountName = "Account"
+			accountName = h.T(r.Context(), "Account")
 		} else {
-			accountName = h.storefrontAccountDisplayName(customerID, identity.DisplayName)
+			accountName = h.storefrontAccountDisplayName(r.Context(), customerID, identity.DisplayName)
 		}
 	} else if cacheable {
 		accountLogoutURL = ""
@@ -1762,9 +1777,9 @@ func (h *StorefrontHandler) buildPrimaryNav(r *http.Request, themeCfg theme.Stor
 	}
 	if len(nav) == 0 {
 		nav = []StorefrontNavLink{
-			{Label: "Home", URL: "/"},
-			{Label: "Categories", URL: "/categories"},
-			{Label: "Account", URL: accountURL},
+			{Label: h.T(r.Context(), "Home"), URL: "/"},
+			{Label: h.T(r.Context(), "Categories"), URL: "/categories"},
+			{Label: h.T(r.Context(), "Account"), URL: accountURL},
 		}
 	}
 	return nav
@@ -1870,14 +1885,14 @@ func (h *StorefrontHandler) weeeFooterData(r *http.Request, storeID string) (ena
 	return true, reg
 }
 
-func (h *StorefrontHandler) storefrontAccountDisplayName(customerID, displayName string) string {
+func (h *StorefrontHandler) storefrontAccountDisplayName(ctx context.Context, customerID, displayName string) string {
 	if customerID == "" {
-		return "Sign in"
+		return h.T(ctx, "Sign in")
 	}
 	if strings.TrimSpace(displayName) != "" {
 		return strings.TrimSpace(displayName)
 	}
-	return "Signed in"
+	return h.T(ctx, "Signed in")
 }
 
 // cachedCategories returns the full category tree, served from an L1
@@ -1921,20 +1936,21 @@ func cloneCategories(categories []catalog.Category) []catalog.Category {
 }
 
 func (h *StorefrontHandler) buildListingPageData(r *http.Request, layout StorefrontLayoutData, ctx *composition.ListingContext, result search.SearchResult, params storefrontListingParams, searchMode bool, allCategories []catalog.Category, activeCategory *catalog.Category, layeredNavAttrs []catalog.Attribute, advancedSearchAttrs []catalog.Attribute) StorefrontListingPageData {
-	title := "All Products"
-	eyebrow := "Catalog"
-	resultSummary := fmt.Sprintf("Showing %d product(s)", result.Total)
-	emptyMessage := "No products are available yet."
+	ctxR := r.Context()
+	title := h.T(ctxR, "All Products")
+	eyebrow := h.T(ctxR, "Catalog")
+	resultSummary := h.Tn(ctxR, "Showing {count} product", result.Total)
+	emptyMessage := h.T(ctxR, "No products are available yet.")
 	if searchMode {
-		title = "Search"
-		eyebrow = "Search results"
+		title = h.T(ctxR, "Search")
+		eyebrow = h.T(ctxR, "Search results")
 		if params.Query != "" {
-			title = fmt.Sprintf("Search results for %q", params.Query)
-			resultSummary = fmt.Sprintf("%d result(s) for %q", result.Total, params.Query)
-			emptyMessage = "No products matched your search."
+			title = h.T(ctxR, "Search results for \"{query}\"", "query", params.Query)
+			resultSummary = h.Tn(ctxR, "{count} result for \"{query}\"", result.Total, "query", params.Query)
+			emptyMessage = h.T(ctxR, "No products matched your search.")
 		} else {
-			resultSummary = "Enter a search term to browse matching products."
-			emptyMessage = "Try a product name or keyword."
+			resultSummary = h.T(ctxR, "Enter a search term to browse matching products.")
+			emptyMessage = h.T(ctxR, "Try a product name or keyword.")
 		}
 	}
 
@@ -1949,10 +1965,10 @@ func (h *StorefrontHandler) buildListingPageData(r *http.Request, layout Storefr
 		Query:         params.Query,
 		ResultSummary: resultSummary,
 		EmptyMessage:  emptyMessage,
-		Products:      h.withZeroStockLabels(r.Context(), h.withCardImages(r.Context(), storefrontCards(storefrontLocale(r.Context()), ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta)))),
+		Products:      h.withZeroStockLabels(r.Context(), h.withCardImages(r.Context(), storefrontCards(h.text(r.Context()), storefrontLocale(r.Context()), ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta)))),
 		Pagination:    storefrontPagination(r, params, result.Total),
-		SortOptions:   storefrontSortLinks(r, params),
-		Filters:       storefrontInteractiveFilters(r, params, result, allCategories, activeCategory, layeredNavAttrs, searchMode, advancedSearchAttrs, listingCurrency(r, ctx)),
+		SortOptions:   storefrontSortLinks(h.text(r.Context()), r, params),
+		Filters:       storefrontInteractiveFilters(h.text(r.Context()), r, params, result, allCategories, activeCategory, layeredNavAttrs, searchMode, advancedSearchAttrs, listingCurrency(r, ctx)),
 		Blocks:        ctx.Blocks,
 		Meta:          ctx.Meta,
 	}
@@ -1963,24 +1979,24 @@ func (h *StorefrontHandler) buildCategoryPageData(r *http.Request, layout Storef
 	page := StorefrontCategoryPageData{
 		StorefrontListingPageData: listing,
 		Category: StorefrontCategorySummary{
-			Name: "Categories",
+			Name: h.T(r.Context(), "Categories"),
 			URL:  "/categories",
 		},
-		Breadcrumbs:   []StorefrontBreadcrumb{{Label: "Home", URL: "/"}, {Label: "Categories", URL: "/categories", Current: true}},
+		Breadcrumbs:   []StorefrontBreadcrumb{{Label: h.T(r.Context(), "Home"), URL: "/"}, {Label: h.T(r.Context(), "Categories"), URL: "/categories", Current: true}},
 		Subcategories: storefrontSubcategories(allCategories, nil, params),
 	}
-	page.Title = "Categories"
-	page.Eyebrow = "Browse categories"
-	page.ResultSummary = fmt.Sprintf("Showing %d product(s) across all categories", result.Total)
-	page.EmptyMessage = "No products are available yet."
+	page.Title = h.T(r.Context(), "Categories")
+	page.Eyebrow = h.T(r.Context(), "Browse categories")
+	page.ResultSummary = h.Tn(r.Context(), "Showing {count} product across all categories", result.Total)
+	page.EmptyMessage = h.T(r.Context(), "No products are available yet.")
 	if category != nil {
 		page.Category = storefrontCategorySummary(*category)
-		page.Breadcrumbs = storefrontBreadcrumbs(allCategories, category)
+		page.Breadcrumbs = storefrontBreadcrumbs(h.text(r.Context()), allCategories, category)
 		page.Subcategories = storefrontSubcategories(allCategories, category, params)
 		page.Title = category.Name
-		page.Eyebrow = "Category"
-		page.ResultSummary = fmt.Sprintf("Showing %d product(s) in %s", result.Total, category.Name)
-		page.EmptyMessage = fmt.Sprintf("No products are available in %s yet.", category.Name)
+		page.Eyebrow = h.T(r.Context(), "Category")
+		page.ResultSummary = h.Tn(r.Context(), "Showing {count} product in {category}", result.Total, "category", category.Name)
+		page.EmptyMessage = h.T(r.Context(), "No products are available in {category} yet.", "category", category.Name)
 	}
 	return page
 }
@@ -2088,7 +2104,7 @@ func searchProductsToCatalog(products []search.Product) []*catalog.Product {
 	return out
 }
 
-func storefrontCards(money locale.Formatter, products []*catalog.Product, indexed []search.Product, currency string, indications map[string]map[string]interface{}, offers map[string]composition.PublicOffer) []StorefrontProductCard {
+func storefrontCards(tx storefrontText, money locale.Formatter, products []*catalog.Product, indexed []search.Product, currency string, indications map[string]map[string]interface{}, offers map[string]composition.PublicOffer) []StorefrontProductCard {
 	indexedByID := make(map[string]search.Product, len(indexed))
 	for i := range indexed {
 		indexedByID[indexed[i].ID] = indexed[i]
@@ -2107,9 +2123,9 @@ func storefrontCards(money locale.Formatter, products []*catalog.Product, indexe
 			if offer, ok := offers[product.ID]; ok && offer.Amount == nil {
 				priceText = ""
 			}
-			availability = "Out of stock"
+			availability = tx.T("Out of stock")
 			if indexedProduct.InStock {
-				availability = "In stock"
+				availability = tx.T("In stock")
 			}
 		}
 		out = append(out, StorefrontProductCard{
@@ -2126,7 +2142,7 @@ func storefrontCards(money locale.Formatter, products []*catalog.Product, indexe
 		card := &out[len(out)-1]
 		if card.StockKnown && !card.InStock && offers[product.ID].Backorder {
 			card.Backorder = true
-			card.Availability = storefrontBackorderLabel
+			card.Availability = tx.T("Available on backorder")
 		}
 		if indications != nil {
 			if data, ok := indications[product.ID]; ok && data != nil {
@@ -2199,11 +2215,11 @@ func storefrontPagination(r *http.Request, params storefrontListingParams, total
 	return pagination
 }
 
-func storefrontSortLinks(r *http.Request, params storefrontListingParams) []StorefrontSortOption {
+func storefrontSortLinks(tx storefrontText, r *http.Request, params storefrontListingParams) []StorefrontSortOption {
 	out := make([]StorefrontSortOption, 0, len(storefrontSortOptions))
 	for _, option := range storefrontSortOptions {
 		out = append(out, StorefrontSortOption{
-			Label:    option.Label,
+			Label:    sortLabel(tx, option.Value, option.Label),
 			Value:    option.Value,
 			URL:      storefrontURL(r, params, map[string]string{"sort": option.Value, "page": "1"}),
 			Selected: params.Sort == option.Value,
@@ -2222,12 +2238,12 @@ func listingCurrency(r *http.Request, ctx *composition.ListingContext) string {
 	return ""
 }
 
-func storefrontInteractiveFilters(r *http.Request, params storefrontListingParams, result search.SearchResult, allCategories []catalog.Category, activeCategory *catalog.Category, layeredNavAttrs []catalog.Attribute, searchMode bool, advancedSearchAttrs []catalog.Attribute, currency string) []StorefrontFilterGroup {
+func storefrontInteractiveFilters(tx storefrontText, r *http.Request, params storefrontListingParams, result search.SearchResult, allCategories []catalog.Category, activeCategory *catalog.Category, layeredNavAttrs []catalog.Attribute, searchMode bool, advancedSearchAttrs []catalog.Attribute, currency string) []StorefrontFilterGroup {
 	var groups []StorefrontFilterGroup
-	if priceGroup := storefrontPriceFilterGroup(r, params, result, currency); priceGroup != nil {
+	if priceGroup := storefrontPriceFilterGroup(tx, r, params, result, currency); priceGroup != nil {
 		groups = append(groups, *priceGroup)
 	}
-	if categoryGroup := storefrontCategoryFilterGroup(r, params, result.Facets, allCategories, activeCategory, searchMode); categoryGroup != nil {
+	if categoryGroup := storefrontCategoryFilterGroup(tx, r, params, result.Facets, allCategories, activeCategory, searchMode); categoryGroup != nil {
 		groups = append(groups, *categoryGroup)
 	}
 	groups = append(groups, storefrontAttributeFilterGroups(r, params, result.Facets, layeredNavAttrs, result.AttributeRanges)...)
@@ -2240,7 +2256,7 @@ func storefrontInteractiveFilters(r *http.Request, params storefrontListingParam
 	return groups
 }
 
-func storefrontCategoryFilterGroup(r *http.Request, params storefrontListingParams, facets map[string][]search.FacetValue, allCategories []catalog.Category, activeCategory *catalog.Category, searchMode bool) *StorefrontFilterGroup {
+func storefrontCategoryFilterGroup(tx storefrontText, r *http.Request, params storefrontListingParams, facets map[string][]search.FacetValue, allCategories []catalog.Category, activeCategory *catalog.Category, searchMode bool) *StorefrontFilterGroup {
 	values := append([]search.FacetValue(nil), facets["category"]...)
 	if extra, ok := facets["category_ids"]; ok {
 		values = append(values, extra...)
@@ -2265,7 +2281,7 @@ func storefrontCategoryFilterGroup(r *http.Request, params storefrontListingPara
 
 	onCategoryPage := r.URL.Path == "/categories" || strings.HasPrefix(r.URL.Path, "/categories/")
 	seen := make(map[string]struct{}, len(values))
-	group := StorefrontFilterGroup{Name: "Category", Values: make([]StorefrontFilterValue, 0, len(values))}
+	group := StorefrontFilterGroup{Name: tx.T("Category"), Values: make([]StorefrontFilterValue, 0, len(values))}
 	for _, facet := range values {
 		category, ok := storefrontCategoryFromFacet(facet.Value, byID, byName)
 		if !ok {
@@ -2452,13 +2468,13 @@ func storefrontCategoryBySlug(all []catalog.Category, slug string) *catalog.Cate
 	return nil
 }
 
-func storefrontBreadcrumbs(all []catalog.Category, category *catalog.Category) []StorefrontBreadcrumb {
+func storefrontBreadcrumbs(tx storefrontText, all []catalog.Category, category *catalog.Category) []StorefrontBreadcrumb {
 	byID := make(map[string]catalog.Category, len(all))
 	for _, item := range all {
 		byID[item.ID] = item
 	}
 	trail := make([]StorefrontBreadcrumb, 0, len(all)+1)
-	trail = append(trail, StorefrontBreadcrumb{Label: "Home", URL: "/"})
+	trail = append(trail, StorefrontBreadcrumb{Label: tx.T("Home"), URL: "/"})
 	chain := make([]catalog.Category, 0)
 	current := category
 	visited := make(map[string]struct{}, len(all))

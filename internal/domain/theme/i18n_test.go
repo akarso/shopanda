@@ -222,3 +222,24 @@ func TestRender_PlaceholdersOnePass(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+// PR-2235: Go code translates through the engine like templates do.
+func TestEngine_Translate(t *testing.T) {
+	e, err := themeapp.Load(writeI18nTheme(t), theme.WithMessages(testCatalog(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Translate("pl", "Hello, {name}", "name", "Ola"); got != "Witaj, Ola" {
+		t.Errorf("Translate = %q", got)
+	}
+	if got := e.TranslatePlural("pl", "{count} item", 3); got != "3 produkty" {
+		t.Errorf("TranslatePlural = %q", got)
+	}
+	if got := e.Translate("pl", "Hello, {name}", "name"); got != "Witaj, {name}" {
+		t.Errorf("odd args keep the text unfilled: %q", got)
+	}
+	var none *theme.Engine
+	if got := none.Translate("pl", "Hi {x}", "x", 1); got != "Hi 1" {
+		t.Errorf("nil engine = %q", got)
+	}
+}

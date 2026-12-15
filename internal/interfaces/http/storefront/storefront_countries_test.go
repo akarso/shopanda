@@ -44,8 +44,14 @@ func TestCheckoutCountryOptions_FromActiveZones(t *testing.T) {
 }
 
 func TestStorefrontCountryName_Poland(t *testing.T) {
-	if got := storefrontCountryName("pl"); got != "Poland" {
+	if got := storefrontCountryName("en", "pl"); got != "Poland" {
 		t.Fatalf("name = %q, want Poland", got)
+	}
+	if got := storefrontCountryName("pl", "de"); got != "Niemcy" {
+		t.Fatalf("pl name = %q, want Niemcy", got)
+	}
+	if got := storefrontCountryName("xx-invalid!", "de"); got != "Germany" {
+		t.Fatalf("bad lang = %q, want Germany", got)
 	}
 }
 
