@@ -369,8 +369,9 @@ Product docs: [docs/README.md](docs/README.md). Phase roadmaps and PR specs stay
 ## Theme activation
 
 - Catalog root is `frontend.themes_dir` (`SHOPANDA_FRONTEND_THEMES_DIR`, default `themes`). A theme is a child directory with `theme.yaml`.
-- `frontend.theme_path` (`SHOPANDA_FRONTEND_THEME_PATH`, default `themes/default`) is the fallback when the default store has no activation. Boot resolves a theme only for `FindDefault`.
-- The Themes confirm dialog says this process reloads the storefront unless another store is the default. This process reloads only when the activated store is its default store. Other replicas that use that same default store pick the theme up on restart. A non-default store’s code is stored and is not what this process renders after restart. Full-page cache keys include the theme token, so an old replica does not refill pages for the new theme. See [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md) (Frontend).
+- `frontend.theme_path` (`SHOPANDA_FRONTEND_THEME_PATH`, default `themes/default`) is the fallback when the default store has no activation.
+- **One theme per store (PR-2220).** Boot loads the default store's theme and the theme of every other store with its own activation. A store without one uses the default store's theme. Pages and `/static/…` files come from the theme of the store the Host resolves to (the same rule as `StoreMiddleware`). A store theme that fails to load at boot logs `theme.store_load_failed` (`store_id`, `code`, `path`, `error`), and that store shows the default store's theme until it is fixed and activated again; the process still starts. A broken default theme still stops boot.
+- Activating a theme for any store swaps that store's engine on this process and purges the full-page cache (`fpc:`). Other running processes pick it up on restart. Full-page cache keys include the store's theme code, so an old process does not refill pages for the new theme. In dev mode every loaded theme directory is watched. See [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md) (Frontend).
 
 ## Email template overrides
 

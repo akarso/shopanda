@@ -58,7 +58,7 @@ func (h *StorefrontHandler) applyGuestOrderNotice(r *http.Request, customerID st
 		}
 	}
 	if r.URL.Query().Get("guest_attach") == "failed" {
-		page.ErrorMessage = h.shopMessage("We could not add your guest orders. Make sure your email address is verified and try again.")
+		page.ErrorMessage = h.shopMessage(r.Context(), "We could not add your guest orders. Make sure your email address is verified and try again.")
 	}
 	n, err := h.guestOrders.CountGuestOrders(r.Context(), customerID)
 	if err != nil {

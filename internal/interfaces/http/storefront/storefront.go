@@ -54,9 +54,10 @@ import (
 
 // StorefrontHandler renders SSR pages using the theme engine.
 type StorefrontHandler struct {
-	stockRules           storefrontStockRules // PR-1982, storefront_stock_rules.go
-	backInStock          backInStockService   // PR-1984, storefront_back_in_stock.go
-	engine               *theme.Engine
+	stockRules           storefrontStockRules   // PR-1982, storefront_stock_rules.go
+	backInStock          backInStockService     // PR-1984, storefront_back_in_stock.go
+	engine               *theme.Engine          // default store's theme; stores without their own use it
+	storeEngines         map[string]storeEngine // PR-2220: stores with their own active theme
 	engineMu             sync.RWMutex
 	repo                 catalog.ProductRepository
 	cats                 catalog.CategoryRepository
@@ -414,68 +415,6 @@ func NewStorefrontHandler(
 		log:    logger.New("warn"),
 		catNav: localcache.New[[]catalog.Category](1, storefrontCategoryCacheTTL),
 	}
-}
-
-func (h *StorefrontHandler) theme() *theme.Engine {
-	if h == nil {
-		return nil
-	}
-	h.engineMu.RLock()
-	e := h.engine
-	h.engineMu.RUnlock()
-	return e
-}
-
-// ReplaceEngine swaps the loaded theme (dev-mode watch / theme activate).
-func (h *StorefrontHandler) ReplaceEngine(e *theme.Engine) {
-	if h == nil || e == nil {
-		return
-	}
-	h.engineMu.Lock()
-	h.engine = e
-	h.engineMu.Unlock()
-}
-
-// SetFPCThemeToken namespaces full-page cache keys by the active theme code
-// so a replica still on an old engine cannot refill keys for a new theme.
-func (h *StorefrontHandler) SetFPCThemeToken(token string) {
-	if h == nil {
-		return
-	}
-	h.fpcThemeMu.Lock()
-	h.fpcThemeToken = strings.TrimSpace(token)
-	h.fpcThemeMu.Unlock()
-}
-
-func (h *StorefrontHandler) fpcThemeTokenValue() string {
-	if h == nil {
-		return ""
-	}
-	h.fpcThemeMu.RLock()
-	defer h.fpcThemeMu.RUnlock()
-	return h.fpcThemeToken
-}
-
-func (h *StorefrontHandler) hasTemplate(name string) bool {
-	e := h.theme()
-	return e != nil && e.HasTemplate(name)
-}
-
-func (h *StorefrontHandler) themeMeta() theme.Theme {
-	e := h.theme()
-	if e == nil {
-		return theme.Theme{}
-	}
-	return e.Theme()
-}
-
-// ThemeStaticRoots returns the active theme's inherited static directories.
-func (h *StorefrontHandler) ThemeStaticRoots() []string {
-	e := h.theme()
-	if e == nil {
-		return nil
-	}
-	return e.StaticRoots()
 }
 
 // CategoryNavCacheSnapshot returns L1 occupancy and hit/miss counters
@@ -848,14 +787,14 @@ func (h *StorefrontHandler) SecurityEmailTokenTTL() time.Duration {
 // Home handles GET / and renders the storefront landing page.
 func (h *StorefrontHandler) Home() http.HandlerFunc {
 	return h.withFullPageCache(cacheapp.RouteHome, func(w http.ResponseWriter, r *http.Request) {
-		if !h.hasTemplate("home") {
+		if !h.hasTemplate(r.Context(), "home") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
 
 		page := StorefrontHomePageData{
 			Layout: h.layoutForCacheablePage(w, r, nil),
-			Theme:  h.themeMeta(),
+			Theme:  h.themeMeta(r.Context()),
 		}
 		blocks, tags, err := h.loadStorefrontBlocks(r.Context(), cms.TargetTypeLayout, "home")
 		if err != nil {
@@ -871,7 +810,7 @@ func (h *StorefrontHandler) Home() http.HandlerFunc {
 		if len(page.Blocks) == 0 {
 			h.withCategoryTileImages(r.Context(), page.Layout.Categories)
 		}
-		h.renderPage(w, "home", page)
+		h.renderPage(w, r, "home", page)
 	})
 }
 
@@ -979,7 +918,7 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		page := StorefrontProductPageData{
 			ProductContext:            ctx,
 			Layout:                    layout,
-			Theme:                     h.themeMeta(),
+			Theme:                     h.themeMeta(r.Context()),
 			CartForm:                  form,
 			ImageURL:                  imageURL,
 			ImageSrcSet:               imageSrcSet,
@@ -1002,7 +941,7 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		h.addProductCategoryTags(r.Context(), product.ID)
 		page.SimilarProducts = h.similarProductCards(r, product)
 		page.Upsells = h.upsellCards(r, product)
-		h.renderPage(w, "product", page)
+		h.renderPage(w, r, "product", page)
 	})
 }
 
@@ -1273,16 +1212,17 @@ func suppressConfigurableCatalogPrice(ctx *composition.ProductContext) {
 	ctx.Blocks = kept
 }
 
-func (h *StorefrontHandler) renderPage(w http.ResponseWriter, name string, data interface{}) {
-	h.renderPageStatus(w, name, data, http.StatusOK)
+func (h *StorefrontHandler) renderPage(w http.ResponseWriter, r *http.Request, name string, data interface{}) {
+	h.renderPageStatus(w, r, name, data, http.StatusOK)
 }
 
-func (h *StorefrontHandler) renderPageStatus(w http.ResponseWriter, name string, data interface{}, status int) {
+// renderPageStatus renders name with the request store's theme (PR-2220).
+func (h *StorefrontHandler) renderPageStatus(w http.ResponseWriter, r *http.Request, name string, data interface{}, status int) {
 	if layout, ok := storefrontLayoutFromData(data); ok && layout.CSPEnabled && layout.CSPNonce != "" {
 		w.Header().Set("Content-Security-Policy", storefrontCSPHeader(layout.CSPNonce, storefrontAllowsStripeCSP(data)))
 	}
 	var buf bytes.Buffer
-	if err := h.theme().Render(&buf, name, data); err != nil {
+	if err := h.theme(r.Context()).Render(&buf, name, data); err != nil {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
@@ -1304,7 +1244,7 @@ func storefrontAllowsStripeCSP(data interface{}) bool {
 
 func (h *StorefrontHandler) renderListing(searchMode bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !h.hasTemplate("product_list") {
+		if !h.hasTemplate(r.Context(), "product_list") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -1386,13 +1326,13 @@ func (h *StorefrontHandler) renderListing(searchMode bool) http.HandlerFunc {
 		}
 
 		h.addSearchResultTags(r.Context(), result)
-		h.renderPage(w, "product_list", h.buildListingPageData(r, h.layoutForCacheablePage(w, r, allCategories), ctx, result, params, searchMode, allCategories, nil, layeredNavAttrs, advancedSearchAttrs))
+		h.renderPage(w, r, "product_list", h.buildListingPageData(r, h.layoutForCacheablePage(w, r, allCategories), ctx, result, params, searchMode, allCategories, nil, layeredNavAttrs, advancedSearchAttrs))
 	}
 }
 
 func (h *StorefrontHandler) renderCategory(root bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !h.hasTemplate("category") {
+		if !h.hasTemplate(r.Context(), "category") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -1474,7 +1414,7 @@ func (h *StorefrontHandler) renderCategory(root bool) http.HandlerFunc {
 		h.addSearchResultTags(r.Context(), result)
 
 		page := h.buildCategoryPageData(r, layout, ctx, result, params, category, allCategories, layeredNavAttrs)
-		h.renderPage(w, "category", page)
+		h.renderPage(w, r, "category", page)
 	}
 }
 
@@ -1614,8 +1554,8 @@ func storefrontDisplayFonts(roots []string) (string, []StorefrontFontFace) {
 }
 
 func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalog.Category, cacheable bool) StorefrontLayoutData {
-	themeCfg := h.themeMeta().Storefront
-	siteName := h.themeMeta().Name
+	themeCfg := h.themeMeta(r.Context()).Storefront
+	siteName := h.themeMeta(r.Context()).Name
 	if s := store.FromContext(r.Context()); s != nil && s.Name != "" {
 		siteName = s.Name
 	}
@@ -1674,7 +1614,7 @@ func (h *StorefrontHandler) buildLayoutData(r *http.Request, categories []catalo
 	cspNonce := h.newCSPNonce()
 	styleCSS, customCSS, htmxJS := "/static/css/style.css", "/static/css/custom.css", "/static/js/htmx.min.js"
 	var roots []string
-	if e := h.theme(); e != nil {
+	if e := h.theme(r.Context()); e != nil {
 		roots = e.StaticRoots()
 		styleCSS = themefs.StaticURL(roots, "css/style.css")
 		customCSS = themefs.StaticURL(roots, "css/custom.css")
@@ -1999,7 +1939,7 @@ func (h *StorefrontHandler) buildListingPageData(r *http.Request, layout Storefr
 
 	return StorefrontListingPageData{
 		Layout:        layout,
-		Theme:         h.themeMeta(),
+		Theme:         h.themeMeta(r.Context()),
 		Title:         title,
 		Eyebrow:       eyebrow,
 		View:          params.View,

@@ -390,7 +390,7 @@ func (h *StorefrontHandler) applyFPCCacheControl(w http.ResponseWriter, r *http.
 
 func (h *StorefrontHandler) fpcKey(routeTemplate string, r *http.Request, extra []string) string {
 	key := cacheapp.Key(routeTemplate, r.URL.Path, r.URL.RawQuery, h.fpcVary(r), extra...)
-	if token := h.fpcThemeTokenValue(); token != "" {
+	if token := h.fpcThemeTokenValue(r.Context()); token != "" {
 		return key + "\x1f" + "theme:" + token
 	}
 	return key

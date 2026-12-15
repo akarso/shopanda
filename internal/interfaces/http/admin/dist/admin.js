@@ -12171,7 +12171,7 @@
                         return;
                     }
                     confirmAdmin("Activate theme \"" + code + "\" for the current store? " +
-                        "This saves the selection for that store. On this process the live storefront also reloads unless another store is configured as the default.", { danger: false }).then(function (confirmed) {
+                        "That store's storefront switches to it on this process; other running processes pick it up on restart.", { danger: false }).then(function (confirmed) {
                         if (!confirmed) {
                             return;
                         }

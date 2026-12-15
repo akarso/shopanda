@@ -227,7 +227,7 @@ func isClaimEmailTimeout(err error) bool {
 // orders carrying the verified contact email, then signs the customer in.
 func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.orderClaim == nil || h.security == nil || h.orderLinker == nil || !h.hasTemplate("account_orders_claim") {
+		if h.orderClaim == nil || h.security == nil || h.orderLinker == nil || !h.hasTemplate(r.Context(), "account_orders_claim") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -245,7 +245,7 @@ func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 
 		page := StorefrontAccountOrdersClaimPageData{
 			Layout:     h.layoutDataBestEffort(w, r),
-			Theme:      h.themeMeta(),
+			Theme:      h.themeMeta(r.Context()),
 			CSRFToken:  httpshared.CSRFToken(r),
 			ClaimToken: claimToken,
 		}
@@ -256,8 +256,8 @@ func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 				"path": r.URL.Path,
 			})
 			page.ClaimToken = ""
-			page.ErrorMessage = h.shopMessage("This claim link is invalid or has expired. Request a new one from the order search.")
-			h.renderPageStatus(w, "account_orders_claim", page, http.StatusForbidden)
+			page.ErrorMessage = h.shopMessage(r.Context(), "This claim link is invalid or has expired. Request a new one from the order search.")
+			h.renderPageStatus(w, r, "account_orders_claim", page, http.StatusForbidden)
 			return
 		}
 		page.Email = contactEmail
@@ -283,15 +283,15 @@ func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 			h.log.Info("storefront.order_claim.page", map[string]interface{}{
 				"orders": len(rows),
 			})
-			h.renderPage(w, "account_orders_claim", page)
+			h.renderPage(w, r, "account_orders_claim", page)
 			return
 		}
 
 		page.FirstName = strings.TrimSpace(r.FormValue("first_name"))
 		page.LastName = strings.TrimSpace(r.FormValue("last_name"))
 		if len(rows) == 0 {
-			page.ErrorMessage = h.shopMessage("There are no unclaimed orders for this email address.")
-			h.renderPageStatus(w, "account_orders_claim", page, http.StatusUnprocessableEntity)
+			page.ErrorMessage = h.shopMessage(r.Context(), "There are no unclaimed orders for this email address.")
+			h.renderPageStatus(w, r, "account_orders_claim", page, http.StatusUnprocessableEntity)
 			return
 		}
 
@@ -302,7 +302,7 @@ func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 				"orders": len(rows),
 			})
 			page.ErrorMessage = h.accountErrorMessage(r, err)
-			h.renderPageStatus(w, "account_orders_claim", page, storefrontAccountErrorStatus(err))
+			h.renderPageStatus(w, r, "account_orders_claim", page, storefrontAccountErrorStatus(err))
 			return
 		}
 
