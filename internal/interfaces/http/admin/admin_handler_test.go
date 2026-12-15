@@ -1096,16 +1096,23 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if strings.Contains(normalizedBody, `api("/admin/payments?offset=0&limit=200")`) {
 		t.Fatalf("order page still scans the newest 200 payments for the order's payment")
 	}
-	expectedPromotionTimeZoneWiring := []string{
-		"renderPromotionTimeZoneSettings",
-		"marketing.promotions.time_zone",
-		"promotion-time-zone-form",
-		"Dates and times are in the shop time zone",
+	expectedRegionalWiring := []string{
+		"renderRegionalSettingsForm",
+		"/admin/config?group=regional",
+		"settings-regional-form",
+		"locale.time_zone",
+		"locale.weight_unit",
+		"locale.first_day_of_week",
+		"locale.format",
+		"Dates and times are in the time zone of the cart’s store",
 	}
-	for _, expected := range expectedPromotionTimeZoneWiring {
+	for _, expected := range expectedRegionalWiring {
 		if !strings.Contains(normalizedBody, expected) {
-			t.Fatalf("expected promotion time zone wiring %q in JS", expected)
+			t.Fatalf("expected regional settings wiring %q in JS", expected)
 		}
+	}
+	if strings.Contains(normalizedBody, "marketing.promotions.time_zone") || strings.Contains(normalizedBody, "promotion-time-zone-form") {
+		t.Fatalf("promotions page still edits the Phase 21 time zone key")
 	}
 	if strings.Contains(normalizedBody, "Dates and times are UTC") {
 		t.Fatalf("rule builder hint still says dates and times are UTC")

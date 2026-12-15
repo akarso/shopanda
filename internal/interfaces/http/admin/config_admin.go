@@ -13,8 +13,8 @@ import (
 	"github.com/akarso/shopanda/internal/application/admin"
 	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	catalogApp "github.com/akarso/shopanda/internal/application/catalog"
-	pricingApp "github.com/akarso/shopanda/internal/application/pricing"
 	domainCfg "github.com/akarso/shopanda/internal/domain/config"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	appconfig "github.com/akarso/shopanda/internal/platform/config"
 	"github.com/akarso/shopanda/internal/platform/httpx"
@@ -86,7 +86,13 @@ var configGroupKeys = map[string][]string{
 		catalogApp.ConfigKeySimilarProductsEnabled,
 		catalogApp.ConfigKeyUpsellEnabled,
 		catalogApp.ConfigKeyCrossSellEnabled,
-		pricingApp.ConfigKeyPromotionTimeZone,
+	},
+	// PR-2210: regional settings, each a shop value a store can override.
+	"regional": {
+		locale.ConfigKeyFormat,
+		locale.ConfigKeyTimeZone,
+		locale.ConfigKeyWeightUnit,
+		locale.ConfigKeyFirstDayOfWeek,
 	},
 	"legal": {
 		"legal.omnibus_enabled",
@@ -120,6 +126,10 @@ var configKeyScopes = map[string]string{
 	"legal.gpsr_manufacturer_name":     configScopeStore,
 	"legal.gpsr_manufacturer_contact":  configScopeStore,
 	"legal.oss_enabled":                configScopeStore,
+	locale.ConfigKeyFormat:             configScopeStore,
+	locale.ConfigKeyTimeZone:           configScopeStore,
+	locale.ConfigKeyWeightUnit:         configScopeStore,
+	locale.ConfigKeyFirstDayOfWeek:     configScopeStore,
 }
 
 // NewConfigAdminHandler creates a ConfigAdminHandler.
@@ -227,6 +237,14 @@ func (h *ConfigAdminHandler) Update() http.HandlerFunc {
 			return
 		}
 		storeID := ResolveStoreScopeID(r)
+		if v, ok := entries[locale.ConfigKeyTimeZone]; ok && v == "" && storeID == "" {
+			// Only a store may clear it (to use the shop value); a blank shop
+			// value would bring back the Phase 21 promotion key.
+			err := apperror.Validation(locale.ConfigKeyTimeZone + " must be a time zone name such as " + locale.DefaultTimeZone)
+			h.auditConfigError(r, admin.AuditSettingsChange, "config_group", "", map[string]interface{}{"entries_count": len(entries)}, err)
+			httpshared.JSONError(w, err)
+			return
+		}
 		persisted := make(map[string]interface{}, len(entries))
 		for key, value := range entries {
 			targetKey := key
@@ -457,8 +475,8 @@ func (h *ConfigAdminHandler) defaultValue(key string) interface{} {
 		return true
 	case "marketing.cart_recovery.delay_hours":
 		return 24
-	case pricingApp.ConfigKeyPromotionTimeZone:
-		return pricingApp.DefaultPromotionTimeZone
+	case locale.ConfigKeyTimeZone:
+		return locale.DefaultTimeZone
 	case "mail.smtp.host":
 		return h.cfg.Mail.SMTP.Host
 	case "mail.smtp.port":
@@ -592,12 +610,12 @@ func (h *ConfigAdminHandler) normalizeUpdateEntries(ctx context.Context, entries
 			normalized[key] = coerced
 			continue
 		}
-		if key == pricingApp.ConfigKeyPromotionTimeZone {
-			loc, err := pricingApp.ParsePromotionTimeZone(value)
+		if parse, ok := regionalParsers[key]; ok {
+			v, err := parse(value)
 			if err != nil {
 				return nil, apperror.Validation(err.Error())
 			}
-			normalized[key] = loc.String()
+			normalized[key] = v
 			continue
 		}
 		if catalogApp.IsRecommendationSwitchKey(key) {
@@ -619,6 +637,25 @@ func (h *ConfigAdminHandler) normalizeUpdateEntries(ctx context.Context, entries
 		normalized[key] = value
 	}
 	return normalized, nil
+}
+
+// regionalParsers validate and normalize the regional settings. "" is
+// allowed: for a store it means "use the shop value", for the shop "the
+// default" (time zone Europe/Warsaw, the rest from the store country).
+var regionalParsers = map[string]func(interface{}) (string, error){
+	locale.ConfigKeyFormat:         locale.ParseFormat,
+	locale.ConfigKeyWeightUnit:     locale.ParseWeightUnit,
+	locale.ConfigKeyFirstDayOfWeek: locale.ParseFirstDayOfWeek,
+	locale.ConfigKeyTimeZone: func(value interface{}) (string, error) {
+		if s, ok := value.(string); ok && strings.TrimSpace(s) == "" {
+			return "", nil
+		}
+		loc, err := locale.ParseTimeZone(value)
+		if err != nil {
+			return "", err
+		}
+		return loc.String(), nil
+	},
 }
 
 func (h *ConfigAdminHandler) redactEntries(entries map[string]interface{}) map[string]interface{} {

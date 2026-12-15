@@ -46,9 +46,9 @@ func TestRuleTree_DateAndTimeUseLocation(t *testing.T) {
 
 func TestBuiltinConditions_DateAndTimeLabelsNameShopTimeZone(t *testing.T) {
 	want := map[string]string{
-		"date":        "Date (shop time zone)",
-		"weekday":     "Day of the week (shop time zone)",
-		"time_of_day": "Time of day (shop time zone)",
+		"date":        "Date (store time zone)",
+		"weekday":     "Day of the week (store time zone)",
+		"time_of_day": "Time of day (store time zone)",
 	}
 	for _, def := range promotion.NewEvaluatorRegistry().ConditionTypes() {
 		if label, ok := want[def.ID]; ok && def.Label != label {

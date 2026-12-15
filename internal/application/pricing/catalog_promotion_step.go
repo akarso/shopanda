@@ -58,8 +58,8 @@ func (s *CatalogPromotionStep) WithCatalogFacts(loader promotion.CatalogLoader) 
 	return s
 }
 
-// WithTimeZone sets the shop time zone of date, weekday and time of day
-// conditions. Without it they use UTC.
+// WithTimeZone sets the time zone of date, weekday and time of day
+// conditions, per the cart's store. Without it they use UTC.
 func (s *CatalogPromotionStep) WithTimeZone(zone TimeZoneFunc) *CatalogPromotionStep {
 	s.zone = zone
 	return s
@@ -114,7 +114,7 @@ func (s *CatalogPromotionStep) Apply(ctx context.Context, pctx *domain.PricingCo
 			if err != nil {
 				return fmt.Errorf("catalog promotions: subtotal: %w", err)
 			}
-			loc, err := s.zone.location(ctx)
+			loc, err := s.zone.location(ctx, pctx)
 			if err != nil {
 				return fmt.Errorf("catalog promotions: %w", err)
 			}

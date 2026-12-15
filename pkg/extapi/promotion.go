@@ -83,8 +83,8 @@ type PromotionCartView struct {
 	CustomerID     string
 	StoreID        string
 	StoreCode      string
-	// Now is the evaluation time in the shop time zone
-	// (marketing.promotions.time_zone), so Weekday and Hour match the
+	// Now is the evaluation time in the time zone of the cart's store
+	// (locale.time_zone, PR-2210), so Weekday and Hour match the
 	// built-in date and time conditions.
 	Now time.Time
 }

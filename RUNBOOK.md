@@ -1057,7 +1057,8 @@ Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forw
 
 ### Promotion time zone (PR-2105)
 
-- The date, weekday and time of day conditions of promotion rules use the shop time zone `marketing.promotions.time_zone` (admin **Marketing → Promotions**, bottom of the page; default `Europe/Warsaw`). Before PR-2105 they used UTC.
+- The date, weekday and time of day conditions of promotion rules use the time zone of the cart's store: `store::<id>::locale.time_zone`, else the shop `locale.time_zone` (admin **Settings → Localization → Regional settings**; default `Europe/Warsaw`). Before PR-2105 they used UTC; from PR-2105 to PR-2210, one shop value `marketing.promotions.time_zone`.
+- **PR-2210 upgrade:** migration 154 copies `marketing.promotions.time_zone` to `locale.time_zone`. The old key is kept and still read while `locale.time_zone` is unset, until the end of Phase 22.
 - **After upgrade:** a rule written in UTC (for example 23:00 to mean midnight in Poland) now moves by one hour in winter and two in summer. Find rules that use these conditions and check their values: `SELECT id, name FROM promotions WHERE (conditions::text || actions::text) ~ '"type": "(date|weekday|time_of_day)"';`
 - The admin refuses an unknown zone name. A bad value written straight into the config table is ignored and the default is used.
 - The binary embeds time zone data (`time/tzdata`), so the Alpine image needs no `tzdata` package.
