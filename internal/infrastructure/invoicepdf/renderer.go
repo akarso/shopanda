@@ -9,6 +9,7 @@ import (
 	"github.com/go-pdf/fpdf"
 
 	"github.com/akarso/shopanda/internal/domain/invoice"
+	"github.com/akarso/shopanda/internal/domain/locale"
 )
 
 //go:embed fonts/DejaVuSans.ttf
@@ -101,21 +102,21 @@ func (r *Renderer) Render(inv invoice.Invoice, seller invoice.SellerBlock) ([]by
 	pdf.SetAutoPageBreak(false, 0)
 
 	items := inv.Items()
-	cur := inv.Currency()
+	money := locale.New(inv.FormatLocale()) // sealed at issue (PR-2202)
 	tableStarted := false
 	for _, item := range items {
 		lt, err := item.LineTotal()
 		if err != nil {
 			return nil, fmt.Errorf("invoicepdf: line total: %w", err)
 		}
-		unit := formatMoney(item.UnitPrice.Amount(), cur)
+		unit := money.Money(item.UnitPrice)
 		// Empty when the line has no discount, so undiscounted invoices
 		// read as before.
 		discount := ""
 		if d := item.Discount(); d.IsPositive() {
-			discount = "-" + formatMoney(d.Amount(), cur)
+			discount = "-" + money.Money(d)
 		}
-		total := formatMoney(lt.Amount(), cur)
+		total := money.Money(lt)
 		if !tableStarted {
 			// Reserve space for header + at least one text line so the header
 			// is never left alone in the bottom margin.
@@ -140,18 +141,18 @@ func (r *Renderer) Render(inv invoice.Invoice, seller invoice.SellerBlock) ([]by
 
 	pdf.SetX(totalsX)
 	pdf.CellFormat(20, 7, "Subtotal:", "", 0, "R", false, 0, "")
-	pdf.CellFormat(25, 7, formatMoney(inv.SubtotalAmount().Amount(), cur), "", 0, "R", false, 0, "")
+	pdf.CellFormat(25, 7, money.Money(inv.SubtotalAmount()), "", 0, "R", false, 0, "")
 	pdf.Ln(7)
 
 	pdf.SetX(totalsX)
 	pdf.CellFormat(20, 7, "Tax:", "", 0, "R", false, 0, "")
-	pdf.CellFormat(25, 7, formatMoney(inv.TaxAmount().Amount(), cur), "", 0, "R", false, 0, "")
+	pdf.CellFormat(25, 7, money.Money(inv.TaxAmount()), "", 0, "R", false, 0, "")
 	pdf.Ln(7)
 
 	pdf.SetFont(fontFamily, "B", 10)
 	pdf.SetX(totalsX)
 	pdf.CellFormat(20, 7, "Total:", "", 0, "R", false, 0, "")
-	pdf.CellFormat(25, 7, formatMoney(inv.TotalAmount().Amount(), cur), "", 0, "R", false, 0, "")
+	pdf.CellFormat(25, 7, money.Money(inv.TotalAmount()), "", 0, "R", false, 0, "")
 
 	if err := pdf.Error(); err != nil {
 		return nil, fmt.Errorf("invoicepdf: build: %w", err)
@@ -337,13 +338,4 @@ func drawItemContinuation(pdf *fpdf.Fpdf, nameLines, skuLines []string, rowH flo
 		pdf.CellFormat(colSKU-2, rowLine, line, "", 0, "", false, 0, "")
 	}
 	pdf.SetXY(x, y+rowH)
-}
-
-func formatMoney(amount int64, currency string) string {
-	whole := amount / 100
-	cents := amount % 100
-	if cents < 0 {
-		cents = -cents
-	}
-	return fmt.Sprintf("%s %d.%02d", currency, whole, cents)
 }

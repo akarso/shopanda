@@ -7,9 +7,12 @@ import (
 	"strings"
 
 	domainInvoice "github.com/akarso/shopanda/internal/domain/invoice"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/media"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/shared"
+	"github.com/akarso/shopanda/internal/domain/store"
+	"github.com/akarso/shopanda/internal/domain/translation"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/id"
@@ -30,7 +33,7 @@ type Service struct {
 	bus          *event.Bus
 	log          logger.Logger
 	seller       SellerLoader
-	defaultStore func(context.Context) (string, error)
+	defaultStore func(context.Context) (*store.Store, error)
 }
 
 // NewService creates an invoice application service.
@@ -77,8 +80,9 @@ func (s *Service) WithSellerLoader(loader SellerLoader) *Service {
 }
 
 // WithDefaultStoreLookup resolves the store id when orders have no store_id
-// (FindDefault until orders carry store scope). Lookup errors fail generation.
-func (s *Service) WithDefaultStoreLookup(fn func(context.Context) (string, error)) *Service {
+// (FindDefault until orders carry store scope) for the seller snapshot and
+// the format locale (PR-2202). Lookup errors fail generation.
+func (s *Service) WithDefaultStoreLookup(fn func(context.Context) (*store.Store, error)) *Service {
 	s.defaultStore = fn
 	return s
 }
@@ -192,11 +196,16 @@ func (s *Service) GenerateFromOrder(ctx context.Context, input GenerateInput) (*
 		return nil, fmt.Errorf("invoice: create: %w", err)
 	}
 
-	seller, err := s.loadSeller(ctx)
+	st, err := s.lookupDefaultStore(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seller, err := s.loadSeller(ctx, st)
 	if err != nil {
 		return nil, err
 	}
 	inv.SetSellerSnapshot(seller)
+	inv.SetFormatLocale(issueFormatLocale(ord, st))
 
 	// Render inside SavePreparing so a layout failure rolls the insert back
 	// (no stuck row). Storage stays after commit — transient store errors
@@ -325,21 +334,43 @@ func (s *Service) pdfStored(ctx context.Context, path string) (bool, error) {
 	return false, fmt.Errorf("invoice: storage %T cannot probe PDF existence", s.storage)
 }
 
-func (s *Service) loadSeller(ctx context.Context) (domainInvoice.SellerBlock, error) {
+// lookupDefaultStore returns the default store, or nil when no lookup is
+// wired or there is none.
+func (s *Service) lookupDefaultStore(ctx context.Context) (*store.Store, error) {
+	if s == nil || s.defaultStore == nil {
+		return nil, nil
+	}
+	st, err := s.defaultStore(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("invoice: default store lookup: %w", err)
+	}
+	return st, nil
+}
+
+// issueFormatLocale is the money format sealed on a new invoice: the order
+// language (else the store's) and the store country, "pl-PL" (PR-2202).
+func issueFormatLocale(ord *order.Order, st *store.Store) string {
+	lang, country := ord.Language, ""
+	if st != nil {
+		if translation.PrimaryLanguage(lang) == "" {
+			lang = st.Language
+		}
+		country = st.Country
+	}
+	return locale.Tag(lang, country)
+}
+
+func (s *Service) loadSeller(ctx context.Context, st *store.Store) (domainInvoice.SellerBlock, error) {
 	if s == nil || s.seller == nil {
 		return domainInvoice.SellerBlock{}, nil
 	}
 	if s.defaultStore == nil {
 		return domainInvoice.SellerBlock{}, fmt.Errorf("invoice: default store lookup not configured")
 	}
-	storeID, err := s.defaultStore(ctx)
-	if err != nil {
-		return domainInvoice.SellerBlock{}, fmt.Errorf("invoice: default store lookup: %w", err)
-	}
-	if strings.TrimSpace(storeID) == "" {
+	if st == nil || strings.TrimSpace(st.ID) == "" {
 		return domainInvoice.SellerBlock{}, fmt.Errorf("invoice: no default store")
 	}
-	seller, err := s.seller.InvoiceSeller(ctx, storeID)
+	seller, err := s.seller.InvoiceSeller(ctx, st.ID)
 	if err != nil {
 		return domainInvoice.SellerBlock{}, fmt.Errorf("invoice: load seller: %w", err)
 	}

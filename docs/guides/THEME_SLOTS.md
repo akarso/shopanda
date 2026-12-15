@@ -174,6 +174,8 @@ Start from the smallest file. A child theme copies only what it changes; everyth
 
 Not covered by slots yet: content inside each product card (badges per card) needs a card-level context and is a later change.
 
+**Money text.** Every `…Text` price field (`PriceText`, `TotalText`, `SubtotalText`, `CostText`, line `UnitPriceText` …) arrives formatted for the request store's language and country, with the currency's own decimals: `$1,234.50`, `1234,50 zł`, `¥1,235` (PR-2202). Print it as is. The Omnibus `price_indication` block keeps its machine values (`lowest_30d_price`, `current_price`, `currency`, as in the JSON API) and adds `lowest_30d_text` and `current_text` for display; product cards have `OmnibusText`. Filter `<input>` values stay machine format (`12.99`).
+
 ## Layout partials
 
 `layout.html` is the HTML shell. Large regions are split into **`_*.html` partials** so you can override one region without forking the whole layout.

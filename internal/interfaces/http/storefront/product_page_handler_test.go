@@ -11,6 +11,7 @@ import (
 
 	"github.com/akarso/shopanda/internal/application/composition"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/store"
 	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
 )
 
@@ -25,7 +26,7 @@ func TestStorefrontProduct_DefaultThemeProduct(t *testing.T) {
 			variants: []catalog.Variant{{ID: "v-mouse", ProductID: "mouse"}},
 			pipe:     pricedStockPipeline(4999, "PLN", true),
 		})
-		assertBuyBoxAgrees(t, body, "PLN 49.99")
+		assertBuyBoxAgrees(t, body, "PLN\u00a049.99")
 		if !strings.Contains(body, `product-card__badge--in`) || !strings.Contains(body, `src="/media/mouse.jpg"`) || strings.Contains(body, `disabled>Add to cart</button>`) {
 			t.Fatalf("simple product:\n%s", body)
 		}
@@ -51,12 +52,12 @@ func TestStorefrontProduct_DefaultThemeProduct(t *testing.T) {
 			},
 			prices: map[string]int64{"v-red": 1000, "v-blue": 2500},
 		})
-		assertBuyBoxAgrees(t, body, "From EUR 10.00 to EUR 25.00")
-		if strings.Contains(body, "current price: EUR 1.00") || strings.Contains(body, `disabled>Add to cart</button>`) || !strings.Contains(body, `name="combination"`) {
+		assertBuyBoxAgrees(t, body, "From €10.00 to €25.00")
+		if strings.Contains(body, "current price: €1.00") || strings.Contains(body, `disabled>Add to cart</button>`) || !strings.Contains(body, `name="combination"`) {
 			t.Fatalf("ranged configurable:\n%s", body)
 		}
-		if strings.Count(body, "From EUR 10.00 to EUR 25.00") != 2 {
-			t.Fatalf("range price count = %d, want buy box and omnibus", strings.Count(body, "From EUR 10.00 to EUR 25.00"))
+		if strings.Count(body, "From €10.00 to €25.00") != 2 {
+			t.Fatalf("range price count = %d, want buy box and omnibus", strings.Count(body, "From €10.00 to €25.00"))
 		}
 	})
 
@@ -90,7 +91,7 @@ func TestStorefrontProduct_DefaultThemeProduct(t *testing.T) {
 			variants: []catalog.Variant{{ID: "v-shelf", ProductID: "shelf"}},
 			pipe:     pricedStockPipeline(1000, "PLN", false),
 		})
-		assertBuyBoxAgrees(t, body, "PLN 10.00")
+		assertBuyBoxAgrees(t, body, "PLN\u00a010.00")
 		if !strings.Contains(body, `product-card__badge--out`) || !strings.Contains(body, `data-out-of-stock="1"`) || !strings.Contains(body, `disabled>Add to cart</button>`) {
 			t.Fatalf("out of stock product:\n%s", body)
 		}
@@ -190,5 +191,57 @@ func (offerInStockStep) Apply(ctx *composition.ProductContext) error {
 	}
 	offer.InStock = true
 	ctx.Meta[composition.MetaOffer] = offer
+	return nil
+}
+
+// PR-2202: a Polish store shows Polish money in the buy box and the Omnibus
+// line, while JSON-LD keeps the machine price.
+func TestStorefrontProduct_PolishStoreMoney_JSONLDStaysMachine(t *testing.T) {
+	pipe := pricedStockPipeline(123450, "PLN", true)
+	pipe.AddStep(composition.NewJSONLDProductStep())
+	captured := &captureProductStep{}
+	pipe.AddStep(captured)
+	c := defaultProductCase{
+		product: &catalog.Product{
+			ID: "mouse", Name: "Wireless Mouse", Slug: "wireless-mouse",
+			Type: catalog.TypeSimple, Status: catalog.StatusActive,
+		},
+		variants: []catalog.Variant{{ID: "v-mouse", ProductID: "mouse"}},
+		pipe:     pipe,
+	}
+	st := &store.Store{ID: "store-pl", Language: "pl", Country: "PL", Currency: "PLN"}
+	req := httptest.NewRequest(http.MethodGet, "/products/wireless-mouse", nil)
+	req = req.WithContext(store.WithStore(req.Context(), st))
+	rec := httptest.NewRecorder()
+	defaultProductHandler(t, c).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	body := rec.Body.String()
+	assertBuyBoxAgrees(t, body, "1234,50 zł")
+	if !strings.Contains(body, "30 days: 1234,50 zł") {
+		t.Fatalf("omnibus lowest not formatted:\n%s", body)
+	}
+	// Blocks share their maps with the rendered page, so this sees the
+	// storefront's changes too.
+	for _, b := range captured.ctx.Blocks {
+		if b.Type != "jsonld" {
+			continue
+		}
+		offers := b.Data["jsonld"].(map[string]interface{})["offers"].(map[string]interface{})
+		if offers["price"] != "1234.50" || offers["priceCurrency"] != "PLN" {
+			t.Fatalf("JSON-LD offers must stay machine format: %#v", offers)
+		}
+		return
+	}
+	t.Fatal("no jsonld block")
+}
+
+type captureProductStep struct{ ctx *composition.ProductContext }
+
+func (s *captureProductStep) Name() string { return "capture" }
+
+func (s *captureProductStep) Apply(ctx *composition.ProductContext) error {
+	s.ctx = ctx
 	return nil
 }

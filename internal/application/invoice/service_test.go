@@ -13,6 +13,7 @@ import (
 	domainInvoice "github.com/akarso/shopanda/internal/domain/invoice"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/shared"
+	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/logger"
@@ -138,11 +139,13 @@ type fakeRenderer struct {
 	called bool
 	err    error
 	seller domainInvoice.SellerBlock
+	format string
 }
 
-func (f *fakeRenderer) Render(_ domainInvoice.Invoice, seller domainInvoice.SellerBlock) ([]byte, error) {
+func (f *fakeRenderer) Render(inv domainInvoice.Invoice, seller domainInvoice.SellerBlock) ([]byte, error) {
 	f.called = true
 	f.seller = seller
+	f.format = inv.FormatLocale()
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -497,7 +500,7 @@ func TestGenerateFromOrder_SealsSellerSnapshot(t *testing.T) {
 	}
 	svc := newService(orders, invoices, renderer, &fakeStorage{}).
 		WithSellerLoader(loader).
-		WithDefaultStoreLookup(func(context.Context) (string, error) { return "store-1", nil })
+		WithDefaultStoreLookup(func(context.Context) (*store.Store, error) { return &store.Store{ID: "store-1"}, nil })
 
 	result, err := svc.GenerateFromOrder(context.Background(), appInvoice.GenerateInput{
 		OrderID:   "ord-1",
@@ -533,7 +536,7 @@ func TestGenerateFromOrder_SellerLoaderErrorSkipsSave(t *testing.T) {
 	loader := &fakeSellerLoader{err: fmt.Errorf("db down")}
 	svc := newService(orders, invoices, renderer, &fakeStorage{}).
 		WithSellerLoader(loader).
-		WithDefaultStoreLookup(func(context.Context) (string, error) { return "store-1", nil })
+		WithDefaultStoreLookup(func(context.Context) (*store.Store, error) { return &store.Store{ID: "store-1"}, nil })
 
 	_, err := svc.GenerateFromOrder(context.Background(), appInvoice.GenerateInput{
 		OrderID:   "ord-1",
@@ -556,7 +559,7 @@ func TestGenerateFromOrder_MissingDefaultStoreErrors(t *testing.T) {
 	invoices := &fakeInvoiceRepo{}
 	svc := newService(orders, invoices, &fakeRenderer{}, &fakeStorage{}).
 		WithSellerLoader(&fakeSellerLoader{}).
-		WithDefaultStoreLookup(func(context.Context) (string, error) { return "", nil })
+		WithDefaultStoreLookup(func(context.Context) (*store.Store, error) { return nil, nil })
 
 	_, err := svc.GenerateFromOrder(context.Background(), appInvoice.GenerateInput{
 		OrderID:   "ord-1",
@@ -843,5 +846,39 @@ func TestHandleOrderPaid_InvoiceUsesNetLines(t *testing.T) {
 	}
 	if inv.TotalAmount().Amount() != 2829 || inv.TotalAmount().Amount() != pay.Amount()+ord.StoreCreditApplied.Amount() {
 		t.Fatalf("invoice total = %d, want 2829 = payable %d + credit %d", inv.TotalAmount().Amount(), pay.Amount(), ord.StoreCreditApplied.Amount())
+	}
+}
+
+// PR-2202: the money format is sealed at issue from the order language (else
+// the store's) and the default store country, and the first render uses it.
+func TestGenerateFromOrder_SealsFormatLocale(t *testing.T) {
+	cases := []struct {
+		orderLang string
+		st        *store.Store
+		want      string
+	}{
+		{"pl", &store.Store{ID: "s1", Language: "en", Country: "PL"}, "pl-PL"},
+		{"", &store.Store{ID: "s1", Language: "de", Country: "AT"}, "de-AT"},
+		{"en", nil, "en"},
+	}
+	for _, c := range cases {
+		ord := paidOrder(t)
+		ord.Language = c.orderLang
+		orders := &fakeOrderRepo{orders: map[string]*order.Order{"ord-1": ord}}
+		invoices := &fakeInvoiceRepo{}
+		renderer := &fakeRenderer{}
+		st := c.st
+		svc := newService(orders, invoices, renderer, &fakeStorage{}).
+			WithDefaultStoreLookup(func(context.Context) (*store.Store, error) { return st, nil })
+		result, err := svc.GenerateFromOrder(context.Background(), appInvoice.GenerateInput{
+			OrderID:   "ord-1",
+			TaxAmount: shared.MustNewMoney(380, "EUR"),
+		})
+		if err != nil {
+			t.Fatalf("%q: GenerateFromOrder: %v", c.orderLang, err)
+		}
+		if got := result.Invoice.FormatLocale(); got != c.want || renderer.format != c.want {
+			t.Errorf("order %q store %+v: sealed %q, rendered %q, want %q", c.orderLang, c.st, got, renderer.format, c.want)
+		}
 	}
 }

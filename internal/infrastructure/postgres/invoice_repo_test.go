@@ -272,6 +272,7 @@ func TestInvoiceRepo_SellerSnapshotRoundTrip(t *testing.T) {
 		AddressLines: []string{"Ul. Świętokrzyska 1"},
 		TaxIDs:       []invoice.SellerTaxLine{{Label: "NIP", Value: "5252344022"}},
 	})
+	inv.SetFormatLocale("pl-PL") // PR-2202
 	if err := repo.Save(ctx, &inv); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -282,6 +283,9 @@ func TestInvoiceRepo_SellerSnapshotRoundTrip(t *testing.T) {
 	}
 	if got == nil {
 		t.Fatal("FindByID returned nil")
+	}
+	if got.FormatLocale() != "pl-PL" {
+		t.Errorf("FormatLocale = %q, want pl-PL", got.FormatLocale())
 	}
 	seller := got.Seller()
 	if seller.LegalName != "Spółka\nŁódź" {

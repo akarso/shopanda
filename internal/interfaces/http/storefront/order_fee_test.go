@@ -144,8 +144,8 @@ func TestStorefrontHandler_AccountOrderDetail_TotalIncludesFee(t *testing.T) {
 		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
 	}
 	// 2000 + 500 + 300 + 575 = 3375.
-	if body := rec.Body.String(); !strings.Contains(body, "EUR 33.75") {
-		t.Fatalf("account order total must include the fee (EUR 33.75): %s", body)
+	if body := rec.Body.String(); !strings.Contains(body, "€33.75") {
+		t.Fatalf("account order total must include the fee (€33.75): %s", body)
 	}
 }
 

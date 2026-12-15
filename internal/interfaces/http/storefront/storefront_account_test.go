@@ -1089,7 +1089,7 @@ func TestStorefrontHandler_AccountOrders_RendersCustomerOrders(t *testing.T) {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "ord-1") || !strings.Contains(body, "EUR 30.00") {
+	if !strings.Contains(body, "ord-1") || !strings.Contains(body, "€30.00") {
 		t.Fatalf("body missing order data: %s", body)
 	}
 }

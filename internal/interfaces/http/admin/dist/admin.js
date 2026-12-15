@@ -14729,16 +14729,14 @@
     function renderCurrencySettingsForm(container, settings, fieldScopes, activeStoreID) {
         var form = document.getElementById('settings-currency-form');
         form.innerHTML = '' +
-            renderFormScopeNote(fieldScopes, ['default_currency', 'currency.display_format'], activeStoreID) +
+            renderFormScopeNote(fieldScopes, ['default_currency'], activeStoreID) +
             '<label>Default Currency' + renderFieldScopeBadge(fieldScopes, 'default_currency') + '<input name="default_currency" value="' + esc(valueOf(settings, 'default_currency', 'EUR')) + '"></label>' +
-            '<label>Display Format' + renderFieldScopeBadge(fieldScopes, 'currency.display_format') + '<input name="display_format" value="' + esc(valueOf(settings, 'currency.display_format', '{currency} {amount}')) + '"></label>' +
-            '<small class="admin-form-hint">Use {currency} and {amount} placeholders, for example "{currency} {amount}" or "{amount} {currency}".</small>' +
+            '<small class="admin-form-hint">Shoppers see prices formatted for the store language and country, for example "$1,234.50" or "1234,50 zł".</small>' +
             '<div class="admin-form-actions"><button type="submit">Save Currency Settings</button></div>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
             saveSettingsEntries('settings-currency-msg', {
-                'default_currency': form.elements.default_currency.value,
-                'currency.display_format': form.elements.display_format.value
+                'default_currency': form.elements.default_currency.value
             });
         });
     }

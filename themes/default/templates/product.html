@@ -41,7 +41,7 @@
         {{ range .Blocks }}
         {{ if eq .Type "product_reviews" }}
         {{ else if eq .Type "price_indication" }}
-        <p class="price-indication muted-note">Lowest price in the last 30 days{{ if index .Data "reference_offer" }} for the reference offer{{ end }}: {{ index .Data "currency" }} {{ index .Data "lowest_30d_price" }} (current price: {{ if index .Data "sell_price" }}{{ index .Data "sell_price" }}{{ else }}{{ index .Data "currency" }} {{ index .Data "current_price" }}{{ end }})</p>
+        <p class="price-indication muted-note">Lowest price in the last 30 days{{ if index .Data "reference_offer" }} for the reference offer{{ end }}: {{ if index .Data "lowest_30d_text" }}{{ index .Data "lowest_30d_text" }}{{ else }}{{ index .Data "currency" }} {{ index .Data "lowest_30d_price" }}{{ end }} (current price: {{ if index .Data "sell_price" }}{{ index .Data "sell_price" }}{{ else if index .Data "current_text" }}{{ index .Data "current_text" }}{{ else }}{{ index .Data "currency" }} {{ index .Data "current_price" }}{{ end }})</p>
         {{ end }}
         {{ if eq .Type "weee_disclosure" }}
         <aside class="weee-disclosure muted-note" aria-label="WEEE recycling information">

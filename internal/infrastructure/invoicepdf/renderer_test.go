@@ -179,15 +179,15 @@ func TestRenderer_Render_TallRowSplitsAcrossPages(t *testing.T) {
 		t.Errorf("expected repeated header across pages\n%s", text)
 	}
 	// Amounts stay on the first fragment only; continuation must not look like a second priced line.
-	// (Subtotal is also EUR 1.00 — assert the qty+unit+line cluster once.)
-	if n := strings.Count(text, "1 EUR 1.00 EUR 1.00"); n != 1 {
+	// (Subtotal is also €1.00 — assert the qty+unit+line cluster once.)
+	if n := strings.Count(text, "1 €1.00 €1.00"); n != 1 {
 		t.Errorf("priced first fragment count = %d, want 1\n%s", n, text)
 	}
 	contIdx := strings.LastIndex(text, "Unit Price")
 	if contIdx < 0 {
 		t.Fatal("missing continued-page header")
 	}
-	if strings.Contains(text[contIdx:], "1 EUR 1.00 EUR 1.00") {
+	if strings.Contains(text[contIdx:], "1 €1.00 €1.00") {
 		t.Errorf("continuation page must not redraw qty/amounts\n%s", text[contIdx:])
 	}
 }
@@ -312,7 +312,7 @@ func decodePDFUTF16Literals(stream []byte) string {
 			lit = append(lit, stream[i])
 			i++
 		}
-		if len(lit) >= 2 && len(lit)%2 == 0 && lit[0] == 0 {
+		if len(lit) >= 2 && len(lit)%2 == 0 && mostlyLatinUTF16(lit) {
 			u16 := make([]uint16, 0, len(lit)/2)
 			for j := 0; j+1 < len(lit); j += 2 {
 				u16 = append(u16, uint16(lit[j])<<8|uint16(lit[j+1]))
@@ -322,6 +322,19 @@ func decodePDFUTF16Literals(stream []byte) string {
 		}
 	}
 	return b.String()
+}
+
+// mostlyLatinUTF16 reports whether most UTF-16BE code units of lit have a
+// zero high byte: text literals of the UTF-8 font. Checking every unit, not
+// just the first, keeps strings that start with "€" (U+20AC, PR-2202).
+func mostlyLatinUTF16(lit []byte) bool {
+	zero := 0
+	for j := 0; j < len(lit); j += 2 {
+		if lit[j] == 0 {
+			zero++
+		}
+	}
+	return zero*2 > len(lit)/2
 }
 
 // PR-1917: a discounted line shows unit price, its discount and the net.
@@ -342,9 +355,44 @@ func TestRenderer_Render_LineDiscount(t *testing.T) {
 		t.Fatalf("Render: %v", err)
 	}
 	text := extractUTF16PDFStrings(t, pdf)
-	for _, want := range []string{"Discount", "Net", "2 EUR 10.00 -EUR 2.00 EUR 18.00", "Subtotal: EUR 18.00", "Total: EUR 22.14"} {
+	for _, want := range []string{"Discount", "Net", "2 €10.00 -€2.00 €18.00", "Subtotal: €18.00", "Total: €22.14"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("PDF text missing %q\n---\n%s\n---", want, text)
+		}
+	}
+}
+
+// PR-2202: money follows the format locale sealed on the invoice and the
+// currency's own decimals.
+func TestRenderer_Render_MoneyByFormatLocale(t *testing.T) {
+	cases := []struct {
+		tag, currency string
+		unit, tax     int64
+		want          []string
+	}{
+		{"pl-PL", "PLN", 123450, 0, []string{"1234,50 zł", "Total: 2469,00 zł"}},
+		{"en-US", "JPY", 1235, 0, []string{"¥1,235", "Total: ¥2,470"}},
+		{"", "EUR", 1000, 380, []string{"€10.00", "Total: €23.80"}},
+	}
+	for _, c := range cases {
+		item, err := invoice.NewItem("v-1", "SKU-1", "Shirt", 2, shared.MustNewMoney(c.unit, c.currency))
+		if err != nil {
+			t.Fatalf("NewItem: %v", err)
+		}
+		inv, err := invoice.NewInvoice("inv-l", "ord-l", "cust-1", c.currency, []invoice.Item{item}, shared.MustNewMoney(c.tax, c.currency))
+		if err != nil {
+			t.Fatalf("NewInvoice: %v", err)
+		}
+		inv.SetFormatLocale(c.tag)
+		pdf, err := invoicepdf.NewRenderer().Render(inv, invoice.SellerBlock{})
+		if err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		text := extractUTF16PDFStrings(t, pdf)
+		for _, want := range c.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s %s: PDF text missing %q\n---\n%s\n---", c.tag, c.currency, want, text)
+			}
 		}
 	}
 }

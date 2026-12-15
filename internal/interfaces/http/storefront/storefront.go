@@ -36,6 +36,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/cms"
 	"github.com/akarso/shopanda/internal/domain/customer"
 	"github.com/akarso/shopanda/internal/domain/legal"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/pricing"
@@ -262,9 +263,11 @@ type StorefrontProductCard struct {
 	TitleTag         string // "h3" under a section title; empty renders h2
 	OmnibusLowest30d string
 	OmnibusCurrency  string
-	ShowOmnibus      bool
-	image            imageAttachment
-	productID        string
+	// OmnibusText is OmnibusLowest30d formatted for the store (PR-2202).
+	OmnibusText string
+	ShowOmnibus bool
+	image       imageAttachment
+	productID   string
 }
 
 type StorefrontPaginationLink struct {
@@ -944,7 +947,8 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		form := h.cartFormForProduct(r, product)
 		h.applyConfigurableSellPrice(r, form, ctx)
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
-		imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(product, form, ctx)
+		withOmnibusText(storefrontMoney(r.Context()), ctx.Blocks)
+		imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(storefrontMoney(r.Context()), product, form, ctx)
 		backorder := storefrontOfferBackorder(stockKnown, inStock, ctx)
 		if backorder {
 			availability = storefrontBackorderLabel
@@ -1013,7 +1017,7 @@ func storefrontOfferBackorder(stockKnown, inStock bool, ctx *composition.Product
 // A configurable range clears the cart-form price; storefrontSellPriceText copies
 // the 30-day sell_price back so the offer row matches Omnibus.
 // HideCatalogPrice drops the price and the stock badge after a failed bound-price load.
-func storefrontProductPurchaseSummary(product *catalog.Product, form *StorefrontCartFormData, ctx *composition.ProductContext) (imageURL, priceText, availability string, stockKnown, inStock bool) {
+func storefrontProductPurchaseSummary(money locale.Formatter, product *catalog.Product, form *StorefrontCartFormData, ctx *composition.ProductContext) (imageURL, priceText, availability string, stockKnown, inStock bool) {
 	if product != nil {
 		imageURL = imageURLFromAttrs(product.Attributes)
 	}
@@ -1041,7 +1045,7 @@ func storefrontProductPurchaseSummary(product *catalog.Product, form *Storefront
 		if currency == "" {
 			currency = ctx.Currency
 		}
-		priceText = formatStorefrontMoney(*offer.Amount, currency)
+		priceText = formatStorefrontMoney(money, *offer.Amount, currency)
 	}
 	return imageURL, priceText, availability, stockKnown, inStock
 }
@@ -1996,7 +2000,7 @@ func (h *StorefrontHandler) buildListingPageData(r *http.Request, layout Storefr
 		Query:         params.Query,
 		ResultSummary: resultSummary,
 		EmptyMessage:  emptyMessage,
-		Products:      h.withZeroStockLabels(r.Context(), h.withCardImages(r.Context(), storefrontCards(ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta)))),
+		Products:      h.withZeroStockLabels(r.Context(), h.withCardImages(r.Context(), storefrontCards(storefrontMoney(r.Context()), ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta)))),
 		Pagination:    storefrontPagination(r, params, result.Total),
 		SortOptions:   storefrontSortLinks(r, params),
 		Filters:       storefrontInteractiveFilters(r, params, result, allCategories, activeCategory, layeredNavAttrs, searchMode, advancedSearchAttrs, listingCurrency(r, ctx)),
@@ -2132,7 +2136,7 @@ func searchProductsToCatalog(products []search.Product) []*catalog.Product {
 	return out
 }
 
-func storefrontCards(products []*catalog.Product, indexed []search.Product, currency string, indications map[string]map[string]interface{}, offers map[string]composition.PublicOffer) []StorefrontProductCard {
+func storefrontCards(money locale.Formatter, products []*catalog.Product, indexed []search.Product, currency string, indications map[string]map[string]interface{}, offers map[string]composition.PublicOffer) []StorefrontProductCard {
 	indexedByID := make(map[string]search.Product, len(indexed))
 	for i := range indexed {
 		indexedByID[indexed[i].ID] = indexed[i]
@@ -2146,7 +2150,7 @@ func storefrontCards(products []*catalog.Product, indexed []search.Product, curr
 		priceText := ""
 		availability := ""
 		if hasIndexedProduct {
-			priceText = formatStorefrontMoney(indexedProduct.Price, currency)
+			priceText = formatStorefrontMoney(money, indexedProduct.Price, currency)
 			// PR-1972: no price row in this currency → no amount on the card.
 			if offer, ok := offers[product.ID]; ok && offer.Amount == nil {
 				priceText = ""
@@ -2180,6 +2184,7 @@ func storefrontCards(products []*catalog.Product, indexed []search.Product, curr
 					if cur, ok := data["currency"].(string); ok {
 						card.OmnibusCurrency = cur
 					}
+					card.OmnibusText = omnibusText(money, lowest, card.OmnibusCurrency)
 				}
 			}
 		}
@@ -2195,13 +2200,6 @@ func imageURLFromAttrs(attrs map[string]interface{}) string {
 		return strings.TrimSpace(raw)
 	}
 	return ""
-}
-
-func formatStorefrontMoney(amount int64, currency string) string {
-	if currency == "" {
-		currency = "EUR"
-	}
-	return fmt.Sprintf("%s %.2f", currency, float64(amount)/100.0)
 }
 
 func storefrontPagination(r *http.Request, params storefrontListingParams, total int) StorefrontPaginationData {

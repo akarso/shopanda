@@ -21,6 +21,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/payment"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
@@ -360,7 +361,7 @@ func (h *StorefrontHandler) CheckoutConfirm() http.HandlerFunc {
 			StoreCurrency:  scope.StoreCurrency,
 			OrderID:        cctx.Order.ID,
 			Status:         string(cctx.Order.Status()),
-			TotalText:      storefrontCheckoutDisplayTotal(cctx),
+			TotalText:      storefrontCheckoutDisplayTotal(storefrontMoney(r.Context()), cctx),
 			Notice:         storefrontCheckoutConfirmationNotice(payment.PaymentMethod(paymentMethod)),
 			ContinueURL:    "/products",
 			NeedsShipping:  needsShipping,
@@ -1113,6 +1114,7 @@ func (h *StorefrontHandler) renderShippingChoices(w http.ResponseWriter, page St
 }
 
 func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Cart, country string, subtotal shared.Money) ([]StorefrontCheckoutRate, error) {
+	money := storefrontMoney(r.Context())
 	const unavailable = "No shipping method is available for this cart right now."
 	if h.shippingAvailability == nil {
 		return nil, apperror.Validation(unavailable)
@@ -1146,7 +1148,7 @@ func (h *StorefrontHandler) checkoutRates(r *http.Request, currentCart *cart.Car
 		rates = append(rates, StorefrontCheckoutRate{
 			Method:   string(option.Code),
 			Label:    rate.Label,
-			CostText: formatStorefrontMoney(rate.Cost.Amount(), rate.Cost.Currency()),
+			CostText: formatStorefrontMoney(money, rate.Cost.Amount(), rate.Cost.Currency()),
 			cost:     rate.Cost,
 		})
 	}
@@ -1432,7 +1434,7 @@ func storefrontCheckoutConfirmationNotice(method payment.PaymentMethod) string {
 
 // storefrontCheckoutDisplayTotal is the total shown where the shopper pays:
 // the amount charged (goods + shipping + tax − store credit, PR-1913).
-func storefrontCheckoutDisplayTotal(cctx *checkoutApp.Context) string {
+func storefrontCheckoutDisplayTotal(money locale.Formatter, cctx *checkoutApp.Context) string {
 	if cctx == nil || cctx.Order == nil {
 		return ""
 	}
@@ -1440,7 +1442,7 @@ func storefrontCheckoutDisplayTotal(cctx *checkoutApp.Context) string {
 	if err != nil {
 		return ""
 	}
-	return formatStorefrontMoney(payable.Amount(), payable.Currency())
+	return formatStorefrontMoney(money, payable.Amount(), payable.Currency())
 }
 
 func storefrontCheckoutErrorMessage(err error) string {
