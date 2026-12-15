@@ -271,6 +271,8 @@ For a complete operator-focused setup, including Docker, health checks, and envi
 | `cache:stats` | Show cache occupancy (`--json`) |
 | `cache:clear` | Clear cache (`--prefix=<p>`, `--tag=<t>`, `--key=<k>`, or `--all`) |
 | `cache:purge-url` | Purge full-page cache keys for a storefront path |
+| `i18n extract` | Write every msgid used by `t`/`tn` (templates, JS) and `T`/`Tn` (Go) to `i18n/packs/en.yaml` (`-templates`, `-js`, `-go`, `-out`); no config or database needed |
+| `i18n check <pack.yaml>` | Compare a language pack with `en.yaml`: missing/unused messages (warnings), wrong placeholders or plural forms (errors; `-strict` fails on warnings too) |
 | `schedule:list` | List registered scheduled tasks (`--json`) |
 | `schedule:trigger <name>` | Trigger a scheduled task immediately |
 | `schedule:enable <name>` | Re-enable a scheduled task |

@@ -121,7 +121,7 @@ Write visible text through `t`, and text with a count through `tn`. The first ar
 | Output | Plain text, escaped like any template value: a translation cannot add HTML |
 | Translations | [Language packs](LANGUAGE_PACKS.md) |
 
-The default theme does not use `t` everywhere yet (PR-2234).
+The default theme does not use `t` everywhere yet (PR-2234). After changing text in a template, run `shopanda i18n extract` to update `i18n/packs/en.yaml` ([tooling](LANGUAGE_PACKS.md#tooling-i18n-extract-and-i18n-check)).
 
 ---
 

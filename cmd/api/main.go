@@ -67,6 +67,11 @@ func main() {
 }
 
 func run() error {
+	// i18n tooling reads only files: no config, so theme authors can run it
+	// without server settings (PR-2233).
+	if len(os.Args) > 1 && os.Args[1] == "i18n" {
+		return runI18n(os.Stdout, os.Args[2:])
+	}
 	result, err := config.Load(config.FindConfigFile())
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -927,6 +932,8 @@ Commands:
   extension-field retire <code>
                        Soft-delete a plugin-only field; purge values with [--purge-values --confirm-idle]
   theme:init <name>    Create a child theme directory; does not activate it
+  i18n extract         Write every msgid in templates, JS and Go to i18n/packs/en.yaml
+  i18n check <pack>    Report missing/unused messages, bad placeholders and plural forms
   admin:create --email <e> [--name <n>] [--password-stdin]
                        Create an active admin (role admin); password is prompted twice
                        without echo, or read as one line from stdin with --password-stdin
