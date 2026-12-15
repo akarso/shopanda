@@ -1,0 +1,29 @@
+# Phase 22 — PR index
+
+| PR | Status | Summary |
+| --- | --- | --- |
+| [PR-2200](PR-2200.md) | done | Phase plan: shopper-facing internationalization in four tracks, open questions Q1–Q5 |
+| PR-2201 | planned | Locale formatter; order and invoice emails show money in major units (bug) |
+| PR-2202 | planned | Storefront and invoice PDF money by format locale; drop unused `currency.display_format` |
+| PR-2203 | planned | Dates in a locale pattern (storefront, emails, invoice) |
+| PR-2204 | planned | Admin money uses the currency's decimals (JPY, KWD) |
+| PR-2210 | planned | Regional settings per store: format locale, time zone, weight unit, first day of week |
+| PR-2211 | planned | Shopper-facing dates in the store time zone |
+| PR-2212 | planned | Calendar boundaries in the shop time zone (dashboard, OSS, promotion start/end, scheduler) |
+| PR-2213 | planned | Storefront weight in kg or lb |
+| PR-2214 | planned | Admin weight entry in the shop unit |
+| PR-2215 | planned | Product CSV weight in lb |
+| PR-2216 | planned | First day of the week |
+| PR-2220 | planned | One theme per store |
+| PR-2230 | planned | Languages a store offers |
+| PR-2231 | planned | Message catalog and language pack format |
+| PR-2232 | planned | Theme `t` / `tn` functions, one template set per language |
+| PR-2233 | planned | `shopanda i18n extract` / `check` |
+| PR-2234 | planned | Default theme templates translated through `t` |
+| PR-2235 | planned | Storefront Go strings through the catalog |
+| PR-2236 | planned | Storefront JS strings |
+| PR-2237 | planned | Email defaults and invoice labels |
+| PR-2238 | planned | Core packs (English, Polish) and coverage test |
+| PR-2239 | planned | Merchant wording overrides in admin |
+
+A PR spec (`PR-<id>.md`) is written when the PR is done.

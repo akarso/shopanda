@@ -23,7 +23,7 @@ Product-fork runbooks (CI samples, upstream upgrade) live under [`runbooks/`](ru
 
 Phase folders, PR specs, in-progress roadmaps, and historical design dumps live under `docs/phase-*` on the `dev` branch. Check out `dev` to read them. Product guides name those paths in prose; they are not markdown links, because the href would 404 on `main`.
 
-Phase 20 covers payment and shipping method settings in `docs/phase-20-checkout-methods/` on `dev`. Phase 21 collects the follow-ups Phases 19 and 20 left open in `docs/phase-21-follow-ups/` on `dev`.
+Phase 20 covers payment and shipping method settings in `docs/phase-20-checkout-methods/` on `dev`. Phase 21 collects the follow-ups Phases 19 and 20 left open in `docs/phase-21-follow-ups/` on `dev`. Phase 22 plans shopper-facing internationalization (locale formats, regional settings, a theme per store, language packs) in `docs/phase-22-internationalization/` on `dev`.
 
 PRs targeting `dev` still write a PR spec and update the phase index/roadmap. PRs targeting `main` (hotfixes and promotes) update product docs only — they must not add `docs/phase-*`.
 
