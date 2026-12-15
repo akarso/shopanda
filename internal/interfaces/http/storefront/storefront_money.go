@@ -8,12 +8,18 @@ import (
 	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/store"
+	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 )
 
-// storefrontLocale returns the formatter for the request store: its
-// language and country, "pl" + "PL" → "1234,50 zł", "15.12.2026" (PR-2202,
-// PR-2203). No store formats money like English and dates as ISO.
+// storefrontLocale returns the formatter for the request store: its format
+// locale ("pl-PL" → "1234,50 zł", "15.12.2026"; PR-2202, PR-2203) and time
+// zone (PR-2211), from its regional settings. Without RegionalMiddleware
+// the store language and country format and days are UTC; no store formats
+// money like English and dates as ISO.
 func storefrontLocale(ctx context.Context) locale.Formatter {
+	if s, ok := httpshared.RegionalSettings(ctx); ok {
+		return locale.ForSettings(s)
+	}
 	st := store.FromContext(ctx)
 	if st == nil {
 		return locale.New("")

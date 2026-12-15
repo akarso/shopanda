@@ -1242,7 +1242,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithLog(log)
 	invoiceSvc := invoiceapp.NewService(repos.orderRepo, repos.invoiceRepo, invoicePDFRenderer, mediaStorage, bus, log).
 		WithSellerLoader(storeIdentitySvc).
-		WithDefaultStoreLookup(repos.storeRepo.FindDefault)
+		WithDefaultStoreLookup(repos.storeRepo.FindDefault).
+		WithRegionalConfig(repos.configRepo)
 	// Seal seller_snapshot + store PDF on order.paid; invoice.created → email attachment.
 	bus.OnAsync(order.EventOrderPaid, invoiceSvc.HandleOrderPaid)
 

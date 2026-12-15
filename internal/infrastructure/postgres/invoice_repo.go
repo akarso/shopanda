@@ -41,12 +41,12 @@ func hydrateInvoice(s invoiceScanner) (*invoice.Invoice, error) {
 	var invoiceNumber, subtotalAmount, taxAmount, totalAmount int64
 	var createdAt time.Time
 	var sellerRaw []byte
-	var formatLocale string
+	var formatLocale, timeZone string
 	err := s.Scan(
 		&id, &invoiceNumber, &orderID, &customerID,
 		&status, &currency,
 		&subtotalAmount, &taxAmount, &totalAmount,
-		&createdAt, &sellerRaw, &formatLocale,
+		&createdAt, &sellerRaw, &formatLocale, &timeZone,
 	)
 	if err != nil {
 		return nil, err
@@ -74,6 +74,7 @@ func hydrateInvoice(s invoiceScanner) (*invoice.Invoice, error) {
 	}
 	inv.SetSellerSnapshotFromDB(seller)
 	inv.SetFormatLocale(formatLocale)
+	inv.SetTimeZone(timeZone)
 	return &inv, nil
 }
 
@@ -89,7 +90,7 @@ func decodeSellerSnapshot(raw []byte) (invoice.SellerBlock, error) {
 }
 
 const invoiceCols = `id, invoice_number, order_id, customer_id, status, currency,
-	subtotal_amount, tax_amount, total_amount, created_at, seller_snapshot, format_locale`
+	subtotal_amount, tax_amount, total_amount, created_at, seller_snapshot, format_locale, time_zone`
 
 // FindByID returns an invoice with its items by ID.
 // Returns (nil, nil) when not found.
@@ -163,15 +164,15 @@ func (r *InvoiceRepo) SavePreparing(ctx context.Context, inv *invoice.Invoice, b
 	}
 	const insertInvoice = `INSERT INTO invoices
 		(id, order_id, customer_id, status, currency,
-		 subtotal_amount, tax_amount, total_amount, created_at, seller_snapshot, format_locale)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		 subtotal_amount, tax_amount, total_amount, created_at, seller_snapshot, format_locale, time_zone)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		RETURNING invoice_number`
 	var invoiceNumber int64
 	err = tx.QueryRowContext(ctx, insertInvoice,
 		inv.ID(), inv.OrderID(), inv.CustomerID(),
 		string(inv.Status()), inv.Currency(),
 		inv.SubtotalAmount().Amount(), inv.TaxAmount().Amount(), inv.TotalAmount().Amount(),
-		inv.CreatedAt(), sellerJSON, inv.FormatLocale(),
+		inv.CreatedAt(), sellerJSON, inv.FormatLocale(), inv.TimeZone(),
 	).Scan(&invoiceNumber)
 	if err != nil {
 		if mapped := mapInvoiceInsertError(err); mapped != nil {

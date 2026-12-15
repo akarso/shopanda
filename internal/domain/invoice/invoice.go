@@ -40,6 +40,7 @@ type Invoice struct {
 	createdAt      time.Time
 	seller         SellerBlock // sealed at issue; empty for pre-PR-1205 rows
 	formatLocale   string      // sealed at issue (PR-2202); "" for older rows
+	timeZone       string      // IANA name sealed at issue (PR-2211); "" = UTC
 }
 
 // NewInvoice creates an issued invoice with validation.
@@ -153,6 +154,16 @@ func (inv Invoice) FormatLocale() string { return inv.formatLocale }
 // loading from persistence.
 func (inv *Invoice) SetFormatLocale(tag string) {
 	inv.formatLocale = strings.TrimSpace(tag)
+}
+
+// TimeZone returns the IANA time zone the PDF date is taken in, sealed at
+// issue from the shop setting (PR-2211). "" (older invoices) means UTC.
+func (inv Invoice) TimeZone() string { return inv.timeZone }
+
+// SetTimeZone seals the time zone before Save, or restores it when loading
+// from persistence.
+func (inv *Invoice) SetTimeZone(name string) {
+	inv.timeZone = strings.TrimSpace(name)
 }
 
 // SetSellerSnapshotFromDB restores the seller snapshot when loading from persistence.

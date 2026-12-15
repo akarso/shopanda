@@ -58,12 +58,8 @@ type Settings struct {
 // language. A stored value that does not parse is skipped like an unset one
 // (the admin refuses to save it).
 func ResolveSettings(ctx context.Context, cfg ConfigGetter, st StoreRef) (Settings, error) {
-	out := Settings{
-		Format:         Tag(st.Language, st.Country),
-		WeightUnit:     defaultWeightUnit(st.Country),
-		FirstDayOfWeek: firstDayOfWeek(st.Country),
-	}
-	if v, err := lookup(ctx, cfg, st.ID, ConfigKeyFormat, ParseFormat); err != nil {
+	out := DefaultSettings(st)
+	if v, err := ResolveFormat(ctx, cfg, st.ID); err != nil {
 		return Settings{}, err
 	} else if v != "" {
 		out.Format = v
@@ -84,6 +80,30 @@ func ResolveSettings(ctx context.Context, cfg ConfigGetter, st StoreRef) (Settin
 		out.FirstDayOfWeek = weekdays[v]
 	}
 	return out, nil
+}
+
+// DefaultSettings are the settings of a store with none set: format from
+// its language and country, time zone Europe/Warsaw, weight unit and first
+// day of the week from its country.
+func DefaultSettings(st StoreRef) Settings {
+	loc, err := time.LoadLocation(DefaultTimeZone)
+	if err != nil {
+		loc = time.UTC
+	}
+	return Settings{
+		Format:         Tag(st.Language, st.Country),
+		TimeZone:       loc,
+		WeightUnit:     defaultWeightUnit(st.Country),
+		FirstDayOfWeek: firstDayOfWeek(st.Country),
+	}
+}
+
+// ResolveFormat returns the format locale set for a store (storeID "" = the
+// shop): the store value, then the shop value. "" when neither is set: the
+// caller then uses Tag(language, country), where the language may be an
+// email's rather than the store's.
+func ResolveFormat(ctx context.Context, cfg ConfigGetter, storeID string) (string, error) {
+	return lookup(ctx, cfg, storeID, ConfigKeyFormat, ParseFormat)
 }
 
 // ResolveTimeZone returns the time zone of a store (storeID "" = the shop):

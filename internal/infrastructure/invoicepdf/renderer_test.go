@@ -400,6 +400,37 @@ func TestRenderer_Render_MoneyByFormatLocale(t *testing.T) {
 
 // PR-2203: the invoice date follows the sealed format locale (UTC day until
 // PR-2211); invoices without one stay ISO.
+// PR-2211: the date is taken in the sealed time zone; "" (older invoices)
+// and an unknown name keep UTC.
+func TestRenderer_Render_DateInSealedTimeZone(t *testing.T) {
+	for _, c := range []struct{ zone, want string }{
+		{"Europe/Warsaw", "Date: 16.12.2026"},
+		{"America/New_York", "Date: 15.12.2026"},
+		{"", "Date: 15.12.2026"},
+		{"Mars/Base", "Date: 15.12.2026"},
+	} {
+		item, err := invoice.NewItem("v-1", "SKU-1", "Shirt", 1, shared.MustNewMoney(1000, "EUR"))
+		if err != nil {
+			t.Fatalf("NewItem: %v", err)
+		}
+		inv := invoice.NewInvoiceFromDB("inv-z", 8, "ord-z", "cust-1", "EUR",
+			shared.MustNewMoney(1000, "EUR"), shared.MustNewMoney(0, "EUR"), shared.MustNewMoney(1000, "EUR"),
+			time.Date(2026, 12, 15, 23, 30, 0, 0, time.UTC))
+		if err := inv.SetItemsFromDB([]invoice.Item{item}); err != nil {
+			t.Fatalf("SetItemsFromDB: %v", err)
+		}
+		inv.SetFormatLocale("pl-PL")
+		inv.SetTimeZone(c.zone)
+		pdf, err := invoicepdf.NewRenderer().Render(inv, invoice.SellerBlock{})
+		if err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		if text := extractUTF16PDFStrings(t, pdf); !strings.Contains(text, c.want) {
+			t.Errorf("%q: PDF text missing %q\n%s", c.zone, c.want, text)
+		}
+	}
+}
+
 func TestRenderer_Render_DateByFormatLocale(t *testing.T) {
 	for _, c := range []struct{ tag, want string }{
 		{"pl-PL", "Date: 15.12.2026"},

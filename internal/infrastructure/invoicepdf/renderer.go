@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/go-pdf/fpdf"
 
@@ -94,7 +95,7 @@ func (r *Renderer) Render(inv invoice.Invoice, seller invoice.SellerBlock) ([]by
 
 	pdf.SetFont(fontFamily, "", 10)
 	writeWrapped(pdf, fmt.Sprintf("Invoice #: %d", inv.InvoiceNumber()), 6)
-	writeWrapped(pdf, fmt.Sprintf("Date: %s", locale.New(inv.FormatLocale()).Date(inv.CreatedAt())), 6)
+	writeWrapped(pdf, fmt.Sprintf("Date: %s", locale.New(inv.FormatLocale()).In(sealedZone(inv.TimeZone())).Date(inv.CreatedAt())), 6)
 	writeWrapped(pdf, fmt.Sprintf("Order: %s", inv.OrderID()), 6)
 	writeWrapped(pdf, fmt.Sprintf("Customer: %s", inv.CustomerID()), 6)
 	pdf.Ln(6)
@@ -338,4 +339,17 @@ func drawItemContinuation(pdf *fpdf.Fpdf, nameLines, skuLines []string, rowH flo
 		pdf.CellFormat(colSKU-2, rowLine, line, "", 0, "", false, 0, "")
 	}
 	pdf.SetXY(x, y+rowH)
+}
+
+// sealedZone returns the invoice's sealed time zone (PR-2211). "" (invoices
+// issued before it) and a name this host cannot load give UTC.
+func sealedZone(name string) *time.Location {
+	if name == "" {
+		return time.UTC
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
 }

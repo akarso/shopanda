@@ -90,3 +90,28 @@ func TestFormatter_Date(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatter_DateInTimeZone(t *testing.T) {
+	// 23:30 UTC on 15 Dec is 00:30 on 16 Dec in Warsaw and 18:30 on 15 Dec
+	// in New York.
+	at := time.Date(2026, 12, 15, 23, 30, 0, 0, time.UTC)
+	warsaw, _ := time.LoadLocation("Europe/Warsaw")
+	newYork, _ := time.LoadLocation("America/New_York")
+	if got := locale.New("pl-PL").In(warsaw).Date(at); got != "16.12.2026" {
+		t.Errorf("Warsaw = %q, want 16.12.2026", got)
+	}
+	if got := locale.New("en-US").In(newYork).Date(at); got != "12/15/2026" {
+		t.Errorf("New York = %q, want 12/15/2026", got)
+	}
+	if got := locale.New("pl-PL").In(nil).Date(at); got != "15.12.2026" {
+		t.Errorf("nil zone = %q, want UTC 15.12.2026", got)
+	}
+	f := locale.New("pl-PL")
+	_ = f.In(warsaw)
+	if got := f.Date(at); got != "15.12.2026" {
+		t.Errorf("In changed the receiver: %q", got)
+	}
+	if got := locale.ForSettings(locale.Settings{Format: "pl-PL", TimeZone: warsaw}); got.Tag() != "pl-PL" || got.Date(at) != "16.12.2026" {
+		t.Errorf("ForSettings = %q %q, want pl-PL 16.12.2026", got.Tag(), got.Date(at))
+	}
+}

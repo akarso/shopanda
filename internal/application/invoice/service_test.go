@@ -140,12 +140,14 @@ type fakeRenderer struct {
 	err    error
 	seller domainInvoice.SellerBlock
 	format string
+	zone   string
 }
 
 func (f *fakeRenderer) Render(inv domainInvoice.Invoice, seller domainInvoice.SellerBlock) ([]byte, error) {
 	f.called = true
 	f.seller = seller
 	f.format = inv.FormatLocale()
+	f.zone = inv.TimeZone()
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -880,5 +882,54 @@ func TestGenerateFromOrder_SealsFormatLocale(t *testing.T) {
 		if got := result.Invoice.FormatLocale(); got != c.want || renderer.format != c.want {
 			t.Errorf("order %q store %+v: sealed %q, rendered %q, want %q", c.orderLang, c.st, got, renderer.format, c.want)
 		}
+	}
+}
+
+type mapInvoiceConfig map[string]interface{}
+
+func (c mapInvoiceConfig) Get(_ context.Context, key string) (interface{}, error) { return c[key], nil }
+
+// PR-2211, Q4: the invoice is dated in the shop time zone (not the store's),
+// sealed at issue with the format locale, which a locale.format setting of
+// the default store decides.
+func TestGenerateFromOrder_SealsTimeZoneAndFormatSetting(t *testing.T) {
+	cases := []struct {
+		name       string
+		cfg        mapInvoiceConfig
+		wantZone   string
+		wantFormat string
+	}{
+		{"no config wired", nil, "", "pl-PL"},
+		{"default shop zone", mapInvoiceConfig{}, "Europe/Warsaw", "pl-PL"},
+		{"shop zone, not the store's", mapInvoiceConfig{"locale.time_zone": "Europe/Berlin", "store::s1::locale.time_zone": "America/New_York"}, "Europe/Berlin", "pl-PL"},
+		{"store format setting", mapInvoiceConfig{"store::s1::locale.format": "en-GB"}, "Europe/Warsaw", "en-GB"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ord := paidOrder(t)
+			ord.Language = "pl"
+			orders := &fakeOrderRepo{orders: map[string]*order.Order{"ord-1": ord}}
+			renderer := &fakeRenderer{}
+			svc := newService(orders, &fakeInvoiceRepo{}, renderer, &fakeStorage{}).
+				WithDefaultStoreLookup(func(context.Context) (*store.Store, error) {
+					return &store.Store{ID: "s1", Language: "pl", Country: "PL"}, nil
+				})
+			if c.cfg != nil {
+				svc = svc.WithRegionalConfig(c.cfg)
+			}
+			result, err := svc.GenerateFromOrder(context.Background(), appInvoice.GenerateInput{
+				OrderID:   "ord-1",
+				TaxAmount: shared.MustNewMoney(380, "EUR"),
+			})
+			if err != nil {
+				t.Fatalf("GenerateFromOrder: %v", err)
+			}
+			if got := result.Invoice.TimeZone(); got != c.wantZone || renderer.zone != c.wantZone {
+				t.Errorf("zone sealed %q, rendered %q, want %q", got, renderer.zone, c.wantZone)
+			}
+			if got := result.Invoice.FormatLocale(); got != c.wantFormat {
+				t.Errorf("format = %q, want %q", got, c.wantFormat)
+			}
+		})
 	}
 }
