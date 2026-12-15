@@ -50,7 +50,7 @@ Each layer tries the full language chain before the next layer: for `pl-PL` that
 
 A merchant can replace any text of the source pack in a language the stores offer (primary or extra), without editing a pack file. An override wins over every pack, the theme's `i18n/<lang>.yaml` and `theme.yaml` `storefront.messages`. It applies to the storefront, script text, emails and invoice labels. An override in `pl` also covers `pl-PL`.
 
-Admin API (permission `content.read` to list, `content.write` to change; the admin screen comes in PR-2239b):
+In the admin: **Content → Storefront Wording** (`/admin/content/wording`, PR-2239b): pick a language, search, save or reset one text at a time; plural texts get one field per form. It uses this API (permission `content.read` to list, `content.write` to change):
 
 | Request | Does |
 | --- | --- |

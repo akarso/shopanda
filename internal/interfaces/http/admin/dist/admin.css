@@ -2205,3 +2205,57 @@ button.password-toggle[aria-pressed="true"] {
     padding: 0.4rem 0.6rem;
     margin: 0.5rem 0 0;
 }
+
+/* PR-2239b: Storefront wording */
+.wording-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: flex-end;
+    margin-bottom: 1rem;
+}
+.wording-toolbar label {
+    flex: 1 1 12rem;
+    margin: 0;
+}
+.wording-table td {
+    vertical-align: top;
+}
+.wording-table code {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.wording-pack {
+    color: var(--pico-muted-color);
+}
+.wording-field {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0 0 0.25rem;
+}
+.wording-field input {
+    margin: 0;
+}
+.wording-form {
+    min-width: 3.5rem;
+    font-size: 0.85em;
+    color: var(--pico-muted-color);
+}
+.wording-actions button {
+    width: auto;
+    margin: 0.25rem 0 0;
+}
+.wording-pager {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    justify-content: center;
+}
+.wording-pager button {
+    width: auto;
+    margin: 0;
+}
+.wording-table th:nth-child(1) { width: 30%; }
+.wording-table th:nth-child(2) { width: 30%; }
+.wording-table th:nth-child(3) { width: 40%; }

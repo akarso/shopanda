@@ -188,6 +188,7 @@
         "/admin/content/navigation": { title: "Navigation", render: renderNavigationGrid, auth: true },
         "/admin/content/blocks": { title: "Blocks", render: renderBlocksGrid, auth: true },
         "/admin/content/email-templates": { title: "Email Templates", render: renderEmailTemplatesGrid, auth: true },
+        "/admin/content/wording": { title: "Storefront Wording", render: renderWordingPage, auth: true },
         "/admin/content/home-blocks": { title: "Home Blocks", render: renderHomeBlockPlacements, auth: true },
         "/admin/media": { title: "Media", render: renderMediaLibrary, auth: true },
         // Appearance
@@ -11167,6 +11168,201 @@
             out.push(fmt(locales[i]));
         }
         return out.join(", ");
+    }
+
+    // PR-2239b: Storefront wording — merchant overrides of language pack
+    // texts per store language, on the PR-2239 API. Helpers (filter, paging,
+    // markup, request bodies) live in wording_admin_ui.js.
+    var WORDING_PAGE_SIZE = 50;
+
+    function renderWordingPage(container) {
+        var W = window.ShopandaWordingAdminUI;
+        var canWrite = userHasPermission("content.write");
+        container.innerHTML = '<h2>Storefront Wording</h2>' +
+            '<p class="admin-form-hint">Replace any storefront, email or invoice text in a store language. ' +
+            'Your text wins over the language packs and the theme. Pages in that language show it at once; emails and other servers within a minute. ' +
+            'Keep placeholders such as <code>{name}</code>.</p>' +
+            '<div class="wording-toolbar">' +
+            '<label>Language <select id="wording-language" disabled></select></label>' +
+            '<label>Search <input type="search" id="wording-search" placeholder="Text, pack or override"></label>' +
+            '<label>Show <select id="wording-show">' +
+            '<option value="all">All texts</option><option value="overridden">Overridden</option><option value="untranslated">Not translated</option>' +
+            '</select></label></div>' +
+            '<div id="wording-grid"><p aria-busy="true">Loading…</p></div>';
+
+        var langSel = document.getElementById("wording-language");
+        var search = document.getElementById("wording-search");
+        var show = document.getElementById("wording-show");
+        var grid = document.getElementById("wording-grid");
+        var state = { language: "", messages: [], pluralForms: [], page: 1, visible: [], seq: 0 };
+
+        function fail(body, fallback) {
+            if (body && body.error && body.error.code === "forbidden") {
+                grid.innerHTML = adminAlertHTML("Your account does not have content access.", "danger");
+                return;
+            }
+            grid.innerHTML = adminAlertHTML(extractErrorMessage(body, fallback), "danger");
+        }
+
+        function wordingURL(lang) {
+            return "/admin/wording/" + encodeURIComponent(lang);
+        }
+
+        function paint() {
+            var filtered = W.filterMessages(state.messages, search.value, show.value);
+            var p = W.pageSlice(filtered, state.page, WORDING_PAGE_SIZE);
+            state.page = p.page;
+            state.visible = p.items;
+            var html = '<table class="admin-table admin-table-list wording-table"><thead><tr>' +
+                "<th>Text</th><th>Pack text</th><th>Override</th></tr></thead><tbody>";
+            if (p.items.length === 0) {
+                html += emptyStateCell(3, "No texts match.");
+            }
+            for (var i = 0; i < p.items.length; i++) {
+                html += W.rowHTML(p.items[i], i, state.pluralForms, canWrite);
+            }
+            html += "</tbody></table>";
+            html += '<nav class="wording-pager" aria-label="Pages">' +
+                '<button type="button" class="secondary outline" data-action="prev"' + (p.page <= 1 ? " disabled" : "") + ">Previous</button> " +
+                "<span>Page " + p.page + " of " + p.pages + " (" + filtered.length + " texts)</span> " +
+                '<button type="button" class="secondary outline" data-action="next"' + (p.page >= p.pages ? " disabled" : "") + ">Next</button></nav>";
+            grid.innerHTML = html;
+        }
+
+        function load() {
+            state.language = langSel.value;
+            var seq = ++state.seq;
+            grid.innerHTML = '<p aria-busy="true">Loading…</p>';
+            api(wordingURL(state.language)).then(function (body) {
+                if (seq !== state.seq) {
+                    return;
+                }
+                var data = body && body.data;
+                if (!data || !Array.isArray(data.messages)) {
+                    fail(body, "Failed to load texts.");
+                    return;
+                }
+                state.messages = data.messages;
+                state.pluralForms = data.plural_forms || [];
+                state.page = 1;
+                paint();
+            }).catch(function (err) {
+                if (seq === state.seq) {
+                    fail(err, "Failed to load texts.");
+                }
+            });
+        }
+
+        function setStatus(index, message) {
+            var el = grid.querySelector('[data-status="' + index + '"]');
+            if (el) {
+                el.textContent = message;
+            }
+        }
+
+        function save(index) {
+            var m = state.visible[index];
+            var values = {};
+            var inputs = grid.querySelectorAll('input[data-index="' + index + '"]');
+            for (var i = 0; i < inputs.length; i++) {
+                values[inputs[i].getAttribute("data-form")] = inputs[i].value;
+            }
+            var res = W.putBody(m, values, state.pluralForms);
+            if (!res.ok) {
+                setStatus(index, res.error);
+                return;
+            }
+            setStatus(index, "Saving…");
+            var lang = state.language;
+            api(wordingURL(lang), { method: "PUT", body: JSON.stringify(res.body) }).then(function (body) {
+                if (!body || body.error) {
+                    setStatus(index, extractErrorMessage(body, "Could not save."));
+                    return;
+                }
+                m.override = res.body.forms ? { forms: res.body.forms } : { text: res.body.text };
+                if (lang === state.language) {
+                    paint();
+                }
+                showAdminToast("Saved. Pages in " + lang + " show the new text.", "success");
+            }).catch(function (err) {
+                setStatus(index, extractErrorMessage(err, "Could not save."));
+            });
+        }
+
+        function reset(index) {
+            var m = state.visible[index];
+            var lang = state.language;
+            confirmAdmin("Go back to the pack text for “" + m.msgid + "”?").then(function (confirmed) {
+                if (!confirmed) {
+                    return;
+                }
+                apiDelete(wordingURL(lang) + "?msgid=" + encodeURIComponent(m.msgid)).then(function (body) {
+                    if (body && body.error) {
+                        setStatus(index, extractErrorMessage(body, "Could not reset."));
+                        return;
+                    }
+                    m.override = null;
+                    if (lang === state.language) {
+                        paint();
+                    }
+                    showAdminToast("Reset to the pack text.", "success");
+                }).catch(function (err) {
+                    setStatus(index, extractErrorMessage(err, "Could not reset."));
+                });
+            });
+        }
+
+        grid.addEventListener("click", function (e) {
+            var btn = e.target.closest("button[data-action]");
+            if (!btn || !grid.contains(btn)) {
+                return;
+            }
+            var action = btn.getAttribute("data-action");
+            var index = parseInt(btn.getAttribute("data-index"), 10);
+            if (action === "prev" || action === "next") {
+                state.page += action === "next" ? 1 : -1;
+                paint();
+            } else if (action === "save") {
+                save(index);
+            } else if (action === "reset") {
+                reset(index);
+            }
+        });
+        search.addEventListener("input", function () {
+            state.page = 1;
+            paint();
+        });
+        show.addEventListener("change", function () {
+            state.page = 1;
+            paint();
+        });
+        langSel.addEventListener("change", load);
+
+        api("/admin/wording").then(function (body) {
+            var langs = body && body.data && body.data.languages;
+            if (!Array.isArray(langs)) {
+                fail(body, "Failed to load store languages.");
+                return;
+            }
+            if (langs.length === 0) {
+                grid.innerHTML = adminAlertHTML("No store offers a language yet.", "info");
+                return;
+            }
+            var html = "";
+            var preferred = langs[0];
+            for (var i = 0; i < langs.length; i++) {
+                html += '<option value="' + esc(langs[i]) + '">' + esc(langs[i]) + "</option>";
+                if (preferred === "en" && langs[i] !== "en") {
+                    preferred = langs[i];
+                }
+            }
+            langSel.innerHTML = html;
+            langSel.value = preferred;
+            langSel.disabled = false;
+            load();
+        }).catch(function (err) {
+            fail(err, "Failed to load store languages.");
+        });
     }
 
     function renderEmailTemplatesGrid(container) {
