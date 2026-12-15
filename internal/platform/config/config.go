@@ -21,7 +21,15 @@ type LoadResult struct {
 	Config     *Config
 	DotEnvUsed bool   // true if a .env file was loaded
 	DotEnvPath string // path to the .env file that was loaded (empty if none)
+	// EnvFilePath is the file named by SHOPANDA_ENV_FILE, when set. It replaces
+	// .env discovery (DotEnvUsed stays false).
+	EnvFilePath string
 }
+
+// EnvFileVar names an env file for Load to read, e.g. /etc/shopanda/shopanda.env,
+// so CLI runs from a shell see the same values systemd's EnvironmentFile= gives
+// the services.
+const EnvFileVar = "SHOPANDA_ENV_FILE"
 
 // Config holds all application configuration.
 type Config struct {
@@ -749,36 +757,28 @@ var values map[string]string
 // the working directory. Variables already set in the OS environment take
 // precedence over .env values.
 //
+// When SHOPANDA_ENV_FILE is set, that file is read instead of any .env, and
+// it must exist.
+//
 // Precedence (highest → lowest):
 //  1. OS environment variables (shell export, or any service manager)
-//  2. .env file values (development fallback)
+//  2. SHOPANDA_ENV_FILE values, else .env file values (development fallback)
 //  3. YAML config file values
 //  4. Built-in defaults
 func Load(path string) (*LoadResult, error) {
-	var dotEnvUsed bool
-	var dotEnvPath string
-
-	// Try .env beside the config file first.
-	configDirEnv := filepath.Join(filepath.Dir(path), ".env")
-	used, err := loadDotEnv(configDirEnv)
-	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
-	}
-	if used {
-		dotEnvUsed = true
-		dotEnvPath = configDirEnv
-	}
-
-	// Fallback: try .env in the working directory when config is in a subdirectory.
-	if !dotEnvUsed && configDirEnv != ".env" {
-		used, err = loadDotEnv(".env")
+	res := &LoadResult{}
+	if envFile := strings.TrimSpace(os.Getenv(EnvFileVar)); envFile != "" {
+		if err := loadEnvFile(envFile); err != nil {
+			return nil, fmt.Errorf("config: %w", err)
+		}
+		res.EnvFilePath = envFile
+	} else {
+		used, dotEnvPath, err := discoverDotEnv(path)
 		if err != nil {
 			return nil, fmt.Errorf("config: %w", err)
 		}
-		if used {
-			dotEnvUsed = true
-			dotEnvPath = ".env"
-		}
+		res.DotEnvUsed = used
+		res.DotEnvPath = dotEnvPath
 	}
 
 	data, err := os.ReadFile(path)
@@ -806,7 +806,39 @@ func Load(path string) (*LoadResult, error) {
 
 	values = flatten(&cfg)
 
-	return &LoadResult{Config: &cfg, DotEnvUsed: dotEnvUsed, DotEnvPath: dotEnvPath}, nil
+	res.Config = &cfg
+	return res, nil
+}
+
+// discoverDotEnv loads .env beside the config file, else .env in the working
+// directory. It reports whether one was loaded and its path.
+func discoverDotEnv(configPath string) (bool, string, error) {
+	configDirEnv := filepath.Join(filepath.Dir(configPath), ".env")
+	used, err := loadDotEnv(configDirEnv)
+	if err != nil || used {
+		return used, configDirEnv, err
+	}
+	if configDirEnv == ".env" {
+		return false, "", nil
+	}
+	used, err = loadDotEnv(".env")
+	if err != nil || !used {
+		return false, "", err
+	}
+	return true, ".env", nil
+}
+
+// loadEnvFile loads the file named by SHOPANDA_ENV_FILE. Unlike .env
+// discovery, a missing file is an error: the operator asked for it.
+func loadEnvFile(path string) error {
+	used, err := loadDotEnv(path)
+	if err != nil {
+		return fmt.Errorf("%s=%s: %w", EnvFileVar, path, err)
+	}
+	if !used {
+		return fmt.Errorf("%s=%s: file does not exist", EnvFileVar, path)
+	}
+	return nil
 }
 
 // Get returns a config value by dot-notation key, or empty string if not found.
@@ -973,7 +1005,10 @@ func normalizePublicBaseURL(cfg *Config) error {
 	if raw == "" {
 		host := cfg.Server.Host
 		if host == "" || host == "0.0.0.0" || host == "::" {
-			return fmt.Errorf("server.public_base_url: must be set explicitly when server.host is a wildcard bind address (%q)", host)
+			return fmt.Errorf("server.public_base_url: must be set explicitly when server.host is a wildcard bind address (%q): "+
+				"set SHOPANDA_SERVER_PUBLIC_BASE_URL (e.g. https://shop.example.com) or server.public_base_url in the config file. "+
+				"A service env file such as /etc/shopanda/shopanda.env is read only via systemd EnvironmentFile= "+
+				"or when named in "+EnvFileVar+" (e.g. "+EnvFileVar+"=/etc/shopanda/shopanda.env ./shopanda help)", host)
 		}
 		cfg.Server.PublicBaseURL = fmt.Sprintf("http://%s:%d", host, cfg.Server.Port)
 		return nil

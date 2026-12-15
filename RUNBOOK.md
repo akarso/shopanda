@@ -472,6 +472,13 @@ app extension-field retire <code> --purge-values --confirm-idle
 - Plaintext password-reset token logging requires **both** `SHOPANDA_DEV_MODE` and `SHOPANDA_DEV_LOG_RESET_TOKENS` truthy. See [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md).
 - Local `docker compose` defaults `SHOPANDA_DEV_MODE=true` and `SHOPANDA_DATABASE_SSLMODE=disable` (stock Postgres image has no TLS) via `${…:-…}` — **omit/empty still applies those defaults**. For production-like compose: set `SHOPANDA_DEV_MODE=false` (or `0`/`no`), override `SHOPANDA_DATABASE_PASSWORD` with a strong non-default value (**do not keep compose `changeme`**), and set `SHOPANDA_DATABASE_SSLMODE=require|verify-ca|verify-full`. `.env.example` leaves sslmode unset so the compose default applies after `cp`.
 
+## CLI from a shell: env file not picked up
+
+- Symptom: every command, `help` included before PR-1969b, fails with `load config: … server.public_base_url: must be set explicitly …` (or another missing secret) although the value is in `/etc/shopanda/shopanda.env`.
+- Cause: the binary reads only `configs/config.yaml`, the process environment and a `.env` beside the config or in the working directory. systemd passes the service env file with `EnvironmentFile=`; a root or deploy shell does not.
+- Fix: `SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env ./shopanda <command>` (or export it in the deploy user's profile). Variables already in the environment win over the file; a missing file is an error; with it set no `.env` is read. Run as the `shopanda` user so files the command writes keep the service owner.
+- `help` / `--help` / `-h` print the core commands even when config does not load; the config error is on stderr.
+
 ## Database connection pooling (PgBouncer)
 
 - If PgBouncer (or similar) sits in front of PostgreSQL in **transaction-pooling mode**, set `database.query_exec_mode: exec` (or `SHOPANDA_DATABASE_QUERY_EXEC_MODE=exec`). Otherwise pgx defaults to server-side prepared statement caching, which does not survive that pooling mode — symptom: `prepared statement "..." already exists` / `does not exist` errors under load.

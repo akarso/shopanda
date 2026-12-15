@@ -224,7 +224,7 @@ For a complete operator-focused setup, including Docker, health checks, and envi
 
 | Command | Description |
 |---|---|
-| `help` | Show built-in command help |
+| `help` (`--help`, `-h`) | Show built-in command help; works without a valid config (plugin commands are listed only when config loads) |
 | `setup` | Run first-time setup (connectivity check, migrations, seed) |
 | `migrate` | Run database schema migrations |
 | `dev` | Start HTTP server with embedded worker and scheduler (local development) |

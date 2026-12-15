@@ -780,6 +780,9 @@ func TestLoad_PublicBaseURL_RejectsWildcardHost(t *testing.T) {
 	if !strings.Contains(err.Error(), "wildcard bind address") {
 		t.Errorf("error = %q, want mention of wildcard bind address", err)
 	}
+	if !strings.Contains(err.Error(), "SHOPANDA_SERVER_PUBLIC_BASE_URL") {
+		t.Errorf("error = %q, want the env var to set", err)
+	}
 }
 
 func TestLoad_PublicBaseURL_FallsBackFromNonWildcardHost(t *testing.T) {
@@ -1764,6 +1767,57 @@ func TestLoad_DotEnvUsedFalse(t *testing.T) {
 
 	if result.DotEnvUsed {
 		t.Error("DotEnvUsed = true, want false when no .env exists")
+	}
+}
+
+func TestLoad_EnvFileReplacesDotEnv(t *testing.T) {
+	withTestBaseURL(t)
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(cfgPath, []byte("# empty\n"), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	// A dev .env beside the config must not be read when an env file is named.
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("SHOPANDA_LOG_LEVEL=warn\n"), 0644); err != nil {
+		t.Fatalf("write .env: %v", err)
+	}
+	envFile := filepath.Join(t.TempDir(), "shopanda.env")
+	if err := os.WriteFile(envFile, []byte("SHOPANDA_LOG_LEVEL=debug\n"), 0640); err != nil {
+		t.Fatalf("write env file: %v", err)
+	}
+	t.Setenv("SHOPANDA_LOG_LEVEL", "")
+	os.Unsetenv("SHOPANDA_LOG_LEVEL")
+	t.Setenv(EnvFileVar, envFile)
+	t.Chdir(dir)
+
+	result, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if result.EnvFilePath != envFile {
+		t.Errorf("EnvFilePath = %q, want %q", result.EnvFilePath, envFile)
+	}
+	if result.DotEnvUsed {
+		t.Error("DotEnvUsed = true, want false when SHOPANDA_ENV_FILE is set")
+	}
+	if result.Config.Log.Level != "debug" {
+		t.Errorf("Log.Level = %q, want debug from the env file", result.Config.Log.Level)
+	}
+}
+
+func TestLoad_EnvFileMissingIsError(t *testing.T) {
+	withTestBaseURL(t)
+	path := writeYAML(t, "")
+	t.Chdir(filepath.Dir(path))
+	missing := filepath.Join(t.TempDir(), "nope.env")
+	t.Setenv(EnvFileVar, missing)
+
+	_, err := Load(path)
+	if err == nil {
+		t.Fatal("Load() expected error for a missing SHOPANDA_ENV_FILE")
+	}
+	if !strings.Contains(err.Error(), EnvFileVar+"="+missing) {
+		t.Errorf("error = %q, want the variable and path", err)
 	}
 }
 
