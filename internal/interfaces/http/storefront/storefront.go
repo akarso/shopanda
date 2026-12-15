@@ -988,7 +988,7 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			NeedsAssignmentStamp:      needsStamp,
 			AssignmentAssignLaterOnly: assignLaterOnly,
 			AssignmentLeaves:          assignmentLeaves,
-			Properties:                withStorefrontProductWeight(storefrontProductProperties(product.Attributes, attrDefs), product),
+			Properties:                withStorefrontProductWeight(storefrontLocale(r.Context()), storefrontProductProperties(product.Attributes, attrDefs), product),
 		}
 		cacheapp.AddPageTags(r.Context(), cacheapp.ProductTag(product.ID))
 		cacheapp.AddPageTags(r.Context(), cacheapp.StockRulesTag()) // PR-1982

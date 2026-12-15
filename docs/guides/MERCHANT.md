@@ -121,7 +121,7 @@ The product form has a **Weight** section next to the **Basic** attribute group 
 - **Weight (kg)** — type it with a comma or a dot, e.g. `1,25` or `1.25` (up to 3 decimals, stored in whole grams). Leave it empty to clear it.
 - With the box on and no weight, the form shows **Weight missing**. Shipping then gets the cart weight as "unknown" instead of zero.
 - A variant can have its own weight in the **Variants** table (kg, same format). Empty means "use the product weight".
-- When a weight is entered, the product page lists it under **Specifications** (e.g. `1.25 kg`).
+- When a weight is entered, the product page lists it under **Specifications** in the store's weight unit and number format (PR-2213): `1.25 kg`, `1,25 kg` for Polish, or with **Weight unit** set to pounds under **Settings → Localization → Regional settings**, `1.5 lb` (up to 2 decimals) and whole ounces under 1 lb, e.g. `8 oz`. Entry in the admin is still kg (pounds in PR-2214).
 
 After the upgrade, existing physical products have the box on and no weight, so they show **Weight missing** until you fill it in. Variant weights entered before stay (converted to grams). Product CSV carries the weight too (see **Product CSV** below): `has_weight`, `weight_kg` and `variant_weight_kg`, set when a product is created.
 
