@@ -1479,7 +1479,7 @@
             '<form id="variant-create-form" class="variant-inline" style="margin-top:1rem;">' +
             '<label>SKU<input name="sku" required></label>' +
             '<label>Name<input name="name"></label>' +
-            '<label>Weight (kg)<input name="weight" type="text" inputmode="decimal" placeholder="blank = product weight"></label>' +
+            '<label>Weight (<span data-weight-unit>kg</span>)<input name="weight" type="text" inputmode="decimal" placeholder="blank = product weight"></label>' +
             '<button type="submit">Add Variant</button>' +
             '</form>' +
             '</section>' +
@@ -1509,6 +1509,7 @@
         renderProductScopeBanner(activeScope);
 
         var requests = [api("/admin/forms/product.form")];
+        var regionalRequest = loadShopRegional();
         if (productID) {
             requests.push(api("/admin/products/" + encodeURIComponent(productID)));
             if (activeScope.language) {
@@ -1516,7 +1517,12 @@
             }
         }
 
-        Promise.all(requests).then(function (results) {
+        Promise.all([regionalRequest].concat(requests)).then(function (all) {
+            var results = all.slice(1);
+            var unitSpans = document.querySelectorAll("#variant-create-form [data-weight-unit]");
+            for (var u = 0; u < unitSpans.length; u++) {
+                unitSpans[u].textContent = weightUnitLabel();
+            }
             var schema = results[0] && results[0].data && results[0].data.form;
             var product = null;
             var translations = {};
@@ -3064,6 +3070,39 @@
         return html + weightHTML;
     }
 
+    // Shop regional settings (PR-2214): the weight unit for product weights
+    // and rate tiers. Loaded once; a failed load is not kept and falls back
+    // to kg, the unit the API takes.
+    var shopWeightUnit = "kg";
+    var shopRegionalRequest = null;
+
+    function loadShopRegional() {
+        if (!shopRegionalRequest) {
+            shopRegionalRequest = api("/admin/regional").then(function (body) {
+                var unit = body && body.data && body.data.weight_unit;
+                if (body && body.error) {
+                    shopRegionalRequest = null;
+                    return shopWeightUnit;
+                }
+                shopWeightUnit = unit === "lb" ? "lb" : "kg";
+                return shopWeightUnit;
+            }, function () {
+                shopRegionalRequest = null;
+                return shopWeightUnit;
+            });
+        }
+        return shopRegionalRequest;
+    }
+
+    function weightUnitLabel() {
+        return shopWeightUnit === "lb" ? "lb" : "kg";
+    }
+
+    function weightEntryToKgText(text) {
+        var weightAPI = productWeightFieldAPI();
+        return weightAPI ? weightAPI.toKgText(text, shopWeightUnit) : String(text || "").trim();
+    }
+
     // Product weight (PR-1992) — helpers in product_weight_field.js.
     function productWeightFieldAPI() {
         return (typeof ShopandaProductWeightField !== "undefined") ? ShopandaProductWeightField : null;
@@ -3071,13 +3110,13 @@
 
     function productWeightSectionHTML(product) {
         var weightAPI = productWeightFieldAPI();
-        return weightAPI ? weightAPI.sectionHTML(product && product.weight) : "";
+        return weightAPI ? weightAPI.sectionHTML(product && product.weight, shopWeightUnit) : "";
     }
 
     function appendProductWeightPayload(form, payload) {
         var weightAPI = productWeightFieldAPI();
         if (weightAPI) {
-            weightAPI.appendPayload(form, payload);
+            weightAPI.appendPayload(form, payload, shopWeightUnit);
         }
     }
 
@@ -3091,9 +3130,9 @@
     function productWeightVariantCell(grams) {
         var weightAPI = productWeightFieldAPI();
         if (weightAPI) {
-            return weightAPI.variantCellHTML(grams);
+            return weightAPI.variantCellHTML(grams, shopWeightUnit);
         }
-        return '<input data-field="weight" type="text" inputmode="decimal" aria-label="Weight in kg" value="">';
+        return '<input data-field="weight" type="text" inputmode="decimal" aria-label="Weight in ' + weightUnitLabel() + '" value="">';
     }
 
     function productAttributeSelectNeedsEmptyOption(field) {
@@ -3371,7 +3410,7 @@
                 sku: createForm.elements.sku.value,
                 name: createForm.elements.name.value
             };
-            var w = createForm.elements.weight.value.trim();
+            var w = weightEntryToKgText(createForm.elements.weight.value);
             if (w !== "") {
                 payload.weight = w;
             }
@@ -3456,7 +3495,7 @@
                 var name = row.querySelector('[data-field="name"]').value;
                 var weightRaw = row.querySelector('[data-field="weight"]').value;
                 var payload = { sku: sku, name: name };
-                payload.weight = weightRaw.trim();
+                payload.weight = weightEntryToKgText(weightRaw);
                 api("/admin/products/" + encodeURIComponent(productID) + "/variants/" + encodeURIComponent(variantID), {
                     method: "PUT",
                     body: JSON.stringify(payload)
@@ -10758,7 +10797,9 @@
         host.hidden = false;
         host.innerHTML = '<h4>Rates for ' + esc(zone.name || zone.id || '') + '</h4><p>Loading rates…</p>';
 
-        api('/admin/shipping/zones/' + encodeURIComponent(zone.id) + '/rates').then(function (body) {
+        Promise.all([loadShopRegional(), api('/admin/shipping/zones/' + encodeURIComponent(zone.id) + '/rates')]).then(function (loaded) {
+            var body = loaded[1];
+            var unit = weightUnitLabel();
             if (body && body.error) {
                 host.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to load rate tiers.') + '</p>';
                 return;
@@ -10770,16 +10811,16 @@
             }
 
             var html = '' +
-                '<p class="admin-form-hint">Weight values are in kilograms, with a comma or a dot (e.g. 1,25), up to 3 decimals. Max weight 0 or empty means no upper limit.</p>' +
-                '<table class="admin-table"><thead><tr><th>Min kg</th><th>Max kg</th><th>Price</th><th>Actions</th></tr></thead><tbody>';
+                '<p class="admin-form-hint">Weight values are in ' + (unit === 'lb' ? 'pounds, up to 2 decimals' : 'kilograms, up to 3 decimals') + ', with a comma or a dot (e.g. 1,25). Max weight 0 or empty means no upper limit.</p>' +
+                '<table class="admin-table"><thead><tr><th>Min ' + unit + '</th><th>Max ' + unit + '</th><th>Price</th><th>Actions</th></tr></thead><tbody>';
             if (rates.length === 0) {
                 html += emptyStateCell(4, "No rate tiers yet.");
             } else {
                 for (var i = 0; i < rates.length; i++) {
                     var rate = rates[i];
                     html += '<tr>' +
-                        '<td>' + esc(ShopandaProductWeightField.formatKgNumber(rate.min_weight) || '0') + '</td>' +
-                        '<td>' + (Number(rate.max_weight) > 0 ? esc(ShopandaProductWeightField.formatKgNumber(rate.max_weight)) : 'no limit') + '</td>' +
+                        '<td>' + esc(ShopandaProductWeightField.formatWeightNumber(rate.min_weight, unit) || '0') + '</td>' +
+                        '<td>' + (Number(rate.max_weight) > 0 ? esc(ShopandaProductWeightField.formatWeightNumber(rate.max_weight, unit)) : 'no limit') + '</td>' +
                         '<td>' + esc(formatMoney(Number(rate.price || 0), rate.currency || 'EUR')) + '</td>' +
                         '<td><button type="button" class="shipping-rate-delete-btn danger" data-rate-id="' + esc(rate.id || '') + '">Delete</button></td>' +
                         '</tr>';
@@ -10788,8 +10829,8 @@
             html += '</tbody></table>' +
                 '<h5>Add rate tier</h5>' +
                 '<form id="shipping-rate-create-form">' +
-                '<label>Min weight (kg)<input name="min_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
-                '<label>Max weight (kg, 0 = unlimited)<input name="max_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
+                '<label>Min weight (' + unit + ')<input name="min_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
+                '<label>Max weight (' + unit + ', 0 = unlimited)<input name="max_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
                 '<label>Price (minor units)<input name="price" type="number" min="0" required></label>' +
                 '<label>Currency<input name="currency" value="EUR"></label>' +
                 '<div style="margin-top:0.75rem"><button type="submit">Add rate</button></div>' +
@@ -10801,9 +10842,10 @@
             createForm.addEventListener('submit', function (e) {
                 e.preventDefault();
                 var payload = {
-                    // Sent as typed: the server reads "1,25" or "1.25" and refuses anything else.
-                    min_weight: createForm.elements.min_weight.value.trim(),
-                    max_weight: createForm.elements.max_weight.value.trim(),
+                    // kg sent as typed: the server reads "1,25" or "1.25" and refuses
+                    // anything else. lb is converted to kg text first (PR-2214).
+                    min_weight: weightEntryToKgText(createForm.elements.min_weight.value),
+                    max_weight: weightEntryToKgText(createForm.elements.max_weight.value),
                     price: parseInt(createForm.elements.price.value, 10) || 0,
                     currency: createForm.elements.currency.value || 'EUR'
                 };

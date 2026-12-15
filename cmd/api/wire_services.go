@@ -206,6 +206,7 @@ type serveRuntime struct {
 	mediaHandler                   *admin.MediaHandler
 	mediaStorage                   media.Storage
 	configAdmin                    *admin.ConfigAdminHandler
+	regionalAdmin                  *admin.RegionalAdminHandler
 	schemaHandler                  *admin.SchemaHandler
 	pageHandler                    *storefront.PageHandler
 	pageAdmin                      *admin.PageAdminHandler
@@ -1673,6 +1674,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		mediaHandler:                   mediaHandler,
 		mediaStorage:                   mediaStorage,
 		configAdmin:                    configAdmin,
+		regionalAdmin:                  admin.NewRegionalAdminHandler(repos.configRepo, repos.storeRepo.FindDefault),
 		schemaHandler:                  schemaHandler,
 		pageHandler:                    pageHandler,
 		pageAdmin:                      pageAdmin,

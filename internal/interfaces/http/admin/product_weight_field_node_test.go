@@ -55,8 +55,8 @@ func TestProductWeightField_ProductFormWiring(t *testing.T) {
 		t.Fatal("collectProductPayload must send has_weight and weight")
 	}
 	variants := section("renderVariants")
-	if !strings.Contains(variants, "productWeightVariantCell(v.weightGrams)") || !strings.Contains(variants, "payload.weight = weightRaw.trim()") {
-		t.Fatal("variant rows must edit the weight in kg and send it as text")
+	if !strings.Contains(variants, "productWeightVariantCell(v.weightGrams)") || !strings.Contains(variants, "payload.weight = weightEntryToKgText(weightRaw)") {
+		t.Fatal("variant rows must edit the weight in the shop unit and send it as kg text")
 	}
 	if !strings.Contains(body, "bindProductWeightField(form);") {
 		t.Fatal("product form must bind the weight field")

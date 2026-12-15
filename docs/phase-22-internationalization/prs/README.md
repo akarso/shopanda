@@ -12,7 +12,7 @@
 | [PR-2211](PR-2211.md) | done | Shopper-facing dates in the store time zone |
 | [PR-2212](PR-2212.md) | done | Calendar boundaries in the shop time zone (dashboard, OSS, promotion start/end, scheduler) |
 | [PR-2213](PR-2213.md) | done | Storefront weight in kg or lb |
-| PR-2214 | planned | Admin weight entry in the shop unit |
+| [PR-2214](PR-2214.md) | done | Admin weight entry in the shop unit |
 | PR-2215 | planned | Product CSV weight in lb |
 | PR-2216 | planned | First day of the week |
 | PR-2220 | planned | One theme per store |
