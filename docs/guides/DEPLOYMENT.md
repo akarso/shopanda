@@ -149,6 +149,10 @@ Shopanda supports both environment variables and YAML config. For production, us
 
 Environment variables override YAML values.
 
+`SHOPANDA_ENV_FILE` names an env file for the binary to read itself, for example `SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env ./shopanda migrate`. Its values apply only to variables not already set in the environment, so a service manager or a shell export still wins. When it is set, no `.env` is read, and a missing file is a startup error. Without it, the binary reads a `.env` beside the config file or in the working directory (a development convenience, logged as a warning).
+
+`help` (also `--help`, `-h`) works without a valid config. When the config does not load, it prints the core commands and the config error on stderr instead of the plugin commands.
+
 ### Server
 
 | Variable | Required | Default | Purpose |
@@ -643,19 +647,21 @@ If you already ran `./install.sh`, you can copy the generated repo-root `.env` i
 
 Use the same `/etc/shopanda/shopanda.env` for `serve`, `worker`, and `scheduler` unless you intentionally need per-process overrides. Separate env files are usually unnecessary.
 
+The binary does not look in `/etc/shopanda` by itself. The systemd units below pass the file with `EnvironmentFile=`. For CLI commands from a shell, set `SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env` (see [Environment Variables](#environment-variables)), as the commands below do; without it, commands fail on whatever the file would have set, such as `server.public_base_url: must be set explicitly when server.host is a wildcard bind address`.
+
 The `shopanda` service account must be able to read `/etc/shopanda/shopanda.env` and write to `/srv/shopanda/var/media` (or your configured `SHOPANDA_MEDIA_LOCAL_BASE_PATH`) when local media storage is enabled. With local storage, `serve` and `worker` create that directory at startup if it is missing and write a test file there; if they cannot, they exit with `media storage: localfs: media.local.base_path <absolute path> is not writable by user <user>`. A relative path is resolved from the process working directory, so a root-owned install directory fails here.
 
 ### First-time setup
 
 ```bash
-sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.env && set +a && exec ./shopanda setup'
+sudo -u shopanda sh -c 'cd /srv/shopanda && SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env exec ./shopanda setup'
 ```
 
 If you prefer explicit steps:
 
 ```bash
-sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.env && set +a && exec ./shopanda migrate'
-sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.env && set +a && exec ./shopanda seed'
+sudo -u shopanda sh -c 'cd /srv/shopanda && SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env exec ./shopanda migrate'
+sudo -u shopanda sh -c 'cd /srv/shopanda && SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env exec ./shopanda seed'
 ```
 
 ### Quick manual background run
@@ -663,9 +669,9 @@ sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.e
 Use this only for quick testing or temporary bring-up. For long-lived production processes, prefer the service manager examples below.
 
 ```bash
-sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.env && set +a && nohup ./shopanda serve >>/tmp/shopanda-web.log 2>&1 &'
-sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.env && set +a && nohup ./shopanda worker >>/tmp/shopanda-worker.log 2>&1 &'
-sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.env && set +a && nohup ./shopanda scheduler >>/tmp/shopanda-scheduler.log 2>&1 &'
+sudo -u shopanda sh -c 'cd /srv/shopanda && SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env nohup ./shopanda serve >>/tmp/shopanda-web.log 2>&1 &'
+sudo -u shopanda sh -c 'cd /srv/shopanda && SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env nohup ./shopanda worker >>/tmp/shopanda-worker.log 2>&1 &'
+sudo -u shopanda sh -c 'cd /srv/shopanda && SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env nohup ./shopanda scheduler >>/tmp/shopanda-scheduler.log 2>&1 &'
 ```
 
 These commands return your terminal immediately and write logs to `/tmp/`. For long-lived services, prefer `systemd` so logs go to the journal.
