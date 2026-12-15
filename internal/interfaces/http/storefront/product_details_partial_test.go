@@ -42,7 +42,7 @@ func TestStorefrontProduct_DetailsSlotRendersAroundSections(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := engine.Render(&buf, "product", detailsPage()); err != nil {
+	if err := engine.Render(&buf, "en", "product", detailsPage()); err != nil {
 		t.Fatal(err)
 	}
 	body := buf.String()
@@ -88,7 +88,7 @@ func TestStorefrontProduct_ChildThemeOverridesDetailsPartialOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := engine.Render(&buf, "product", detailsPage()); err != nil {
+	if err := engine.Render(&buf, "en", "product", detailsPage()); err != nil {
 		t.Fatal(err)
 	}
 	body := buf.String()

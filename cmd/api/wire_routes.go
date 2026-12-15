@@ -518,6 +518,10 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			// Fragment paths / htmx markup live in the storefront adapter, not domain.
 			domtheme.WithFragment(storefront.FragmentTemplateFunc(config.DevModeEnabled())),
 		}
+		if rt.messageCatalog != nil {
+			// t / tn in every store's theme read the shop wording (PR-2232).
+			themeOpts = append(themeOpts, domtheme.WithMessages(rt.messageCatalog))
+		}
 		themeLoadPath := strings.TrimSpace(rt.resolvedThemePath)
 		if themeLoadPath == "" {
 			themeLoadPath = cfg.Frontend.ThemePath

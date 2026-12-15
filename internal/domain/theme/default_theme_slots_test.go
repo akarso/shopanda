@@ -45,7 +45,7 @@ func TestDefaultTheme_StandardLayoutSlotsRender(t *testing.T) {
 
 	t.Run("home layout anchors", func(t *testing.T) {
 		var buf bytes.Buffer
-		if err := engine.Render(&buf, "home", map[string]interface{}{
+		if err := engine.Render(&buf, "en", "home", map[string]interface{}{
 			"Layout": map[string]interface{}{
 				"SiteName":   "Shopanda",
 				"Nav":        []interface{}{},
@@ -63,7 +63,7 @@ func TestDefaultTheme_StandardLayoutSlotsRender(t *testing.T) {
 
 	t.Run("product page anchors", func(t *testing.T) {
 		var buf bytes.Buffer
-		if err := engine.Render(&buf, "product", map[string]interface{}{
+		if err := engine.Render(&buf, "en", "product", map[string]interface{}{
 			"Layout":  map[string]interface{}{"SiteName": "Shopanda", "Nav": []interface{}{}, "Assets": map[string]interface{}{}},
 			"Product": map[string]interface{}{"Name": "Demo", "Slug": "demo", "Status": "active"},
 			"Blocks":  []interface{}{},
@@ -75,7 +75,7 @@ func TestDefaultTheme_StandardLayoutSlotsRender(t *testing.T) {
 
 	t.Run("plp page anchors", func(t *testing.T) {
 		var buf bytes.Buffer
-		if err := engine.Render(&buf, "product_list", map[string]interface{}{
+		if err := engine.Render(&buf, "en", "product_list", map[string]interface{}{
 			"Layout":        map[string]interface{}{"SiteName": "Shopanda", "Nav": []interface{}{}, "Assets": map[string]interface{}{}},
 			"Title":         "Products",
 			"Eyebrow":       "Catalog",
@@ -92,7 +92,7 @@ func TestDefaultTheme_StandardLayoutSlotsRender(t *testing.T) {
 
 	t.Run("cart page anchors", func(t *testing.T) {
 		var buf bytes.Buffer
-		if err := engine.Render(&buf, "cart", map[string]interface{}{
+		if err := engine.Render(&buf, "en", "cart", map[string]interface{}{
 			"Layout": map[string]interface{}{"SiteName": "Shopanda", "Nav": []interface{}{}, "Assets": map[string]interface{}{}},
 			"Items": []interface{}{
 				map[string]interface{}{
@@ -141,7 +141,7 @@ func TestDefaultTheme_StandardLayoutSlotsRender(t *testing.T) {
 			page := page
 			t.Run(page.name, func(t *testing.T) {
 				var buf bytes.Buffer
-				if err := engine.Render(&buf, page.name, page.data); err != nil {
+				if err := engine.Render(&buf, "en", page.name, page.data); err != nil {
 					t.Fatalf("Render: %v", err)
 				}
 				assertSlotMarkers(t, buf.String(), checkoutAnchors)
@@ -183,7 +183,7 @@ func TestDefaultTheme_StandardLayoutSlotsRender(t *testing.T) {
 			page := page
 			t.Run(page.name, func(t *testing.T) {
 				var buf bytes.Buffer
-				if err := engine.Render(&buf, page.name, page.data); err != nil {
+				if err := engine.Render(&buf, "en", page.name, page.data); err != nil {
 					t.Fatalf("Render: %v", err)
 				}
 				assertSlotMarkers(t, buf.String(), []string{"account.nav"})
@@ -208,7 +208,7 @@ func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
 	}
 
 	var flagged bytes.Buffer
-	if err := engine.Render(&flagged, "product", map[string]interface{}{
+	if err := engine.Render(&flagged, "en", "product", map[string]interface{}{
 		"Layout": layout,
 		"Product": map[string]interface{}{
 			"ID": "prod-1", "Name": "Ticket", "Slug": "ticket", "Status": "active",
@@ -243,7 +243,7 @@ func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
 	}
 	signedIn["AccountSignedIn"] = true
 	var signed bytes.Buffer
-	if err := engine.Render(&signed, "product", map[string]interface{}{
+	if err := engine.Render(&signed, "en", "product", map[string]interface{}{
 		"Layout": signedIn,
 		"Product": map[string]interface{}{
 			"ID": "prod-1", "Name": "Ticket", "Slug": "ticket", "Status": "active",
@@ -275,7 +275,7 @@ func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
 	assertNoSuccessfulAssignment(t, signedForm)
 
 	var plain bytes.Buffer
-	if err := engine.Render(&plain, "product", map[string]interface{}{
+	if err := engine.Render(&plain, "en", "product", map[string]interface{}{
 		"Layout": layout,
 		"Product": map[string]interface{}{
 			"ID": "prod-2", "Name": "Hat", "Slug": "hat", "Status": "active",
@@ -294,7 +294,7 @@ func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
 	}
 
 	var leaf bytes.Buffer
-	if err := engine.Render(&leaf, "product", map[string]interface{}{
+	if err := engine.Render(&leaf, "en", "product", map[string]interface{}{
 		"Layout": layout,
 		"Product": map[string]interface{}{
 			"ID": "kit-1", "Name": "Kit", "Slug": "kit", "Status": "active", "Type": "bundle",
@@ -323,7 +323,7 @@ func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
 	}
 
 	var signedKit bytes.Buffer
-	if err := engine.Render(&signedKit, "product", map[string]interface{}{
+	if err := engine.Render(&signedKit, "en", "product", map[string]interface{}{
 		"Layout": signedIn,
 		"Product": map[string]interface{}{
 			"ID": "kit-1", "Name": "Kit", "Slug": "kit", "Status": "active", "Type": "bundle",
@@ -357,7 +357,7 @@ func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
 	}
 
 	var laterOnly bytes.Buffer
-	if err := engine.Render(&laterOnly, "product", map[string]interface{}{
+	if err := engine.Render(&laterOnly, "en", "product", map[string]interface{}{
 		"Layout": signedIn,
 		"Product": map[string]interface{}{
 			"ID": "kit-1", "Name": "Kit", "Slug": "kit", "Status": "active", "Type": "bundle",
@@ -387,7 +387,7 @@ func TestDefaultTheme_LinkedParentCartForm(t *testing.T) {
 	}
 
 	var perLeaf bytes.Buffer
-	if err := engine.Render(&perLeaf, "product", map[string]interface{}{
+	if err := engine.Render(&perLeaf, "en", "product", map[string]interface{}{
 		"Layout": signedIn,
 		"Product": map[string]interface{}{
 			"ID": "kit-1", "Name": "Kit", "Slug": "kit", "Status": "active", "Type": "bundle",
@@ -497,7 +497,7 @@ func TestDefaultTheme_LinkedParentCartScriptChoices(t *testing.T) {
 		"Assets": map[string]interface{}{}, "AccountSignedIn": true,
 	}
 	var page bytes.Buffer
-	if err := engine.Render(&page, "product", map[string]interface{}{
+	if err := engine.Render(&page, "en", "product", map[string]interface{}{
 		"Layout": layout,
 		"Product": map[string]interface{}{
 			"ID": "prod-1", "Name": "Ticket", "Slug": "ticket", "Status": "active",
@@ -575,7 +575,7 @@ func TestDefaultTheme_LinkedParentMultiLeafReadyGate(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	var page bytes.Buffer
-	if err := engine.Render(&page, "product", map[string]interface{}{
+	if err := engine.Render(&page, "en", "product", map[string]interface{}{
 		"Layout": map[string]interface{}{
 			"SiteName": "Shopanda", "Nav": []interface{}{},
 			"Assets": map[string]interface{}{}, "AccountSignedIn": true,
@@ -744,7 +744,7 @@ func TestDefaultTheme_OutOfStockAssignmentKeepsAddDisabled(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	var page bytes.Buffer
-	if err := engine.Render(&page, "product", map[string]interface{}{
+	if err := engine.Render(&page, "en", "product", map[string]interface{}{
 		"Layout": map[string]interface{}{
 			"SiteName": "Shopanda", "Nav": []interface{}{},
 			"Assets": map[string]interface{}{},

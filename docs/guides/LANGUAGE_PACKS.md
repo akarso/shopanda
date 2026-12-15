@@ -29,7 +29,9 @@ Plural forms follow CLDR: `zero`, `one`, `two`, `few`, `many`, `other`. `other` 
 
 ## Placeholders
 
-Placeholders are named in braces: `{name}`, `{count}`. Keep every placeholder of the msgid in the translation; the order may change. The template functions that fill them arrive with PR-2232 (`t`, `tn`).
+Placeholders are named in braces: `{name}`, `{count}`. Keep every placeholder of the msgid in the translation; the order may change. Templates fill them through `t` / `tn` (see [Translated text](THEME_SLOTS.md#translated-text-t-and-tn-pr-2232)): `{{ t "Hello, {name}" "name" .FirstName }}`, `{{ tn "{count} item" .Count }}` (`tn` fills `{count}`). A value is inserted once, never read as a placeholder again.
+
+English plural forms (`1 item`, `2 items`) come from an `en` pack like any other language; without one the msgid is shown as written for every count.
 
 ## Precedence
 

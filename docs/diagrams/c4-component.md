@@ -142,7 +142,7 @@ C4Component
             Component(jobWorker, "JobWorker", "Go", "Domain-layer worker: polls Queue port, dispatches jobs to registered handlers")
             Component(adminRegistry, "AdminSchemaRegistry", "Go", "In-memory registry of Form and Grid schemas; plugins append fields, columns, actions")
             Component(attributeRegistry, "AttributeRegistry", "Go", "In-memory registry of Attribute and AttributeGroup; typed validation of product attribute values")
-            Component(themeEngine, "ThemeEngine", "Go, html/template", "Loads theme templates with layout support; renders pages via Render(name, data). PR-2220: one engine per store with an active theme; StorefrontHandler picks the request store's engine, else the default store's")
+            Component(themeEngine, "ThemeEngine", "Go, html/template", "Loads theme templates with layout support; renders pages via Render(lang, name, data). PR-2232: t / tn read MessageCatalog; parsed pages stay unexecuted masters and each request language gets a cached clone with t / tn bound to it. PR-2220: one engine per store with an active theme; StorefrontHandler picks the request store's engine, else the default store's")
             Component(themeCatalog, "ThemeCatalog", "Go", "PR-1220: scans themes_dir for theme.yaml; resolves store active code to path with theme_path fallback; activate reloads that store's ThemeEngine (PR-2220)")
             Component(taxDomain, "TaxDomain", "Go", "TaxClass, TaxRate, TaxMode, Calculate — country-based VAT rate lookup and tax amount computation")
             Component(checkoutMethodRegistries, "Checkout Method Registries", "Go", "Validate provider schemas during plugin init and freeze registration before serving requests")
@@ -207,6 +207,7 @@ C4Component
     Rel(storefrontHandler, compositionPipeline, "Runs PDP pipeline")
     Rel(storefrontHandler, postgresRepos, "Product lookup by slug")
     Rel(storefrontHandler, themeEngine, "Renders product page template")
+    Rel(themeEngine, messageCatalog, "t / tn lookups in the request language")
     Rel(storefrontHandler, siteIdentityService, "ResolvePublic → layout title/tagline/logo/favicon (PR-1223)")
 
     Rel(cartService, pricingPipeline, "Prices cart items")

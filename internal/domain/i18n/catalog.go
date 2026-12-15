@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"golang.org/x/text/feature/plural"
 	"golang.org/x/text/language"
@@ -142,7 +144,21 @@ func (l *PackLayer) Languages() []string {
 // Nothing found gives the msgid.
 type Catalog struct {
 	layers []Layer
+
+	// chains memoizes Chain per request language: parsing a tag costs more
+	// than the lookup itself, and a page calls t many times.
+	chains     sync.Map // lang -> []chainLink
+	chainCount atomic.Int32
 }
+
+type chainLink struct {
+	lang string
+	tag  language.Tag
+}
+
+// maxCachedChains bounds the memo; request languages are the stores'
+// languages (PR-2230), so a shop stays far below it.
+const maxCachedChains = 64
 
 // NewCatalog builds a catalog from layers, highest precedence first. Nil
 // layers are skipped.
@@ -198,15 +214,32 @@ func (c *Catalog) find(lang, msgid string) (Message, language.Tag, bool) {
 	if c == nil {
 		return Message{}, language.Und, false
 	}
-	chain := Chain(lang)
+	chain := c.chain(lang)
 	for _, l := range c.layers {
-		for _, candidate := range chain {
-			if m, ok := l.Message(candidate, msgid); ok {
-				return m, language.Make(candidate), true
+		for _, link := range chain {
+			if m, ok := l.Message(link.lang, msgid); ok {
+				return m, link.tag, true
 			}
 		}
 	}
 	return Message{}, language.Und, false
+}
+
+func (c *Catalog) chain(lang string) []chainLink {
+	if v, ok := c.chains.Load(lang); ok {
+		return v.([]chainLink)
+	}
+	langs := Chain(lang)
+	links := make([]chainLink, len(langs))
+	for i, l := range langs {
+		links[i] = chainLink{lang: l, tag: language.Make(l)}
+	}
+	if c.chainCount.Load() < maxCachedChains {
+		if _, loaded := c.chains.LoadOrStore(lang, links); !loaded {
+			c.chainCount.Add(1)
+		}
+	}
+	return links
 }
 
 // Chain is the languages tried for lang, most specific first: "pl-PL" →
