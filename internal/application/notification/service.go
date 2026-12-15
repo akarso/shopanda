@@ -18,6 +18,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/invoice"
 	"github.com/akarso/shopanda/internal/domain/jobs"
 	"github.com/akarso/shopanda/internal/domain/legal"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/mail"
 	"github.com/akarso/shopanda/internal/domain/media"
 	"github.com/akarso/shopanda/internal/domain/order"
@@ -251,35 +252,35 @@ func (s *Service) baseEmailData(ctx context.Context, storeID, storeName string) 
 // resolveDefaultStore returns the default store id/name/language. A FindDefault
 // error is returned to the caller (not swallowed) so override-aware sends can
 // fail closed.
-func (s *Service) resolveDefaultStore(ctx context.Context) (storeID, storeName, storeLang string, err error) {
+func (s *Service) resolveDefaultStore(ctx context.Context) (emailStore, error) {
 	if s == nil || s.stores == nil {
-		return "", "", "", nil
+		return emailStore{}, nil
 	}
 	st, err := s.stores.FindDefault(ctx)
 	if err != nil {
-		return "", "", "", err
+		return emailStore{}, err
 	}
 	if st == nil {
-		return "", "", "", nil
+		return emailStore{}, nil
 	}
-	return st.ID, strings.TrimSpace(st.Name), st.Language, nil
+	return emailStore{ID: st.ID, Name: strings.TrimSpace(st.Name), Language: st.Language, Country: st.Country}, nil
 }
 
 // prepareEmailStore resolves the default store once. Fail closed only when
 // overrides are wired and templateName may read email_templates — auth/token
 // templates still render from the file registry on a stores-table error.
-func (s *Service) prepareEmailStore(ctx context.Context, templateName string) (storeID, storeName, storeLang string, err error) {
-	storeID, storeName, storeLang, err = s.resolveDefaultStore(ctx)
+func (s *Service) prepareEmailStore(ctx context.Context, templateName string) (emailStore, error) {
+	st, err := s.resolveDefaultStore(ctx)
 	if err != nil {
 		if s.overrides != nil && mail.IsOverridableName(templateName) {
-			return "", "", "", fmt.Errorf("notification: default store: %w", err)
+			return emailStore{}, fmt.Errorf("notification: default store: %w", err)
 		}
 		s.log.Warn("notification: default store lookup failed", map[string]interface{}{
 			"error": err.Error(),
 		})
-		return "", "", "", nil
+		return emailStore{}, nil
 	}
-	return storeID, storeName, storeLang, nil
+	return st, nil
 }
 
 // templateLocale returns the primary language subtag for DB override lookup.
@@ -316,18 +317,18 @@ func (s *Service) templateLocale(ctx context.Context, o *order.Order, storeLang 
 
 // beginEmail resolves store + template locale once and builds brand EmailData.
 // templateName controls whether a FindDefault failure aborts (overridable only).
-// storeLang is the default-store language (possibly from storeLanguageLookup)
-// for orderDisplayLanguage to reuse without a second FindDefault.
-func (s *Service) beginEmail(ctx context.Context, o *order.Order, templateName string) (storeID, locale, storeLang string, ed mail.EmailData, err error) {
-	var storeName string
-	storeID, storeName, storeLang, err = s.prepareEmailStore(ctx, templateName)
+// st.Language is the default-store language (possibly from
+// storeLanguageLookup) for orderDisplayLanguage to reuse without a second
+// FindDefault; st.Country feeds the money format locale (PR-2201).
+func (s *Service) beginEmail(ctx context.Context, o *order.Order, templateName string) (storeID, locale string, st emailStore, ed mail.EmailData, err error) {
+	st, err = s.prepareEmailStore(ctx, templateName)
 	if err != nil {
-		return "", "", "", mail.EmailData{}, err
+		return "", "", emailStore{}, mail.EmailData{}, err
 	}
-	locale, err = s.templateLocale(ctx, o, &storeLang)
+	locale, err = s.templateLocale(ctx, o, &st.Language)
 	if err != nil {
 		if s.overrides != nil && mail.IsOverridableName(templateName) {
-			return "", "", "", mail.EmailData{}, fmt.Errorf("notification: template locale: %w", err)
+			return "", "", emailStore{}, mail.EmailData{}, fmt.Errorf("notification: template locale: %w", err)
 		}
 		fields := map[string]interface{}{}
 		if o != nil {
@@ -337,7 +338,7 @@ func (s *Service) beginEmail(ctx context.Context, o *order.Order, templateName s
 		locale = ""
 		err = nil
 	}
-	return storeID, locale, storeLang, s.baseEmailData(ctx, storeID, storeName), nil
+	return st.ID, locale, st, s.baseEmailData(ctx, st.ID, st.Name), nil
 }
 
 func (s *Service) logoURL(ctx context.Context, storeID string) string {
@@ -603,12 +604,13 @@ func (s *Service) HandleOrderPaid(ctx context.Context, evt event.Event) error {
 		return err
 	}
 
-	storeID, locale, storeLang, ed, err := s.beginEmail(ctx, o, "order_confirmed")
+	storeID, locale, st, ed, err := s.beginEmail(ctx, o, "order_confirmed")
 	if err != nil {
 		return err
 	}
-	displayLang := s.orderDisplayLanguage(ctx, o, storeLang)
-	tmplItems := s.orderConfirmedItems(ctx, o, displayLang)
+	displayLang := s.orderDisplayLanguage(ctx, o, st.Language)
+	money := st.moneyFormatter(displayLang)
+	tmplItems := s.orderConfirmedItems(ctx, o, displayLang, money)
 
 	// Total is goods net + shipping + fees + tax (the invoice total); Paid is
 	// what was charged after store credit (PR-1913, PR-1927). Subtotal is the goods total
@@ -634,17 +636,17 @@ func (s *Service) HandleOrderPaid(ctx context.Context, evt event.Event) error {
 		"FirstName":   recipient.FirstName,
 		"Guest":       recipient.Guest,
 		"Items":       tmplItems,
-		"Subtotal":    subtotal.String(),
-		"Discount":    discount.String(),
+		"Subtotal":    money.Money(subtotal),
+		"Discount":    money.Money(discount),
 		"HasDiscount": discount.IsPositive(),
-		"Shipping":    o.ShippingAmount.String(),
+		"Shipping":    money.Money(o.ShippingAmount),
 		"HasShipping": o.ShippingAmount.IsPositive(),
-		"Fees":        o.FeeAmount.String(),
+		"Fees":        money.Money(o.FeeAmount),
 		"HasFees":     o.FeeAmount.IsPositive(),
-		"Tax":         o.TaxAmount.String(),
-		"StoreCredit": o.StoreCreditApplied.String(),
-		"Total":       grand.String(),
-		"Paid":        paid.String(),
+		"Tax":         money.Money(o.TaxAmount),
+		"StoreCredit": money.Money(o.StoreCreditApplied),
+		"Total":       money.Money(grand),
+		"Paid":        money.Money(paid),
 	}
 	if paras := s.manualPaymentParagraphs(ctx, data.OrderID, storeID); len(paras) > 0 {
 		ed.Data["PaymentInstructions"] = paras
@@ -702,7 +704,7 @@ func (s *Service) manualPaymentParagraphs(ctx context.Context, orderID, storeID 
 // order.line.display enrich (when hooks wired) appends derived fields.
 // Extension lookup and enrich-handler failures are logged and skipped so
 // confirmation still enqueues.
-func (s *Service) orderConfirmedItems(ctx context.Context, o *order.Order, lang string) []map[string]interface{} {
+func (s *Service) orderConfirmedItems(ctx context.Context, o *order.Order, lang string, money locale.Formatter) []map[string]interface{} {
 	items := o.Items()
 	tmplItems := make([]map[string]interface{}, len(items))
 	variantIDs := make([]string, len(items))
@@ -711,8 +713,8 @@ func (s *Service) orderConfirmedItems(ctx context.Context, o *order.Order, lang 
 		tmplItems[i] = map[string]interface{}{
 			"Name":        it.Name,
 			"Qty":         it.Quantity,
-			"Price":       it.UnitPrice.String(),
-			"Discount":    it.Discount().String(),
+			"Price":       money.Money(it.UnitPrice),
+			"Discount":    money.Money(it.Discount()),
 			"HasDiscount": it.Discount().IsPositive(),
 			"VariantID":   it.VariantID,
 			"SKU":         it.SKU,
@@ -1311,21 +1313,22 @@ func (s *Service) HandleInvoiceCreated(ctx context.Context, evt event.Event) err
 		return fmt.Errorf("notification: invoice PDF: %w", err)
 	}
 
+	storeID, locale, st, ed, err := s.beginEmail(ctx, o, "invoice_created")
+	if err != nil {
+		return err
+	}
+	money := st.moneyFormatter(s.orderDisplayLanguage(ctx, o, st.Language))
+
 	items := inv.Items()
 	tmplItems := make([]map[string]interface{}, len(items))
 	for i, it := range items {
 		tmplItems[i] = map[string]interface{}{
 			"Name":        it.Name,
 			"Qty":         it.Quantity,
-			"Price":       it.UnitPrice.String(),
-			"Discount":    it.Discount().String(),
+			"Price":       money.Money(it.UnitPrice),
+			"Discount":    money.Money(it.Discount()),
 			"HasDiscount": it.Discount().IsPositive(),
 		}
-	}
-
-	storeID, locale, _, ed, err := s.beginEmail(ctx, o, "invoice_created")
-	if err != nil {
-		return err
 	}
 	ed.Data = map[string]interface{}{
 		"OrderID":       data.OrderID,
@@ -1333,7 +1336,7 @@ func (s *Service) HandleInvoiceCreated(ctx context.Context, evt event.Event) err
 		"FirstName":     recipient.FirstName,
 		"Guest":         recipient.Guest,
 		"Items":         tmplItems,
-		"Total":         inv.TotalAmount().String(),
+		"Total":         money.Money(inv.TotalAmount()),
 	}
 
 	msg, err := s.renderEmail(ctx, "invoice_created", recipient.Email, ed, storeID, locale)

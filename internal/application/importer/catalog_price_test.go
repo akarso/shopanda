@@ -51,11 +51,3 @@ func TestParseStorePrice(t *testing.T) {
 		}
 	}
 }
-
-func TestCurrencyExponent(t *testing.T) {
-	for code, want := range map[string]int{"EUR": 2, "PLN": 2, "JPY": 0, "KWD": 3, "ABC": 2} {
-		if got := importer.CurrencyExponent(code); got != want {
-			t.Errorf("CurrencyExponent(%q) = %d, want %d", code, got, want)
-		}
-	}
-}

@@ -63,7 +63,7 @@ Money and numbers by format locale; dates in a locale pattern (still UTC until T
 
 | PR | What goes wrong today | Change | Status |
 | --- | --- | --- | --- |
-| PR-2201 | **Bug:** emails show minor units. The order confirmation passes `subtotal.String()` etc. (`internal/application/notification/service.go:616-647`), and `Money.String()` is `"%d %s"` (`internal/domain/shared/money.go:142`). €28.29 shows as `2829 EUR`; `notification_test.go:2675` asserts that text. Invoice email `Total` too (`service.go:1336`). Cart recovery email divides by 100 (`internal/application/cart/recovery_handler.go:318`). | New package `internal/domain/locale` with `Formatter` (tag, exponent-aware `Money(amount, currency)`, `Number`). Move `currencyExponent` there; the importer uses it. Emails format with the order language + store country. See "PR-2201 notes". | planned |
+| PR-2201 | **Bug:** emails show minor units. The order confirmation passes `subtotal.String()` etc. (`internal/application/notification/service.go:616-647`), and `Money.String()` is `"%d %s"` (`internal/domain/shared/money.go:142`). €28.29 shows as `2829 EUR`; `notification_test.go:2675` asserts that text. Invoice email `Total` too (`service.go:1336`). Cart recovery email divides by 100 (`internal/application/cart/recovery_handler.go:318`). | New package `internal/domain/locale` with `Formatter` (tag, exponent-aware `Money(amount, currency)`, `Number`). Move `currencyExponent` there; the importer uses it. Emails format with the order language + store country. See "PR-2201 notes". | done |
 | PR-2202 | Storefront and invoice money are `"%s %.2f"` / `"%s %d.%02d"` after `/100`: `formatStorefrontMoney` (`internal/interfaces/http/storefront/storefront.go:2200`), `formatStorefrontMajor` (`storefront_range_filters.go:311`, labels only), invoice `formatMoney` (`internal/infrastructure/invoicepdf/renderer.go:342`). JPY shows 2 decimals. `currency.display_format` is a store-scoped admin setting (`config_admin.go:78,113`) that nothing reads. | All three use `locale.Formatter` with the request store's format locale (invoice: order language + store country). Range filter input values stay machine format. Remove `currency.display_format` from admin config and docs (it never had an effect). Guard test: JSON-LD `price` (`internal/application/composition/price_indication_builder.go:265`) stays `1234.50`. | planned |
 | PR-2203 | Dates are `UTC().Format("2006-01-02")`: account orders (`storefront_account.go:719`), returns (`storefront_account_returns.go:196,228,255`), invoice PDF (`renderer.go:96`), voucher email (`notification/service.go:1192`). | `Formatter.Date(t)` / `DateTime(t)` with a locale pattern table and `Formatter.Location` (UTC until PR-2211). Table: `en-US` `01/02/2006` `3:04 PM`; `en-GB` `02/01/2006`; `pl`, `de` `02.01.2006`; time `15:04`; unknown locale → ISO `2006-01-02`. Sitemap `lastmod` stays ISO. | planned |
 | PR-2204 | Admin `formatMoney` is `(amount/100).toFixed(2)` (`internal/interfaces/http/admin/dist/admin.js:16369`), wrong for JPY and KWD. (Admin language is out of scope; this is a correctness bug.) | Use `Intl.NumberFormat(undefined, {style: "currency", currency})`, which knows the exponent; keep the browser locale like `formatDate` (`admin.js:16354-16367`). Node test with JPY and KWD. | planned |
@@ -77,7 +77,7 @@ Money and numbers by format locale; dates in a locale pattern (still UTC until T
 
   | Locale | Amount | Wanted |
   | --- | --- | --- |
-  | `pl-PL` | PLN | `1 234,50 zł` |
+  | `pl-PL` | PLN | `1234,50 zł` (CLDR: Polish groups from 5 digits, `12 345,00 zł`; owner chose CLDR as is in PR-2201) |
   | `en-US` | USD | `$1,234.50` |
   | `de-DE` | EUR | `1.234,50 €` |
   | `en-US` | JPY 1235 | `¥1,235` |
@@ -245,7 +245,7 @@ On one install, with two stores and their own domains:
 | Store | Money | Date | Weight | Week | Wording |
 | --- | --- | --- | --- | --- | --- |
 | US (`en`, `US`, America/New_York) | `$1,234.50` | `12/15/2026` (store time zone) | `1.5 lb` | Sunday first | English |
-| PL (`pl`, `PL`, Europe/Warsaw) | `1 234,50 zł` | `15.12.2026` | `0,68 kg` | Monday first | Polish (core pack) |
+| PL (`pl`, `PL`, Europe/Warsaw) | `1234,50 zł` (`12 345,00 zł`) | `15.12.2026` | `0,68 kg` | Monday first | Polish (core pack) |
 
 - Each store shows its own theme.
 - Order emails and invoices match their store.

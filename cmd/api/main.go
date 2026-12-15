@@ -1180,7 +1180,7 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 		Templates:    mailTemplates,
 		Layout:       emailLayout,
 		Overrides:    mail.RepoOverrideSource{Repo: emailTemplateRepo},
-		ResolveStore: defaultStoreIDAndLocale(storeRepo),
+		ResolveStore: defaultRecoveryStore(storeRepo),
 		Queue:        jobQueue,
 		StoreURL:     cfg.Server.PublicBaseURL,
 		Settings:     configRepo,

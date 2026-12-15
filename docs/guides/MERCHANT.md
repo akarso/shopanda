@@ -656,6 +656,8 @@ Shopanda supports operational emails such as:
 
 Order confirmation, shipment, invoice, and cart recovery can be edited under **Content → Email Templates**. Password reset, claim, and voucher cannot. Those four saves always write the default store. A blank locale replaces the file for every locale that has no row of its own.
 
+Amounts in these emails (`{{.Data.Total}}`, line `{{.Price}}` and the others) come already formatted for the order language and the default store's country, with the currency's own decimals: `$28.29` for English and US, `28,29 zł` for Polish and Poland, `¥1,235` for yen. Before PR-2201 order and invoice emails showed minor units (`2829 EUR`) and cart recovery `EUR 28.29`; a saved template that added its own currency code next to an amount should drop it.
+
 If customers report missing emails:
 
 1. confirm a consumer is running: `serve`’s embedded consumer, or the `worker` service. A site that is up on `serve` already has the embedded consumer

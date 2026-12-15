@@ -7,7 +7,7 @@ Shopanda can run several stores from one install, each with its own domain, curr
 - Weight is in kg.
 - The storefront wording is English text inside the theme's templates.
 
-A US store needs `$1,234.50`, `12/15/2026` in a US time zone, weight in lb and English wording. A Polish store next to it needs `1 234,50 zł`, `15.12.2026`, Europe/Warsaw, kg and Polish wording. This phase makes that possible.
+A US store needs `$1,234.50`, `12/15/2026` in a US time zone, weight in lb and English wording. A Polish store next to it needs `1234,50 zł` (`12 345,00 zł` from five digits, per CLDR), `15.12.2026`, Europe/Warsaw, kg and Polish wording. This phase makes that possible.
 
 - Tracks, PRs and order: [`ROADMAP.md`](ROADMAP.md)
 - PR specs: [`prs/`](prs/)
@@ -30,12 +30,12 @@ A US store needs `$1,234.50`, `12/15/2026` in a US time zone, weight in lb and E
 
 ## Status
 
-**Planned.** PR-2200 is the plan. Per-PR status: [`prs/README.md`](prs/README.md).
+**In progress.** PR-2200 is the plan; Track A started with PR-2201 (locale formatter, email money). Per-PR status: [`prs/README.md`](prs/README.md).
 
 ## Relationship
 
 | Phase | Focus | Status |
 | --- | --- | --- |
 | Phase 21 | Follow-ups from Phases 19 and 20 | Done except Track E (staging checks) |
-| **Phase 22** | Internationalization (shopper-facing) | Planned |
+| **Phase 22** | Internationalization (shopper-facing) | In progress |
 | Later | Admin translation; translatable categories, menus, attributes, method names | Not planned yet |
