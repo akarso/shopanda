@@ -353,9 +353,13 @@ func TestRecoveryHandler_Handle_SendsRecoveryEmail(t *testing.T) {
 		Products:  &recoveryProductRepo{byID: map[string]*catalog.Product{}},
 		Templates: templates,
 		Layout:    layout,
-		Queue:     queue,
-		StoreURL:  "https://shop.example",
-		Log:       &recoveryLogger{},
+		// PR-2201: money follows the store language + country.
+		ResolveStore: func(context.Context) (cartApp.RecoveryStore, error) {
+			return cartApp.RecoveryStore{Locale: "pl", Country: "PL"}, nil
+		},
+		Queue:    queue,
+		StoreURL: "https://shop.example",
+		Log:      &recoveryLogger{},
 	})
 
 	err = h.Handle(context.Background(), jobs.Job{Type: cartApp.RecoveryJobType})
@@ -382,10 +386,10 @@ func TestRecoveryHandler_Handle_SendsRecoveryEmail(t *testing.T) {
 	if strings.Contains(body, `href="/cart"`) {
 		t.Fatalf("body must not use relative cart href: %s", body)
 	}
-	if !strings.Contains(body, "EUR 19.99") {
+	if !strings.Contains(body, "19,99\u00a0€") {
 		t.Fatalf("body missing major-unit unit price, got: %s", body)
 	}
-	if !strings.Contains(body, "EUR 39.98") {
+	if !strings.Contains(body, "39,98\u00a0€") {
 		t.Fatalf("body missing major-unit line total, got: %s", body)
 	}
 	if strings.Contains(body, "1999 EUR") || strings.Contains(body, "3998 EUR") {
@@ -1022,8 +1026,8 @@ func TestRecoveryHandler_Handle_LocaleLookupErrorSkipsMark(t *testing.T) {
 		Templates: templates,
 		Queue:     queue,
 		StoreURL:  "https://shop.example",
-		ResolveStore: func(context.Context) (string, string, error) {
-			return "", "", errors.New("store down")
+		ResolveStore: func(context.Context) (cartApp.RecoveryStore, error) {
+			return cartApp.RecoveryStore{}, errors.New("store down")
 		},
 		Log: &recoveryLogger{},
 	})
@@ -1079,8 +1083,8 @@ func TestRecoveryHandler_Handle_DBOverrideBody(t *testing.T) {
 			subject: "Warenkorb wartet",
 			body:    "<p>de-recovery-{{.Data.FirstName}}</p>",
 		},
-		ResolveStore: func(context.Context) (string, string, error) {
-			return "s1", "de", nil
+		ResolveStore: func(context.Context) (cartApp.RecoveryStore, error) {
+			return cartApp.RecoveryStore{ID: "s1", Locale: "de"}, nil
 		},
 		Queue:    queue,
 		StoreURL: "https://shop.example",

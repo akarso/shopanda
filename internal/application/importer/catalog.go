@@ -14,10 +14,10 @@ import (
 	searchApp "github.com/akarso/shopanda/internal/application/search"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/inventory"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/platform/event"
-	"golang.org/x/text/currency"
 )
 
 // catalogSKUChunk bounds one FindBySKUs call.
@@ -609,7 +609,7 @@ func (imp *CatalogImporter) resolvePrices(ctx context.Context, run *catalogRun) 
 			}
 			st = cached
 		}
-		amount, err := parseStorePrice(row.price, currencyExponent(st.Currency))
+		amount, err := parseStorePrice(row.price, locale.Exponent(st.Currency))
 		if err != nil {
 			run.fail(row.line, "invalid price %q for currency %s: %v", row.price, st.Currency, err)
 			continue
@@ -680,18 +680,6 @@ func parseStorePrice(s string, exponent int) (int64, error) {
 		return 0, errors.New("price is too large")
 	}
 	return n, nil
-}
-
-// currencyExponent returns the ISO 4217 minor-unit digits of code (EUR 2,
-// JPY 0, KWD 3). A code the ISO table does not know gets 2, the number of
-// decimals the storefront shows.
-func currencyExponent(code string) int {
-	unit, err := currency.ParseISO(code)
-	if err != nil {
-		return 2
-	}
-	scale, _ := currency.Standard.Rounding(unit)
-	return scale
 }
 
 // finish sorts errors by line and counts skipped rows.

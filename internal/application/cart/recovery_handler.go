@@ -14,8 +14,8 @@ import (
 	"github.com/akarso/shopanda/internal/domain/config"
 	"github.com/akarso/shopanda/internal/domain/customer"
 	"github.com/akarso/shopanda/internal/domain/jobs"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/mail"
-	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/logger"
 
@@ -44,8 +44,8 @@ type RecoveryHandler struct {
 	templates *mail.Templates
 	layout    mail.Layout
 	overrides mail.OverrideSource
-	// resolveStore returns default store id + primary-language locale once.
-	resolveStore func(context.Context) (storeID, locale string, err error)
+	// resolveStore returns the default store's id, locale and country once.
+	resolveStore func(context.Context) (RecoveryStore, error)
 	storeID      func(context.Context) (string, error) // legacy; prefer resolveStore
 	locale       func(context.Context) (string, error) // legacy; prefer resolveStore
 	queue        jobs.Queue
@@ -65,8 +65,9 @@ type RecoveryHandlerConfig struct {
 	Templates *mail.Templates
 	Layout    mail.Layout // optional — _layout.html chrome (PR-1210)
 	Overrides mail.OverrideSource
-	// ResolveStore returns store id + primary locale from one FindDefault.
-	ResolveStore func(context.Context) (storeID, locale string, err error)
+	// ResolveStore returns store id, primary locale and country from one
+	// FindDefault.
+	ResolveStore func(context.Context) (RecoveryStore, error)
 	StoreID      func(context.Context) (string, error) // legacy split lookup
 	Locale       func(context.Context) (string, error) // legacy split lookup
 	Queue        jobs.Queue
@@ -75,6 +76,15 @@ type RecoveryHandlerConfig struct {
 	StoreURL     string
 	StaleAfter   time.Duration
 	Log          logger.Logger
+}
+
+// RecoveryStore is the store a recovery email is written for. Locale is the
+// primary language (template lookup and money format); Country completes
+// the money format locale (PR-2201).
+type RecoveryStore struct {
+	ID      string
+	Locale  string
+	Country string
 }
 
 // NewRecoveryHandler creates a RecoveryHandler.
@@ -195,7 +205,12 @@ func (h *RecoveryHandler) processCart(ctx context.Context, c *domainCart.Cart, b
 		return nil
 	}
 
-	items, err := h.recoveryItems(ctx, c)
+	st, err := h.resolveStoreLocale(ctx)
+	if err != nil {
+		return err
+	}
+	money := locale.New(locale.Tag(st.Locale, st.Country))
+	items, err := h.recoveryItems(ctx, c, money)
 	if err != nil {
 		return err
 	}
@@ -209,11 +224,7 @@ func (h *RecoveryHandler) processCart(ctx context.Context, c *domainCart.Cart, b
 		"Items":     items,
 		"ItemCount": c.TotalQuantity(),
 	}
-	storeID, locale, err := h.resolveStoreLocale(ctx)
-	if err != nil {
-		return err
-	}
-	res, err := mail.RenderWithOverrides(ctx, h.templates, h.overrides, storeID, "cart_recovery", locale, email, ed)
+	res, err := mail.RenderWithOverrides(ctx, h.templates, h.overrides, st.ID, "cart_recovery", st.Locale, email, ed)
 	if err != nil {
 		return fmt.Errorf("render template: %w", err)
 	}
@@ -242,30 +253,31 @@ func (h *RecoveryHandler) processCart(ctx context.Context, c *domainCart.Cart, b
 	return nil
 }
 
-func (h *RecoveryHandler) resolveStoreLocale(ctx context.Context) (storeID, locale string, err error) {
+func (h *RecoveryHandler) resolveStoreLocale(ctx context.Context) (RecoveryStore, error) {
 	if h.resolveStore != nil {
-		id, loc, resolveErr := h.resolveStore(ctx)
-		if resolveErr != nil {
-			return "", "", fmt.Errorf("resolve store: %w", resolveErr)
+		st, err := h.resolveStore(ctx)
+		if err != nil {
+			return RecoveryStore{}, fmt.Errorf("resolve store: %w", err)
 		}
-		return id, loc, nil
+		return st, nil
 	}
+	var st RecoveryStore
 	if h.storeID != nil {
-		id, idErr := h.storeID(ctx)
-		if idErr != nil {
-			return "", "", fmt.Errorf("resolve store id: %w", idErr)
+		id, err := h.storeID(ctx)
+		if err != nil {
+			return RecoveryStore{}, fmt.Errorf("resolve store id: %w", err)
 		}
-		storeID = id
+		st.ID = id
 	}
 	if h.locale != nil {
-		lang, locErr := h.locale(ctx)
-		if locErr != nil {
+		lang, err := h.locale(ctx)
+		if err != nil {
 			// Fail closed: do not mark sent or enqueue the empty-locale / file body.
-			return "", "", fmt.Errorf("resolve locale: %w", locErr)
+			return RecoveryStore{}, fmt.Errorf("resolve locale: %w", err)
 		}
-		locale = lang
+		st.Locale = lang
 	}
-	return storeID, locale, nil
+	return st, nil
 }
 
 func (h *RecoveryHandler) terminalSkipRecovery(ctx context.Context, cartID string) {
@@ -274,7 +286,7 @@ func (h *RecoveryHandler) terminalSkipRecovery(ctx context.Context, cartID strin
 	}
 }
 
-func (h *RecoveryHandler) recoveryItems(ctx context.Context, c *domainCart.Cart) ([]map[string]interface{}, error) {
+func (h *RecoveryHandler) recoveryItems(ctx context.Context, c *domainCart.Cart, money locale.Formatter) ([]map[string]interface{}, error) {
 	out := make([]map[string]interface{}, 0, len(c.Items))
 	for _, item := range c.Items {
 		label := item.VariantID
@@ -304,25 +316,13 @@ func (h *RecoveryHandler) recoveryItems(ctx context.Context, c *domainCart.Cart)
 		out = append(out, map[string]interface{}{
 			"Name":      label,
 			"Quantity":  item.Quantity,
-			"UnitPrice": formatRecoveryMoney(item.UnitPrice),
-			"LineTotal": formatRecoveryMoney(lineTotal),
+			"UnitPrice": money.Money(item.UnitPrice),
+			"LineTotal": money.Money(lineTotal),
 			// Price kept for older file/builtin templates that still read it.
-			"Price": formatRecoveryMoney(item.UnitPrice),
+			"Price": money.Money(item.UnitPrice),
 		})
 	}
 	return out, nil
-}
-
-// formatRecoveryMoney formats minor units as major units (2-decimal), matching
-// invoice PDF display (e.g. "EUR 12.99").
-func formatRecoveryMoney(m shared.Money) string {
-	amount := m.Amount()
-	sign := ""
-	if amount < 0 {
-		sign = "-"
-		amount = -amount
-	}
-	return fmt.Sprintf("%s%s %d.%02d", sign, m.Currency(), amount/100, amount%100)
 }
 
 // absoluteRecoveryStoreURL requires an http(s) absolute origin with a host.

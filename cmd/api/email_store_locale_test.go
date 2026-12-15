@@ -42,3 +42,17 @@ func TestStoreIDAndLocale(t *testing.T) {
 		t.Fatalf("nil stores → %q/%q (%v)", id, locale, err)
 	}
 }
+
+// PR-2201: the recovery email gets the default store's country for its money
+// format; no repo gives an empty store.
+func TestDefaultRecoveryStore(t *testing.T) {
+	ctx := context.Background()
+	def := &store.Store{ID: "main", Language: "pl-PL", Country: "PL"}
+	got, err := defaultRecoveryStore(localeStoreRepoStub{def: def})(ctx)
+	if err != nil || got.ID != "main" || got.Locale != "pl" || got.Country != "PL" {
+		t.Fatalf("defaultRecoveryStore = %+v, %v", got, err)
+	}
+	if got, err := defaultRecoveryStore(nil)(ctx); err != nil || got.ID != "" || got.Country != "" {
+		t.Fatalf("nil repo = %+v, %v", got, err)
+	}
+}
