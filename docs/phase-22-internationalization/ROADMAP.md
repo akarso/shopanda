@@ -230,7 +230,8 @@ Today the storefront has no translation system for its own text: the wording is 
 | PR-2237 | Emails. Core default email templates use `t` in the email's language; the defaults are the `templates/emails` files built into the binary (owner: embed, drop the Go copies). Merchant email templates per store and locale (`email_template_repo.go`) still win. Split from the invoice part (owner). | done |
 | PR-2237b | Invoice PDF labels ("Invoice #", "Subtotal:", "Qty", `invoicepdf/renderer.go`) from the pack in a label language sealed on the invoice at issue (owner: seal it; one column and migration; older invoices use the format locale's language). | done |
 | PR-2238 | Core packs per Q5: complete `pl.yaml`. A unit test runs `i18n check` on every core pack (no missing msgids, valid plurals). | done |
-| PR-2239 | Merchant overrides: admin screen **Storefront wording** (English UI) listing msgids for a chosen language with the pack value and an override field, backed by the `translations` table. Saving purges the page cache for that language. Permission like other content settings. | planned |
+| PR-2239 | Merchant overrides, backend (split, owner): override layer above theme packs and `theme.yaml` messages, backed by the `translations` table (plural forms as JSON, owner); admin API to list, save (checked like `i18n check`) and delete; saving purges the page cache for that language; serve and worker reload every 60 s (owner). Permission like other content settings. | done |
+| PR-2239b | Admin screen **Storefront wording** (English UI) on the PR-2239 API: choose a language, list msgids with the pack value and an override field (one field per plural form), filter, save and reset. | planned |
 
 ## Order
 
@@ -238,7 +239,7 @@ Today the storefront has no translation system for its own text: the wording is 
 2. Track A in order: PR-2201 first (it fixes a live email bug and adds the formatter every later PR uses), then PR-2202, PR-2203, PR-2204, PR-2205.
 3. Track B after PR-2201: PR-2210 first, then PR-2211 (needs PR-2203), PR-2212, PR-2213–PR-2215 in order, PR-2216.
 4. Track C (PR-2220) at any time; it is independent.
-5. Track D after PR-2201: PR-2230 → PR-2231 → PR-2232 → PR-2233 → PR-2234–PR-2236 in any order → PR-2237 (after PR-2211; same email files) → PR-2237b → PR-2238 → PR-2239.
+5. Track D after PR-2201: PR-2230 → PR-2231 → PR-2232 → PR-2233 → PR-2234–PR-2236 in any order → PR-2237 (after PR-2211; same email files) → PR-2237b → PR-2238 → PR-2239 → PR-2239b.
 
 ## Done when
 

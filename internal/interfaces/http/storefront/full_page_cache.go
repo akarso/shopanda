@@ -322,7 +322,8 @@ func (h *StorefrontHandler) renderFPCMiss(routeTemplate, key string, ttl time.Du
 			StoredAt: now,
 			TTLNanos: int64(ttl),
 		}
-		tags := domaincache.UniqueTags(cacheapp.PageTags(r.Context()))
+		// Language tags (PR-2239): merchant wording saves purge by language.
+		tags := domaincache.UniqueTags(append(cacheapp.PageTags(r.Context()), cacheapp.LanguageTags(h.fpcVary(r).Language)...))
 		if err := h.fpc.backend.SetWithTags(r.Context(), key, stored, ttl, tags...); err != nil {
 			h.log.Warn("storefront.fpc.set_failed", map[string]interface{}{
 				"path":  r.URL.Path,

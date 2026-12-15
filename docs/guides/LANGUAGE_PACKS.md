@@ -37,7 +37,7 @@ English plural forms (`1 item`, `2 items`) come from an `en` pack like any other
 
 Highest first. Each layer that has no text for the message falls through to the next:
 
-1. Merchant override in the database (later PR).
+1. Merchant override in the database ([PR-2239](#merchant-overrides-pr-2239)).
 2. Storefront only: the theme's `theme.yaml` `storefront.messages`, when the request is in the store's primary language (PR-2121; superseded, see [THEME_SLOTS.md](THEME_SLOTS.md#account-page-messages-pr-2121)).
 3. The active theme's `i18n/<lang>.yaml`; a child theme's files over its parent's (PR-2235).
 4. Installed packs from `i18n.packs_dir`.
@@ -46,7 +46,25 @@ Highest first. Each layer that has no text for the message falls through to the 
 
 Each layer tries the full language chain before the next layer: for `pl-PL` that is `pl-PL`, then `pl`. So an installed `pl.yaml` wins over a core `pl-PL.yaml`.
 
-## Core packs (PR-2238)
+## Merchant overrides (PR-2239)
+
+A merchant can replace any text of the source pack in a language the stores offer (primary or extra), without editing a pack file. An override wins over every pack, the theme's `i18n/<lang>.yaml` and `theme.yaml` `storefront.messages`. It applies to the storefront, script text, emails and invoice labels. An override in `pl` also covers `pl-PL`.
+
+Admin API (permission `content.read` to list, `content.write` to change; the admin screen comes in PR-2239b):
+
+| Request | Does |
+| --- | --- |
+| `GET /api/v1/admin/wording` | `{"languages": ["en", "pl"]}`: the store languages |
+| `GET /api/v1/admin/wording/{language}` | Every msgid of `en.yaml`: `plural`, `pack` (`text` or `forms`, the pack text without the override; English when `translated` is false), `override` (or `null`), plus the language's `plural_forms` |
+| `PUT /api/v1/admin/wording/{language}` | `{"msgid": "Add to cart", "text": "Kup teraz"}`, or `{"msgid": "{count} item", "forms": {"one": "…", "few": "…", "many": "…", "other": "…"}}` |
+| `DELETE /api/v1/admin/wording/{language}?msgid=…` | Removes the override; the pack text applies again |
+
+- A save is checked like `i18n check`: every placeholder of the msgid kept, no other ones, a plural msgid with exactly the forms the language uses. A failed check is a 422 naming the problem; a language no store offers is a 404.
+- Overrides are stored in the `translations` table; plural forms as a JSON object.
+- The saving process applies the change at once and purges cached pages in that language (tag `lang:<language>`). Other serve processes and the worker reload every 60 seconds.
+- An override that no longer fits (its msgid left `en.yaml`, or its placeholders changed) is skipped and logged as `wording.override.skipped`; it stays in the table.
+
+
 
 The binary ships two packs: `en.yaml` (the source, written by `extract`) and `pl.yaml`, a full Polish translation using the informal "Ty". A store whose language is `pl` (or `pl-PL`) shows Polish storefront text, emails and invoice labels without installing anything. Other languages are separate packs in `i18n.packs_dir`. An installed `pl.yaml` or a theme's `i18n/pl.yaml` still wins over the core one, message by message.
 

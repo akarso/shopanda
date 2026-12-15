@@ -105,3 +105,45 @@ func TestStorefrontCustomerErrorText_Translated(t *testing.T) {
 		t.Errorf("shopMessage de = %q", got)
 	}
 }
+
+// PR-2239: a merchant override beats theme.yaml storefront.messages too.
+func TestStorefrontT_MerchantOverrideBeatsThemeMessages(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"theme.yaml": "name: words\nversion: \"0.1.0\"\nstorefront:\n  messages:\n" +
+			"    \"Home\": \"Start here\"\n" +
+			"    \"cart is empty\": \"Your basket is empty.\"\n",
+		"templates/layout.html": `<!DOCTYPE html><html><body></body></html>`,
+		"templates/home.html":   `{{ template "layout.html" . }}`,
+	}
+	for name, body := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	overrides := i18n.NewOverrideLayer()
+	overrides.Replace(map[string]map[string]i18n.Message{"en": {
+		"Home":           {Text: "Welcome"},
+		"Cart is empty.": {Text: "Nothing here yet."},
+	}})
+	catalog := i18n.NewCatalog().WithOverrides(overrides)
+	engine, err := themeapp.Load(dir, theme.WithSlotSource(nil), theme.WithMessages(catalog))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := (&StorefrontHandler{engine: engine}).WithWordingOverrides(overrides)
+	if got := h.T(i18nCtx("en"), "Home"); got != "Welcome" {
+		t.Errorf("T(Home) = %q, want the override", got)
+	}
+	if got := h.shopMessage(i18nCtx("en"), "cart is empty"); got != "Nothing here yet." {
+		t.Errorf("shopMessage = %q, want the override", got)
+	}
+	overrides.Replace(nil)
+	if got := h.T(i18nCtx("en"), "Home"); got != "Start here" {
+		t.Errorf("without override: %q, want the theme text", got)
+	}
+}

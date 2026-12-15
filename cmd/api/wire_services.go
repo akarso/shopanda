@@ -62,6 +62,7 @@ import (
 	themeapp "github.com/akarso/shopanda/internal/application/theme"
 	voucherApp "github.com/akarso/shopanda/internal/application/voucher"
 	webhookApp "github.com/akarso/shopanda/internal/application/webhook"
+	wordingapp "github.com/akarso/shopanda/internal/application/wording"
 	domainadmin "github.com/akarso/shopanda/internal/domain/admin"
 	"github.com/akarso/shopanda/internal/domain/cache"
 	"github.com/akarso/shopanda/internal/domain/catalog"
@@ -121,6 +122,10 @@ type serveRuntime struct {
 	// messageCatalog is the shop wording catalog (PR-2231): installed packs
 	// above the core packs. Templates and emails read it from PR-2232.
 	messageCatalog *i18n.Catalog
+	// wording is the merchant's wording overrides (PR-2239), the top layer
+	// of messageCatalog; serve reloads it every wording.ReloadInterval.
+	wording      *wordingapp.Service
+	wordingAdmin *admin.WordingAdminHandler
 
 	searchEngine search.SearchEngine
 
@@ -480,8 +485,23 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, err
 	}
 
+	// PR-2239: merchant wording above every pack; saving purges the cached
+	// pages of that language. The cache comes from setupWorker, which
+	// already needs the catalog, so the purge binds it afterwards.
+	var purgeLanguage func(ctx context.Context, lang string)
+	wordingSvc, servingCatalog, err := newWording(initCtx, messageCatalog, repos.translationRepo, repos.storeRepo,
+		func(ctx context.Context, lang string) {
+			if purgeLanguage != nil {
+				purgeLanguage(ctx, lang)
+			}
+		}, log)
+	if err != nil {
+		return nil, err
+	}
+	messageCatalog = servingCatalog
+
 	// Job queue, worker, mailer, cache — shared setup.
-	jobWorker, jobQueue, appCache, fpcObs, err := setupWorker(conn, cfg, log, pluginApp, metricsRecorder)
+	jobWorker, jobQueue, appCache, fpcObs, err := setupWorker(conn, cfg, log, pluginApp, metricsRecorder, messageCatalog)
 	if err != nil {
 		return nil, err
 	}
@@ -494,6 +514,11 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 			rateLimitClose()
 		}
 	}()
+	purgeLanguage = func(ctx context.Context, lang string) {
+		// A failed purge is logged; those pages expire with their TTL.
+		_ = purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.LanguageTag(lang), "wording.fpc_purged",
+			map[string]interface{}{"language": lang})
+	}
 	if err := integrationApp.RegisterSyncJobEventTriggers(pluginApp, bus, jobQueue, log); err != nil {
 		return nil, fmt.Errorf("sync job event triggers: %w", err)
 	}
@@ -1608,6 +1633,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		rateLimitClose:                 rateLimitClose,
 		metricsRecorder:                metricsRecorder,
 		messageCatalog:                 messageCatalog,
+		wording:                        wordingSvc,
+		wordingAdmin:                   admin.NewWordingAdminHandler(wordingSvc, sharedAuditor), // PR-2239
 		searchEngine:                   searchEngine,
 		tokenParser:                    tokenParser,
 		jwtIssuer:                      jwtIssuer,
