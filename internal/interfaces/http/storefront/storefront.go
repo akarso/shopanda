@@ -1100,7 +1100,7 @@ func (h *StorefrontHandler) applyConfigurableSellPrice(r *http.Request, form *St
 			ctx.Meta[composition.MetaOffer] = offer
 		}
 	}
-	major := fmt.Sprintf("%.2f", float64(form.SellPriceMin)/100)
+	major := locale.MajorUnits(form.SellPriceMin, form.SellPriceCurrency) // PR-2205: ISO decimals
 	rewriteConfigurableJSONLD(ctx, form, major)
 	if h.configurableHistory != nil {
 		h.applyBoundOmnibus(r, form, ctx, major)
@@ -1226,7 +1226,7 @@ func (h *StorefrontHandler) boundOmnibusLowest(r *http.Request, form *Storefront
 	if !found {
 		return "", false, nil
 	}
-	return fmt.Sprintf("%.2f", float64(lowest)/100), true, nil
+	return locale.MajorUnits(lowest, form.SellPriceCurrency), true, nil
 }
 
 func withoutPriceIndication(blocks []composition.Block) []composition.Block {
@@ -2071,17 +2071,20 @@ func parseStorefrontListingParams(r *http.Request) (storefrontListingParams, err
 		AttributeFilters: parseStorefrontAttributeFilters(q),
 		RangeFilters:     parseStorefrontRangeFilters(q),
 	}
-	applyStorefrontPriceParams(&params, q)
+	applyStorefrontPriceParams(&params, q, storefrontCurrency(r))
 	return params, nil
 }
 
-func applyStorefrontPriceParams(params *storefrontListingParams, q url.Values) {
-	if minor, raw, ok := parseStorefrontMajorUnits(q.Get("price_min")); ok {
+// applyStorefrontPriceParams reads price_min / price_max in major units of
+// the listing currency, with its ISO decimals (PR-2205: "1235" for JPY).
+func applyStorefrontPriceParams(params *storefrontListingParams, q url.Values, currency string) {
+	exp := locale.Exponent(currency)
+	if minor, raw, ok := parseStorefrontMajorUnits(q.Get("price_min"), exp); ok {
 		params.PriceMin = raw
 		params.PriceMinSet = true
 		params.PriceMinMinor = minor
 	}
-	if minor, raw, ok := parseStorefrontMajorUnits(q.Get("price_max")); ok {
+	if minor, raw, ok := parseStorefrontMajorUnits(q.Get("price_max"), exp); ok {
 		params.PriceMax = raw
 		params.PriceMaxSet = true
 		params.PriceMaxMinor = minor

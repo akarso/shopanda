@@ -167,3 +167,21 @@ func TestOssExport_Disabled(t *testing.T) {
 		t.Fatal("expected error when oss export disabled")
 	}
 }
+
+// PR-2205: OSS amounts use the row currency's decimals.
+func TestOssExport_DetailRowsCurrencyDecimals(t *testing.T) {
+	repo := &stubOssOrderRepo{rows: []order.TaxSnapshotRow{{
+		OrderID: "ord-jp", CreatedAt: time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC),
+		DestinationCountry: "FR", Currency: "JPY", SubtotalAmount: 1235, TaxAmount: 247,
+	}}}
+	exp := exporter.NewOssExporter(repo, stubOssExportConfig{legal.OssEnabledConfigKey: true})
+	var buf bytes.Buffer
+	if _, err := exp.Export(context.Background(), &buf, exporter.OssExportOptions{
+		From: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	if body := buf.String(); !strings.Contains(body, "JPY,1235,247,1482") {
+		t.Fatalf("csv = %s", body)
+	}
+}

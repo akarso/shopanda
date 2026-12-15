@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/akarso/shopanda/internal/domain/legal"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/order"
 )
 
@@ -109,9 +110,9 @@ func (exp *OssExporter) writeDetailRows(writer *csv.Writer, rows []order.TaxSnap
 			row.CreatedAt.UTC().Format(time.RFC3339),
 			legal.NormalizeCountryCode(row.DestinationCountry),
 			row.Currency,
-			formatMoneyMinor(row.SubtotalAmount),
-			formatMoneyMinor(row.TaxAmount),
-			formatMoneyMinor(total),
+			locale.MajorUnits(row.SubtotalAmount, row.Currency),
+			locale.MajorUnits(row.TaxAmount, row.Currency),
+			locale.MajorUnits(total, row.Currency),
 		}
 		if err := writer.Write(record); err != nil {
 			return count, fmt.Errorf("oss export: write row: %w", err)
@@ -168,9 +169,9 @@ func (exp *OssExporter) writeSummaryRows(writer *csv.Writer, rows []order.TaxSna
 			entry.country,
 			entry.currency,
 			strconv.Itoa(entry.orders),
-			formatMoneyMinor(entry.subtotal),
-			formatMoneyMinor(entry.tax),
-			formatMoneyMinor(total),
+			locale.MajorUnits(entry.subtotal, entry.currency),
+			locale.MajorUnits(entry.tax, entry.currency),
+			locale.MajorUnits(total, entry.currency),
 		}
 		if err := writer.Write(record); err != nil {
 			return count, fmt.Errorf("oss export: write summary row: %w", err)
@@ -178,17 +179,6 @@ func (exp *OssExporter) writeSummaryRows(writer *csv.Writer, rows []order.TaxSna
 		count++
 	}
 	return count, nil
-}
-
-func formatMoneyMinor(amount int64) string {
-	sign := ""
-	if amount < 0 {
-		sign = "-"
-		amount = -amount
-	}
-	major := amount / 100
-	minor := amount % 100
-	return sign + strconv.FormatInt(major, 10) + "." + fmt.Sprintf("%02d", minor)
 }
 
 // ParseReportDate parses YYYY-MM-DD in UTC. Empty input returns zero time.

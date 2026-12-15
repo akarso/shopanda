@@ -58,7 +58,7 @@ func withOmnibusText(money locale.Formatter, blocks []composition.Block) {
 // omnibusText formats a machine major-unit string ("12.99") for shoppers;
 // "" when raw does not parse.
 func omnibusText(money locale.Formatter, raw, currency string) string {
-	minor, _, ok := parseStorefrontMajorUnits(raw)
+	minor, _, ok := parseStorefrontMajorUnits(raw, locale.Exponent(currency))
 	if !ok {
 		return ""
 	}
