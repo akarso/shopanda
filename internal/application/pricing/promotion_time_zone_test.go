@@ -8,6 +8,7 @@ import (
 
 	appPricing "github.com/akarso/shopanda/internal/application/pricing"
 	"github.com/akarso/shopanda/internal/domain/promotion"
+	"github.com/akarso/shopanda/internal/domain/store"
 )
 
 type zoneConfig struct {
@@ -21,21 +22,20 @@ func (c zoneConfig) Get(_ context.Context, key string) (interface{}, error) {
 
 func TestPromotionTimeZone(t *testing.T) {
 	cases := []struct {
-		name  string
-		value interface{}
-		want  string
+		name    string
+		values  map[string]interface{}
+		storeID string
+		want    string
 	}{
-		{"unset", nil, "Europe/Warsaw"},
-		{"blank", "  ", "Europe/Warsaw"},
-		{"set", "America/New_York", "America/New_York"},
-		{"set with spaces", " Asia/Tokyo ", "Asia/Tokyo"},
-		{"unknown stored zone", "Mars/Base", "Europe/Warsaw"},
-		{"not a string", float64(2), "Europe/Warsaw"},
+		{"unset", nil, "s1", "Europe/Warsaw"},
+		{"Phase 21 key still read", map[string]interface{}{"marketing.promotions.time_zone": "America/New_York"}, "s1", "America/New_York"},
+		{"shop", map[string]interface{}{"locale.time_zone": "Asia/Tokyo"}, "s1", "Asia/Tokyo"},
+		{"cart store", map[string]interface{}{"locale.time_zone": "Asia/Tokyo", "store::s1::locale.time_zone": "Europe/London"}, "s1", "Europe/London"},
+		{"unknown stored zone", map[string]interface{}{"locale.time_zone": "Mars/Base"}, "s1", "Europe/Warsaw"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := zoneConfig{values: map[string]interface{}{appPricing.ConfigKeyPromotionTimeZone: tc.value}}
-			loc, err := appPricing.PromotionTimeZone(cfg)(context.Background())
+			loc, err := appPricing.PromotionTimeZone(zoneConfig{values: tc.values})(context.Background(), tc.storeID)
 			if err != nil {
 				t.Fatalf("zone: %v", err)
 			}
@@ -46,21 +46,50 @@ func TestPromotionTimeZone(t *testing.T) {
 	}
 
 	boom := errors.New("db down")
-	if _, err := appPricing.PromotionTimeZone(zoneConfig{err: boom})(context.Background()); !errors.Is(err, boom) {
+	if _, err := appPricing.PromotionTimeZone(zoneConfig{err: boom})(context.Background(), "s1"); !errors.Is(err, boom) {
 		t.Fatalf("config error = %v, want %v", err, boom)
 	}
 }
 
-func TestParsePromotionTimeZone(t *testing.T) {
-	for _, ok := range []string{"Europe/Warsaw", "UTC", " America/New_York "} {
-		if _, err := appPricing.ParsePromotionTimeZone(ok); err != nil {
-			t.Errorf("%q: unexpected error %v", ok, err)
-		}
+// Q3: promotions are shared, but their time conditions use the time zone of
+// the cart's store.
+func TestCartPromotionStep_TimeConditionUsesCartStoreTimeZone(t *testing.T) {
+	kiritimati := time.FixedZone("UTC+14", 14*3600)
+	promos := &stubPromotionRepo{promos: []promotion.Promotion{
+		makeCartPromo("tz4", "Happy hour", true, false, nowWindow(kiritimati),
+			map[string]interface{}{"type": "percentage", "percentage": 10}),
+	}}
+	cfg := zoneConfig{values: map[string]interface{}{
+		"locale.time_zone":            "UTC",
+		"store::s1::locale.time_zone": "Pacific/Kiritimati",
+	}}
+	step := appPricing.NewCartPromotionStep(promos, &stubCouponRepo{}, nil).WithTimeZone(appPricing.PromotionTimeZone(cfg))
+
+	pctx := makePricingCtx(t, "USD", makeItem(t, "v1", 1, 1000, "USD"))
+	pctx.Meta["store_id"] = "s1"
+	if err := step.Apply(context.Background(), pctx); err != nil {
+		t.Fatalf("apply: %v", err)
 	}
-	for _, bad := range []string{"", "Local", "Mars/Base", "+02:00"} {
-		if _, err := appPricing.ParsePromotionTimeZone(bad); err == nil {
-			t.Errorf("%q: want error", bad)
-		}
+	if len(pctx.Adjustments) != 1 {
+		t.Fatalf("store s1 (UTC+14): want one discount, got %+v", pctx.Adjustments)
+	}
+
+	pctx = makePricingCtx(t, "USD", makeItem(t, "v1", 1, 1000, "USD"))
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "s1"})
+	if err := step.Apply(ctx, pctx); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if len(pctx.Adjustments) != 1 {
+		t.Fatalf("request store s1: want one discount, got %+v", pctx.Adjustments)
+	}
+
+	pctx = makePricingCtx(t, "USD", makeItem(t, "v1", 1, 1000, "USD"))
+	pctx.Meta["store_id"] = "s2"
+	if err := step.Apply(context.Background(), pctx); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if len(pctx.Adjustments) != 0 {
+		t.Fatalf("store s2 (shop zone UTC): want no discount, got %+v", pctx.Adjustments)
 	}
 }
 
@@ -75,7 +104,7 @@ func nowWindow(loc *time.Location) map[string]interface{} {
 }
 
 func fixedZone(loc *time.Location) appPricing.TimeZoneFunc {
-	return func(context.Context) (*time.Location, error) { return loc, nil }
+	return func(context.Context, string) (*time.Location, error) { return loc, nil }
 }
 
 func TestCartPromotionStep_TimeConditionUsesShopTimeZone(t *testing.T) {
@@ -137,7 +166,7 @@ func TestCartPromotionStep_TimeZoneErrorFailsPricing(t *testing.T) {
 	}}
 	boom := errors.New("db down")
 	step := appPricing.NewCartPromotionStep(promos, &stubCouponRepo{}, nil).
-		WithTimeZone(func(context.Context) (*time.Location, error) { return nil, boom })
+		WithTimeZone(func(context.Context, string) (*time.Location, error) { return nil, boom })
 	pctx := makePricingCtx(t, "USD", makeItem(t, "v1", 1, 1000, "USD"))
 	if err := step.Apply(context.Background(), pctx); !errors.Is(err, boom) {
 		t.Fatalf("apply error = %v, want %v", err, boom)

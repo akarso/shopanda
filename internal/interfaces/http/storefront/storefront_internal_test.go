@@ -39,7 +39,7 @@ func TestStorefrontCategoryImageURL(t *testing.T) {
 }
 
 func TestStorefrontProductProperties_SkipsImageAndUsesLabels(t *testing.T) {
-	got := storefrontProductProperties(map[string]interface{}{
+	got := storefrontProductProperties(storefrontText{}, map[string]interface{}{
 		"image_url":      "/media/mouse.jpg",
 		"image_asset_id": "asset-1",
 		"brand":          "Northline",
@@ -270,7 +270,7 @@ func TestStorefrontBreadcrumbs_StopsOnCycle(t *testing.T) {
 		{ID: "cat-b", ParentID: &parentB, Name: "Headphones", Slug: "headphones"},
 	}
 
-	trail := storefrontBreadcrumbs(all, &all[0])
+	trail := storefrontBreadcrumbs(storefrontText{}, all, &all[0])
 
 	if len(trail) != 3 {
 		t.Fatalf("breadcrumb count = %d, want 3", len(trail))
@@ -288,40 +288,40 @@ func TestStorefrontBreadcrumbs_StopsOnCycle(t *testing.T) {
 
 func TestStorefrontCheckoutErrorMessage_SanitizesServerErrors(t *testing.T) {
 	err := errors.New("db credentials leaked")
-	if got := storefrontCheckoutErrorMessage(err); got != "Sorry, something went wrong. Please try again later." {
+	if got := (&StorefrontHandler{}).storefrontCheckoutErrorMessage(context.Background(), err); got != "Sorry, something went wrong. Please try again later." {
 		t.Fatalf("storefrontCheckoutErrorMessage() = %q", got)
 	}
 }
 
 func TestStorefrontCheckoutErrorMessage_PreservesClientErrors(t *testing.T) {
 	err := apperror.Validation("Select a shipping method to continue.")
-	if got := storefrontCheckoutErrorMessage(err); got != "Select a shipping method to continue." {
+	if got := (&StorefrontHandler{}).storefrontCheckoutErrorMessage(context.Background(), err); got != "Select a shipping method to continue." {
 		t.Fatalf("storefrontCheckoutErrorMessage() = %q, want the customer message", got)
 	}
 	wrapped := apperror.Wrap(apperror.CodeValidation, "bundle cannot be reserved", apperror.New(apperror.CodeConflict, "insufficient stock"))
-	if got := storefrontCheckoutErrorMessage(wrapped); got != "bundle cannot be reserved" {
+	if got := (&StorefrontHandler{}).storefrontCheckoutErrorMessage(context.Background(), wrapped); got != "bundle cannot be reserved" {
 		t.Fatalf("storefrontCheckoutErrorMessage() = %q, want the outer customer message", got)
 	}
 }
 
 func TestStorefrontCartCustomerMessage_SanitizesServerErrors(t *testing.T) {
 	err := errors.New("db credentials leaked")
-	if got := storefrontCartCustomerMessage(err, http.StatusInternalServerError); got != "Sorry, something went wrong. Please try again later." {
-		t.Fatalf("storefrontCartCustomerMessage() = %q", got)
+	if got := (&StorefrontHandler{}).storefrontCartCustomerMessage(context.Background(), err, http.StatusInternalServerError); got != "Sorry, something went wrong. Please try again later." {
+		t.Fatalf("(&StorefrontHandler{}).storefrontCartCustomerMessage(context.Background(), ) = %q", got)
 	}
-	if got := storefrontCartCustomerMessage(apperror.New(apperror.CodeInternal, "stock row lock failed"), http.StatusBadGateway); got != "Sorry, something went wrong. Please try again later." {
-		t.Fatalf("storefrontCartCustomerMessage() = %q", got)
+	if got := (&StorefrontHandler{}).storefrontCartCustomerMessage(context.Background(), apperror.New(apperror.CodeInternal, "stock row lock failed"), http.StatusBadGateway); got != "Sorry, something went wrong. Please try again later." {
+		t.Fatalf("(&StorefrontHandler{}).storefrontCartCustomerMessage(context.Background(), ) = %q", got)
 	}
 }
 
 func TestStorefrontCartCustomerMessage_PreservesClientErrors(t *testing.T) {
 	err := apperror.Validation("only 2 available")
-	if got := storefrontCartCustomerMessage(err, http.StatusUnprocessableEntity); got != "only 2 available" {
-		t.Fatalf("storefrontCartCustomerMessage() = %q, want the customer message", got)
+	if got := (&StorefrontHandler{}).storefrontCartCustomerMessage(context.Background(), err, http.StatusUnprocessableEntity); got != "only 2 available" {
+		t.Fatalf("(&StorefrontHandler{}).storefrontCartCustomerMessage(context.Background(), ) = %q, want the customer message", got)
 	}
 	notFound := apperror.NotFound("cart item not found")
-	if got := storefrontCartCustomerMessage(notFound, http.StatusNotFound); got != "cart item not found" {
-		t.Fatalf("storefrontCartCustomerMessage() = %q, want the customer message", got)
+	if got := (&StorefrontHandler{}).storefrontCartCustomerMessage(context.Background(), notFound, http.StatusNotFound); got != "cart item not found" {
+		t.Fatalf("(&StorefrontHandler{}).storefrontCartCustomerMessage(context.Background(), ) = %q, want the customer message", got)
 	}
 }
 

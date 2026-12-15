@@ -1,0 +1,16 @@
+<!-- Subject: {{ t "Confirm your back-in-stock alert" }} -->
+<h1>{{ t "Confirm your alert" }}</h1>
+<p>{{ t "Please confirm that you want one email when {product} is back in stock." "product" .Data.ProductName }}</p>
+
+<p style="margin: 24px 0;">
+  <a href="{{.Data.ConfirmURL}}"
+     style="display: inline-block; padding: 12px 24px; background: #333333; color: #ffffff; text-decoration: none; border-radius: 4px;">
+    {{ t "Confirm the alert" }}
+  </a>
+</p>
+
+<p>{{ t "This link expires in {time}." "time" .Data.ExpiresIn }}</p>
+
+<p style="color: #999999; font-size: 13px; margin-top: 24px;">
+  {{ t "If you did not ask for this, ignore this email." }} <a href="{{.Data.UnsubscribeURL}}">{{ t "Cancel" }}</a>
+</p>

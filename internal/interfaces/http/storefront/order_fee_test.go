@@ -17,6 +17,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shared"
+	"github.com/akarso/shopanda/internal/domain/theme"
 	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
 	"github.com/akarso/shopanda/internal/platform/auth"
 	"github.com/akarso/shopanda/internal/platform/auth/testhelper"
@@ -144,8 +145,8 @@ func TestStorefrontHandler_AccountOrderDetail_TotalIncludesFee(t *testing.T) {
 		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
 	}
 	// 2000 + 500 + 300 + 575 = 3375.
-	if body := rec.Body.String(); !strings.Contains(body, "EUR 33.75") {
-		t.Fatalf("account order total must include the fee (EUR 33.75): %s", body)
+	if body := rec.Body.String(); !strings.Contains(body, "€33.75") {
+		t.Fatalf("account order total must include the fee (€33.75): %s", body)
 	}
 }
 
@@ -157,7 +158,7 @@ func TestAccountOrderDetailTemplate_ShowsFees(t *testing.T) {
 		t.Fatalf("read %s: %v", rel, err)
 	}
 	src := `{{ define "_account_nav.html" }}{{ end }}` + "\n" + string(raw) + "\n{{ template \"content\" . }}\n"
-	tmpl, err := template.New(filepath.Base(rel)).Parse(src)
+	tmpl, err := template.New(filepath.Base(rel)).Funcs(theme.SourceTextFuncs()).Parse(src)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}

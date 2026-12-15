@@ -1,7 +1,6 @@
 package storefront
 
 import (
-	"fmt"
 	"math"
 	"net/http"
 	"net/url"
@@ -10,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/search"
 )
 
@@ -141,23 +141,23 @@ func parseStorefrontRangeFilters(q url.Values) map[string]storefrontRangeBound {
 	return out
 }
 
-func storefrontPriceFilterGroup(r *http.Request, params storefrontListingParams, result search.SearchResult, currency string) *StorefrontFilterGroup {
+func storefrontPriceFilterGroup(tx storefrontText, r *http.Request, params storefrontListingParams, result search.SearchResult, currency string) *StorefrontFilterGroup {
 	if !result.HasPriceRange || result.PriceMin >= result.PriceMax {
 		return nil
 	}
-	boundMin := formatStorefrontMajor(result.PriceMin)
-	boundMax := formatStorefrontMajor(result.PriceMax)
+	boundMin := locale.MajorUnits(result.PriceMin, currency)
+	boundMax := locale.MajorUnits(result.PriceMax, currency)
 	valueMin := boundMin
 	valueMax := boundMax
 	if params.PriceMinSet {
-		valueMin = formatStorefrontMajor(params.PriceMinMinor)
+		valueMin = locale.MajorUnits(params.PriceMinMinor, currency)
 	}
 	if params.PriceMaxSet {
-		valueMax = formatStorefrontMajor(params.PriceMaxMinor)
+		valueMax = locale.MajorUnits(params.PriceMaxMinor, currency)
 	}
 	valueMin = clampDecimal(valueMin, boundMin, boundMax)
 	valueMax = clampDecimal(valueMax, boundMin, boundMax)
-	name := "Price"
+	name := tx.T("Price")
 	if currency != "" {
 		name = "Price · " + currency
 	}
@@ -168,13 +168,13 @@ func storefrontPriceFilterGroup(r *http.Request, params storefrontListingParams,
 			Action:   r.URL.Path,
 			MinName:  "price_min",
 			MaxName:  "price_max",
-			MinLabel: "Minimum price",
-			MaxLabel: "Maximum price",
+			MinLabel: tx.T("Minimum price"),
+			MaxLabel: tx.T("Maximum price"),
 			BoundMin: boundMin,
 			BoundMax: boundMax,
 			ValueMin: valueMin,
 			ValueMax: valueMax,
-			Step:     "0.01",
+			Step:     locale.MajorUnits(1, currency), // one minor unit: 0.01, 1 (JPY), 0.001 (KWD)
 			Active:   params.PriceMinSet || params.PriceMaxSet,
 			ClearURL: storefrontURL(r, params, map[string]string{"price_min": "", "price_max": "", "page": "1"}),
 			Fields:   storefrontFilterFields(params, omit),
@@ -268,7 +268,9 @@ func storefrontFilterFields(params storefrontListingParams, omit map[string]stru
 	return fields
 }
 
-func parseStorefrontMajorUnits(raw string) (int64, string, bool) {
+// parseStorefrontMajorUnits parses a machine major amount ("12.5") with at
+// most exp decimals into minor units; raw is returned trimmed.
+func parseStorefrontMajorUnits(raw string, exp int) (int64, string, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || strings.HasPrefix(raw, "-") {
 		return 0, "", false
@@ -286,35 +288,32 @@ func parseStorefrontMajorUnits(raw string) (int64, string, bool) {
 	}
 	frac := ""
 	if len(parts) == 2 {
-		if len(parts[1]) > 2 || !digitsOnly(parts[1]) {
+		if len(parts[1]) > exp || !digitsOnly(parts[1]) {
 			return 0, "", false
 		}
 		frac = parts[1]
 	}
-	for len(frac) < 2 {
+	for len(frac) < exp {
 		frac += "0"
 	}
 	major, err := strconv.ParseInt(whole, 10, 64)
 	if err != nil {
 		return 0, "", false
 	}
-	cents, err := strconv.ParseInt(frac, 10, 64)
-	if err != nil {
+	scale := int64(1)
+	for i := 0; i < exp; i++ {
+		scale *= 10
+	}
+	var fraction int64
+	if frac != "" {
+		if fraction, err = strconv.ParseInt(frac, 10, 64); err != nil {
+			return 0, "", false
+		}
+	}
+	if major > (math.MaxInt64-fraction)/scale {
 		return 0, "", false
 	}
-	if major > (math.MaxInt64-cents)/100 {
-		return 0, "", false
-	}
-	return major*100 + cents, raw, true
-}
-
-func formatStorefrontMajor(amount int64) string {
-	sign := ""
-	if amount < 0 {
-		sign = "-"
-		amount = -amount
-	}
-	return fmt.Sprintf("%s%d.%02d", sign, amount/100, amount%100)
+	return major*scale + fraction, raw, true
 }
 
 func storefrontDecimalString(raw string) bool {

@@ -17,30 +17,30 @@
 
         <form class="site-search" action="{{ .Layout.SearchAction }}" method="get" role="search">
             <div class="site-search__field">
-                <label class="sr-only" for="storefront-search">Search products</label>
-                <input id="storefront-search" name="q" type="search" placeholder="Search catalog" value="{{ .Layout.SearchQuery }}" autocomplete="off"{{ if .Layout.EnableSearchSuggest }} aria-controls="search-suggest-panel" hx-get="/fragments/search-suggest" hx-trigger="input changed delay:300ms, search" hx-target="#search-suggest-panel" hx-swap="innerHTML"{{ end }}>
+                <label class="sr-only" for="storefront-search">{{ t "Search products" }}</label>
+                <input id="storefront-search" name="q" type="search" placeholder="{{ t "Search catalog" }}" value="{{ .Layout.SearchQuery }}" autocomplete="off"{{ if .Layout.EnableSearchSuggest }} aria-controls="search-suggest-panel" hx-get="/fragments/search-suggest" hx-trigger="input changed delay:300ms, search" hx-target="#search-suggest-panel" hx-swap="innerHTML"{{ end }}>
                 {{ if .Layout.EnableSearchSuggest }}
-                <div id="search-suggest-panel" class="search-suggest-panel" role="listbox" aria-label="Search suggestions"></div>
+                <div id="search-suggest-panel" class="search-suggest-panel" role="listbox" aria-label="{{ t "Search suggestions" }}"></div>
                 {{ end }}
             </div>
-            <button type="submit">{{ if .Layout.IconsURL }}<svg class="site-icon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#search"></use></svg><span class="sr-only">Search</span>{{ else }}Search{{ end }}</button>
+            <button type="submit">{{ if .Layout.IconsURL }}<svg class="site-icon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#search"></use></svg><span class="sr-only">{{ t "Search" }}</span>{{ else }}{{ t "Search" }}{{ end }}</button>
         </form>
 
         <div class="site-utility">
-            <button type="button" class="scheme-toggle" data-scheme-toggle aria-label="Color scheme: system" hidden>{{ if .Layout.IconsURL }}<svg class="site-icon scheme-toggle__moon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#moon"></use></svg><svg class="site-icon scheme-toggle__sun" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#sun"></use></svg>{{ else }}Theme{{ end }}</button>
+            <button type="button" class="scheme-toggle" data-scheme-toggle aria-label="{{ t "Color scheme: system" }}" hidden>{{ if .Layout.IconsURL }}<svg class="site-icon scheme-toggle__moon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#moon"></use></svg><svg class="site-icon scheme-toggle__sun" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#sun"></use></svg>{{ else }}{{ t "Theme" }}{{ end }}</button>
             {{ if .Layout.AccountSignedIn }}
             <details class="account-widget">
                 <summary class="account-pill">{{ if .Layout.IconsURL }}<svg class="site-icon" aria-hidden="true" width="20" height="20"><use href="{{ .Layout.IconsURL }}#user"></use></svg>{{ end }}<span class="site-utility__label">{{ .Layout.AccountLabel }}</span></summary>
                 <div class="account-widget__panel">
                     {{ if .Layout.UseFragments }}{{ fragment "greeting" }}{{ else }}<strong class="account-greeting">{{ .Layout.AccountName }}</strong>{{ end }}
                     <div class="account-widget__actions">
-                        <a href="{{ .Layout.AccountProfileURL }}">Profile</a>
-                        <a href="{{ .Layout.AccountOrdersURL }}">Orders</a>
-                        <a href="{{ .Layout.AccountSecurityURL }}">Security</a>
+                        <a href="{{ .Layout.AccountProfileURL }}">{{ t "Profile" }}</a>
+                        <a href="{{ .Layout.AccountOrdersURL }}">{{ t "Orders" }}</a>
+                        <a href="{{ .Layout.AccountSecurityURL }}">{{ t "Security" }}</a>
                         {{ if .Layout.AccountLogoutURL }}
                         <form action="{{ .Layout.AccountLogoutURL }}" method="post">
                             {{ if .Layout.UseFragments }}{{ fragment "csrf" }}{{ else }}<input type="hidden" name="csrf_token" value="{{ .Layout.CSRFToken }}">{{ end }}
-                            <button type="submit">Log out</button>
+                            <button type="submit">{{ t "Log out" }}</button>
                         </form>
                         {{ end }}
                     </div>
@@ -59,8 +59,8 @@
                     {{ if .Layout.UseFragments }}{{ fragment "cart-count" }}{{ else }}<span hx-get="/fragments/cart-count" hx-trigger="cart-updated from:body" hx-swap="innerHTML">{{ .Layout.CartLabel }}</span>{{ end }}
                 </a>
                 <details class="cart-widget__details">
-                    <summary class="cart-widget__toggle" aria-label="Open mini-cart">{{ if .Layout.IconsURL }}<svg class="site-icon site-icon--sm" aria-hidden="true" width="16" height="16"><use href="{{ .Layout.IconsURL }}#chevron-down"></use></svg>{{ end }}<span class="sr-only">Cart preview</span></summary>
-                    {{ if .Layout.UseFragments }}{{ fragment "mini-cart" "mini-cart" }}{{ else }}<div id="mini-cart" class="mini-cart-shell" hx-get="/fragments/mini-cart" hx-trigger="intersect" hx-swap="innerHTML"><p class="muted-note">Loading cart…</p></div>{{ end }}
+                    <summary class="cart-widget__toggle" aria-label="{{ t "Open mini-cart" }}">{{ if .Layout.IconsURL }}<svg class="site-icon site-icon--sm" aria-hidden="true" width="16" height="16"><use href="{{ .Layout.IconsURL }}#chevron-down"></use></svg>{{ end }}<span class="sr-only">{{ t "Cart preview" }}</span></summary>
+                    {{ if .Layout.UseFragments }}{{ fragment "mini-cart" "mini-cart" }}{{ else }}<div id="mini-cart" class="mini-cart-shell" hx-get="/fragments/mini-cart" hx-trigger="intersect" hx-swap="innerHTML"><p class="muted-note">{{ t "Loading cart…" }}</p></div>{{ end }}
                 </details>
             </div>
             {{ else }}

@@ -62,12 +62,14 @@ import (
 	themeapp "github.com/akarso/shopanda/internal/application/theme"
 	voucherApp "github.com/akarso/shopanda/internal/application/voucher"
 	webhookApp "github.com/akarso/shopanda/internal/application/webhook"
+	wordingapp "github.com/akarso/shopanda/internal/application/wording"
 	domainadmin "github.com/akarso/shopanda/internal/domain/admin"
 	"github.com/akarso/shopanda/internal/domain/cache"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/customer"
 	domaindownload "github.com/akarso/shopanda/internal/domain/download"
+	"github.com/akarso/shopanda/internal/domain/i18n"
 	"github.com/akarso/shopanda/internal/domain/invoice"
 	"github.com/akarso/shopanda/internal/domain/jobs"
 	"github.com/akarso/shopanda/internal/domain/mail"
@@ -116,6 +118,14 @@ type serveRuntime struct {
 	rateLimitClose   func()
 
 	metricsRecorder metrics.Recorder
+
+	// messageCatalog is the shop wording catalog (PR-2231): installed packs
+	// above the core packs. Templates and emails read it from PR-2232.
+	messageCatalog *i18n.Catalog
+	// wording is the merchant's wording overrides (PR-2239), the top layer
+	// of messageCatalog; serve reloads it every wording.ReloadInterval.
+	wording      *wordingapp.Service
+	wordingAdmin *admin.WordingAdminHandler
 
 	searchEngine search.SearchEngine
 
@@ -206,6 +216,7 @@ type serveRuntime struct {
 	mediaHandler                   *admin.MediaHandler
 	mediaStorage                   media.Storage
 	configAdmin                    *admin.ConfigAdminHandler
+	regionalAdmin                  *admin.RegionalAdminHandler
 	schemaHandler                  *admin.SchemaHandler
 	pageHandler                    *storefront.PageHandler
 	pageAdmin                      *admin.PageAdminHandler
@@ -308,6 +319,10 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	}
 	if initCtx == nil {
 		initCtx = context.Background()
+	}
+	messageCatalog, err := loadMessageCatalog(cfg.I18n.PacksDir, log)
+	if err != nil {
+		return nil, err
 	}
 	// Event bus (created early for plugin init and later handlers).
 	bus := event.NewBus(log)
@@ -470,8 +485,23 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, err
 	}
 
+	// PR-2239: merchant wording above every pack; saving purges the cached
+	// pages of that language. The cache comes from setupWorker, which
+	// already needs the catalog, so the purge binds it afterwards.
+	var purgeLanguage func(ctx context.Context, lang string)
+	wordingSvc, servingCatalog, err := newWording(initCtx, messageCatalog, repos.translationRepo, repos.storeRepo,
+		func(ctx context.Context, lang string) {
+			if purgeLanguage != nil {
+				purgeLanguage(ctx, lang)
+			}
+		}, log)
+	if err != nil {
+		return nil, err
+	}
+	messageCatalog = servingCatalog
+
 	// Job queue, worker, mailer, cache — shared setup.
-	jobWorker, jobQueue, appCache, fpcObs, err := setupWorker(conn, cfg, log, pluginApp, metricsRecorder)
+	jobWorker, jobQueue, appCache, fpcObs, err := setupWorker(conn, cfg, log, pluginApp, metricsRecorder, messageCatalog)
 	if err != nil {
 		return nil, err
 	}
@@ -484,6 +514,11 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 			rateLimitClose()
 		}
 	}()
+	purgeLanguage = func(ctx context.Context, lang string) {
+		// A failed purge is logged; those pages expire with their TTL.
+		_ = purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.LanguageTag(lang), "wording.fpc_purged",
+			map[string]interface{}{"language": lang})
+	}
 	if err := integrationApp.RegisterSyncJobEventTriggers(pluginApp, bus, jobQueue, log); err != nil {
 		return nil, fmt.Errorf("sync job event triggers: %w", err)
 	}
@@ -557,6 +592,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 
 	// Email notifications (needs jobQueue from setupWorker).
 	mailTemplates := mail.NewTemplates()
+	mailTemplates.SetMessages(messageCatalog) // PR-2237: t / tn in emails
 	notification.RegisterTemplates(mailTemplates)
 	backinstock.RegisterTemplates(mailTemplates) // PR-1984
 	emailLayout, err := loadFileEmailTemplates(mailTemplates, defaultEmailTemplatesDir, log)
@@ -568,7 +604,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, fmt.Errorf("mailer: %w", err)
 	}
 
-	invoicePDFRenderer := invoicepdf.NewRenderer()
+	invoicePDFRenderer := invoicepdf.NewRenderer(invoicepdf.WithMessages(messageCatalog)) // PR-2237b
 	voucherPDFRenderer := voucherpdf.NewRenderer()
 
 	storeIdentitySvc := storeidentity.NewService(
@@ -578,17 +614,6 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	).WithWarn(func(msg string, fields map[string]interface{}) {
 		log.Warn(msg, fields)
 	})
-	defaultStoreID := func(ctx context.Context) (string, error) {
-		st, err := repos.storeRepo.FindDefault(ctx)
-		if err != nil {
-			return "", err
-		}
-		if st == nil {
-			return "", nil
-		}
-		return st.ID, nil
-	}
-
 	// Media storage (resolve + bind so BoundMediaStorage matches this instance).
 	mediaStorage, err := resolveAndBindMediaStorage(pluginApp, cfg)
 	if err != nil {
@@ -1253,11 +1278,12 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithLog(log)
 	invoiceSvc := invoiceapp.NewService(repos.orderRepo, repos.invoiceRepo, invoicePDFRenderer, mediaStorage, bus, log).
 		WithSellerLoader(storeIdentitySvc).
-		WithDefaultStoreLookup(defaultStoreID)
+		WithDefaultStoreLookup(repos.storeRepo.FindDefault).
+		WithRegionalConfig(repos.configRepo)
 	// Seal seller_snapshot + store PDF on order.paid; invoice.created → email attachment.
 	bus.OnAsync(order.EventOrderPaid, invoiceSvc.HandleOrderPaid)
 
-	statsAdmin := admin.NewStatsAdminHandler(repos.statsRepo)
+	statsAdmin := admin.NewStatsAdminHandler(repos.statsRepo).WithRegionalConfig(repos.configRepo)
 	authHandler := storefront.NewAuthHandler(authService, cfg.RateLimit.TrustedProxies...)
 	adminMFAHandler := admin.NewAdminMFAHandler(mfaService)
 	var verifierOpts []webhook.Option
@@ -1357,7 +1383,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	eprExporter := exporter.NewEprExporter(repos.productRepo, repos.variantRepo, repos.configRepo)
 	eprReportAdmin := admin.NewEprReportHandler(eprExporter)
 	ossExporter := exporter.NewOssExporter(repos.orderRepo, repos.configRepo)
-	ossReportAdmin := admin.NewOssReportHandler(ossExporter)
+	ossReportAdmin := admin.NewOssReportHandler(ossExporter).WithRegionalConfig(repos.configRepo)
 	paymentAdmin := admin.NewPaymentAdminHandler(repos.paymentRepo, sharedAuditor).
 		WithStaffSettle(paymentsettle.NewStaff(repos.paymentRepo, repos.orderRepo, paymentSettle))
 
@@ -1481,7 +1507,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	contentBlockHandler := storefront.NewContentBlockHandler(repos.contentBlockRepo, repos.pageRepo, blockResolver)
 	contentBlockAdmin := admin.NewContentBlockAdminHandler(repos.contentBlockRepo, sharedAuditor)
 	couponAdmin := admin.NewCouponAdminHandlerWithAuditor(repos.couponRepo, repos.promotionRepo, sharedAuditor)
-	promotionAdmin := admin.NewPromotionAdminHandlerWithAuditor(repos.promotionRepo, sharedAuditor).WithEvaluators(promotionEvaluators)
+	promotionAdmin := admin.NewPromotionAdminHandlerWithAuditor(repos.promotionRepo, sharedAuditor).WithEvaluators(promotionEvaluators).WithRegionalConfig(repos.configRepo)
 	attributeAdmin := admin.NewAttributeAdminHandlerWithAuditor(attributeStore, sharedAuditor).
 		WithDiscoveryFacetSync(discoveryFacetSync)
 	extensionFieldAdmin := admin.NewExtensionFieldAdminHandlerWithAuditor(extensionFieldService, sharedAuditor)
@@ -1606,6 +1632,9 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		rateLimitFactory:               rateLimitFactory,
 		rateLimitClose:                 rateLimitClose,
 		metricsRecorder:                metricsRecorder,
+		messageCatalog:                 messageCatalog,
+		wording:                        wordingSvc,
+		wordingAdmin:                   admin.NewWordingAdminHandler(wordingSvc, sharedAuditor), // PR-2239
 		searchEngine:                   searchEngine,
 		tokenParser:                    tokenParser,
 		jwtIssuer:                      jwtIssuer,
@@ -1683,6 +1712,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		mediaHandler:                   mediaHandler,
 		mediaStorage:                   mediaStorage,
 		configAdmin:                    configAdmin,
+		regionalAdmin:                  admin.NewRegionalAdminHandler(repos.configRepo, repos.storeRepo.FindDefault),
 		schemaHandler:                  schemaHandler,
 		pageHandler:                    pageHandler,
 		pageAdmin:                      pageAdmin,

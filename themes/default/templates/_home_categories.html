@@ -4,7 +4,7 @@
 {{ if .Layout.Categories }}
 {{slot_container "home.categories"}}
 <section class="home-categories" aria-labelledby="home-categories-label">
-    <h2 id="home-categories-label">Categories</h2>
+    <h2 id="home-categories-label">{{ t "Categories" }}</h2>
     <ul>
         {{ range .Layout.Categories }}
         <li><a class="home-categories__tile{{ if .ImageURL }} home-categories__tile--image{{ end }}" href="{{ .URL }}">{{ if .ImageURL }}<img src="{{ .ImageURL }}"{{ if .ImageSrcSet }} srcset="{{ .ImageSrcSet }}" sizes="{{ .ImageSizes }}"{{ end }} alt="">{{ end }}<span class="home-categories__label">{{ .Label }}</span></a>

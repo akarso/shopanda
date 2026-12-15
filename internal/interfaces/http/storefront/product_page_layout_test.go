@@ -165,7 +165,7 @@ func TestStorefrontProduct_OutOfStockBadge(t *testing.T) {
 func renderProductPage(t *testing.T, page storefront.StorefrontProductPageData) string {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := loadDefaultTheme(t).Render(&buf, "product", page); err != nil {
+	if err := loadDefaultTheme(t).Render(&buf, "en", "product", page); err != nil {
 		t.Fatal(err)
 	}
 	return buf.String()

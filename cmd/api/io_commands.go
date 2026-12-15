@@ -16,6 +16,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/importer"
 	"github.com/akarso/shopanda/internal/application/rewrite"
 	"github.com/akarso/shopanda/internal/domain/download"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/routing"
 	"github.com/akarso/shopanda/internal/infrastructure/postgres"
 	"github.com/akarso/shopanda/internal/platform/config"
@@ -140,9 +141,14 @@ func runExportProducts(cfg *config.Config, log logger.Logger) error {
 		if err != nil {
 			return nil, fmt.Errorf("product relation repo: %w", err)
 		}
+		unit, err := shopWeightUnit(ctx, conn)
+		if err != nil {
+			return nil, fmt.Errorf("export: weight unit: %w", err)
+		}
 		result, err := exporter.NewProductExporter(productRepo, variantRepo).
 			WithRowHooks(regs.Export).
 			WithRelations(relationRepo).
+			WithWeightUnit(unit).
 			Export(ctx, f)
 		if err != nil {
 			return nil, fmt.Errorf("export: %w", err)
@@ -159,6 +165,30 @@ func runExportProducts(cfg *config.Config, log logger.Logger) error {
 			WarningEvent: "export.products.warning",
 		}, nil
 	})
+}
+
+// shopWeightUnit is the shop locale.weight_unit (store-scoped values do not
+// apply: product weights are shared), defaulting from the default store's
+// country, as in the admin (PR-2214). Product export writes its columns
+// (PR-2215).
+func shopWeightUnit(ctx context.Context, conn *sql.DB) (string, error) {
+	storeRepo, err := postgres.NewStoreRepo(conn)
+	if err != nil {
+		return "", fmt.Errorf("store repo: %w", err)
+	}
+	st, err := storeRepo.FindDefault(ctx)
+	if err != nil {
+		return "", err
+	}
+	ref := locale.StoreRef{}
+	if st != nil {
+		ref.Language, ref.Country = st.Language, st.Country
+	}
+	settings, err := locale.ResolveSettings(ctx, postgres.NewConfigRepo(conn), ref)
+	if err != nil {
+		return "", err
+	}
+	return settings.WeightUnit, nil
 }
 
 func runImportStock(cfg *config.Config, log logger.Logger) error {
@@ -757,7 +787,7 @@ func parseEprExportArgs(args []string) (filePath string, includeEmpty bool, err 
 }
 
 func runExportOss(cfg *config.Config, log logger.Logger) error {
-	filePath, summary, from, to, err := parseOssExportArgs(ioArgs())
+	filePath, summary, dates, err := parseOssExportArgs(ioArgs())
 	if err != nil {
 		return err
 	}
@@ -776,6 +806,12 @@ func runExportOss(cfg *config.Config, log logger.Logger) error {
 			return nil, err
 		}
 		configRepo := postgres.NewConfigRepo(conn)
+		// Report days in the shop time zone, as in the admin (PR-2212).
+		zone, err := locale.ResolveTimeZone(ctx, configRepo, "")
+		if err != nil {
+			return nil, fmt.Errorf("export oss: time zone: %w", err)
+		}
+		from, to := dates.Range(time.Now(), zone)
 		result, err := exporter.NewOssExporter(orderRepo, configRepo).Export(ctx, f, exporter.OssExportOptions{
 			From:    from,
 			To:      to,
@@ -793,7 +829,7 @@ func runExportOss(cfg *config.Config, log logger.Logger) error {
 	})
 }
 
-func parseOssExportArgs(args []string) (filePath string, summary bool, from, to time.Time, err error) {
+func parseOssExportArgs(args []string) (filePath string, summary bool, dates exporter.ReportDates, err error) {
 	var fromRaw, toRaw string
 	for _, arg := range args {
 		switch {
@@ -804,40 +840,27 @@ func parseOssExportArgs(args []string) (filePath string, summary bool, from, to 
 		case strings.HasPrefix(arg, "--to="):
 			toRaw = strings.TrimPrefix(arg, "--to=")
 		case strings.HasPrefix(arg, "--"):
-			return "", false, time.Time{}, time.Time{}, fmt.Errorf("export:oss: unknown flag %q", arg)
+			return "", false, exporter.ReportDates{}, fmt.Errorf("export:oss: unknown flag %q", arg)
 		default:
 			if filePath != "" {
-				return "", false, time.Time{}, time.Time{}, fmt.Errorf("export:oss: unexpected argument %q", arg)
+				return "", false, exporter.ReportDates{}, fmt.Errorf("export:oss: unexpected argument %q", arg)
 			}
 			filePath = arg
 		}
 	}
 	if filePath == "" {
-		return "", false, time.Time{}, time.Time{}, fmt.Errorf("usage: app export:oss [--summary] [--from=YYYY-MM-DD] [--to=YYYY-MM-DD] <file.csv>")
+		return "", false, exporter.ReportDates{}, fmt.Errorf("usage: app export:oss [--summary] [--from=YYYY-MM-DD] [--to=YYYY-MM-DD] <file.csv>")
 	}
-
-	fromDate, err := exporter.ParseReportDate(fromRaw)
-	if err != nil {
-		return "", false, time.Time{}, time.Time{}, fmt.Errorf("export:oss: %w", err)
+	dates, err = exporter.ParseReportDates(fromRaw, toRaw)
+	switch {
+	case errors.Is(err, exporter.ErrReportDatesIncomplete):
+		return "", false, exporter.ReportDates{}, fmt.Errorf("export:oss: --from and --to are required unless both are omitted")
+	case errors.Is(err, exporter.ErrReportDatesReversed):
+		return "", false, exporter.ReportDates{}, fmt.Errorf("export:oss: --to must be on or after --from")
+	case err != nil:
+		return "", false, exporter.ReportDates{}, fmt.Errorf("export:oss: %w", err)
 	}
-	toDate, err := exporter.ParseReportDate(toRaw)
-	if err != nil {
-		return "", false, time.Time{}, time.Time{}, fmt.Errorf("export:oss: %w", err)
-	}
-	if fromDate.IsZero() && toDate.IsZero() {
-		now := time.Now().UTC()
-		year, month, _ := now.Date()
-		quarterStartMonth := time.Month(((int(month)-1)/3)*3 + 1)
-		fromDate = time.Date(year, quarterStartMonth, 1, 0, 0, 0, 0, time.UTC)
-		toDate = now
-	} else if fromDate.IsZero() || toDate.IsZero() {
-		return "", false, time.Time{}, time.Time{}, fmt.Errorf("export:oss: --from and --to are required unless both are omitted")
-	}
-	toExclusive := exporter.ReportDateRangeEnd(toDate)
-	if !toExclusive.After(fromDate) {
-		return "", false, time.Time{}, time.Time{}, fmt.Errorf("export:oss: --to must be on or after --from")
-	}
-	return filePath, summary, fromDate, toExclusive, nil
+	return filePath, summary, dates, nil
 }
 
 func runImportBundleComponents(cfg *config.Config, log logger.Logger) error {

@@ -110,7 +110,7 @@ func TestImport_WeightInvalidValues(t *testing.T) {
 func TestImport_WeightConflictInSlugGroup(t *testing.T) {
 	csv := "name,slug,sku,weight_kg\nMug,mug,M1,0.35\nMug,mug,M2,\n"
 	result, prodRepo, _ := importWeightCSV(t, csv, nil)
-	if len(prodRepo.products) != 0 || !hasError(result, "conflicting weight_kg values") {
+	if len(prodRepo.products) != 0 || !hasError(result, "conflicting weight_kg/weight_lb values") {
 		t.Fatalf("errors = %v", result.Errors)
 	}
 }
@@ -126,7 +126,7 @@ func TestImport_WeightOnExistingProduct(t *testing.T) {
 	}
 
 	result, _, varRepo = importWeightCSV(t, "name,slug,sku,weight_kg\nMug,mug,MUG-XL,0.4\n", existing)
-	if len(varRepo.variants) != 0 || !hasError(result, "weight_kg updates via CSV are not supported") {
+	if len(varRepo.variants) != 0 || !hasError(result, "weight_kg/weight_lb updates via CSV are not supported") {
 		t.Fatalf("other weight: errors %v", result.Errors)
 	}
 
@@ -138,5 +138,51 @@ func TestImport_WeightOnExistingProduct(t *testing.T) {
 	result, _, varRepo = importWeightCSV(t, "name,slug,sku\nMug,mug,MUG-XL\n", existing)
 	if len(result.Errors) > 0 || len(varRepo.variants) != 1 {
 		t.Fatalf("no weight columns: errors %v", result.Errors)
+	}
+}
+
+// PR-2215: weight_lb and variant_weight_lb take pounds; a product may use kg
+// on one row and lb on another as long as the grams agree.
+func TestImport_WeightLbColumns(t *testing.T) {
+	csv := "name,slug,sku,weight_lb,weight_kg,variant_weight_lb\n" +
+		"Mug,mug,MUG-S,\"1,5\",,\n" +
+		"Mug,mug,MUG-L,,0.68,2\n"
+	result, prodRepo, varRepo := importWeightCSV(t, csv, nil)
+	if len(result.Errors) > 0 || result.Products != 1 || result.Variants != 2 {
+		t.Fatalf("result = %+v", result)
+	}
+	if !gramsEqual(prodRepo.products[0].WeightGrams, grams(680)) {
+		t.Fatalf("product weight = %v, want 680 g", prodRepo.products[0].WeightGrams)
+	}
+	for _, v := range varRepo.variants {
+		want := map[string]*int64{"MUG-S": nil, "MUG-L": grams(907)}[v.SKU]
+		if !gramsEqual(v.WeightGrams, want) {
+			t.Fatalf("%s weight = %v, want %v", v.SKU, v.WeightGrams, want)
+		}
+		if _, ok := v.Attributes["weight_lb"]; ok {
+			t.Fatalf("%s: weight_lb stored as an attribute", v.SKU)
+		}
+		if _, ok := v.Attributes["variant_weight_lb"]; ok {
+			t.Fatalf("%s: variant_weight_lb stored as an attribute", v.SKU)
+		}
+	}
+}
+
+func TestImport_WeightKgAndLbOnOneRow(t *testing.T) {
+	for _, csv := range []string{
+		"name,slug,sku,weight_kg,weight_lb\nMug,mug,MUG-S,0.68,1.5\n",
+		"name,slug,sku,variant_weight_kg,variant_weight_lb\nMug,mug,MUG-S,0.68,1.5\n",
+	} {
+		result, prodRepo, _ := importWeightCSV(t, csv, nil)
+		if len(prodRepo.products) != 0 || !hasError(result, "set either") {
+			t.Fatalf("csv %q: errors = %v", csv, result.Errors)
+		}
+	}
+}
+
+func TestImport_WeightLbInvalid(t *testing.T) {
+	result, prodRepo, _ := importWeightCSV(t, "name,slug,sku,weight_lb\nMug,mug,MUG-S,1.5 lb\n", nil)
+	if len(prodRepo.products) != 0 || !hasError(result, `weight_lb "1.5 lb"`) || !hasError(result, "pounds") {
+		t.Fatalf("errors = %v", result.Errors)
 	}
 }

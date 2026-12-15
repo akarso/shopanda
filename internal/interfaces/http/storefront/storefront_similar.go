@@ -8,6 +8,7 @@ import (
 	catalogapp "github.com/akarso/shopanda/internal/application/catalog"
 	"github.com/akarso/shopanda/internal/application/composition"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/locale"
 )
 
 // WithSimilarProducts enables the similar-products block on the product page
@@ -78,14 +79,14 @@ func (h *StorefrontHandler) recommendationCards(ctx context.Context, products []
 			return nil, err
 		}
 	}
-	cards := offerCards(listing.Products, listing.Currency, composition.PriceIndicationsFromMeta(listing.Meta), composition.OffersFromMeta(listing.Meta))
+	cards := offerCards(h.text(ctx), storefrontLocale(ctx), listing.Products, listing.Currency, composition.PriceIndicationsFromMeta(listing.Meta), composition.OffersFromMeta(listing.Meta))
 	return h.withCardImages(ctx, cards), nil
 }
 
 // offerCards builds product cards from listing offers (price and stock per
 // product) instead of search hits. A product without an offer shows no price
 // and no stock badge.
-func offerCards(products []*catalog.Product, currency string, indications map[string]map[string]interface{}, offers map[string]composition.PublicOffer) []StorefrontProductCard {
+func offerCards(tx storefrontText, money locale.Formatter, products []*catalog.Product, currency string, indications map[string]map[string]interface{}, offers map[string]composition.PublicOffer) []StorefrontProductCard {
 	out := make([]StorefrontProductCard, 0, len(products))
 	for _, product := range products {
 		if product == nil {
@@ -104,13 +105,13 @@ func offerCards(products []*catalog.Product, currency string, indications map[st
 				if cur == "" {
 					cur = currency
 				}
-				card.PriceText = formatStorefrontMoney(*offer.Amount, cur)
+				card.PriceText = formatStorefrontMoney(money, *offer.Amount, cur)
 			}
 			card.StockKnown = true
 			card.InStock = offer.InStock
-			card.Availability = "Out of stock"
+			card.Availability = tx.T("Out of stock")
 			if offer.InStock {
-				card.Availability = "In stock"
+				card.Availability = tx.T("In stock")
 			}
 		}
 		if data, ok := indications[product.ID]; ok && data != nil {
@@ -118,6 +119,7 @@ func offerCards(products []*catalog.Product, currency string, indications map[st
 				card.ShowOmnibus = true
 				card.OmnibusLowest30d = lowest
 				card.OmnibusCurrency, _ = data["currency"].(string)
+				card.OmnibusText = omnibusText(money, lowest, card.OmnibusCurrency)
 			}
 		}
 		out = append(out, card)

@@ -64,11 +64,11 @@ func (r *StoreRepo) CopySettings(ctx context.Context, sourceID string, target *s
 		return fmt.Errorf("store_repo: copy: find source: %w", err)
 	}
 
-	const insertStore = `INSERT INTO stores (id, code, name, currency, country, language, domain, is_default, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
+	const insertStore = `INSERT INTO stores (id, code, name, currency, country, language, domain, is_default, created_at, updated_at, extra_languages)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
 	if _, err := tx.ExecContext(ctx, insertStore,
 		target.ID, target.Code, target.Name, target.Currency, target.Country, target.Language, target.Domain, target.IsDefault,
-		target.CreatedAt, target.UpdatedAt,
+		target.CreatedAt, target.UpdatedAt, storeExtraLanguages(target),
 	); err != nil {
 		if cerr := storeUniqueConflict(err); cerr != nil {
 			return cerr

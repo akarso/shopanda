@@ -9,11 +9,11 @@ import (
 )
 
 func TestStorefrontCheckoutPaymentView_ShopperCopy(t *testing.T) {
-	manual := storefrontCheckoutPaymentView(nil)
+	manual := storefrontCheckoutPaymentView(storefrontText{}, nil)
 	if len(manual.Instructions) != 1 || manual.Instructions[0] != "Place the order. The confirmation page has the bank transfer details." {
 		t.Fatalf("manual = %#v", manual.Instructions)
 	}
-	stripe := storefrontCheckoutPaymentView(stripeCopyProvider{})
+	stripe := storefrontCheckoutPaymentView(storefrontText{}, stripeCopyProvider{})
 	if len(stripe.Instructions) != 1 || stripe.Instructions[0] != "Place the order, then enter your card on the next page." {
 		t.Fatalf("stripe = %#v", stripe.Instructions)
 	}
@@ -27,11 +27,11 @@ func (stripeCopyProvider) Initiate(context.Context, *payment.Payment, map[string
 }
 
 func TestStorefrontCheckoutPaymentView_PluginProvider(t *testing.T) {
-	view := storefrontCheckoutPaymentView(pluginCopyProvider{})
+	view := storefrontCheckoutPaymentView(storefrontText{}, pluginCopyProvider{})
 	if view.Method != "payu" || view.IsManual || view.IsStripe || len(view.Instructions) != 0 {
 		t.Fatalf("unexpected plugin payment view: %+v", view)
 	}
-	if got := storefrontCheckoutConfirmationNotice("payu"); got != "Your order has been placed." {
+	if got := storefrontCheckoutConfirmationNotice(storefrontText{}, "payu"); got != "Your order has been placed." {
 		t.Fatalf("unexpected plugin confirmation: %q", got)
 	}
 }
@@ -48,7 +48,7 @@ func TestStorefrontCheckoutPaymentMethods_ExcludesDisabledMethods(t *testing.T) 
 	if err := reg.Register(pluginCopyProvider{}, checkoutmethod.Schema{DefaultEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	methods := storefrontCheckoutPaymentMethods(reg)
+	methods := storefrontCheckoutPaymentMethods(storefrontText{}, reg)
 	if len(methods) != 1 || methods[0].Method != "payu" || reg.DefaultMethod() != "payu" {
 		t.Fatalf("unexpected checkout payment options: %+v, default=%q", methods, reg.DefaultMethod())
 	}

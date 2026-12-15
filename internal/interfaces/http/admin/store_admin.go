@@ -71,6 +71,8 @@ type createStoreRequest struct {
 	Language  string `json:"language"`
 	Domain    string `json:"domain"`
 	IsDefault *bool  `json:"is_default"`
+	// ExtraLanguages are the other languages the store offers (PR-2230).
+	ExtraLanguages []string `json:"extra_languages"`
 }
 
 type updateStoreRequest struct {
@@ -81,6 +83,8 @@ type updateStoreRequest struct {
 	Language  *string `json:"language"`
 	Domain    *string `json:"domain"`
 	IsDefault *bool   `json:"is_default"`
+	// ExtraLanguages replaces the list when present ([] clears it).
+	ExtraLanguages *[]string `json:"extra_languages"`
 }
 
 // List handles GET /api/v1/admin/stores.
@@ -120,6 +124,12 @@ func (h *StoreAdminHandler) Create() http.HandlerFunc {
 		}
 		if req.IsDefault != nil && *req.IsDefault {
 			s.IsDefault = true
+		}
+		if err := s.SetExtraLanguages(req.ExtraLanguages); err != nil {
+			verr := apperror.Validation(err.Error())
+			h.audit(r, admin.AuditStoreCreate, "", nil, verr)
+			httpshared.JSONError(w, verr)
+			return
 		}
 
 		if err := h.repo.Create(r.Context(), &s); err != nil {
@@ -229,6 +239,18 @@ func (h *StoreAdminHandler) Update() http.HandlerFunc {
 		if req.IsDefault != nil {
 			s.IsDefault = *req.IsDefault
 		}
+		// Checked after language: the primary language may not also be an
+		// extra one (PR-2230).
+		extras := s.ExtraLanguages
+		if req.ExtraLanguages != nil {
+			extras = *req.ExtraLanguages
+		}
+		if err := s.SetExtraLanguages(extras); err != nil {
+			verr := apperror.Validation(err.Error())
+			h.audit(r, admin.AuditStoreUpdate, sid, nil, verr)
+			httpshared.JSONError(w, verr)
+			return
+		}
 
 		if err := h.repo.Update(r.Context(), s); err != nil {
 			h.audit(r, admin.AuditStoreUpdate, sid, nil, err)
@@ -300,6 +322,9 @@ func (h *StoreAdminHandler) Copy() http.HandlerFunc {
 			name = src.Name
 		}
 		s, err := store.NewStore(id.New(), code, name, src.Currency, src.Country, src.Language, "")
+		if err == nil {
+			err = s.SetExtraLanguages(src.ExtraLanguages)
+		}
 		if err != nil {
 			verr := apperror.Validation(err.Error())
 			h.audit(r, admin.AuditStoreCopy, sid, nil, verr)

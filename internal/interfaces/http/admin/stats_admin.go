@@ -2,18 +2,21 @@ package admin
 
 import (
 	"net/http"
+	"time"
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
 	adminapp "github.com/akarso/shopanda/internal/application/admin"
 	domainadmin "github.com/akarso/shopanda/internal/domain/admin"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/platform/logger"
 )
 
 // StatsAdminHandler serves the admin dashboard stats endpoint.
 type StatsAdminHandler struct {
-	stats   domainadmin.StatsRepository
-	auditor *adminapp.Auditor
+	stats    domainadmin.StatsRepository
+	auditor  *adminapp.Auditor
+	regional locale.ConfigGetter
 }
 
 // NewStatsAdminHandler creates a StatsAdminHandler.
@@ -35,6 +38,26 @@ func NewStatsAdminHandlerWithAuditor(stats domainadmin.StatsRepository, auditor 
 	return &StatsAdminHandler{stats: stats, auditor: auditor}
 }
 
+// WithRegionalConfig counts "today" from midnight in the time zone of the
+// admin's selected store, else the shop (PR-2212). Without it, UTC.
+func (h *StatsAdminHandler) WithRegionalConfig(cfg locale.ConfigGetter) *StatsAdminHandler {
+	h.regional = cfg
+	return h
+}
+
+// todayStart is midnight of today in the selected store or shop time zone.
+func (h *StatsAdminHandler) todayStart(r *http.Request) (time.Time, error) {
+	loc := time.UTC
+	if h.regional != nil {
+		var err error
+		loc, err = locale.ResolveTimeZone(r.Context(), h.regional, ResolveStoreScopeID(r))
+		if err != nil {
+			return time.Time{}, err
+		}
+	}
+	return locale.StartOfDay(time.Now(), loc), nil
+}
+
 // Overview handles GET /api/v1/admin/stats/overview.
 func (h *StatsAdminHandler) Overview() http.HandlerFunc {
 	const lowStockThreshold = adminapp.LowStockThreshold
@@ -46,7 +69,12 @@ func (h *StatsAdminHandler) Overview() http.HandlerFunc {
 		details["low_stock_threshold"] = lowStockThreshold
 		details["recent_limit"] = recentLimit
 
-		stats, err := h.stats.GetDashboardStats(r.Context(), lowStockThreshold, recentLimit)
+		todayStart, err := h.todayStart(r)
+		var stats domainadmin.DashboardStats
+		if err == nil {
+			details["today_start"] = todayStart.Format(time.RFC3339)
+			stats, err = h.stats.GetDashboardStats(r.Context(), todayStart, lowStockThreshold, recentLimit)
+		}
 		if err != nil {
 			h.auditor.LogAction(r.Context(), adminapp.AuditEntry{
 				AdminID:      adminID,

@@ -87,7 +87,7 @@ func TestStorefrontListing_ProductCard(t *testing.T) {
 		`class="product-card"`,
 		`href="/products/wireless-mouse"`,
 		"Wireless Mouse",
-		"PLN 49.99",
+		"49,99\u00a0zł", // PR-2202: pl/PL store format
 		`product-card__badge--in`,
 		"In stock",
 		`product-card__badge--out`,
@@ -131,7 +131,7 @@ func TestStorefrontListing_ProductCard(t *testing.T) {
 
 func TestStorefrontListing_CarouselOmitsEmptyPrice(t *testing.T) {
 	var buf bytes.Buffer
-	err := loadDefaultTheme(t).Render(&buf, "home", storefront.StorefrontHomePageData{
+	err := loadDefaultTheme(t).Render(&buf, "en", "home", storefront.StorefrontHomePageData{
 		Blocks: []storefront.StorefrontContentBlock{{
 			Type:          "product_carousel",
 			CarouselTitle: "Featured",

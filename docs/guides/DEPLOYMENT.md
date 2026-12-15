@@ -239,7 +239,13 @@ Responses always include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DE
 | `SHOPANDA_HTTP_CORS_ALLOWED_ORIGINS` | No | empty | Comma-separated browser origins for headless clients (`*` is anonymous) |
 | `SHOPANDA_HTTP_CORS_ALLOW_CREDENTIALS` | No | `false` | Cookie CORS only with an explicit allowlist; `/api/v1` is not CSRF-checked |
 
-Admin `PUT /api/v1/admin/themes/active` persists a store-scoped code. This process reloads only when the activated store is its default store. Replicas that use that same default store pick the theme up on restart. A non-default store’s code is not what this process renders after restart. Full-page cache keys are namespaced by theme token so an old-engine replica cannot refill keys for the new theme.
+Admin `PUT /api/v1/admin/themes/active` persists a store-scoped code and swaps that store's theme on this process (PR-2220: any store; a store without an activation uses the default store's theme). Other replicas pick it up on restart; at boot each process loads the theme of every store with an activation. Full-page cache keys are namespaced by theme token so an old-engine replica cannot refill keys for the new theme.
+
+### Language packs
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `SHOPANDA_I18N_PACKS_DIR` | No | empty | Directory of installed language packs (`<language>.yaml`, config `i18n.packs_dir`), above the core packs in the binary. Read at startup; a missing directory or an invalid pack stops startup. See [LANGUAGE_PACKS.md](LANGUAGE_PACKS.md) |
 
 ### CDN
 
@@ -607,7 +613,8 @@ Do not separate the binary from its working directory unless you deliberately wa
 - `migrations/` for `setup` and `migrate`
 - `openapi.yaml` for `/docs/openapi.yaml`
 - `themes/` if `SHOPANDA_FRONTEND_ENABLED=true`
-- `templates/emails/` for transactional HTML (file templates overwrite builtins; resolved from cwd, then `/app/templates/emails` in containers; missing dir keeps builtins)
+- `templates/emails/` for transactional HTML (file templates overwrite builtins; resolved from cwd, then `/app/templates/emails` in containers; missing dir keeps builtins). Since PR-2237 the builtins are these same files, built into the binary, so a missing directory sends the same emails
+- `i18n.packs_dir` on the `worker` as well as `serve` (PR-2237): both render emails in the order's or store's language
 
 ### Create the config and environment files
 

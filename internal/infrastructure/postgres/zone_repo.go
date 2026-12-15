@@ -50,7 +50,7 @@ func NewZoneRepo(db *sql.DB) (*ZoneRepo, error) {
 
 // ListZones returns all shipping zones ordered by priority descending.
 func (r *ZoneRepo) ListZones(ctx context.Context) ([]shipping.Zone, error) {
-	const q = `SELECT id, name, countries, priority, active, free_shipping_threshold, free_shipping_currency, created_at, updated_at
+	const q = `SELECT id, name, countries, priority, active, created_at, updated_at
 		FROM shipping_zones ORDER BY priority DESC, name ASC`
 	rows, err := r.db.QueryContext(ctx, q)
 	if err != nil {
@@ -61,18 +61,9 @@ func (r *ZoneRepo) ListZones(ctx context.Context) ([]shipping.Zone, error) {
 	var zones []shipping.Zone
 	for rows.Next() {
 		var z shipping.Zone
-		var thresholdAmount int64
-		var thresholdCurrency string
 		if err := rows.Scan(&z.ID, &z.Name, pgTypeScanner(&z.Countries),
-			&z.Priority, &z.Active, &thresholdAmount, &thresholdCurrency, &z.CreatedAt, &z.UpdatedAt); err != nil {
+			&z.Priority, &z.Active, &z.CreatedAt, &z.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("zone_repo: list scan: %w", err)
-		}
-		if thresholdAmount > 0 && thresholdCurrency != "" {
-			m, err := shared.NewMoney(thresholdAmount, thresholdCurrency)
-			if err != nil {
-				return nil, fmt.Errorf("zone_repo: threshold money: %w", err)
-			}
-			z.FreeShippingThreshold = m
 		}
 		zones = append(zones, z)
 	}
@@ -87,25 +78,16 @@ func (r *ZoneRepo) FindZoneByID(ctx context.Context, id string) (*shipping.Zone,
 	if id == "" {
 		return nil, fmt.Errorf("zone_repo: find: empty id")
 	}
-	const q = `SELECT id, name, countries, priority, active, free_shipping_threshold, free_shipping_currency, created_at, updated_at
+	const q = `SELECT id, name, countries, priority, active, created_at, updated_at
 		FROM shipping_zones WHERE id = $1`
 	var z shipping.Zone
-	var thresholdAmount int64
-	var thresholdCurrency string
 	err := r.db.QueryRowContext(ctx, q, id).Scan(&z.ID, &z.Name,
-		pgTypeScanner(&z.Countries), &z.Priority, &z.Active, &thresholdAmount, &thresholdCurrency, &z.CreatedAt, &z.UpdatedAt)
+		pgTypeScanner(&z.Countries), &z.Priority, &z.Active, &z.CreatedAt, &z.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("zone_repo: find by id: %w", err)
-	}
-	if thresholdAmount > 0 && thresholdCurrency != "" {
-		m, err := shared.NewMoney(thresholdAmount, thresholdCurrency)
-		if err != nil {
-			return nil, fmt.Errorf("zone_repo: threshold money: %w", err)
-		}
-		z.FreeShippingThreshold = m
 	}
 	return &z, nil
 }
@@ -115,11 +97,10 @@ func (r *ZoneRepo) CreateZone(ctx context.Context, z *shipping.Zone) error {
 	if z == nil {
 		return fmt.Errorf("zone_repo: create: zone must not be nil")
 	}
-	const q = `INSERT INTO shipping_zones (id, name, countries, priority, active, free_shipping_threshold, free_shipping_currency, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
+	const q = `INSERT INTO shipping_zones (id, name, countries, priority, active, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`
 	_, err := r.db.ExecContext(ctx, q, z.ID, z.Name, z.Countries,
-		z.Priority, z.Active, z.FreeShippingThreshold.Amount(), z.FreeShippingThreshold.Currency(),
-		z.CreatedAt, z.UpdatedAt)
+		z.Priority, z.Active, z.CreatedAt, z.UpdatedAt)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -135,12 +116,10 @@ func (r *ZoneRepo) UpdateZone(ctx context.Context, z *shipping.Zone) error {
 	if z == nil {
 		return fmt.Errorf("zone_repo: update: zone must not be nil")
 	}
-	const q = `UPDATE shipping_zones SET name = $1, countries = $2, priority = $3, active = $4,
-		free_shipping_threshold = $5, free_shipping_currency = $6, updated_at = $7
-		WHERE id = $8`
+	const q = `UPDATE shipping_zones SET name = $1, countries = $2, priority = $3, active = $4, updated_at = $5
+		WHERE id = $6`
 	result, err := r.db.ExecContext(ctx, q, z.Name, z.Countries,
-		z.Priority, z.Active, z.FreeShippingThreshold.Amount(), z.FreeShippingThreshold.Currency(),
-		z.UpdatedAt, z.ID)
+		z.Priority, z.Active, z.UpdatedAt, z.ID)
 	if err != nil {
 		return fmt.Errorf("zone_repo: update: %w", err)
 	}
@@ -216,9 +195,8 @@ func (r *ZoneRepo) CreateRateTier(ctx context.Context, rt *shipping.RateTier) er
 	if rt == nil {
 		return fmt.Errorf("zone_repo: create rate: rate tier must not be nil")
 	}
-	// The kg columns are still written for rolling deploys (PR-2011).
-	const q = `INSERT INTO shipping_rate_tiers (id, zone_id, min_grams, max_grams, min_weight, max_weight, price, currency)
-		VALUES ($1, $2, $3::bigint, $4::bigint, $3::bigint::numeric / 1000, $4::bigint::numeric / 1000, $5, $6)`
+	const q = `INSERT INTO shipping_rate_tiers (id, zone_id, min_grams, max_grams, price, currency)
+		VALUES ($1, $2, $3, $4, $5, $6)`
 	_, err := r.db.ExecContext(ctx, q, rt.ID, rt.ZoneID, rt.MinGrams, rt.MaxGrams,
 		rt.Price.Amount(), rt.Price.Currency())
 	if err != nil {
@@ -239,8 +217,7 @@ func (r *ZoneRepo) UpdateRateTier(ctx context.Context, rt *shipping.RateTier) er
 	if rt == nil {
 		return fmt.Errorf("zone_repo: update rate: rate tier must not be nil")
 	}
-	const q = `UPDATE shipping_rate_tiers SET zone_id = $1, min_grams = $2::bigint, max_grams = $3::bigint,
-		min_weight = $2::bigint::numeric / 1000, max_weight = $3::bigint::numeric / 1000, price = $4, currency = $5
+	const q = `UPDATE shipping_rate_tiers SET zone_id = $1, min_grams = $2, max_grams = $3, price = $4, currency = $5
 		WHERE id = $6`
 	result, err := r.db.ExecContext(ctx, q, rt.ZoneID, rt.MinGrams, rt.MaxGrams,
 		rt.Price.Amount(), rt.Price.Currency(), rt.ID)

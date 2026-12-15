@@ -315,3 +315,51 @@ func TestStoreRepo_Create_Nil(t *testing.T) {
 		t.Fatal("expected error for nil store")
 	}
 }
+
+// PR-2230: extra_languages round-trips through create, update and every
+// finder; a store without extras reads back as none.
+func TestStoreRepo_ExtraLanguages(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	mustExec(t, db, "DELETE FROM stores")
+	t.Cleanup(func() { mustExec(t, db, "DELETE FROM stores") })
+	repo, err := postgres.NewStoreRepo(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	s := mustNewStore(t, "us", "US")
+	if err := s.SetExtraLanguages([]string{"es", "pt-BR"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Create(ctx, &s); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	plain := mustNewStore(t, "pl", "PL")
+	if err := repo.Create(ctx, &plain); err != nil {
+		t.Fatalf("Create plain: %v", err)
+	}
+	got, err := repo.FindByID(ctx, s.ID)
+	if err != nil || got == nil || len(got.ExtraLanguages) != 2 || got.ExtraLanguages[0] != "es" || got.ExtraLanguages[1] != "pt-BR" {
+		t.Fatalf("FindByID = %+v, %v", got, err)
+	}
+	if byDomain, _ := repo.FindByDomain(ctx, "us.example.com"); byDomain == nil || len(byDomain.ExtraLanguages) != 2 {
+		t.Fatalf("FindByDomain = %+v", byDomain)
+	}
+	if p, _ := repo.FindByID(ctx, plain.ID); p == nil || len(p.ExtraLanguages) != 0 {
+		t.Fatalf("plain store extras = %+v", p)
+	}
+
+	got.ExtraLanguages = nil
+	if err := repo.Update(ctx, got); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if again, _ := repo.FindByID(ctx, s.ID); again == nil || len(again.ExtraLanguages) != 0 {
+		t.Fatalf("after clear = %+v", again)
+	}
+	all, err := repo.FindAll(ctx)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("FindAll = %v, %v", all, err)
+	}
+}

@@ -251,46 +251,105 @@ func TestConfigAdmin_Update_MarketingCartRecovery_InvalidDelay(t *testing.T) {
 	}
 }
 
-func TestConfigAdmin_PromotionTimeZone(t *testing.T) {
+func TestConfigAdmin_RegionalSettings(t *testing.T) {
 	repo := newMockConfigRepo()
 	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
 
 	rec := httptest.NewRecorder()
-	h.Get().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=marketing", nil))
+	h.Get().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=regional", nil))
 	var envelope struct {
 		Data struct {
-			Entries map[string]interface{} `json:"entries"`
+			Entries     map[string]interface{} `json:"entries"`
+			FieldScopes map[string]string      `json:"field_scopes"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
 		t.Fatalf("unmarshal: %v; body: %s", err, rec.Body.String())
 	}
-	if got := envelope.Data.Entries["marketing.promotions.time_zone"]; got != "Europe/Warsaw" {
-		t.Fatalf("default time zone = %v, want Europe/Warsaw", got)
+	// "" = automatic: from the store language and country.
+	wantDefaults := map[string]interface{}{
+		"locale.format":            "",
+		"locale.time_zone":         "Europe/Warsaw",
+		"locale.weight_unit":       "",
+		"locale.first_day_of_week": "",
+	}
+	for key, want := range wantDefaults {
+		if got := envelope.Data.Entries[key]; got != want {
+			t.Errorf("default %s = %v, want %q", key, got, want)
+		}
+		if got := envelope.Data.FieldScopes[key]; got != "store" {
+			t.Errorf("scope %s = %q, want store", key, got)
+		}
 	}
 
-	rec = httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"marketing.promotions.time_zone":" America/New_York "}}`))
-	req.Header.Set("Content-Type", "application/json")
-	h.Update().ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
-	}
-	if got := repo.entries["marketing.promotions.time_zone"]; got != "America/New_York" {
-		t.Fatalf("saved time zone = %v, want America/New_York", got)
-	}
-
-	for _, bad := range []string{`"Mars/Base"`, `""`, `"Local"`, `2`} {
-		rec = httptest.NewRecorder()
-		req = httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"marketing.promotions.time_zone":`+bad+`}}`))
+	put := func(query, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config"+query, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		h.Update().ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec = put("", `{"entries":{"locale.format":" pl-pl ","locale.time_zone":" America/New_York ","locale.weight_unit":"LB","locale.first_day_of_week":"Sunday"}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("shop: status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	wantShop := map[string]interface{}{
+		"locale.format":            "pl-PL",
+		"locale.time_zone":         "America/New_York",
+		"locale.weight_unit":       "lb",
+		"locale.first_day_of_week": "sunday",
+	}
+	for key, want := range wantShop {
+		if got := repo.entries[key]; got != want {
+			t.Errorf("saved %s = %v, want %q", key, got, want)
+		}
+	}
+
+	rec = put("?store_id=s1", `{"entries":{"locale.time_zone":"Europe/London","locale.weight_unit":""}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("store: status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	if got := repo.entries["store::s1::locale.time_zone"]; got != "Europe/London" {
+		t.Errorf("store time zone = %v, want Europe/London", got)
+	}
+	if got, ok := repo.entries["store::s1::locale.weight_unit"]; !ok || got != "" {
+		t.Errorf("store weight unit = %v (set %v), want \"\" (use the shop value)", got, ok)
+	}
+	if got := repo.entries["locale.time_zone"]; got != "America/New_York" {
+		t.Errorf("shop time zone = %v, want unchanged", got)
+	}
+
+	bad := []string{
+		`{"locale.time_zone":"Mars/Base"}`,
+		`{"locale.time_zone":"Local"}`,
+		`{"locale.time_zone":" "}`,
+		`{"locale.time_zone":2}`,
+		`{"locale.format":"not a tag!"}`,
+		`{"locale.weight_unit":"oz"}`,
+		`{"locale.first_day_of_week":"friday"}`,
+		`{"marketing.promotions.time_zone":"Europe/Warsaw"}`,
+	}
+	for _, entries := range bad {
+		rec = put("", `{"entries":`+entries+`}`)
 		if rec.Code != http.StatusUnprocessableEntity {
-			t.Fatalf("%s: status = %d, want %d; body: %s", bad, rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
+			t.Errorf("%s: status = %d, want %d; body: %s", entries, rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
 		}
-		if got := repo.entries["marketing.promotions.time_zone"]; got != "America/New_York" {
-			t.Fatalf("%s: saved time zone = %v, want unchanged", bad, got)
+	}
+	for key, want := range wantShop {
+		if got := repo.entries[key]; got != want {
+			t.Errorf("after bad input %s = %v, want unchanged %q", key, got, want)
 		}
+	}
+}
+
+func TestConfigAdmin_MarketingGroupHasNoTimeZone(t *testing.T) {
+	repo := newMockConfigRepo()
+	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
+	rec := httptest.NewRecorder()
+	h.Get().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=marketing", nil))
+	if strings.Contains(rec.Body.String(), "time_zone") {
+		t.Fatalf("marketing group still lists a time zone: %s", rec.Body.String())
 	}
 }
 
@@ -434,8 +493,8 @@ func TestConfigAdmin_Get_FieldScopesIncluded(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if envelope.Data.FieldScopes["currency.display_format"] != "store" {
-		t.Fatalf("currency.display_format scope = %q, want %q", envelope.Data.FieldScopes["currency.display_format"], "store")
+	if _, ok := envelope.Data.FieldScopes["currency.display_format"]; ok {
+		t.Fatal("currency.display_format was removed (PR-2202)")
 	}
 	if envelope.Data.FieldScopes["default_currency"] != "store" {
 		t.Fatalf("default_currency scope = %q, want %q", envelope.Data.FieldScopes["default_currency"], "store")
@@ -448,7 +507,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 
 	// Write global value first.
 	globalRec := httptest.NewRecorder()
-	globalReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"currency.display_format":"{currency} {amount}"}}`))
+	globalReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{currency} {amount}"}}`))
 	globalReq.Header.Set("Content-Type", "application/json")
 	h.Update().ServeHTTP(globalRec, globalReq)
 	if globalRec.Code != http.StatusOK {
@@ -457,7 +516,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 
 	// Write store override with explicit scoped context.
 	scopedRec := httptest.NewRecorder()
-	scopedReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"currency.display_format":"{amount} {currency}"}}`))
+	scopedReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{amount} {currency}"}}`))
 	scopedReq.Header.Set("Content-Type", "application/json")
 	scopedReq = withAdminStoreScope(scopedReq, "store-eu")
 	h.Update().ServeHTTP(scopedRec, scopedReq)
@@ -467,7 +526,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 
 	// Scoped read gets override.
 	scopedGetRec := httptest.NewRecorder()
-	scopedGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=currency", nil)
+	scopedGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=tax", nil)
 	scopedGetReq = withAdminStoreScope(scopedGetReq, "store-eu")
 	h.Get().ServeHTTP(scopedGetRec, scopedGetReq)
 	if scopedGetRec.Code != http.StatusOK {
@@ -481,13 +540,13 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 	if err := json.Unmarshal(scopedGetRec.Body.Bytes(), &scopedEnv); err != nil {
 		t.Fatalf("unmarshal scoped get: %v", err)
 	}
-	if scopedEnv.Data.Entries["currency.display_format"] != "{amount} {currency}" {
-		t.Fatalf("scoped currency.display_format = %v, want {amount} {currency}", scopedEnv.Data.Entries["currency.display_format"])
+	if scopedEnv.Data.Entries["tax.default_class"] != "{amount} {currency}" {
+		t.Fatalf("scoped tax.default_class = %v, want {amount} {currency}", scopedEnv.Data.Entries["tax.default_class"])
 	}
 
 	// Global read keeps global value.
 	globalGetRec := httptest.NewRecorder()
-	globalGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=currency", nil)
+	globalGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=tax", nil)
 	h.Get().ServeHTTP(globalGetRec, globalGetReq)
 	if globalGetRec.Code != http.StatusOK {
 		t.Fatalf("global get status = %d, want %d; body: %s", globalGetRec.Code, http.StatusOK, globalGetRec.Body.String())
@@ -500,8 +559,8 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 	if err := json.Unmarshal(globalGetRec.Body.Bytes(), &globalEnv); err != nil {
 		t.Fatalf("unmarshal global get: %v", err)
 	}
-	if globalEnv.Data.Entries["currency.display_format"] != "{currency} {amount}" {
-		t.Fatalf("global currency.display_format = %v, want {currency} {amount}", globalEnv.Data.Entries["currency.display_format"])
+	if globalEnv.Data.Entries["tax.default_class"] != "{currency} {amount}" {
+		t.Fatalf("global tax.default_class = %v, want {currency} {amount}", globalEnv.Data.Entries["tax.default_class"])
 	}
 }
 
@@ -510,7 +569,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
 
 	globalRec := httptest.NewRecorder()
-	globalReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"currency.display_format":"{currency} {amount}"}}`))
+	globalReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{currency} {amount}"}}`))
 	globalReq.Header.Set("Content-Type", "application/json")
 	h.Update().ServeHTTP(globalRec, globalReq)
 	if globalRec.Code != http.StatusOK {
@@ -518,7 +577,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	}
 
 	euRec := httptest.NewRecorder()
-	euReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"currency.display_format":"{amount} EUR"}}`))
+	euReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{amount} EUR"}}`))
 	euReq.Header.Set("Content-Type", "application/json")
 	euReq = withAdminStoreScope(euReq, "store-eu")
 	h.Update().ServeHTTP(euRec, euReq)
@@ -527,7 +586,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	}
 
 	usRec := httptest.NewRecorder()
-	usReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"currency.display_format":"USD {amount}"}}`))
+	usReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"USD {amount}"}}`))
 	usReq.Header.Set("Content-Type", "application/json")
 	usReq = withAdminStoreScope(usReq, "store-us")
 	h.Update().ServeHTTP(usRec, usReq)
@@ -536,7 +595,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	}
 
 	conflictGetRec := httptest.NewRecorder()
-	conflictGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=currency&store_id=store-eu", nil)
+	conflictGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=tax&store_id=store-eu", nil)
 	conflictGetReq = withAdminStoreScope(conflictGetReq, "store-us")
 	h.Get().ServeHTTP(conflictGetRec, conflictGetReq)
 	if conflictGetRec.Code != http.StatusOK {
@@ -557,8 +616,8 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	if conflictEnv.Data.Scope.StoreID != "store-us" {
 		t.Fatalf("resolved store scope = %q, want %q", conflictEnv.Data.Scope.StoreID, "store-us")
 	}
-	if conflictEnv.Data.Entries["currency.display_format"] != "USD {amount}" {
-		t.Fatalf("currency.display_format = %v, want USD {amount}", conflictEnv.Data.Entries["currency.display_format"])
+	if conflictEnv.Data.Entries["tax.default_class"] != "USD {amount}" {
+		t.Fatalf("tax.default_class = %v, want USD {amount}", conflictEnv.Data.Entries["tax.default_class"])
 	}
 }
 
@@ -603,7 +662,7 @@ func TestConfigAdmin_Update_ScopeIncludesLanguageAndCurrency(t *testing.T) {
 	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"currency.display_format":"{amount} {currency}"}}`))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{amount} {currency}"}}`))
 	req.Header.Set("Content-Type", "application/json")
 	req = withAdminScope(req, "store-eu", "en", "EUR")
 	h.Update().ServeHTTP(rec, req)
@@ -640,7 +699,7 @@ func TestConfigAdmin_Update_UsesQueryStoreScopeWhenContextStoreIsEmpty(t *testin
 	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config?store_id=store-eu", strings.NewReader(`{"entries":{"currency.display_format":"{amount} EUR"}}`))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config?store_id=store-eu", strings.NewReader(`{"entries":{"tax.default_class":"{amount} EUR"}}`))
 	req.Header.Set("Content-Type", "application/json")
 	req = withAdminScope(req, "", "en", "EUR")
 	h.Update().ServeHTTP(rec, req)
@@ -648,8 +707,8 @@ func TestConfigAdmin_Update_UsesQueryStoreScopeWhenContextStoreIsEmpty(t *testin
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
-	if repo.entries["store::store-eu::currency.display_format"] != "{amount} EUR" {
-		t.Fatalf("scoped entry = %v, want %v", repo.entries["store::store-eu::currency.display_format"], "{amount} EUR")
+	if repo.entries["store::store-eu::tax.default_class"] != "{amount} EUR" {
+		t.Fatalf("scoped entry = %v, want %v", repo.entries["store::store-eu::tax.default_class"], "{amount} EUR")
 	}
 
 	var envelope struct {

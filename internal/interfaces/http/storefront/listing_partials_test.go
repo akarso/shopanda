@@ -57,7 +57,7 @@ func TestStorefrontListing_PartialsSlotsAndRangeScript(t *testing.T) {
 		Filters:    []storefront.StorefrontFilterGroup{{Name: "Color", Values: []storefront.StorefrontFilterValue{{Label: "Red", URL: "/products?attr_color=red", Count: 1}}}},
 		Pagination: storefront.StorefrontPaginationData{TotalPages: 1, Links: []storefront.StorefrontPaginationLink{{Label: "1", URL: "/products", Current: true}}},
 	}
-	if err := engine.Render(&buf, "product_list", page); err != nil {
+	if err := engine.Render(&buf, "en", "product_list", page); err != nil {
 		t.Fatal(err)
 	}
 	body := buf.String()

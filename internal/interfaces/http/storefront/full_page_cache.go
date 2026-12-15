@@ -322,7 +322,8 @@ func (h *StorefrontHandler) renderFPCMiss(routeTemplate, key string, ttl time.Du
 			StoredAt: now,
 			TTLNanos: int64(ttl),
 		}
-		tags := domaincache.UniqueTags(cacheapp.PageTags(r.Context()))
+		// Language tags (PR-2239): merchant wording saves purge by language.
+		tags := domaincache.UniqueTags(append(cacheapp.PageTags(r.Context()), cacheapp.LanguageTags(h.fpcVary(r).Language)...))
 		if err := h.fpc.backend.SetWithTags(r.Context(), key, stored, ttl, tags...); err != nil {
 			h.log.Warn("storefront.fpc.set_failed", map[string]interface{}{
 				"path":  r.URL.Path,
@@ -390,7 +391,7 @@ func (h *StorefrontHandler) applyFPCCacheControl(w http.ResponseWriter, r *http.
 
 func (h *StorefrontHandler) fpcKey(routeTemplate string, r *http.Request, extra []string) string {
 	key := cacheapp.Key(routeTemplate, r.URL.Path, r.URL.RawQuery, h.fpcVary(r), extra...)
-	if token := h.fpcThemeTokenValue(); token != "" {
+	if token := h.fpcThemeTokenValue(r.Context()); token != "" {
 		return key + "\x1f" + "theme:" + token
 	}
 	return key

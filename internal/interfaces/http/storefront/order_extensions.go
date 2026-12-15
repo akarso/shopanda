@@ -43,6 +43,7 @@ func orderItemExtensionsFromMap(byVariant map[string][]cartItemExtensionResponse
 // storefrontOrderLineItems builds account/confirm line rows with VariantID and
 // public order_item extensions (same ExtensionDisplayRows + enrich order as email).
 func (h *StorefrontHandler) storefrontOrderLineItems(ctx context.Context, o *order.Order) ([]StorefrontAccountOrderItem, error) {
+	money := storefrontLocale(ctx)
 	if o == nil {
 		return nil, nil
 	}
@@ -60,11 +61,11 @@ func (h *StorefrontHandler) storefrontOrderLineItems(ctx context.Context, o *ord
 			SKU:           item.SKU,
 			VariantID:     item.VariantID,
 			Quantity:      item.Quantity,
-			UnitPriceText: formatStorefrontMoney(item.UnitPrice.Amount(), item.UnitPrice.Currency()),
-			LineTotalText: formatStorefrontMoney(lineTotal.Amount(), lineTotal.Currency()),
+			UnitPriceText: formatStorefrontMoney(money, item.UnitPrice.Amount(), item.UnitPrice.Currency()),
+			LineTotalText: formatStorefrontMoney(money, lineTotal.Amount(), lineTotal.Currency()),
 		})
 		if d := item.Discount(); d.IsPositive() {
-			items[len(items)-1].DiscountText = "-" + formatStorefrontMoney(d.Amount(), d.Currency())
+			items[len(items)-1].DiscountText = "-" + formatStorefrontMoney(money, d.Amount(), d.Currency())
 		}
 	}
 	if h == nil || len(variantIDs) == 0 {

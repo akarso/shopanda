@@ -96,3 +96,40 @@ func TestStorefrontListing_PriceRangeIsFirstAndNumberAttributeSlides(t *testing.
 		t.Fatalf("RangeAttributes = %#v", captured.RangeAttributes)
 	}
 }
+
+// PR-2205: the price filter uses the listing currency's decimals: a JPY
+// store shows and reads whole yen, with step 1.
+func TestStorefrontListing_PriceRangeJPYDecimals(t *testing.T) {
+	var captured search.SearchQuery
+	searchEngine := &mockSearchEngine{searchFn: func(_ context.Context, query search.SearchQuery) (search.SearchResult, error) {
+		captured = query
+		return search.SearchResult{
+			Products:      []search.Product{{Name: "Lamp", Slug: "lamp", Price: 2500}},
+			Total:         1,
+			HasPriceRange: true,
+			PriceMin:      1000,
+			PriceMax:      8000,
+		}, nil
+	}}
+	h := storefront.NewStorefrontHandler(loadDefaultTheme(t), &mockStorefrontRepo{},
+		&mockStorefrontCategoryRepo{findAllFn: func(context.Context) ([]catalog.Category, error) { return nil, nil }},
+		composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), searchEngine)
+	st := &store.Store{ID: "jp", Language: "ja", Country: "JP", Currency: "JPY"}
+	req := httptest.NewRequest(http.MethodGet, "/products?price_min=1500&price_max=4000", nil)
+	req = req.WithContext(store.WithStore(req.Context(), st))
+	rec := httptest.NewRecorder()
+	newStorefrontRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, needle := range []string{`min="1000"`, `max="8000"`, `value="1500"`, `value="4000"`, `name="price_min" min="1000" max="8000" step="1"`} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("missing %q", needle)
+		}
+	}
+	price, _ := captured.Filters["price"].(map[string]interface{})
+	if price["gte"] != int64(1500) || price["lte"] != int64(4000) {
+		t.Fatalf("price filter = %#v", captured.Filters["price"])
+	}
+}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 
+	cartApp "github.com/akarso/shopanda/internal/application/cart"
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/domain/translation"
 )
@@ -41,5 +42,23 @@ func storeIDAndLocale(stores store.StoreRepository) func(context.Context, string
 			return byDefault(ctx)
 		}
 		return st.ID, translation.PrimaryLanguage(st.Language), nil
+	}
+}
+
+// defaultRecoveryStore is defaultStoreIDAndLocale plus the store country, for
+// the cart recovery money format (PR-2201).
+func defaultRecoveryStore(stores store.StoreRepository) func(context.Context) (cartApp.RecoveryStore, error) {
+	return func(ctx context.Context) (cartApp.RecoveryStore, error) {
+		if stores == nil {
+			return cartApp.RecoveryStore{}, nil
+		}
+		st, err := stores.FindDefault(ctx)
+		if err != nil {
+			return cartApp.RecoveryStore{}, err
+		}
+		if st == nil {
+			return cartApp.RecoveryStore{}, nil
+		}
+		return cartApp.RecoveryStore{ID: st.ID, Locale: translation.PrimaryLanguage(st.Language), Country: st.Country}, nil
 	}
 }

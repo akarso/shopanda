@@ -2040,6 +2040,10 @@ func TestHandleInvoiceCreated(t *testing.T) {
 	if subj, _ := job.Payload["subject"].(string); subj == "" {
 		t.Error("payload.subject is empty")
 	}
+	// PR-2201: money in major units (no store: English format).
+	if body, _ := job.Payload["body"].(string); !strings.Contains(body, "<strong>€50.00</strong>") {
+		t.Errorf("body missing formatted total: %s", body)
+	}
 	// Verify attachment is serialized in payload.
 	attsRaw, ok := job.Payload["attachments"].([]map[string]interface{})
 	if !ok || len(attsRaw) != 1 {
@@ -2600,7 +2604,7 @@ func TestHandleOrderPaid_TotalsIncludeShipping(t *testing.T) {
 		t.Fatalf("HandleOrderPaid: %v", err)
 	}
 	body, _ := q.enqueued[0].Payload["body"].(string)
-	if want := "2000 EUR|500 EUR|575 EUR|3075 EUR|3000 EUR"; !strings.Contains(body, want) {
+	if want := "20,00\u00a0€|5,00\u00a0€|5,75\u00a0€|30,75\u00a0€|30,00\u00a0€"; !strings.Contains(body, want) {
 		t.Fatalf("body = %q, want %q", body, want)
 	}
 }
@@ -2655,7 +2659,7 @@ func TestHandleOrderPaid_TotalsShowDiscount(t *testing.T) {
 		t.Fatalf("HandleOrderPaid: %v", err)
 	}
 	body, _ := q.enqueued[0].Payload["body"].(string)
-	if want := "2000 EUR|200 EUR|500 EUR|529 EUR|2829 EUR|2829 EUR"; !strings.Contains(body, want) {
+	if want := "20,00\u00a0€|2,00\u00a0€|5,00\u00a0€|5,29\u00a0€|28,29\u00a0€|28,29\u00a0€"; !strings.Contains(body, want) {
 		t.Fatalf("body = %q, want %q", body, want)
 	}
 
@@ -2672,7 +2676,7 @@ func TestHandleOrderPaid_TotalsShowDiscount(t *testing.T) {
 		t.Fatalf("HandleOrderPaid (default template): %v", err)
 	}
 	body2, _ := q2.enqueued[0].Payload["body"].(string)
-	for _, want := range []string{"Subtotal", "2000 EUR", "Discount -200 EUR", "-200 EUR", "Shipping", "Tax", "529 EUR", "2829 EUR"} {
+	for _, want := range []string{"Subtotal", "20,00\u00a0€", "Discount -2,00\u00a0€", "-2,00\u00a0€", "Shipping", "Tax", "5,29\u00a0€", "28,29\u00a0€"} {
 		if !strings.Contains(body2, want) {
 			t.Errorf("default body missing %q", want)
 		}
@@ -2728,7 +2732,7 @@ func TestHandleOrderPaid_TotalsIncludeFees(t *testing.T) {
 		t.Fatalf("HandleOrderPaid: %v", err)
 	}
 	body, _ := q.enqueued[0].Payload["body"].(string)
-	if want := "500 EUR|300 EUR|true|575 EUR|3375 EUR|3375 EUR"; !strings.Contains(body, want) {
+	if want := "5,00\u00a0€|3,00\u00a0€|true|5,75\u00a0€|33,75\u00a0€|33,75\u00a0€"; !strings.Contains(body, want) {
 		t.Fatalf("body = %q, want %q", body, want)
 	}
 
@@ -2744,7 +2748,7 @@ func TestHandleOrderPaid_TotalsIncludeFees(t *testing.T) {
 		t.Fatalf("HandleOrderPaid (default template): %v", err)
 	}
 	body2, _ := q2.enqueued[0].Payload["body"].(string)
-	for _, want := range []string{"Fees", "300 EUR", "3375 EUR"} {
+	for _, want := range []string{"Fees", "3,00\u00a0€", "33,75\u00a0€"} {
 		if !strings.Contains(body2, want) {
 			t.Errorf("default body missing %q", want)
 		}
@@ -2893,4 +2897,58 @@ func TestHandleOrderPaid_ManualPaymentInstructions(t *testing.T) {
 			t.Fatalf("body = %q, want empty instructions", body)
 		}
 	})
+}
+
+// PR-2201: confirmation money is in major units, formatted for the order
+// language and the store country (was "2829 EUR").
+func TestHandleOrderPaid_MoneyByFormatLocale(t *testing.T) {
+	cases := []struct {
+		lang, country, currency, want string
+	}{
+		{"pl", "PL", "PLN", "28,29 zł"},
+		{"en", "US", "USD", "$28.29"},
+	}
+	for _, c := range cases {
+		t.Run(c.lang+"-"+c.country, func(t *testing.T) {
+			custRepo := &mockCustomerRepo{
+				findByID: func(_ context.Context, id string) (*customer.Customer, error) {
+					cu, _ := customer.NewCustomer("cust-1", "alice@example.com")
+					return &cu, nil
+				},
+			}
+			item, err := order.NewItem("v1", "SKU-1", "Item", 1, shared.MustNewMoney(2829, c.currency))
+			if err != nil {
+				t.Fatal(err)
+			}
+			o, err := order.NewOrder("ord-1", "cust-1", "", c.currency, []order.Item{item})
+			if err != nil {
+				t.Fatal(err)
+			}
+			o.Language = c.lang
+			ordRepo := &mockOrderRepo{
+				findByID: func(_ context.Context, id string) (*order.Order, error) { return &o, nil },
+			}
+			st, err := store.NewStore("store-1", "main", "Main", c.currency, c.country, c.lang, "shop.example")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tmpl := mail.NewTemplates()
+			notification.RegisterTemplates(tmpl)
+			q := &mockQueue{}
+			svc := newTestService(t, tmpl, custRepo, ordRepo, q,
+				notification.WithStoreIdentity(nil, &defaultStoreStub{st: &st}),
+				notification.WithEmailTemplateOverrides(localeOverrideStub{
+					c.lang: {subject: "Order", body: "<p>{{.Data.Total}}|{{range .Data.Items}}{{.Price}}{{end}}</p>"},
+				}),
+			)
+			evt := event.New(order.EventOrderPaid, "core.order", order.OrderStatusChangedData{OrderID: "ord-1", OldStatus: "pending", NewStatus: "paid"})
+			if err := svc.HandleOrderPaid(context.Background(), evt); err != nil {
+				t.Fatalf("HandleOrderPaid: %v", err)
+			}
+			body, _ := q.enqueued[0].Payload["body"].(string)
+			if want := c.want + "|" + c.want; !strings.Contains(body, want) {
+				t.Fatalf("body = %q, want %q", body, want)
+			}
+		})
+	}
 }

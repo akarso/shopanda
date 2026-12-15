@@ -337,6 +337,14 @@ frontend:
   # Env: SHOPANDA_FRONTEND_CLAIM_URL
   # claim_url: "https://www.example.com/account/orders/claim"
 
+# --- Shop wording (language packs, PR-2231) -----------------------------------
+i18n:
+  # Installed language packs (<language>.yaml) above the core packs in the
+  # binary. Empty = none. A set directory that is missing, or an invalid pack,
+  # stops startup. See docs/guides/LANGUAGE_PACKS.md.
+  # Env: SHOPANDA_I18N_PACKS_DIR
+  # packs_dir: "i18n"
+
 # --- Development runtime (app dev) --------------------------------------------
 dev:
   # Embed the cron scheduler in app dev (cache cleanup jobs). Disable to test

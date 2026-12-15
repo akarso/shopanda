@@ -16,17 +16,17 @@
 <div class="listing-results">
 
 {{ if .Products }}
-<section class="product-listing product-listing--{{ .View }}" aria-label="Products">
+<section class="product-listing product-listing--{{ .View }}" aria-label="{{ t "Products" }}">
     {{ range .Products }}
     {{ template "_product_card.html" . }}
     {{ end }}
 </section>
 {{ else }}
 <section class="page-intro listing-empty">
-    <span class="eyebrow">Nothing to show</span>
+    <span class="eyebrow">{{ t "Nothing to show" }}</span>
     <h2>{{ .EmptyMessage }}</h2>
-    <p>Browse the full catalog or try a broader search term.</p>
-    <a class="button-link" href="/products">Browse all products</a>
+    <p>{{ t "Browse the full catalog or try a broader search term." }}</p>
+    <a class="button-link" href="/products">{{ t "Browse all products" }}</a>
 </section>
 {{ end }}
 

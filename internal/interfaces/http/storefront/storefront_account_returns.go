@@ -8,6 +8,7 @@ import (
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
 	returnsApp "github.com/akarso/shopanda/internal/application/returns"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/order"
 	domainReturns "github.com/akarso/shopanda/internal/domain/returns"
 	"github.com/akarso/shopanda/internal/domain/theme"
@@ -34,7 +35,7 @@ type StorefrontAccountReturnsPageData struct {
 
 func (h *StorefrontHandler) AccountReturns() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.returns == nil || !h.hasTemplate("account_returns") {
+		if h.returns == nil || !h.hasTemplate(r.Context(), "account_returns") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -48,16 +49,17 @@ func (h *StorefrontHandler) AccountReturns() http.HandlerFunc {
 			return
 		}
 		rows := make([]StorefrontAccountReturnRow, 0, len(list))
+		loc := storefrontLocale(r.Context())
 		for i := range list {
-			rows = append(rows, storefrontAccountReturnRow(&list[i]))
+			rows = append(rows, storefrontAccountReturnRow(loc, &list[i]))
 		}
-		h.renderPage(w, "account_returns", StorefrontAccountReturnsPageData{
+		h.renderPage(w, r, "account_returns", StorefrontAccountReturnsPageData{
 			Layout:       h.layoutDataBestEffort(w, r),
-			Theme:        h.themeMeta(),
+			Theme:        h.themeMeta(r.Context()),
 			AccountNav:   storefrontAccountNav("returns"),
 			CSRFToken:    httpshared.CSRFToken(r),
 			Returns:      rows,
-			EmptyMessage: "You have not requested any returns yet.",
+			EmptyMessage: h.T(r.Context(), "You have not requested any returns yet."),
 		})
 	}
 }
@@ -178,10 +180,11 @@ func (h *StorefrontHandler) renderOrderDetailWithMessage(w http.ResponseWriter, 
 	}
 	page.ErrorMessage = errMsg
 	page.SuccessMessage = successMsg
-	h.renderPageStatus(w, "account_order_detail", page, http.StatusUnprocessableEntity)
+	h.renderPageStatus(w, r, "account_order_detail", page, http.StatusUnprocessableEntity)
 }
 
 func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r *http.Request, o *order.Order, customerID string) (StorefrontAccountOrderDetailPageData, error) {
+	loc := storefrontLocale(r.Context())
 	items, err := h.storefrontOrderLineItems(r.Context(), o)
 	if err != nil {
 		return StorefrontAccountOrderDetailPageData{}, err
@@ -189,32 +192,32 @@ func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r
 
 	page := StorefrontAccountOrderDetailPageData{
 		Layout:     h.layoutDataBestEffort(w, r),
-		Theme:      h.themeMeta(),
+		Theme:      h.themeMeta(r.Context()),
 		AccountNav: storefrontAccountNav("orders"),
 		CSRFToken:  httpshared.CSRFToken(r),
 		OrderID:    o.ID,
-		DateText:   o.CreatedAt.UTC().Format("2006-01-02"),
+		DateText:   loc.Date(o.CreatedAt),
 		Status:     storefrontAccountOrderStatus(o.Status()),
-		TotalText:  storefrontOrderTotalText(o),
-		TaxText:    formatStorefrontMoney(o.TaxAmount.Amount(), o.TaxAmount.Currency()),
+		TotalText:  storefrontOrderTotalText(loc, o),
+		TaxText:    formatStorefrontMoney(loc, o.TaxAmount.Amount(), o.TaxAmount.Currency()),
 		Items:      items,
 		BackURL:    "/account/orders",
 		ReturnsURL: "/account/returns",
 	}
 
 	if subtotal, err := o.Subtotal(); err == nil {
-		page.SubtotalText = formatStorefrontMoney(subtotal.Amount(), subtotal.Currency())
+		page.SubtotalText = formatStorefrontMoney(loc, subtotal.Amount(), subtotal.Currency())
 	} else {
-		page.SubtotalText = formatStorefrontMoney(o.TotalAmount.Amount(), o.TotalAmount.Currency())
+		page.SubtotalText = formatStorefrontMoney(loc, o.TotalAmount.Amount(), o.TotalAmount.Currency())
 	}
 	if o.DiscountAmount.IsPositive() {
-		page.DiscountText = "-" + formatStorefrontMoney(o.DiscountAmount.Amount(), o.DiscountAmount.Currency())
+		page.DiscountText = "-" + formatStorefrontMoney(loc, o.DiscountAmount.Amount(), o.DiscountAmount.Currency())
 	}
 	if o.ShippingAmount.IsPositive() {
-		page.ShippingText = formatStorefrontMoney(o.ShippingAmount.Amount(), o.ShippingAmount.Currency())
+		page.ShippingText = formatStorefrontMoney(loc, o.ShippingAmount.Amount(), o.ShippingAmount.Currency())
 	}
 	if o.FeeAmount.IsPositive() {
-		page.FeesText = formatStorefrontMoney(o.FeeAmount.Amount(), o.FeeAmount.Currency())
+		page.FeesText = formatStorefrontMoney(loc, o.FeeAmount.Amount(), o.FeeAmount.Currency())
 	}
 
 	if h.returns != nil {
@@ -225,7 +228,7 @@ func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r
 					ID:       list[i].ID,
 					Status:   storefrontReturnStatus(list[i].Status()),
 					Reason:   list[i].Reason,
-					DateText: list[i].CreatedAt.UTC().Format("2006-01-02"),
+					DateText: loc.Date(list[i].CreatedAt),
 					URL:      "/account/returns",
 				})
 			}
@@ -246,13 +249,13 @@ func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r
 	return page, nil
 }
 
-func storefrontAccountReturnRow(ret *domainReturns.Return) StorefrontAccountReturnRow {
+func storefrontAccountReturnRow(loc locale.Formatter, ret *domainReturns.Return) StorefrontAccountReturnRow {
 	return StorefrontAccountReturnRow{
 		ID:        ret.ID,
 		OrderID:   ret.OrderID,
 		Status:    storefrontReturnStatus(ret.Status()),
 		Reason:    ret.Reason,
-		DateText:  ret.CreatedAt.UTC().Format("2006-01-02"),
+		DateText:  loc.Date(ret.CreatedAt),
 		URL:       "/account/orders/" + ret.OrderID,
 		CanCancel: ret.Status() == domainReturns.StatusRequested,
 	}

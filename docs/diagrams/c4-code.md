@@ -744,8 +744,10 @@ classDiagram
         <<theme.Engine>>
         -theme Theme
         -pages map~string, *Template~
+        -messages Messages
+        -clones map~string, pages~
         +Theme() Theme
-        +Render(w, name, data) error
+        +Render(w, lang, name, data) error
         +HasTemplate(name) bool
     }
     note for ThemeEngine "theme.Load(dir string) (*Engine, error)\nPackage-level constructor"

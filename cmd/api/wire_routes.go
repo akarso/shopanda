@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	extensionApp "github.com/akarso/shopanda/internal/application/extension"
@@ -30,6 +29,7 @@ import (
 	"github.com/akarso/shopanda/internal/platform/plugin"
 
 	shophttp "github.com/akarso/shopanda/internal/interfaces/http"
+	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 )
 
 func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, conn *sql.DB, serveCtx context.Context) (http.Handler, error) {
@@ -53,6 +53,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Use(admin.AdminContextMiddleware())
 	router.Use(shophttp.CSRFMiddleware(cfg.RateLimit.TrustedProxies...))
 	router.Use(shophttp.StoreMiddleware(rt.repos.storeRepo, log))
+	router.Use(httpshared.RegionalMiddleware(rt.repos.configRepo, log)) // after StoreMiddleware (PR-2211)
 	router.Use(shophttp.LanguageMiddleware())
 	noCachePrefixes := []string{
 		"/setup",
@@ -305,6 +306,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 		}
 	}
 	router.Handle("GET /api/v1/admin/config", requireSettingsRead(rt.configAdmin.Get()))
+	// PR-2214: resolved shop regional settings for pages that convert weights.
+	router.Handle("GET /api/v1/admin/regional", admin.RequireAnyPermission(rbac.ProductsRead, rbac.ShippingRead, rbac.SettingsRead)(rt.regionalAdmin.Get()))
 	router.Handle("PUT /api/v1/admin/config", requireSettingsWrite(rt.configAdmin.Update()))
 	router.Handle("POST /api/v1/admin/config/test-email", requireSettingsWrite(rt.configAdmin.TestEmail()))
 	router.Handle("GET /api/v1/admin/users", requireSettingsRead(rt.adminUserHandler.List()))
@@ -356,6 +359,11 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("DELETE /api/v1/admin/email-templates/{name}", requireContentWrite(rt.emailTemplateAdmin.Delete()))
 	router.Handle("POST /api/v1/admin/email-templates/{name}/preview", requireContentRead(rt.emailTemplateAdmin.Preview()))
 	router.Handle("POST /api/v1/admin/email-templates/{name}/test-send", requireContentWrite(rt.emailTemplateAdmin.TestSend()))
+	// PR-2239: storefront wording (merchant overrides of pack texts).
+	router.Handle("GET /api/v1/admin/wording", requireContentRead(rt.wordingAdmin.Languages()))
+	router.Handle("GET /api/v1/admin/wording/{language}", requireContentRead(rt.wordingAdmin.List()))
+	router.Handle("PUT /api/v1/admin/wording/{language}", requireContentWrite(rt.wordingAdmin.Put()))
+	router.Handle("DELETE /api/v1/admin/wording/{language}", requireContentWrite(rt.wordingAdmin.Delete()))
 	router.Handle("GET /api/v1/admin/coupons", requireProductsRead(rt.couponAdmin.List()))
 	router.Handle("GET /api/v1/admin/coupons/{id}", requireProductsRead(rt.couponAdmin.Get()))
 	router.Handle("POST /api/v1/admin/coupons", requireProductsWrite(rt.couponAdmin.Create()))
@@ -515,6 +523,10 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			// Fragment paths / htmx markup live in the storefront adapter, not domain.
 			domtheme.WithFragment(storefront.FragmentTemplateFunc(config.DevModeEnabled())),
 		}
+		if rt.messageCatalog != nil {
+			// t / tn in every store's theme read the shop wording (PR-2232).
+			themeOpts = append(themeOpts, domtheme.WithMessages(rt.messageCatalog))
+		}
 		themeLoadPath := strings.TrimSpace(rt.resolvedThemePath)
 		if themeLoadPath == "" {
 			themeLoadPath = cfg.Frontend.ThemePath
@@ -525,6 +537,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 		}
 		sfHandler = storefront.NewStorefrontHandler(themeEngine, rt.repos.productRepo, rt.repos.categoryRepo, rt.pdp, rt.plp, rt.searchEngine).
 			WithVisibilityFacts(rt.visibilityFacts, rt.visibilityOpts).
+			WithWordingOverrides(rt.wording).
 			WithBus(rt.bus).
 			WithLegalConfig(rt.repos.configRepo).
 			WithStoreIdentity(rt.storeIdentitySvc).
@@ -596,14 +609,6 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 		}
 		router.Handle("GET /static/{path...}", themefs.StaticHandler(sfHandler.ThemeStaticRoots, config.DevModeEnabled()))
 
-		bootThemeCode := ""
-		if rt.themeCatalog != nil {
-			if active, err := rt.themeCatalog.Resolve(context.Background(), rt.defaultStoreID); err == nil {
-				bootThemeCode = active.Code
-			}
-		}
-		sfHandler.SetFPCThemeToken(bootThemeCode)
-
 		clearThemeCaches := func() error {
 			sfHandler.ClearCategoryNavCache()
 			if rt.appCache == nil {
@@ -612,76 +617,41 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			return rt.appCache.DeleteByPrefix(context.Background(), "fpc:")
 		}
 
-		var watchMu sync.Mutex
-		var watchCancel context.CancelFunc
-		var watchGen uint64
-		// startThemeWatchLocked requires watchMu held.
-		startThemeWatchLocked := func(dir string) {
-			if !config.DevModeEnabled() {
-				return
-			}
-			if watchCancel != nil {
-				watchCancel()
-				watchCancel = nil
-			}
-			watchGen++
-			gen := watchGen
-			parent := serveCtx
-			if parent == nil {
-				parent = context.Background()
-			}
-			var watchCtx context.Context
-			watchCtx, watchCancel = context.WithCancel(parent)
-			go themeapp.WatchLoop(watchCtx, dir, time.Second, themeOpts, func(e *domtheme.Engine) {
-				watchMu.Lock()
-				defer watchMu.Unlock()
-				if gen != watchGen {
-					return
-				}
-				sfHandler.ReplaceEngine(e)
-				_ = clearThemeCaches()
-			}, log)
+		// One engine per store with its own active theme (PR-2220); the
+		// rest use the default store's engine loaded above.
+		themes := &storefrontThemes{
+			handler:        sfHandler,
+			opts:           themeOpts,
+			strictMarkers:  cfg.Frontend.StrictSlotMarkers,
+			devMode:        config.DevModeEnabled(),
+			parentCtx:      serveCtx,
+			slots:          rt.slotRegistry,
+			clearCaches:    clearThemeCaches,
+			log:            log,
+			defaultStoreID: rt.defaultStoreID,
+			paths:          map[string]string{},
+			codes:          map[string]string{},
+			cancel:         map[string]context.CancelFunc{},
+			gen:            map[string]uint64{},
 		}
-		watchMu.Lock()
-		startThemeWatchLocked(themeLoadPath)
-		watchMu.Unlock()
-
-		if rt.themesAdmin != nil {
-			defaultStoreID := rt.defaultStoreID
-			rt.themesAdmin.OnActivated = func(storeID, path, code string) error {
-				// Persist-only when this process has a default store and the
-				// activation targets a different store.
-				if defaultStoreID != "" && storeID != defaultStoreID {
-					return nil
-				}
-				engine, err := themeapp.Load(path, themeOpts...)
-				if err != nil {
-					return fmt.Errorf("theme reload after activate: %w", err)
-				}
-				watchMu.Lock()
-				watchGen++ // invalidate in-flight watch callbacks before swap
-				if watchCancel != nil {
-					watchCancel()
-					watchCancel = nil
-				}
-				sfHandler.ReplaceEngine(engine)
-				sfHandler.SetFPCThemeToken(code)
-				if rt.slotRegistry != nil {
-					if anchors, anchorErr := themeapp.DeclaredAnchorsFromDir(path); anchorErr == nil {
-						rt.slotRegistry.SetThemeMarkers(anchors)
-					}
-				}
-				startThemeWatchLocked(path)
-				watchMu.Unlock()
-				if err := clearThemeCaches(); err != nil {
-					log.Warn("theme.activate.cache_purge_failed", map[string]interface{}{
-						"path":  path,
-						"code":  code,
-						"error": err.Error(),
-					})
-				}
-				return nil
+		bootThemeCode := ""
+		if rt.themeCatalog != nil {
+			if active, err := rt.themeCatalog.Resolve(context.Background(), rt.defaultStoreID); err == nil {
+				bootThemeCode = active.Code
 			}
+		}
+		themes.bootDefault(themeLoadPath, bootThemeCode)
+		if rt.themeCatalog != nil && rt.defaultStoreID != "" {
+			stores, err := rt.repos.storeRepo.FindAll(context.Background())
+			if err != nil {
+				return nil, fmt.Errorf("theme resolve: stores: %w", err)
+			}
+			if err := themes.bootStores(context.Background(), stores, rt.themeCatalog); err != nil {
+				return nil, err
+			}
+		}
+		if rt.themesAdmin != nil {
+			rt.themesAdmin.OnActivated = themes.activated
 		}
 		router.HandleFunc("GET /cart", sfHandler.Cart())
 		router.HandleFunc("GET /account/login", sfHandler.Login())

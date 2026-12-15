@@ -12,6 +12,10 @@
     }
 })(function () {
     "use strict";
+    // t is the page's text for msgid (i18n.js, PR-2236), else the msgid.
+    function t(msgid, values) {
+        return typeof ShopandaI18n !== "undefined" ? ShopandaI18n.t(msgid, values) : msgid;
+    }
 
     var ZOOM_SCALE = 2;
     var MAX_SCALE = 4;
@@ -187,17 +191,17 @@
 
     function createLightbox(doc, win, images, opener, onShow) {
         var dialog = el(doc, "dialog", "pdp-lightbox");
-        dialog.setAttribute("aria-label", "Product images");
+        dialog.setAttribute("aria-label", t("Product images"));
         var count = el(doc, "p", "pdp-lightbox__count");
         count.setAttribute("aria-live", "polite");
-        var close = button(doc, "pdp-lightbox__close", "Close", "×");
-        var prev = button(doc, "pdp-lightbox__nav pdp-lightbox__nav--prev", "Previous image", "‹");
-        var next = button(doc, "pdp-lightbox__nav pdp-lightbox__nav--next", "Next image", "›");
+        var close = button(doc, "pdp-lightbox__close", t("Close"), "×");
+        var prev = button(doc, "pdp-lightbox__nav pdp-lightbox__nav--prev", t("Previous image"), "‹");
+        var next = button(doc, "pdp-lightbox__nav pdp-lightbox__nav--next", t("Next image"), "›");
         var stage = el(doc, "div", "pdp-lightbox__stage");
         var img = el(doc, "img", "pdp-lightbox__img");
         img.setAttribute("draggable", "false");
         img.setAttribute("alt", "");
-        var hint = el(doc, "p", "pdp-lightbox__hint", "Click or tap the image to zoom. Drag to move.");
+        var hint = el(doc, "p", "pdp-lightbox__hint", t("Click or tap the image to zoom. Drag to move."));
         stage.appendChild(img);
         dialog.appendChild(count);
         dialog.appendChild(close);

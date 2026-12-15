@@ -32,7 +32,7 @@ When you customize markup:
 
 ## Theme layout
 
-Appearance activates a child of `frontend.themes_dir` (default `themes`) for the default store. `frontend.theme_path` (default `themes/default`) is the fallback when that store has no activation. The process serves whichever store the host resolves, and the templates are always the default store’s theme. A code saved for another store is not the live engine.
+Appearance activates a child of `frontend.themes_dir` (default `themes`) for a store. Each store renders its own active theme, templates and `/static/` files, chosen by the store the host resolves (PR-2220). A store without an activation uses the default store's theme. `frontend.theme_path` (default `themes/default`) is the fallback when the default store has no activation.
 
 Create a child theme without copying templates:
 
@@ -42,7 +42,7 @@ Create a child theme without copying templates:
 # name must match [a-z0-9][a-z0-9_-]*
 ```
 
-`theme:init` writes next to `frontend.theme_path` and does not read `frontend.themes_dir`. It creates the directory and does not activate it. If that directory is not a child of the catalog root, move it there and keep `parent` pointed at the real default theme, then activate it for the default store. `../default` names a sibling of the theme directory. After an activation, changing `theme_path` does not change the live engine.
+`theme:init` writes next to `frontend.theme_path` and does not read `frontend.themes_dir`. It creates the directory and does not activate it. If that directory is not a child of the catalog root, move it there and keep `parent` pointed at the real default theme, then activate it for a store. `../default` names a sibling of the theme directory. After an activation, changing `theme_path` does not change the live engine.
 
 Or copy [`themes/_starter`](../../themes/_starter).
 
@@ -83,6 +83,8 @@ Storefront URLs and nav items can also live under `storefront:` — see `themes/
 
 ### Account page messages (PR-2121)
 
+> **Superseded by `i18n/<lang>.yaml` (PR-2235).** `storefront.messages` keeps working, but only in the store's primary language: it has no language of its own. For other languages, and for new themes, put the wording in the theme's [language files](#theme-language-files-i18nlangyaml-pr-2235).
+
 Errors on account pages (sign-in, register, profile, password, email change, addresses, preferences, order claim, return request) come from the server in English. Without a theme entry they are shown as a sentence: `password must be at least 8 characters` → “Password must be at least 8 characters.” To show the shop's own wording, map the text under `storefront.messages`:
 
 ```yaml
@@ -99,8 +101,48 @@ storefront:
 | Missing entry | English sentence |
 | Text with a value inside (an id, a number from input) | Matches only that exact text |
 | Inheritance | Only the active theme's `theme.yaml`; a child theme does not inherit its parent's `messages` |
+| Language | Only when the request is in the store's primary language (PR-2235); other languages read the packs |
+| Scope | Every storefront text that comes from Go: server errors, flashes, labels, checkout notices (PR-2235) |
 
-Checkout errors and success notices are not covered.
+### Theme language files: `i18n/<lang>.yaml` (PR-2235)
+
+A theme may ship language packs in its own `i18n/` directory, in the [pack format](LANGUAGE_PACKS.md#file-format):
+
+```text
+themes/my-shop/
+  theme.yaml
+  i18n/
+    pl.yaml      # language: pl
+```
+
+| Rule | Behavior |
+| --- | --- |
+| Covers | `t` / `tn` in the theme's templates and every storefront text from Go |
+| Precedence | Above installed and core packs, below `storefront.messages` in the primary language |
+| Inheritance | A child theme's files win over its parent's, message by message |
+| Errors | An invalid file fails the theme load (startup or activation), naming the file |
+| Reload | Read when the theme is loaded (startup or activation) |
+
+### Translated text: `t` and `tn` (PR-2232)
+
+Write visible text through `t`, and text with a count through `tn`. The first argument is the English text (the msgid); it is shown when no language pack has a translation.
+
+```html
+<button>{{ t "Add to cart" }}</button>
+<p>{{ t "Hello, {name}" "name" .Customer.FirstName }}</p>
+<span>{{ tn "{count} item" .Cart.ItemCount }}</span>
+```
+
+| Rule | Behavior |
+| --- | --- |
+| Language | The request language (the store's languages, PR-2230) |
+| Placeholders | `t` takes name, value pairs after the msgid; `tn` fills `{count}` itself and takes more pairs after the count. An unknown `{name}` stays as written |
+| Count | Any Go integer; a string or float is a render error |
+| Wrong arguments | An odd number of name/value arguments, or a name that is not a string, fails the render (the page is a 500) |
+| Output | Plain text, escaped like any template value: a translation cannot add HTML |
+| Translations | [Language packs](LANGUAGE_PACKS.md) |
+
+The default theme writes every visible string through `t` / `tn`, including `aria-label`, `title`, `placeholder` and `alt` (PR-2234); a test fails on English text outside `t`. A child theme that overrides a template should do the same, or its text stays English in every language. Write a whole sentence with placeholders (`{{ t "Signed in as {email}" "email" .Email }}`), not fragments around markup: translated text is escaped, so it cannot contain tags. After changing text in a template, run `shopanda i18n extract` to update `i18n/packs/en.yaml` ([tooling](LANGUAGE_PACKS.md#tooling-i18n-extract-and-i18n-check)).
 
 ---
 
@@ -174,6 +216,8 @@ Start from the smallest file. A child theme copies only what it changes; everyth
 
 Not covered by slots yet: content inside each product card (badges per card) needs a card-level context and is a later change.
 
+**Money text.** Every `…Text` price field (`PriceText`, `TotalText`, `SubtotalText`, `CostText`, line `UnitPriceText` …) arrives formatted for the request store's language and country, with the currency's own decimals: `$1,234.50`, `1234,50 zł`, `¥1,235` (PR-2202). Print it as is. The Omnibus `price_indication` block keeps its machine values (`lowest_30d_price`, `current_price`, `currency`, as in the JSON API) and adds `lowest_30d_text` and `current_text` for display; product cards have `OmnibusText`. Filter `<input>` values stay machine format: dot, no grouping, the currency's decimals (`12.99` EUR, `1235` JPY, `1.234` KWD; PR-2205). `DateText` fields (account orders and returns) are formatted the same way, with the day taken in the store time zone (PR-2211): `12/15/2026` (en-US), `15/12/2026` (other English regions), `15.12.2026` (pl, de), ISO `2026-12-15` otherwise (PR-2203).
+
 ## Layout partials
 
 `layout.html` is the HTML shell. Large regions are split into **`_*.html` partials** so you can override one region without forking the whole layout.
@@ -223,6 +267,7 @@ SSR fills `StorefrontLayoutData` from Appearance → Site Identity. Child themes
 | `.Layout.TaxIDLine` | Imprint-public tax IDs (`NIP: …`). Other types stay off the footer |
 | `.Layout.EmailGeneral` | General contact email |
 | `.Layout.StoreHours` | Opening hours |
+| `.Layout.Locale.FirstDayOfWeek` | First day of the week for the request store (PR-2216): `monday`, `sunday` or `saturday`. The store's `locale.first_day_of_week`, else the shop one, else the store country's default (CLDR: `sunday` for US, `saturday` for some Middle East countries, else `monday`). Use it to start a calendar or a weekday list. With the full-page cache on, a changed setting shows on cached pages after their TTL or a cache clear |
 
 Do not hardcode marketing taglines or fake Legal/Privacy labels. Logo `alt` should be empty when `SiteName` is already visible text in the same link. The default `_footer.html` keeps the WEEE producer line next to the copyright.
 
@@ -424,6 +469,29 @@ Page behavior ships as files under `static/js/` (for example `pdp-assignment.js`
 
 `/static/*` is served with a one-year cache outside dev mode, so always use `static_url` for theme files you reference from templates; a plain `/static/...` path would keep serving the old file after an upgrade. A child theme can replace a script by shipping a file with the same path.
 
+### Script text: `t()` in theme JS (PR-2236)
+
+Visible text that a script writes (labels, `aria-label`, status lines) goes through `t('…')` with the English text as msgid, like `t` in templates. Each default-theme script has its own small wrapper, so it still shows English when the helper is missing:
+
+```js
+function t(msgid, values) {
+    return typeof ShopandaI18n !== "undefined" ? ShopandaI18n.t(msgid, values) : msgid;
+}
+button.textContent = t("Show password");
+status.textContent = t("Image {n} of {total}", { n: 2, total: 5 });
+```
+
+| Rule | Behavior |
+| --- | --- |
+| Which texts | When the theme loads, the server reads every `t('…')` with a quoted msgid in `static/**/*.js` of the theme and its parents (not `*.min.js`) |
+| On the page | `layout.html` prints `<script type="application/json" id="i18n">{{ script_messages }}</script>` and loads `static_url "js/i18n.js"` before other scripts. Only texts with a translation in the page language are listed, so an English page carries `{}` |
+| Placeholders | `{name}` filled from the values object; an unknown one stays as written |
+| Plurals | No `tn` in scripts yet: write a sentence that does not depend on a count |
+| A child `layout.html` | Must keep both lines, or its scripts show English |
+| Text in a template's inline JS | Use template `t`: `"{{ t "Payment could not be confirmed." }}"` inside a `<script>` string is escaped for JS. In an `hx-on` attribute put the text in a `data-` attribute (`data-added-text="{{ t "Added to cart." }}"`) and read it with `getAttribute`, because `hx-on` values are not escaped as JS |
+| Plugin assets | Not scanned; plugin JS brings its own wording |
+| Reload | Script texts are read when the theme loads (startup or activation) |
+
 ### CSS and JavaScript
 
 | Need | Use |
@@ -463,7 +531,7 @@ Response includes the standard catalog plus registered handlers per anchor.
 ## Checklist for a new child theme
 
 1. Run `./shopanda theme:init my-store` (or create `themes/my-store/theme.yaml` with `parent: ../default`). The command writes next to `frontend.theme_path`. It creates the directory and does not activate it.
-2. If that directory is not under `frontend.themes_dir`, move it there and keep `parent` pointed at the real default theme. `../default` names a sibling of the theme directory. Activate it for the default store. `frontend.theme_path` is the fallback only when that store has no activation. Parent `static/` is inherited; override `static/css/custom.css` for CSS.
+2. If that directory is not under `frontend.themes_dir`, move it there and keep `parent` pointed at the real default theme. `../default` names a sibling of the theme directory. Activate it for the store that should use it. `frontend.theme_path` is the fallback only when the default store has no activation. Parent `static/` is inherited; override `static/css/custom.css` for CSS.
 3. Override only the templates/partials you need (`_footer.html`, `product.html`, …).
 4. In every overridden file, **keep or intentionally replace** slot markers from the parent.
 5. Run the API in dev mode and enable a reference plugin (`plugins.slotsdemo.enabled: true`) to confirm DOM injection.

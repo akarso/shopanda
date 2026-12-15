@@ -365,7 +365,7 @@ func TestStorefrontHandler_ConfigurableProduct_RendersCombinationsAndPrice(t *te
 	if strings.Contains(body, `name="config_color"`) || strings.Contains(body, "color=red|size=m") {
 		t.Fatalf("unbound combination was offered: %s", body)
 	}
-	if strings.Count(body, "From EUR 10.00 to EUR 25.00") != 1 || !strings.Contains(body, `class="omnibus">0.50|From EUR 10.00 to EUR 25.00|reference offer`) {
+	if strings.Count(body, "From €10.00 to €25.00") != 1 || !strings.Contains(body, `class="omnibus">0.50|From €10.00 to €25.00|reference offer`) {
 		t.Fatalf("price = %s", body)
 	}
 	if strings.Contains(body, "has-offer") {
@@ -398,10 +398,10 @@ func TestStorefrontHandler_ConfigurableProduct_OmnibusUsesPricedBindings(t *test
 	rec := httptest.NewRecorder()
 	newStorefrontRouter(h).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/products/shirt", nil))
 	body := rec.Body.String()
-	if !strings.Contains(body, `class="omnibus">7.00|From EUR 10.00 to EUR 25.00`) || strings.Contains(body, "reference offer") || strings.Contains(body, ">0.50|") {
+	if !strings.Contains(body, `class="omnibus">7.00|From €10.00 to €25.00`) || strings.Contains(body, "reference offer") || strings.Contains(body, ">0.50|") {
 		t.Fatalf("omnibus = %s", body)
 	}
-	if strings.Count(body, "From EUR 10.00 to EUR 25.00") != 1 {
+	if strings.Count(body, "From €10.00 to €25.00") != 1 {
 		t.Fatalf("from/to count in %s", body)
 	}
 }
@@ -533,7 +533,7 @@ func TestStorefrontHandler_ConfigurableProduct_OmitsUnpricedAndFailedPrices(t *t
 	if !strings.Contains(body, `value="color=red|size=s"`) || strings.Contains(body, "Blue / M") || strings.Contains(body, "color=blue|size=m") {
 		t.Fatalf("unpriced binding stayed on the page: %s", body)
 	}
-	if !strings.Contains(body, "EUR 10.00") || strings.Contains(body, "From EUR") {
+	if !strings.Contains(body, "€10.00") || strings.Contains(body, "From €") {
 		t.Fatalf("price = %s", body)
 	}
 

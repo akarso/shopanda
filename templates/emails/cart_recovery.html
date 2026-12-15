@@ -1,16 +1,16 @@
-<!-- Subject: You left items in your cart -->
-<h1>Complete your order</h1>
-{{if .Data.FirstName}}<p>Hi {{.Data.FirstName}},</p>{{end}}
-<p>You still have {{.Data.ItemCount}} item(s) waiting in your cart at checkout.</p>
+<!-- Subject: {{ t "You left items in your cart" }} -->
+<h1>{{ t "Complete your order" }}</h1>
+{{if .Data.FirstName}}<p>{{ t "Hi {name}," "name" .Data.FirstName }}</p>{{end}}
+<p>{{ tn "You still have {count} item waiting in your cart at checkout." .Data.ItemCount }}</p>
 
 {{if .Data.Items}}
 <table width="100%" cellpadding="8" cellspacing="0" style="border-collapse: collapse; margin: 24px 0;" class="cart-recovery-items">
   <thead>
     <tr style="background: #f8f8f8; border-bottom: 2px solid #eaeaea;">
-      <th align="left" style="padding: 8px;">Product</th>
-      <th align="center" style="padding: 8px;">Qty</th>
-      <th align="right" style="padding: 8px;">Unit price</th>
-      <th align="right" style="padding: 8px;">Line total</th>
+      <th align="left" style="padding: 8px;">{{ t "Product" }}</th>
+      <th align="center" style="padding: 8px;">{{ t "Qty" }}</th>
+      <th align="right" style="padding: 8px;">{{ t "Unit price" }}</th>
+      <th align="right" style="padding: 8px;">{{ t "Line total" }}</th>
     </tr>
   </thead>
   <tbody>
@@ -29,6 +29,6 @@
 <p style="margin: 24px 0;">
   <a href="{{.Data.CartURL}}"
      style="display: inline-block; padding: 12px 24px; background: #333333; color: #ffffff; text-decoration: none; border-radius: 4px;">
-    Return to your cart
+    {{ t "Return to your cart" }}
   </a>
 </p>

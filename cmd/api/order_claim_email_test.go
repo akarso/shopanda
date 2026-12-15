@@ -37,7 +37,7 @@ func (r *claimStoreRepoStub) FindDefault(context.Context) (*store.Store, error) 
 func loadClaimTemplates(t *testing.T) (*mail.Templates, mail.Layout) {
 	t.Helper()
 	dir := filepath.Join("..", "..", "templates", "emails")
-	tmpl := mail.NewTemplates()
+	tmpl := englishMail(t)
 	notification.RegisterTemplates(tmpl)
 	lr, err := loadFileEmailTemplates(tmpl, dir, logger.NewWithWriter(io.Discard, "error"))
 	if err != nil {

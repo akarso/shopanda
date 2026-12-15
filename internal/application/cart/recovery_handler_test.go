@@ -353,9 +353,13 @@ func TestRecoveryHandler_Handle_SendsRecoveryEmail(t *testing.T) {
 		Products:  &recoveryProductRepo{byID: map[string]*catalog.Product{}},
 		Templates: templates,
 		Layout:    layout,
-		Queue:     queue,
-		StoreURL:  "https://shop.example",
-		Log:       &recoveryLogger{},
+		// PR-2201: money follows the store language + country.
+		ResolveStore: func(context.Context) (cartApp.RecoveryStore, error) {
+			return cartApp.RecoveryStore{Locale: "pl", Country: "PL"}, nil
+		},
+		Queue:    queue,
+		StoreURL: "https://shop.example",
+		Log:      &recoveryLogger{},
 	})
 
 	err = h.Handle(context.Background(), jobs.Job{Type: cartApp.RecoveryJobType})
@@ -382,10 +386,10 @@ func TestRecoveryHandler_Handle_SendsRecoveryEmail(t *testing.T) {
 	if strings.Contains(body, `href="/cart"`) {
 		t.Fatalf("body must not use relative cart href: %s", body)
 	}
-	if !strings.Contains(body, "EUR 19.99") {
+	if !strings.Contains(body, "19,99\u00a0€") {
 		t.Fatalf("body missing major-unit unit price, got: %s", body)
 	}
-	if !strings.Contains(body, "EUR 39.98") {
+	if !strings.Contains(body, "39,98\u00a0€") {
 		t.Fatalf("body missing major-unit line total, got: %s", body)
 	}
 	if strings.Contains(body, "1999 EUR") || strings.Contains(body, "3998 EUR") {
@@ -1022,8 +1026,8 @@ func TestRecoveryHandler_Handle_LocaleLookupErrorSkipsMark(t *testing.T) {
 		Templates: templates,
 		Queue:     queue,
 		StoreURL:  "https://shop.example",
-		ResolveStore: func(context.Context) (string, string, error) {
-			return "", "", errors.New("store down")
+		ResolveStore: func(context.Context) (cartApp.RecoveryStore, error) {
+			return cartApp.RecoveryStore{}, errors.New("store down")
 		},
 		Log: &recoveryLogger{},
 	})
@@ -1079,8 +1083,8 @@ func TestRecoveryHandler_Handle_DBOverrideBody(t *testing.T) {
 			subject: "Warenkorb wartet",
 			body:    "<p>de-recovery-{{.Data.FirstName}}</p>",
 		},
-		ResolveStore: func(context.Context) (string, string, error) {
-			return "s1", "de", nil
+		ResolveStore: func(context.Context) (cartApp.RecoveryStore, error) {
+			return cartApp.RecoveryStore{ID: "s1", Locale: "de"}, nil
 		},
 		Queue:    queue,
 		StoreURL: "https://shop.example",
@@ -1158,4 +1162,56 @@ func TestRecoveryHandler_PanicsOnNilCarts(t *testing.T) {
 		Queue:     &recoveryQueue{},
 		Log:       &recoveryLogger{},
 	})
+}
+
+// PR-2211: a format locale setting wins over the store language + country.
+func TestRecoveryHandler_Handle_MoneyByFormatSetting(t *testing.T) {
+	c, err := domainCart.NewCart("cart-fmt", "EUR")
+	if err != nil {
+		t.Fatalf("NewCart: %v", err)
+	}
+	if err := c.SetCustomerID("cust-1"); err != nil {
+		t.Fatalf("SetCustomerID: %v", err)
+	}
+	if err := c.AddItem("v1", 1, shared.MustNewMoney(1999, "EUR")); err != nil {
+		t.Fatalf("AddItem: %v", err)
+	}
+	carts := &recoveryCartRepo{candidates: []domainCart.Cart{c}, markClaimable: true}
+	customers := &recoveryCustomerRepo{byID: map[string]*customer.Customer{
+		"cust-1": {ID: "cust-1", Email: "buyer@example.com", FirstName: "Alex", Status: customer.StatusActive},
+	}}
+	settings := &stubRecoveryConfigRepo{values: map[string]interface{}{
+		"store::s1::locale.format": "en-US",
+	}}
+	queue := &recoveryQueue{}
+	h := cartApp.NewRecoveryHandler(cartApp.RecoveryHandlerConfig{
+		Carts:     carts,
+		Customers: customers,
+		Variants: &recoveryVariantRepo{byID: map[string]*catalog.Variant{
+			"v1": {ID: "v1", ProductID: "p1", SKU: "SKU-1", Name: "Blue Tee"},
+		}},
+		Products: &recoveryProductRepo{byID: map[string]*catalog.Product{}},
+		Templates: func() *mail.Templates {
+			tm := mail.NewTemplates()
+			notification.RegisterTemplates(tm)
+			return tm
+		}(),
+		ResolveStore: func(context.Context) (cartApp.RecoveryStore, error) {
+			return cartApp.RecoveryStore{ID: "s1", Locale: "pl", Country: "PL"}, nil
+		},
+		Queue:    queue,
+		StoreURL: "https://shop.example",
+		Settings: settings,
+		Log:      &recoveryLogger{},
+	})
+	if err := h.Handle(context.Background(), jobs.Job{Type: cartApp.RecoveryJobType}); err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if len(queue.enqueued) != 1 {
+		t.Fatalf("enqueued jobs = %d, want 1", len(queue.enqueued))
+	}
+	body, _ := queue.enqueued[0].Payload["body"].(string)
+	if !strings.Contains(body, "€19.99") || strings.Contains(body, "19,99") {
+		t.Fatalf("body money not in en-US format: %s", body)
+	}
 }

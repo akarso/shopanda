@@ -922,7 +922,7 @@ func TestStorefrontHandler_Search_OK(t *testing.T) {
 	if !strings.Contains(body, "Trail Boot") {
 		t.Fatalf("body missing search product: %s", body)
 	}
-	if !strings.Contains(body, "EUR 129.99") {
+	if !strings.Contains(body, "€129.99") {
 		t.Fatalf("body missing formatted price: %s", body)
 	}
 	if !strings.Contains(body, "In stock") {

@@ -234,3 +234,21 @@ func TestInvoice_SetItemsFromDB_MismatchSubtotal(t *testing.T) {
 		t.Fatal("expected error for subtotal mismatch")
 	}
 }
+
+// PR-2237b: labels use the language sealed at issue; older invoices use the
+// language of their format locale, else English.
+func TestInvoice_TextLanguage(t *testing.T) {
+	for _, c := range []struct{ label, format, want string }{
+		{"pl", "en-GB", "pl"},
+		{" de-AT ", "", "de-AT"},
+		{"", "pl-PL", "pl"},
+		{"", "", "en"},
+	} {
+		var inv invoice.Invoice
+		inv.SetLabelLanguage(c.label)
+		inv.SetFormatLocale(c.format)
+		if got := inv.TextLanguage(); got != c.want {
+			t.Errorf("label %q format %q: %q, want %q", c.label, c.format, got, c.want)
+		}
+	}
+}

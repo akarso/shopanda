@@ -11,12 +11,14 @@ import (
 
 	"github.com/akarso/shopanda/internal/application/exporter"
 	"github.com/akarso/shopanda/internal/domain/legal"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
 // OssReportHandler serves OSS/IOSS tax CSV exports.
 type OssReportHandler struct {
 	exporter *exporter.OssExporter
+	regional locale.ConfigGetter
 }
 
 // NewOssReportHandler creates an OssReportHandler.
@@ -27,16 +29,23 @@ func NewOssReportHandler(exp *exporter.OssExporter) *OssReportHandler {
 	return &OssReportHandler{exporter: exp}
 }
 
+// WithRegionalConfig takes report days in the shop or selected store time
+// zone (PR-2212).
+func (h *OssReportHandler) WithRegionalConfig(cfg locale.ConfigGetter) *OssReportHandler {
+	h.regional = cfg
+	return h
+}
+
 // Export handles GET /api/v1/admin/reports/oss.
 func (h *OssReportHandler) Export() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		from, to, err := parseOssReportRange(r)
+		storeID := ResolveStoreScopeID(r)
+		from, to, err := h.reportRange(r, storeID)
 		if err != nil {
-			httpshared.JSONError(w, apperror.Validation(err.Error()))
+			httpshared.JSONError(w, err)
 			return
 		}
 		summary := strings.EqualFold(r.URL.Query().Get("summary"), "true")
-		storeID := ResolveStoreScopeID(r)
 
 		var buf bytes.Buffer
 		if _, err := h.exporter.Export(r.Context(), &buf, exporter.OssExportOptions{
@@ -63,32 +72,20 @@ func (h *OssReportHandler) Export() http.HandlerFunc {
 	}
 }
 
-func parseOssReportRange(r *http.Request) (from, to time.Time, err error) {
-	fromRaw := strings.TrimSpace(r.URL.Query().Get("from"))
-	toRaw := strings.TrimSpace(r.URL.Query().Get("to"))
-
-	fromDate, err := exporter.ParseReportDate(fromRaw)
+// reportRange returns the OSS report instants: calendar days in the time
+// zone of the admin's selected store, else the shop (PR-2212); UTC without
+// regional config.
+func (h *OssReportHandler) reportRange(r *http.Request, storeID string) (from, to time.Time, err error) {
+	dates, err := exporter.ParseReportDates(r.URL.Query().Get("from"), r.URL.Query().Get("to"))
 	if err != nil {
-		return time.Time{}, time.Time{}, err
+		return time.Time{}, time.Time{}, apperror.Validation(err.Error())
 	}
-	toDate, err := exporter.ParseReportDate(toRaw)
-	if err != nil {
-		return time.Time{}, time.Time{}, err
+	loc := time.UTC
+	if h.regional != nil {
+		if loc, err = locale.ResolveTimeZone(r.Context(), h.regional, storeID); err != nil {
+			return time.Time{}, time.Time{}, err
+		}
 	}
-
-	if fromDate.IsZero() && toDate.IsZero() {
-		now := time.Now().UTC()
-		year, month, _ := now.Date()
-		quarterStartMonth := time.Month(((int(month)-1)/3)*3 + 1)
-		fromDate = time.Date(year, quarterStartMonth, 1, 0, 0, 0, 0, time.UTC)
-		toDate = now
-	} else if fromDate.IsZero() || toDate.IsZero() {
-		return time.Time{}, time.Time{}, errors.New("from and to are required unless both are omitted (defaults to current calendar quarter)")
-	}
-
-	toExclusive := exporter.ReportDateRangeEnd(toDate)
-	if !toExclusive.After(fromDate) {
-		return time.Time{}, time.Time{}, errors.New("to must be on or after from")
-	}
-	return fromDate, toExclusive, nil
+	from, to = dates.Range(time.Now(), loc)
+	return from, to, nil
 }

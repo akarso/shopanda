@@ -116,3 +116,46 @@ func TestLanguageMiddleware_AcceptLanguageQOrdering(t *testing.T) {
 		t.Errorf("language = %q, want fr (highest q-value wins)", got)
 	}
 }
+
+// PR-2230 (Q1): with a store in context, ?lang= and Accept-Language pick
+// only among the store's languages (primary + extra); anything else gets
+// the primary language. The store's spelling of the tag is used.
+func TestLanguageMiddleware_StoreLanguagesOnly(t *testing.T) {
+	now := time.Now()
+	us := store.NewStoreFromDB("us", "us", "US", "USD", "US", "en", "", false, now, now)
+	us.ExtraLanguages = []string{"es", "pt-BR"}
+	pl := store.NewStoreFromDB("pl", "pl", "PL", "PLN", "PL", "pl", "", false, now, now)
+
+	resolve := langFromHandler(shared.LanguageMiddleware())
+	for _, c := range []struct {
+		name   string
+		st     *store.Store
+		query  string
+		accept string
+		want   string
+	}{
+		{"query offered", us, "es", "", "es"},
+		{"query not offered falls to browser", us, "de", "es", "es"},
+		{"query not offered, no browser match", us, "de", "fr", "en"},
+		{"browser not offered", us, "", "de-DE, de;q=0.9", "en"},
+		{"browser second choice offered", us, "", "de;q=1, es;q=0.5", "es"},
+		{"browser region of offered language", us, "", "es-MX", "es"},
+		{"browser base of offered region tag", us, "", "pt", "pt-BR"},
+		{"query case and region", us, "PT-br", "", "pt-BR"},
+		{"store without extras", pl, "de", "de", "pl"},
+		{"store without extras, own language", pl, "", "pl-PL", "pl"},
+		{"nothing given", us, "", "", "en"},
+	} {
+		req := httptest.NewRequest("GET", "/products", nil)
+		if c.query != "" {
+			req = httptest.NewRequest("GET", "/products?lang="+c.query, nil)
+		}
+		if c.accept != "" {
+			req.Header.Set("Accept-Language", c.accept)
+		}
+		req = req.WithContext(store.WithStore(req.Context(), c.st))
+		if got := resolve(req); got != c.want {
+			t.Errorf("%s: language = %q, want %q", c.name, got, c.want)
+		}
+	}
+}

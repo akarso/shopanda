@@ -358,7 +358,7 @@ func TestZoneRepo_ListRateTiers(t *testing.T) {
 	if len(tiers) != 2 {
 		t.Fatalf("ListRateTiers: got %d, want 2", len(tiers))
 	}
-	// Should be ordered by min_weight ASC.
+	// Should be ordered by min_grams ASC.
 	if tiers[0].MinGrams > tiers[1].MinGrams {
 		t.Errorf("expected ascending min_grams: got %v, %v", tiers[0].MinGrams, tiers[1].MinGrams)
 	}
@@ -497,7 +497,7 @@ func TestZoneRepo_CreateZone_Nil(t *testing.T) {
 	}
 }
 
-func TestZoneRepo_RateTierGramsAndLegacyKg(t *testing.T) {
+func TestZoneRepo_RateTierGrams(t *testing.T) {
 	db := testDB(t)
 	ensureProductsTable(t, db)
 	t.Cleanup(func() {
@@ -520,23 +520,22 @@ func TestZoneRepo_RateTierGramsAndLegacyKg(t *testing.T) {
 	if err := repo.CreateRateTier(ctx, &rt); err != nil {
 		t.Fatalf("CreateRateTier: %v", err)
 	}
-	var minKg, maxKg string
-	if err := db.QueryRow(`SELECT min_weight::text, max_weight::text FROM shipping_rate_tiers WHERE id = $1`, rt.ID).Scan(&minKg, &maxKg); err != nil {
-		t.Fatalf("read kg: %v", err)
-	}
-	if minKg != "1.2500000000000000" && minKg != "1.25" {
-		t.Errorf("legacy min_weight = %s, want 1.25", minKg)
-	}
-
-	// A row written by an old binary (kg only) is copied to grams the way migration 148 does.
-	legacyID := id.New()
-	mustExec(t, db, `INSERT INTO shipping_rate_tiers (id, zone_id, min_weight, max_weight, price, currency) VALUES ($1, $2, 0.5, 1.25, 700, 'PLN')`, legacyID, z.ID)
-	mustExec(t, db, `UPDATE shipping_rate_tiers SET min_grams = ROUND(min_weight * 1000), max_grams = ROUND(max_weight * 1000) WHERE id = $1`, legacyID)
-	got, err := repo.FindRateTierByID(ctx, legacyID)
+	got, err := repo.FindRateTierByID(ctx, rt.ID)
 	if err != nil || got == nil {
 		t.Fatalf("FindRateTierByID: %v", err)
 	}
-	if got.MinGrams != 500 || got.MaxGrams != 1250 {
-		t.Errorf("grams = %d..%d, want 500..1250", got.MinGrams, got.MaxGrams)
+	if got.MinGrams != 1250 || got.MaxGrams != 2500 {
+		t.Errorf("grams = %d..%d, want 1250..2500", got.MinGrams, got.MaxGrams)
+	}
+	got.MinGrams, got.MaxGrams = 500, 0
+	if err := repo.UpdateRateTier(ctx, got); err != nil {
+		t.Fatalf("UpdateRateTier: %v", err)
+	}
+	got, err = repo.FindRateTierByID(ctx, rt.ID)
+	if err != nil || got == nil {
+		t.Fatalf("FindRateTierByID after update: %v", err)
+	}
+	if got.MinGrams != 500 || got.MaxGrams != 0 {
+		t.Errorf("grams after update = %d..%d, want 500..0", got.MinGrams, got.MaxGrams)
 	}
 }

@@ -206,7 +206,7 @@ func TestStorefrontCheckout_ConfirmLineTitle(t *testing.T) {
 func renderCartPage(t *testing.T, page storefront.StorefrontCartPageData) string {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := loadDefaultTheme(t).Render(&buf, "cart", page); err != nil {
+	if err := loadDefaultTheme(t).Render(&buf, "en", "cart", page); err != nil {
 		t.Fatal(err)
 	}
 	return buf.String()
@@ -215,7 +215,7 @@ func renderCartPage(t *testing.T, page storefront.StorefrontCartPageData) string
 func renderCheckout(t *testing.T, name string, page storefront.StorefrontCheckoutPageData) string {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := loadDefaultTheme(t).Render(&buf, name, page); err != nil {
+	if err := loadDefaultTheme(t).Render(&buf, "en", name, page); err != nil {
 		t.Fatal(err)
 	}
 	return buf.String()

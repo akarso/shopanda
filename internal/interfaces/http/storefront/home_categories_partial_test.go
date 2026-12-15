@@ -22,7 +22,7 @@ func TestStorefrontHome_CategoriesPartialAndSlot(t *testing.T) {
 		t.Helper()
 		var buf bytes.Buffer
 		page := storefront.StorefrontHomePageData{Layout: storefront.StorefrontLayoutData{SiteName: "Shop", Categories: cats}}
-		if err := engine.Render(&buf, "home", page); err != nil {
+		if err := engine.Render(&buf, "en", "home", page); err != nil {
 			t.Fatal(err)
 		}
 		return buf.String()

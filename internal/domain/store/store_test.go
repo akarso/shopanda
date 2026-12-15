@@ -196,3 +196,28 @@ func TestNormalizeCountry(t *testing.T) {
 		})
 	}
 }
+
+// PR-2230: a store offers its primary language plus optional extras.
+func TestStore_SetExtraLanguages(t *testing.T) {
+	s, err := store.NewStore("s1", "us", "US", "USD", "US", "en", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetExtraLanguages([]string{" es ", "PT-br", ""}); err != nil {
+		t.Fatalf("SetExtraLanguages: %v", err)
+	}
+	if got := s.Languages(); len(got) != 3 || got[0] != "en" || got[1] != "es" || got[2] != "pt-BR" {
+		t.Fatalf("Languages = %v, want [en es pt-BR]", got)
+	}
+	for _, bad := range [][]string{{"en"}, {"es", "ES"}, {"!!"}} {
+		if err := s.SetExtraLanguages(bad); err == nil {
+			t.Errorf("SetExtraLanguages(%v) = nil, want error", bad)
+		}
+	}
+	if got := s.Languages(); len(got) != 3 {
+		t.Fatalf("a refused list changed the store: %v", got)
+	}
+	if err := s.SetExtraLanguages(nil); err != nil || len(s.Languages()) != 1 {
+		t.Fatalf("clear: %v %v", err, s.Languages())
+	}
+}

@@ -138,6 +138,8 @@ var requiredColumns = []string{"name", "slug", "sku"}
 // has_weight and weight_kg are the product weight (PR-2130), create-only like
 // the columns above: blank has_weight is the type default, blank weight_kg is
 // no weight. variant_weight_kg is each new variant's weight override.
+// weight_lb and variant_weight_lb (PR-2215) are the same in pounds; a row sets
+// kg or lb for each, never both.
 // image_url (featured image) and gallery_images ("|"-separated URLs) are the
 // product images (PR-2131), create-only the same way; each URL must be the
 // public URL of a media library image.
@@ -152,7 +154,7 @@ var knownColumns = map[string]struct{}{
 	"pricing_mode": {}, "stock_mode": {}, "explode_order_lines": {},
 	"requires_linked_parent": {},
 	"visibility_catalog":     {}, "visibility_search": {}, "visibility_individually": {}, "visibility_purchasable": {},
-	"has_weight": {}, "weight_kg": {}, "variant_weight_kg": {},
+	"has_weight": {}, "weight_kg": {}, "variant_weight_kg": {}, "weight_lb": {}, "variant_weight_lb": {},
 	"image_url": {}, "gallery_images": {},
 	"upsells": {}, "cross_sells": {},
 }
@@ -174,6 +176,7 @@ var knownColumns = map[string]struct{}{
 //	has_weight   — true or false (optional; empty → default for the type; create-only)
 //	weight_kg    — product weight in kg, comma or dot, at most 3 decimals (optional; create-only)
 //	variant_weight_kg — variant weight override in kg (optional; empty → product weight)
+//	weight_lb, variant_weight_lb — the same in pounds, at most 3 decimals (set kg or lb, not both)
 //	image_url    — featured image, a media library URL (optional; create-only)
 //	gallery_images — extra images, media library URLs separated by | (optional; at most 19; create-only)
 //	upsells, cross_sells — related product slugs separated by | (optional; at most 20 each; create-only)
@@ -280,6 +283,8 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			hasWeightOK:      hasWeightOK,
 			weightRaw:        colValRow(rowMap, "weight_kg"),
 			variantWeightRaw: colValRow(rowMap, "variant_weight_kg"),
+			weightLbRaw:      colValRow(rowMap, "weight_lb"),
+			variantLbRaw:     colValRow(rowMap, "variant_weight_lb"),
 			imageURL:         colValRow(rowMap, "image_url"),
 		}
 		row.parseWeights()
@@ -920,6 +925,8 @@ type productImportRow struct {
 	hasWeightOK       bool
 	weightRaw         string
 	variantWeightRaw  string
+	weightLbRaw       string
+	variantLbRaw      string
 	weightGrams       *int64
 	variantWeightGram *int64
 	weightErrs        []string
@@ -930,18 +937,29 @@ type productImportRow struct {
 	relationErrs      []string
 }
 
-// parseWeights reads weight_kg and variant_weight_kg into grams.
+// parseWeights reads weight_kg / weight_lb and variant_weight_kg /
+// variant_weight_lb into grams.
 func (row *productImportRow) parseWeights() {
-	g, err := catalog.ParseWeightKg(row.weightRaw)
-	if err != nil {
-		row.weightErrs = append(row.weightErrs, fmt.Sprintf("weight_kg %q: %v", row.weightRaw, err))
+	row.weightGrams = row.parseWeight("weight_kg", row.weightRaw, "weight_lb", row.weightLbRaw)
+	row.variantWeightGram = row.parseWeight("variant_weight_kg", row.variantWeightRaw, "variant_weight_lb", row.variantLbRaw)
+}
+
+// parseWeight reads one weight given in kg or lb (PR-2215).
+func (row *productImportRow) parseWeight(kgCol, kgRaw, lbCol, lbRaw string) *int64 {
+	kgSet, lbSet := strings.TrimSpace(kgRaw) != "", strings.TrimSpace(lbRaw) != ""
+	if kgSet && lbSet {
+		row.weightErrs = append(row.weightErrs, fmt.Sprintf("%s %q and %s %q: set either one, not both", kgCol, kgRaw, lbCol, lbRaw))
+		return nil
 	}
-	row.weightGrams = g
-	vg, err := catalog.ParseWeightKg(row.variantWeightRaw)
-	if err != nil {
-		row.weightErrs = append(row.weightErrs, fmt.Sprintf("variant_weight_kg %q: %v", row.variantWeightRaw, err))
+	col, raw, parse := kgCol, kgRaw, catalog.ParseWeightKg
+	if lbSet {
+		col, raw, parse = lbCol, lbRaw, catalog.ParseWeightLb
 	}
-	row.variantWeightGram = vg
+	g, err := parse(raw)
+	if err != nil {
+		row.weightErrs = append(row.weightErrs, fmt.Sprintf("%s %q: %v", col, raw, err))
+	}
+	return g
 }
 
 // weightKey is the parsed product weight for slug consensus ("" = none).
@@ -977,7 +995,7 @@ func groupWeight(slug string, rows []productImportRow, typ catalog.Type) (hasWei
 		for i, k := range wSeen {
 			shown[i] = formatWeightKey(k)
 		}
-		errs = append(errs, fmt.Sprintf("conflicting weight_kg values for slug %q: %s (empty cells count as no weight when any weight_kg is set)", slug, strings.Join(shown, ", ")))
+		errs = append(errs, fmt.Sprintf("conflicting weight_kg/weight_lb values for slug %q: %s (empty cells count as no weight when any weight is set)", slug, strings.Join(shown, ", ")))
 	}
 	return hasWeight, weight, errs
 }
@@ -996,7 +1014,7 @@ func existingWeightMismatches(existing *catalog.Product, hasWeight, weight strin
 	}
 	if weight != "" && weight != stored {
 		out = append(out, fmt.Sprintf(
-			"weight_kg updates via CSV are not supported (product %q has weight %s, CSV has %s)",
+			"weight_kg/weight_lb updates via CSV are not supported (product %q has weight %s, CSV has %s)",
 			existing.Slug, formatWeightKey(stored), formatWeightKey(weight),
 		))
 	}

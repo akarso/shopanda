@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
@@ -125,7 +126,7 @@ func TestParseOssExportArgs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			path, summary, from, to, err := parseOssExportArgs(tt.args)
+			path, summary, dates, err := parseOssExportArgs(tt.args)
 			if tt.wantErrSubstr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErrSubstr) {
 					t.Fatalf("err = %v, want substr %q", err, tt.wantErrSubstr)
@@ -138,6 +139,7 @@ func TestParseOssExportArgs(t *testing.T) {
 			if path != tt.wantPath || summary != tt.wantSummary {
 				t.Fatalf("got (%q, %v), want (%q, %v)", path, summary, tt.wantPath, tt.wantSummary)
 			}
+			from, to := dates.Range(time.Now(), time.UTC)
 			if from.IsZero() || !to.After(from) {
 				t.Fatalf("invalid range from=%v to=%v", from, to)
 			}

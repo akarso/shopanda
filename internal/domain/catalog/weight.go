@@ -61,6 +61,54 @@ func ParseWeightKg(raw string) (*int64, error) {
 	return &total, nil
 }
 
+// ErrInvalidWeightLb is ErrInvalidWeight for a weight entered in pounds.
+var ErrInvalidWeightLb = errors.New("weight must be a number of pounds, e.g. 1,5 or 1.5 (at most 3 decimals)")
+
+// Pounds to grams: 1 lb = 453.59237 g exactly, as a fraction of integers.
+const (
+	gramsPerLbNum = 45_359_237
+	gramsPerLbDen = 100_000_000 // per milli-pound: 0.45359237 g
+)
+
+// maxMilliLb keeps milli × gramsPerLbNum inside int64; MaxWeightGrams is
+// checked on the result.
+const maxMilliLb = (1<<63 - 1) / gramsPerLbNum
+
+// ParseWeightLb reads pounds written with a comma or a dot ("1,5", "1.5",
+// "2", at most 3 decimals) and returns whole grams, rounded half up
+// (PR-2215). Blank input returns nil (no weight).
+func ParseWeightLb(raw string) (*int64, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil, nil
+	}
+	s = strings.ReplaceAll(s, ",", ".")
+	whole, frac, _ := strings.Cut(s, ".")
+	if strings.Contains(frac, ".") || len(frac) > 3 || (whole == "" && frac == "") || !digitsOnly(whole) || !digitsOnly(frac) || len(whole) > 10 {
+		return nil, ErrInvalidWeightLb
+	}
+	milli, err := strconv.ParseInt(whole+(frac + "000")[:3], 10, 64)
+	if err != nil || milli > maxMilliLb {
+		return nil, ErrInvalidWeightLb
+	}
+	g := (milli*gramsPerLbNum + gramsPerLbDen/2) / gramsPerLbDen
+	if g > MaxWeightGrams {
+		return nil, ErrInvalidWeightLb
+	}
+	return &g, nil
+}
+
+// FormatWeightLb shows grams as pounds with up to 3 decimals and a dot
+// ("2.756", "100"). A thousandth of a pound is under half a gram, so
+// ParseWeightLb reads it back to the same grams.
+func FormatWeightLb(g int64) string {
+	// milli = round(g × 10⁸ / 45359237), half up.
+	milli := (g*gramsPerLbDen*2 + gramsPerLbNum) / (gramsPerLbNum * 2)
+	s := fmt.Sprintf("%d.%03d", milli/1000, milli%1000)
+	s = strings.TrimRight(s, "0")
+	return strings.TrimSuffix(s, ".")
+}
+
 func digitsOnly(s string) bool {
 	for _, r := range s {
 		if r < '0' || r > '9' {
