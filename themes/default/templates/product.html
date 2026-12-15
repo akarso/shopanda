@@ -1,8 +1,8 @@
 {{ define "title" }}{{ .Product.Name }}{{ end }}
 {{ define "content" }}
-<nav class="breadcrumbs" aria-label="Breadcrumbs">
-    <a href="/">Home</a>
-    <a href="/products">Products</a>
+<nav class="breadcrumbs" aria-label="{{ t "Breadcrumbs" }}">
+    <a href="/">{{ t "Home" }}</a>
+    <a href="/products">{{ t "Products" }}</a>
     <span aria-current="page">{{ .Product.Name }}</span>
 </nav>
 <section class="product-detail-card">
@@ -10,12 +10,12 @@
     {{ if .ImageURL }}
     <div class="pdp-gallery" data-pdp-gallery>
         <div class="product-detail-card__media">
-            <a class="pdp-gallery__open" href="{{ if .ImageZoomURL }}{{ .ImageZoomURL }}{{ else }}{{ .ImageURL }}{{ end }}" data-pdp-gallery-open aria-label="View larger image of {{ .Product.Name }}">
+            <a class="pdp-gallery__open" href="{{ if .ImageZoomURL }}{{ .ImageZoomURL }}{{ else }}{{ .ImageURL }}{{ end }}" data-pdp-gallery-open aria-label="{{ t "View larger image of {product}" "product" .Product.Name }}">
                 <img src="{{ .ImageURL }}"{{ if .ImageSrcSet }} srcset="{{ .ImageSrcSet }}" sizes="{{ .ImageSizes }}"{{ end }} alt="{{ .Product.Name }}" data-pdp-gallery-main>
             </a>
         </div>
         {{ if gt (len .Gallery) 1 }}
-        <ul class="pdp-gallery__thumbs" aria-label="Product images">
+        <ul class="pdp-gallery__thumbs" aria-label="{{ t "Product images" }}">
             {{ range $i, $img := .Gallery }}
             <li><a class="pdp-gallery__thumb" href="{{ $img.ZoomURL }}" data-pdp-gallery-thumb data-src="{{ $img.URL }}" data-srcset="{{ $img.SrcSet }}" data-sizes="{{ $img.Sizes }}" data-zoom-src="{{ $img.ZoomURL }}"{{ if eq $i 0 }} aria-current="true"{{ end }}><img src="{{ $img.ThumbURL }}" alt="{{ $.Product.Name }}, {{ $img.Label }}" loading="lazy" decoding="async"></a></li>
             {{ end }}
@@ -41,21 +41,23 @@
         {{ range .Blocks }}
         {{ if eq .Type "product_reviews" }}
         {{ else if eq .Type "price_indication" }}
-        <p class="price-indication muted-note">Lowest price in the last 30 days{{ if index .Data "reference_offer" }} for the reference offer{{ end }}: {{ if index .Data "lowest_30d_text" }}{{ index .Data "lowest_30d_text" }}{{ else }}{{ index .Data "currency" }} {{ index .Data "lowest_30d_price" }}{{ end }} (current price: {{ if index .Data "sell_price" }}{{ index .Data "sell_price" }}{{ else if index .Data "current_text" }}{{ index .Data "current_text" }}{{ else }}{{ index .Data "currency" }} {{ index .Data "current_price" }}{{ end }})</p>
+        {{ $lowest := index .Data "lowest_30d_text" }}{{ if not $lowest }}{{ $lowest = printf "%v %v" (index .Data "currency") (index .Data "lowest_30d_price") }}{{ end }}
+        {{ $current := index .Data "sell_price" }}{{ if not $current }}{{ $current = index .Data "current_text" }}{{ end }}{{ if not $current }}{{ $current = printf "%v %v" (index .Data "currency") (index .Data "current_price") }}{{ end }}
+        <p class="price-indication muted-note">{{ if index .Data "reference_offer" }}{{ t "Lowest price in the last 30 days for the reference offer: {lowest} (current price: {current})" "lowest" $lowest "current" $current }}{{ else }}{{ t "Lowest price in the last 30 days: {lowest} (current price: {current})" "lowest" $lowest "current" $current }}{{ end }}</p>
         {{ end }}
         {{ if eq .Type "weee_disclosure" }}
-        <aside class="weee-disclosure muted-note" aria-label="WEEE recycling information">
-            {{ if index .Data "symbol_visible" }}<p class="weee-disclosure__symbol" aria-hidden="true">♻ WEEE</p>{{ end }}
-            {{ if index .Data "category_label" }}<p>WEEE category: {{ index .Data "category_label" }}</p>{{ end }}
-            {{ if index .Data "producer_registration" }}<p>Producer registration: {{ index .Data "producer_registration" }}</p>{{ end }}
+        <aside class="weee-disclosure muted-note" aria-label="{{ t "WEEE recycling information" }}">
+            {{ if index .Data "symbol_visible" }}<p class="weee-disclosure__symbol" aria-hidden="true">{{ t "♻ WEEE" }}</p>{{ end }}
+            {{ if index .Data "category_label" }}<p>{{ t "WEEE category: {category}" "category" (index .Data "category_label") }}</p>{{ end }}
+            {{ if index .Data "producer_registration" }}<p>{{ t "Producer registration: {reg}" "reg" (index .Data "producer_registration") }}</p>{{ end }}
             {{ if index .Data "take_back_info" }}<p>{{ index .Data "take_back_info" }}</p>{{ end }}
         </aside>
         {{ end }}
         {{ if eq .Type "gpsr_safety_disclosure" }}
-        <aside class="gpsr-disclosure muted-note" aria-label="Product safety information">
-            {{ if index .Data "manufacturer_name" }}<p>Manufacturer: {{ index .Data "manufacturer_name" }}{{ if index .Data "manufacturer_contact" }} ({{ index .Data "manufacturer_contact" }}){{ end }}</p>{{ end }}
-            {{ if index .Data "importer_name" }}<p>EU importer: {{ index .Data "importer_name" }}{{ if index .Data "importer_contact" }} ({{ index .Data "importer_contact" }}){{ end }}</p>{{ end }}
-            {{ if index .Data "product_identifier" }}<p>Product identifier: {{ index .Data "product_identifier" }}</p>{{ end }}
+        <aside class="gpsr-disclosure muted-note" aria-label="{{ t "Product safety information" }}">
+            {{ if index .Data "manufacturer_name" }}<p>{{ if index .Data "manufacturer_contact" }}{{ t "Manufacturer: {name} ({contact})" "name" (index .Data "manufacturer_name") "contact" (index .Data "manufacturer_contact") }}{{ else }}{{ t "Manufacturer: {name}" "name" (index .Data "manufacturer_name") }}{{ end }}</p>{{ end }}
+            {{ if index .Data "importer_name" }}<p>{{ if index .Data "importer_contact" }}{{ t "EU importer: {name} ({contact})" "name" (index .Data "importer_name") "contact" (index .Data "importer_contact") }}{{ else }}{{ t "EU importer: {name}" "name" (index .Data "importer_name") }}{{ end }}</p>{{ end }}
+            {{ if index .Data "product_identifier" }}<p>{{ t "Product identifier: {id}" "id" (index .Data "product_identifier") }}</p>{{ end }}
             {{ if index .Data "conformity_mark_label" }}<p>{{ index .Data "conformity_mark_label" }}</p>{{ end }}
             {{ if index .Data "age_restriction_label" }}<p>{{ index .Data "age_restriction_label" }}</p>{{ end }}
             {{ if index .Data "safety_warnings" }}<p>{{ index .Data "safety_warnings" }}</p>{{ end }}
@@ -71,13 +73,13 @@
             {{slot . "pdp.actions" "prepend"}}
             {{ if .CartForm }}
             {{ if .CartForm.Unavailable }}
-            <p class="muted-note">This product is not for sale.</p>
+            <p class="muted-note">{{ t "This product is not for sale." }}</p>
             {{ else }}
             {{ template "_product_buy_form.html" . }}
             {{ template "_product_notify_form.html" . }}
             {{ end }}
             {{ else }}
-            <span class="muted-note">This product is not purchasable yet.</span>
+            <span class="muted-note">{{ t "This product is not purchasable yet." }}</span>
             {{ end }}
             {{slot . "pdp.actions" "append"}}
         </div>
@@ -91,7 +93,7 @@
 {{ template "_product_details.html" . }}
 {{ if .Upsells }}
 <section class="product-recommendations product-recommendations--upsell" aria-labelledby="upsell-products-title">
-    <h2 id="upsell-products-title">You may also like</h2>
+    <h2 id="upsell-products-title">{{ t "You may also like" }}</h2>
     <div class="product-listing product-listing--grid">
         {{ range .Upsells }}
         {{ template "_product_card.html" . }}
@@ -101,7 +103,7 @@
 {{ end }}
 {{ if .SimilarProducts }}
 <section class="product-recommendations product-recommendations--similar" aria-labelledby="similar-products-title">
-    <h2 id="similar-products-title">Similar products</h2>
+    <h2 id="similar-products-title">{{ t "Similar products" }}</h2>
     <div class="product-listing product-listing--grid">
         {{ range .SimilarProducts }}
         {{ template "_product_card.html" . }}
@@ -111,7 +113,7 @@
 {{ end }}
 {{ if .Layout.UseFragments }}
 <div id="fragment-recently-viewed" class="storefront-fragment" hx-get="/fragments/recently-viewed?add={{ .Product.ID }}" hx-trigger="load" hx-swap="outerHTML">
-    <section class="recently-viewed" aria-busy="true"><p class="muted-note">Loading recently viewed…</p></section>
+    <section class="recently-viewed" aria-busy="true"><p class="muted-note">{{ t "Loading recently viewed…" }}</p></section>
 </div>
 {{ end }}
 {{ end }}

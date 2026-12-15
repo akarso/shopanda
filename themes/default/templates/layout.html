@@ -20,7 +20,7 @@
 </head>
 <body>
     {{slot . "layout.body_start" "append"}}
-    <a class="skip-link" href="#content">Skip to content</a>
+    <a class="skip-link" href="#content">{{ t "Skip to content" }}</a>
 
     {{ template "_header.html" . }}
 

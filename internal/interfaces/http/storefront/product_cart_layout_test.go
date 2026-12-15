@@ -20,7 +20,7 @@ func TestStorefrontProductCartCheckout_Layout(t *testing.T) {
 		return string(b)
 	}
 	product := read("templates/product.html")
-	crumbs := strings.Index(product, `<nav class="breadcrumbs" aria-label="Breadcrumbs">`)
+	crumbs := strings.Index(product, `<nav class="breadcrumbs" aria-label="{{ t "Breadcrumbs" }}">`)
 	card := strings.Index(product, `<section class="product-detail-card">`)
 	if crumbs < 0 || card < 0 || crumbs > card {
 		t.Fatal("product breadcrumbs must sit above the product card")

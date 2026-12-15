@@ -1,29 +1,29 @@
-{{ define "title" }}Profile{{ end }}
+{{ define "title" }}{{ t "Profile" }}{{ end }}
 
 {{ define "content" }}
 <section class="account-shell account-shell--app">
     <div class="account-nav-slot">{{ template "_account_nav.html" . }}</div>
     <div class="account-main">
-        <h1>Profile</h1>
+        <h1>{{ t "Profile" }}</h1>
         <section class="account-panel">
             {{ if .SuccessMessage }}<p class="account-notice">{{ .SuccessMessage }}</p>{{ end }}
             {{ if .ProfileErrorMessage }}<p class="checkout-form__error" role="alert">{{ .ProfileErrorMessage }}</p>{{ end }}
-            <p class="account-profile-meta">Email <strong>{{ .Email }}</strong></p>
+            <p class="account-profile-meta">{{ t "Email" }} <strong>{{ .Email }}</strong></p>
             <form class="checkout-form" action="/account/profile" method="post">
                 <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
                 <div class="checkout-form__grid">
                     <label>
-                        <span>First name</span>
+                        <span>{{ t "First name" }}</span>
                         <input name="first_name" value="{{ .FirstName }}" autocomplete="given-name">
                     </label>
                     <label>
-                        <span>Last name</span>
+                        <span>{{ t "Last name" }}</span>
                         <input name="last_name" value="{{ .LastName }}" autocomplete="family-name">
                     </label>
                 </div>
-                <button type="submit">Save</button>
+                <button type="submit">{{ t "Save" }}</button>
             </form>
-            <p class="account-switch"><a href="{{ .AccountNav.SecurityURL }}">Manage password and sign-in</a></p>
+            <p class="account-switch"><a href="{{ .AccountNav.SecurityURL }}">{{ t "Manage password and sign-in" }}</a></p>
         </section>
     </div>
 </section>

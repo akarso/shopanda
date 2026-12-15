@@ -1,8 +1,8 @@
-{{ define "title" }}Checkout: Address{{ end }}
+{{ define "title" }}{{ t "Checkout: Address" }}{{ end }}
 
 {{ define "content" }}
 <section class="checkout-shell">
-    <h1>Address</h1>
+    <h1>{{ t "Address" }}</h1>
 
     {{slot_container "checkout.progress"}}
     {{ template "_checkout_progress.html" . }}
@@ -18,45 +18,45 @@
                 {{ end }}
                 <div class="checkout-form__grid">
                     <label class="checkout-form__full">
-                        <span>Contact Email</span>
+                        <span>{{ t "Contact Email" }}</span>
                         <input name="contact_email" type="email" value="{{ .ContactEmail }}" autocomplete="email" required>
                     </label>
                     <label>
-                        <span>First Name</span>
+                        <span>{{ t "First Name" }}</span>
                         <input name="first_name" value="{{ .Address.FirstName }}" autocomplete="given-name" required>
                     </label>
                     <label>
-                        <span>Last Name</span>
+                        <span>{{ t "Last Name" }}</span>
                         <input name="last_name" value="{{ .Address.LastName }}" autocomplete="family-name" required>
                     </label>
                     <label class="checkout-form__full">
-                        <span>Street</span>
+                        <span>{{ t "Street" }}</span>
                         <input name="street" value="{{ .Address.Street }}" autocomplete="street-address" required>
                     </label>
                     <label>
-                        <span>City</span>
+                        <span>{{ t "City" }}</span>
                         <input name="city" value="{{ .Address.City }}" autocomplete="address-level2" required>
                     </label>
                     <label>
-                        <span>Postcode</span>
+                        <span>{{ t "Postcode" }}</span>
                         <input name="postcode" value="{{ .Address.Postcode }}" autocomplete="postal-code" required>
                     </label>
                     <label class="checkout-form__full">
-                        <span>Country</span>
+                        <span>{{ t "Country" }}</span>
                         <select name="country" autocomplete="country-name" required>
-                            <option value="">Select a country</option>
+                            <option value="">{{ t "Select a country" }}</option>
                             {{ range .Countries }}
                             <option value="{{ .Value }}" {{ if .Selected }}selected{{ end }}>{{ .Label }}</option>
                             {{ end }}
                         </select>
                         {{ if not .Countries }}
-                        <span class="checkout-form__error" role="alert">This shop is not selling to any country yet.</span>
+                        <span class="checkout-form__error" role="alert">{{ t "This shop is not selling to any country yet." }}</span>
                         {{ end }}
                     </label>
                 </div>
                 <div class="checkout-actions">
-                    <a class="chip" href="/cart">Back to cart</a>
-                    <button type="submit">{{ if eq .PrimaryAction "/checkout/payment" }}Continue to Payment{{ else }}Continue to Shipping{{ end }}</button>
+                    <a class="chip" href="/cart">{{ t "Back to cart" }}</a>
+                    <button type="submit">{{ if eq .PrimaryAction "/checkout/payment" }}{{ t "Continue to Payment" }}{{ else }}{{ t "Continue to Shipping" }}{{ end }}</button>
                 </div>
             </form>
         </section>
@@ -64,24 +64,24 @@
 
         {{slot_container "checkout.summary"}}
         <aside class="checkout-summary-panel">
-            <h2>Order summary</h2>
+            <h2>{{ t "Order summary" }}</h2>
             <ul class="checkout-summary-panel__items">
                 {{ range .Items }}
                 <li>
                     <div>
                         <strong>{{ .ProductName }}</strong>
-                        <span>{{ if .VariantName }}{{ .VariantName }} · {{ end }}Qty {{ .Quantity }}</span>
+                        <span>{{ if .VariantName }}{{ .VariantName }} · {{ end }}{{ t "Qty {qty}" "qty" .Quantity }}</span>
                     </div>
                     <strong>{{ .LineTotalText }}</strong>
                 </li>
                 {{ end }}
             </ul>
             <div class="checkout-summary-panel__totals">
-                <span>Items</span>
+                <span>{{ t "Items" }}</span>
                 <strong>{{ .Summary.TotalQuantity }}</strong>
             </div>
             <div class="checkout-summary-panel__totals">
-                <span>Subtotal</span>
+                <span>{{ t "Subtotal" }}</span>
                 <strong>{{ .Summary.SubtotalText }}</strong>
             </div>
         </aside>

@@ -1,10 +1,10 @@
-{{ define "title" }}Addresses{{ end }}
+{{ define "title" }}{{ t "Addresses" }}{{ end }}
 
 {{ define "content" }}
 <section class="account-shell account-shell--app">
     <div class="account-nav-slot">{{ template "_account_nav.html" . }}</div>
     <div class="account-main">
-        <h1>Addresses</h1>
+        <h1>{{ t "Addresses" }}</h1>
         <section class="account-panel">
             {{ if .SuccessMessage }}<p class="account-notice">{{ .SuccessMessage }}</p>{{ end }}
             {{ if .Addresses }}
@@ -12,22 +12,22 @@
                 {{ range .Addresses }}
                 <li class="account-address" id="address-{{ .ID }}">
                     <div class="account-address__body">
-                        {{ if .IsDefault }}<span class="status-pill">Default</span>{{ end }}
+                        {{ if .IsDefault }}<span class="status-pill">{{ t "Default" }}</span>{{ end }}
                         {{ if .Label }}<strong>{{ .Label }}</strong>{{ end }}
                         <p>{{ .Recipient }}</p>
                         {{ range .Lines }}<p>{{ . }}</p>{{ end }}
                     </div>
                     <div class="account-address__actions">
-                        <a href="{{ .EditURL }}">Edit</a>
+                        <a href="{{ .EditURL }}">{{ t "Edit" }}</a>
                         {{ if not .IsDefault }}
                         <form action="/account/addresses/{{ .ID }}/default" method="post">
                             <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
-                            <button type="submit" class="account-quiet-button">Make default</button>
+                            <button type="submit" class="account-quiet-button">{{ t "Make default" }}</button>
                         </form>
                         {{ end }}
                         <form action="/account/addresses/{{ .ID }}/delete" method="post">
                             <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
-                            <button type="submit" class="account-quiet-button">Delete</button>
+                            <button type="submit" class="account-quiet-button">{{ t "Delete" }}</button>
                         </form>
                     </div>
                 </li>
@@ -45,44 +45,44 @@
                 <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
                 <div class="checkout-form__grid">
                     <label class="checkout-form__full">
-                        <span>Label (optional)</span>
-                        <input name="label" value="{{ .Form.Label }}" placeholder="Home, Work…">
+                        <span>{{ t "Label (optional)" }}</span>
+                        <input name="label" value="{{ .Form.Label }}" placeholder="{{ t "Home, Work…" }}">
                     </label>
                     <label class="checkout-form__full">
-                        <span>Recipient</span>
+                        <span>{{ t "Recipient" }}</span>
                         <input name="recipient" value="{{ .Form.Recipient }}" autocomplete="name" required>
                     </label>
                     <label class="checkout-form__full">
-                        <span>Street</span>
+                        <span>{{ t "Street" }}</span>
                         <input name="street" value="{{ .Form.Street }}" autocomplete="street-address" required>
                     </label>
                     <label>
-                        <span>City</span>
+                        <span>{{ t "City" }}</span>
                         <input name="city" value="{{ .Form.City }}" autocomplete="address-level2" required>
                     </label>
                     <label>
-                        <span>Postcode</span>
+                        <span>{{ t "Postcode" }}</span>
                         <input name="postcode" value="{{ .Form.Postcode }}" autocomplete="postal-code" required>
                     </label>
                     <label class="checkout-form__full">
-                        <span>Country</span>
+                        <span>{{ t "Country" }}</span>
                         <select name="country" autocomplete="country-name" required>
-                            <option value="">Select a country</option>
+                            <option value="">{{ t "Select a country" }}</option>
                             {{ range .Countries }}
                             <option value="{{ .Value }}" {{ if .Selected }}selected{{ end }}>{{ .Label }}</option>
                             {{ end }}
                         </select>
                         {{ if not .Countries }}
-                        <span class="checkout-form__error" role="alert">This shop is not selling to any country yet.</span>
+                        <span class="checkout-form__error" role="alert">{{ t "This shop is not selling to any country yet." }}</span>
                         {{ end }}
                     </label>
                     <label class="checkout-form__full account-check">
                         <input type="checkbox" name="is_default" value="1" {{ if .Form.IsDefault }}checked{{ end }}>
-                        <span>Use as my default address</span>
+                        <span>{{ t "Use as my default address" }}</span>
                     </label>
                 </div>
                 <div class="account-form-actions">
-                    {{ if .Editing }}<a href="/account/addresses">Cancel</a>{{ end }}
+                    {{ if .Editing }}<a href="/account/addresses">{{ t "Cancel" }}</a>{{ end }}
                     <button type="submit">{{ .SubmitLabel }}</button>
                 </div>
             </form>

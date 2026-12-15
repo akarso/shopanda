@@ -12,11 +12,14 @@ import (
 	"testing"
 	"time"
 
+	corei18n "github.com/akarso/shopanda/i18n"
 	"github.com/akarso/shopanda/internal/application/composition"
 	"github.com/akarso/shopanda/internal/application/siteidentity"
 	themeapp "github.com/akarso/shopanda/internal/application/theme"
+	"github.com/akarso/shopanda/internal/domain/i18n"
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/domain/theme"
+	"github.com/akarso/shopanda/internal/infrastructure/i18nfs"
 	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/logger"
@@ -36,13 +39,24 @@ func repoThemesRoot(t *testing.T) string {
 	return themes
 }
 
+// loadDefaultTheme loads the default theme with the core packs, as serve
+// does (PR-2234): English plural forms come from i18n/packs/en.yaml.
 func loadDefaultTheme(t *testing.T) *theme.Engine {
 	t.Helper()
-	engine, err := themeapp.Load(filepath.Join(repoThemesRoot(t), "default"), theme.WithSlotSource(nil))
+	engine, err := themeapp.Load(filepath.Join(repoThemesRoot(t), "default"), theme.WithSlotSource(nil), theme.WithMessages(corePackCatalog(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return engine
+}
+
+func corePackCatalog(t *testing.T) *i18n.Catalog {
+	t.Helper()
+	packs, err := i18nfs.LoadFS(corei18n.Packs, corei18n.PacksDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return i18n.NewCatalog(i18n.NewPackLayer(packs...))
 }
 
 func loadStarterTheme(t *testing.T) *theme.Engine {

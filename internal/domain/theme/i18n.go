@@ -158,3 +158,9 @@ func (e *Engine) languagePage(lang, name string) (*template.Template, error) {
 	set[name] = clone
 	return clone, nil
 }
+
+// SourceTextFuncs is t / tn showing the msgid with its placeholders filled,
+// for code that parses theme templates outside an Engine (tests, tools).
+func SourceTextFuncs() template.FuncMap {
+	return translateFuncs(nil, "")
+}

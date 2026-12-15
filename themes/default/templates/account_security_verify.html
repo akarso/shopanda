@@ -1,29 +1,29 @@
-{{ define "title" }}Verify security access{{ end }}
+{{ define "title" }}{{ t "Verify security access" }}{{ end }}
 
 {{ define "content" }}
 <section class="account-shell account-shell--gate">
     <section class="account-panel">
-        <h1>Verify security access</h1>
+        <h1>{{ t "Verify security access" }}</h1>
         {{ if .SuccessMessage }}<p class="checkout-form__success" role="status">{{ .SuccessMessage }}</p>{{ end }}
         {{ if .ErrorMessage }}<p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>{{ end }}
-        <p class="account-profile-meta">Signed in as <strong>{{ .Email }}</strong></p>
+        <p class="account-profile-meta">{{ t "Signed in as {email}" "email" .Email }}</p>
         <form class="checkout-form" action="/account/security/verify" method="post">
             <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
             <input type="hidden" name="redirect_to" value="{{ .RedirectTo }}">
             <label>
-                <span>Password</span>
+                <span>{{ t "Password" }}</span>
                 <input name="password" type="password" autocomplete="current-password" required>
             </label>
-            <button type="submit">Continue</button>
+            <button type="submit">{{ t "Continue" }}</button>
         </form>
         <form class="checkout-form" action="/account/security/verify" method="post">
             <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
             <input type="hidden" name="redirect_to" value="{{ .RedirectTo }}">
             <input type="hidden" name="action" value="email_link">
-            <p class="muted-note">Send a verification link to this email instead.</p>
-            <button type="submit" class="account-quiet-button">Email a link</button>
+            <p class="muted-note">{{ t "Send a verification link to this email instead." }}</p>
+            <button type="submit" class="account-quiet-button">{{ t "Email a link" }}</button>
         </form>
-        <p class="account-switch"><a href="/account/profile">Back to profile</a></p>
+        <p class="account-switch"><a href="/account/profile">{{ t "Back to profile" }}</a></p>
     </section>
 </section>
 <script src="{{ static_url "js/password-toggle.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>

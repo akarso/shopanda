@@ -7,9 +7,9 @@
     <input type="hidden" name="product_id" value="{{ .CartForm.ProductID }}">
     {{ end }}
     {{ if .CartForm.Combinations }}
-    <label>Choice
+    <label>{{ t "Choice" }}
         <select name="combination" required>
-            <option value="">Choose</option>
+            <option value="">{{ t "Choose" }}</option>
             {{ range .CartForm.Combinations }}<option value="{{ .Value }}">{{ .Label }}</option>{{ end }}
         </select>
     </label>
@@ -17,7 +17,7 @@
     {{ range .CartForm.Options }}
     <label>{{ .Label }}
         <select name="config_{{ .Code }}" required>
-            <option value="">Choose</option>
+            <option value="">{{ t "Choose" }}</option>
             {{ range .Values }}<option value="{{ .Code }}">{{ .Label }}</option>{{ end }}
         </select>
     </label>
@@ -25,7 +25,7 @@
     {{ else }}
     <input type="hidden" name="variant_id" value="{{ .CartForm.VariantID }}">
     {{ end }}
-    <label>Quantity
+    <label>{{ t "Quantity" }}
         <input type="number" name="quantity" min="1" step="1" value="{{ .CartForm.Quantity }}" required>
     </label>
     <input type="hidden" name="redirect_to" value="{{ .CartForm.RedirectTo }}">
@@ -51,23 +51,23 @@
     {{ $perLeaf := false }}
     {{ with .AssignmentLeaves }}{{ $perLeaf = gt (len .) 0 }}{{ end }}
     {{ if and $needsStamp $perLeaf }}
-    <p class="muted-note">Each ticket needs its own choice. One card binds one ticket. Assign later stays unbound until staff use Sales → Assignments. This choice needs JavaScript; without it, Add to cart stays off.</p>
+    <p class="muted-note">{{ t "Each ticket needs its own choice. One card binds one ticket. Assign later stays unbound until staff use Sales → Assignments. This choice needs JavaScript; without it, Add to cart stays off." }}</p>
     {{ range .AssignmentLeaves }}
     <fieldset class="product-detail-card__assignment" data-assignment-child="{{ .ID }}"{{ if $.Layout.AccountSignedIn }} data-assignment-signed-in="1"{{ end }}>
         <legend>{{ .Name }}</legend>
         <label>
             <input type="radio" name="shopanda_assignment_choice-{{ .ID }}" data-assignment-choice value="defer">
-            Assign later
+            {{ t "Assign later" }}
         </label>
         {{ if $.Layout.AccountSignedIn }}
         <label>
             <input type="radio" name="shopanda_assignment_choice-{{ .ID }}" data-assignment-choice value="unit">
-            Assign to a card I own
+            {{ t "Assign to a card I own" }}
         </label>
         <label>
-            Card
+            {{ t "Card" }}
             <select name="assignment_leaf_unit_{{ .ID }}" data-assignment-unit disabled>
-                <option value="">Choose a card</option>
+                <option value="">{{ t "Choose a card" }}</option>
             </select>
         </label>
         {{ end }}
@@ -77,25 +77,25 @@
     {{ end }}
     {{ else if $needsStamp }}
     <fieldset class="product-detail-card__assignment" data-assignment-child="{{ .Product.ID }}"{{ if and .Layout.AccountSignedIn (not $assignLaterOnly) }} data-assignment-signed-in="1"{{ end }}>
-        <legend>Linked card</legend>
+        <legend>{{ t "Linked card" }}</legend>
         {{ if $assignLaterOnly }}
-        <p class="muted-note">This kit includes more than one ticket that needs a card and stays one order line. Choose Assign later. Staff bind each ticket from Sales → Assignments. One card cannot cover every ticket in this kit. This choice needs JavaScript; without it, Add to cart stays off.</p>
+        <p class="muted-note">{{ t "This kit includes more than one ticket that needs a card and stays one order line. Choose Assign later. Staff bind each ticket from Sales → Assignments. One card cannot cover every ticket in this kit. This choice needs JavaScript; without it, Add to cart stays off." }}</p>
         {{ else }}
-        <p class="muted-note">Choose one option before adding. This choice needs JavaScript; without it, Add to cart stays off. The first successful add locks that choice and turns Add to cart off. Remove the line and add it again to change it. Assign later stays unbound until staff use Sales → Assignments. One card binds one ticket.</p>
+        <p class="muted-note">{{ t "Choose one option before adding. This choice needs JavaScript; without it, Add to cart stays off. The first successful add locks that choice and turns Add to cart off. Remove the line and add it again to change it. Assign later stays unbound until staff use Sales → Assignments. One card binds one ticket." }}</p>
         {{ end }}
         <label>
             <input type="radio" name="shopanda_assignment_choice-{{ .Product.ID }}" data-assignment-choice value="defer">
-            Assign later
+            {{ t "Assign later" }}
         </label>
         {{ if and .Layout.AccountSignedIn (not $assignLaterOnly) }}
         <label>
             <input type="radio" name="shopanda_assignment_choice-{{ .Product.ID }}" data-assignment-choice value="unit">
-            Assign to a card I own
+            {{ t "Assign to a card I own" }}
         </label>
         <label>
-            Card
+            {{ t "Card" }}
             <select name="assignment_parent_unit_id" data-assignment-unit disabled>
-                <option value="">Choose a card</option>
+                <option value="">{{ t "Choose a card" }}</option>
             </select>
         </label>
         {{ end }}
@@ -103,7 +103,7 @@
         <p class="muted-note" data-assignment-list-status role="status"></p>
     </fieldset>
     {{ end }}
-    <button type="submit"{{ if or $needsStamp (and .StockKnown (not .InStock) (not .Backorder)) }} disabled{{ end }}>Add to cart</button>
+    <button type="submit"{{ if or $needsStamp (and .StockKnown (not .InStock) (not .Backorder)) }} disabled{{ end }}>{{ t "Add to cart" }}</button>
     <span id="product-cart-status" class="muted-note product-detail-card__cart-status" role="status" aria-live="polite"></span>
     {{ if $needsStamp }}
     <script src="{{ static_url "js/pdp-assignment.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
