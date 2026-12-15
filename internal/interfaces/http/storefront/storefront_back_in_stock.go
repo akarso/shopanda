@@ -73,17 +73,17 @@ func (h *StorefrontHandler) notifyForm(r *http.Request, productID string, stockK
 func (h *StorefrontHandler) renderBackInStock(w http.ResponseWriter, r *http.Request, page StorefrontBackInStockPageData, status int) {
 	w.Header().Set("Cache-Control", "no-store")
 	page.Layout = h.layoutDataBestEffort(w, r)
-	page.Theme = h.themeMeta()
+	page.Theme = h.themeMeta(r.Context())
 	if page.BackURL == "" {
 		page.BackURL = "/"
 	}
-	h.renderPageStatus(w, "back_in_stock", page, status)
+	h.renderPageStatus(w, r, "back_in_stock", page, status)
 }
 
 // BackInStockSubscribe handles POST /back-in-stock.
 func (h *StorefrontHandler) BackInStockSubscribe() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.backInStock == nil || !h.hasTemplate("back_in_stock") {
+		if h.backInStock == nil || !h.hasTemplate(r.Context(), "back_in_stock") {
 			http.NotFound(w, r)
 			return
 		}
@@ -143,7 +143,7 @@ func (h *StorefrontHandler) BackInStockUnsubscribe() http.HandlerFunc {
 
 func (h *StorefrontHandler) backInStockTokenAction(action, button, prompt, done string, run func(context.Context, string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.backInStock == nil || !h.hasTemplate("back_in_stock") {
+		if h.backInStock == nil || !h.hasTemplate(r.Context(), "back_in_stock") {
 			http.NotFound(w, r)
 			return
 		}

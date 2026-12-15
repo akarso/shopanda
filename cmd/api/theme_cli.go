@@ -42,7 +42,7 @@ Create a child theme next to frontend.theme_path
 Name must match [a-z0-9][a-z0-9_-]*.
 
 Place that directory under frontend.themes_dir (default: themes) if it is not
-already there, then activate it for the default store in Appearance.
+already there, then activate it for a store in Appearance.
 frontend.theme_path is only the fallback when the default store has no activation.
 After an activation, changing theme_path does not change the live engine.`)
 		return nil
@@ -86,6 +86,6 @@ After an activation, changing theme_path does not change the live engine.`)
 			"name": name,
 		})
 	}
-	fmt.Printf("Created %s (parent: ../default)\nPlace this directory under frontend.themes_dir if it is not already there, then activate it for the default store.\nfrontend.theme_path is only the fallback when the default store has no activation.\n", dest)
+	fmt.Printf("Created %s (parent: ../default)\nPlace this directory under frontend.themes_dir if it is not already there, then activate it for a store.\nfrontend.theme_path is only the fallback when the default store has no activation.\n", dest)
 	return nil
 }

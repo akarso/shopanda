@@ -166,7 +166,7 @@ type storefrontMiniCartData struct {
 
 func (h *StorefrontHandler) Cart() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !h.hasTemplate("cart") {
+		if !h.hasTemplate(r.Context(), "cart") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -177,7 +177,7 @@ func (h *StorefrontHandler) Cart() http.HandlerFunc {
 			return
 		}
 		page.CrossSells = h.crossSellCards(r, page.Items)
-		h.renderPage(w, "cart", page)
+		h.renderPage(w, r, "cart", page)
 	}
 }
 
@@ -362,7 +362,7 @@ func (h *StorefrontHandler) writeCartMutationResponse(w http.ResponseWriter, r *
 			return
 		}
 		page.CrossSells = h.crossSellCards(r, page.Items)
-		h.renderPage(w, "cart", page)
+		h.renderPage(w, r, "cart", page)
 		return
 	}
 	if storefrontIsHTMX(r) {
@@ -395,7 +395,7 @@ func (h *StorefrontHandler) buildCartPageData(r *http.Request, layout Storefront
 	money := storefrontLocale(r.Context())
 	page := StorefrontCartPageData{
 		Layout:       layout,
-		Theme:        h.themeMeta(),
+		Theme:        h.themeMeta(r.Context()),
 		EmptyMessage: "Your cart is empty.",
 	}
 	if currentCart == nil || len(currentCart.Items) == 0 {

@@ -44,7 +44,7 @@ func TestStaticHandler_ChildWinsParentFallback(t *testing.T) {
 		t.Fatalf("static roots = %d, want 2", len(resolved.StaticRoots))
 	}
 
-	h := themefs.StaticHandler(func() []string { return resolved.StaticRoots }, false)
+	h := themefs.StaticHandler(func(*http.Request) []string { return resolved.StaticRoots }, false)
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/{path...}", h)
 
@@ -102,7 +102,7 @@ func TestStaticHandler_RejectsPathTraversal(t *testing.T) {
 	}
 
 	roots := []string{filepath.Join(themeDir, "static")}
-	h := themefs.StaticHandler(func() []string { return roots }, true)
+	h := themefs.StaticHandler(func(*http.Request) []string { return roots }, true)
 
 	if _, err := themefs.ResolveStaticFile(roots, "../secret.txt"); err == nil {
 		t.Fatal("ResolveStaticFile must reject parent escape")
@@ -157,7 +157,7 @@ func TestStaticHandler_RejectsIntermediateDirectorySymlink(t *testing.T) {
 	if _, err := themefs.ResolveStaticFile(roots, "leak/secret.txt"); err == nil {
 		t.Fatal("directory symlink escape must be rejected")
 	}
-	h := themefs.StaticHandler(func() []string { return roots }, true)
+	h := themefs.StaticHandler(func(*http.Request) []string { return roots }, true)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/static/leak/secret.txt", nil)
 	req.SetPathValue("path", "leak/secret.txt")

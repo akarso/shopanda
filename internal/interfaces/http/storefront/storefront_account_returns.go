@@ -35,7 +35,7 @@ type StorefrontAccountReturnsPageData struct {
 
 func (h *StorefrontHandler) AccountReturns() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.returns == nil || !h.hasTemplate("account_returns") {
+		if h.returns == nil || !h.hasTemplate(r.Context(), "account_returns") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -53,9 +53,9 @@ func (h *StorefrontHandler) AccountReturns() http.HandlerFunc {
 		for i := range list {
 			rows = append(rows, storefrontAccountReturnRow(loc, &list[i]))
 		}
-		h.renderPage(w, "account_returns", StorefrontAccountReturnsPageData{
+		h.renderPage(w, r, "account_returns", StorefrontAccountReturnsPageData{
 			Layout:       h.layoutDataBestEffort(w, r),
-			Theme:        h.themeMeta(),
+			Theme:        h.themeMeta(r.Context()),
 			AccountNav:   storefrontAccountNav("returns"),
 			CSRFToken:    httpshared.CSRFToken(r),
 			Returns:      rows,
@@ -180,7 +180,7 @@ func (h *StorefrontHandler) renderOrderDetailWithMessage(w http.ResponseWriter, 
 	}
 	page.ErrorMessage = errMsg
 	page.SuccessMessage = successMsg
-	h.renderPageStatus(w, "account_order_detail", page, http.StatusUnprocessableEntity)
+	h.renderPageStatus(w, r, "account_order_detail", page, http.StatusUnprocessableEntity)
 }
 
 func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r *http.Request, o *order.Order, customerID string) (StorefrontAccountOrderDetailPageData, error) {
@@ -192,7 +192,7 @@ func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r
 
 	page := StorefrontAccountOrderDetailPageData{
 		Layout:     h.layoutDataBestEffort(w, r),
-		Theme:      h.themeMeta(),
+		Theme:      h.themeMeta(r.Context()),
 		AccountNav: storefrontAccountNav("orders"),
 		CSRFToken:  httpshared.CSRFToken(r),
 		OrderID:    o.ID,

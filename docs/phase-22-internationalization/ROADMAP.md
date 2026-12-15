@@ -157,7 +157,7 @@ The change:
 
 | PR | What goes wrong today | Change | Status |
 | --- | --- | --- | --- |
-| PR-2220 | The server loads one theme, the default store's, for every store. Activating a theme for another store is saved but not used. See "PR-2220 notes". | One engine per store with an active theme, loaded at boot. The handler picks the request store's engine. See "PR-2220 notes". | planned |
+| PR-2220 | The server loads one theme, the default store's, for every store. Activating a theme for another store is saved but not used. See "PR-2220 notes". | One engine per store with an active theme, loaded at boot. The handler picks the request store's engine. See "PR-2220 notes". | done |
 
 ### PR-2220 notes
 

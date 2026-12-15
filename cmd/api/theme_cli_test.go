@@ -56,7 +56,7 @@ func TestRunThemeInit_WritesYAMLAndRejectsBadNames(t *testing.T) {
 		t.Fatalf("runThemeInit: %v", initErr)
 	}
 	dest := filepath.Join(root, "my-store")
-	want := "Created " + dest + " (parent: ../default)\nPlace this directory under frontend.themes_dir if it is not already there, then activate it for the default store.\nfrontend.theme_path is only the fallback when the default store has no activation.\n"
+	want := "Created " + dest + " (parent: ../default)\nPlace this directory under frontend.themes_dir if it is not already there, then activate it for a store.\nfrontend.theme_path is only the fallback when the default store has no activation.\n"
 	if string(out) != want {
 		t.Fatalf("stdout = %q", out)
 	}

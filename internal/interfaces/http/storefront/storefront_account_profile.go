@@ -68,7 +68,7 @@ type StorefrontAccountPreferencesPageData struct {
 // AccountAddresses renders the saved address list with an add/edit form.
 func (h *StorefrontHandler) AccountAddresses() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.addresses == nil || !h.hasTemplate("account_addresses") {
+		if h.addresses == nil || !h.hasTemplate(r.Context(), "account_addresses") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -101,14 +101,14 @@ func (h *StorefrontHandler) AccountAddresses() http.HandlerFunc {
 		case "deleted":
 			page.SuccessMessage = "Address removed."
 		}
-		h.renderPage(w, "account_addresses", page)
+		h.renderPage(w, r, "account_addresses", page)
 	}
 }
 
 // AccountAddressCreate handles POST /account/addresses.
 func (h *StorefrontHandler) AccountAddressCreate() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.addresses == nil || !h.hasTemplate("account_addresses") {
+		if h.addresses == nil || !h.hasTemplate(r.Context(), "account_addresses") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -142,7 +142,7 @@ func (h *StorefrontHandler) AccountAddressCreate() http.HandlerFunc {
 // AccountAddressUpdate handles POST /account/addresses/{addressId}.
 func (h *StorefrontHandler) AccountAddressUpdate() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.addresses == nil || !h.hasTemplate("account_addresses") {
+		if h.addresses == nil || !h.hasTemplate(r.Context(), "account_addresses") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -244,7 +244,7 @@ func (h *StorefrontHandler) AccountAddressDelete() http.HandlerFunc {
 // AccountPreferences renders and saves marketing consent.
 func (h *StorefrontHandler) AccountPreferences() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.consents == nil || !h.hasTemplate("account_preferences") {
+		if h.consents == nil || !h.hasTemplate(r.Context(), "account_preferences") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -259,7 +259,7 @@ func (h *StorefrontHandler) AccountPreferences() http.HandlerFunc {
 		}
 		page := StorefrontAccountPreferencesPageData{
 			Layout:     h.layoutDataBestEffort(w, r),
-			Theme:      h.themeMeta(),
+			Theme:      h.themeMeta(r.Context()),
 			AccountNav: storefrontAccountNav("preferences"),
 			CSRFToken:  httpshared.CSRFToken(r),
 		}
@@ -270,7 +270,7 @@ func (h *StorefrontHandler) AccountPreferences() http.HandlerFunc {
 			if r.URL.Query().Get("updated") == "1" {
 				page.SuccessMessage = "Preferences updated."
 			}
-			h.renderPage(w, "account_preferences", page)
+			h.renderPage(w, r, "account_preferences", page)
 			return
 		}
 		if err := r.ParseForm(); err != nil {
@@ -291,7 +291,7 @@ func (h *StorefrontHandler) AccountPreferences() http.HandlerFunc {
 		if err := h.consents.Upsert(r.Context(), &consent); err != nil {
 			page.Marketing = marketing
 			page.ErrorMessage = h.accountErrorMessage(r, err)
-			h.renderPageStatus(w, "account_preferences", page, storefrontAccountErrorStatus(err))
+			h.renderPageStatus(w, r, "account_preferences", page, storefrontAccountErrorStatus(err))
 			return
 		}
 		http.Redirect(w, r, "/account/preferences?updated=1", http.StatusSeeOther)
@@ -309,7 +309,7 @@ func (h *StorefrontHandler) buildAddressesPage(w http.ResponseWriter, r *http.Re
 	}
 	page := StorefrontAccountAddressesPageData{
 		Layout:       h.layoutDataBestEffort(w, r),
-		Theme:        h.themeMeta(),
+		Theme:        h.themeMeta(r.Context()),
 		AccountNav:   storefrontAccountNav("addresses"),
 		CSRFToken:    httpshared.CSRFToken(r),
 		Addresses:    rows,
@@ -355,7 +355,7 @@ func (h *StorefrontHandler) renderAddressFormError(w http.ResponseWriter, r *htt
 		return
 	}
 	page.ErrorMessage = h.accountErrorMessage(r, cause)
-	h.renderPageStatus(w, "account_addresses", page, storefrontAccountErrorStatus(cause))
+	h.renderPageStatus(w, r, "account_addresses", page, storefrontAccountErrorStatus(cause))
 }
 
 func (h *StorefrontHandler) findOwnedAddress(r *http.Request, customerID, addressID string) (*customer.Address, error) {
