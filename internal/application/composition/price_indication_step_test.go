@@ -152,6 +152,39 @@ func TestPriceIndicationStep_LowerHistorical(t *testing.T) {
 	}
 }
 
+func TestPriceIndicationStep_CurrencyDecimals(t *testing.T) {
+	prod := catalog.Product{ID: "p1", Name: "Widget"}
+	currentPrice := &pricing.Price{ID: "pr1", VariantID: "v1", Amount: shared.MustNewMoney(3999, "JPY")}
+	lowestSnap := &pricing.PriceSnapshot{
+		ID:         "snap1",
+		VariantID:  "v1",
+		Amount:     shared.MustNewMoney(2999, "JPY"),
+		RecordedAt: time.Now().UTC().AddDate(0, 0, -10),
+	}
+
+	s := composition.NewPriceIndicationStep(
+		&mockVariantRepo{variants: []catalog.Variant{{ID: "v1", ProductID: "p1"}}},
+		&mockPriceRepo{price: currentPrice},
+		&mockPriceHistoryRepo{snapshot: lowestSnap},
+		nil,
+	)
+	ctx := composition.NewProductContext(&prod)
+	ctx.Currency = "JPY"
+	if err := s.Apply(ctx); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if len(ctx.Blocks) != 1 {
+		t.Fatalf("blocks = %d, want 1", len(ctx.Blocks))
+	}
+	blk := ctx.Blocks[0]
+	if blk.Data["current_price"] != "3999" {
+		t.Errorf("current_price = %v, want 3999 (JPY has no minor unit)", blk.Data["current_price"])
+	}
+	if blk.Data["lowest_30d_price"] != "2999" {
+		t.Errorf("lowest_30d_price = %v, want 2999 (JPY has no minor unit)", blk.Data["lowest_30d_price"])
+	}
+}
+
 func TestPriceIndicationStep_SamePrice(t *testing.T) {
 	prod := catalog.Product{ID: "p1", Name: "Widget"}
 	amount := shared.MustNewMoney(2999, "EUR")

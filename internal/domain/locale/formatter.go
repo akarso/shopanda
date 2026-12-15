@@ -5,7 +5,6 @@
 package locale
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/bojanz/currency"
@@ -78,11 +77,5 @@ func (f Formatter) Money(m shared.Money) string {
 }
 
 func fallbackMoney(m shared.Money) string {
-	n := m.Amount()
-	sign := ""
-	if n < 0 {
-		sign = "-"
-		n = -n
-	}
-	return fmt.Sprintf("%s%d.%02d %s", sign, n/100, n%100, m.Currency())
+	return MajorUnits(m.Amount(), m.Currency()) + " " + m.Currency()
 }

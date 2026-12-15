@@ -1,5 +1,7 @@
 package composition
 
+import "github.com/akarso/shopanda/internal/domain/locale"
+
 // JSONLDProductStep adds a JSON-LD structured data block for the product.
 // Price and availability come only from meta.offer, written by ProductOfferStep.
 // There is no second price or stock lookup in this step.
@@ -55,7 +57,7 @@ func schemaOfferFromPublic(offer PublicOffer) map[string]interface{} {
 	}
 	out := map[string]interface{}{
 		"@type":        "Offer",
-		"price":        formatMajorUnits(*offer.Amount),
+		"price":        locale.MajorUnits(*offer.Amount, offer.Currency), // PR-2205: ISO decimals
 		"availability": schemaAvailability(offer),
 	}
 	if offer.Currency != "" {
