@@ -58,7 +58,7 @@ func TestSlotContainer_PlacementsInDOMOrder(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := engine.Render(&buf, "product", struct{ Price string }{Price: "9.99"}); err != nil {
+	if err := engine.Render(&buf, "en", "product", struct{ Price string }{Price: "9.99"}); err != nil {
 		t.Fatalf("Render: %v", err)
 	}
 	out := buf.String()
@@ -93,7 +93,7 @@ func TestSlot_ExplicitMarkerUnknownAnchorNoop(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := engine.Render(&buf, "product", nil); err != nil {
+	if err := engine.Render(&buf, "en", "product", nil); err != nil {
 		t.Fatalf("Render: %v", err)
 	}
 	if !strings.Contains(buf.String(), "<p>ok</p>") {
@@ -115,7 +115,7 @@ func TestSlot_TwoRenderersSamePlacementCompose(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := engine.Render(&buf, "product", nil); err != nil {
+	if err := engine.Render(&buf, "en", "product", nil); err != nil {
 		t.Fatalf("Render: %v", err)
 	}
 	if got := buf.String(); !strings.Contains(got, "AB<main>body</main>") {
@@ -151,7 +151,7 @@ func TestSlotContainer_NestedContainersRender(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := engine.Render(&buf, "product", nil); err != nil {
+	if err := engine.Render(&buf, "en", "product", nil); err != nil {
 		t.Fatalf("Render: %v", err)
 	}
 	out := buf.String()

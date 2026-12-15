@@ -377,7 +377,7 @@ Product docs: [docs/README.md](docs/README.md). Phase roadmaps and PR specs stay
 
 - Boot builds the message catalog: installed packs from `i18n.packs_dir` (`SHOPANDA_I18N_PACKS_DIR`, empty = none) above the core packs in the binary. The log line `i18n.catalog.loaded` lists `installed` and `core` languages.
 - Startup fails with `i18n packs_dir: …` when the directory is set but missing, or a pack in it is invalid; the error names the file and the message (bad plural form, missing `other`, file name not matching `language`, msgid listed twice). Fix the file or unset the key and restart. Packs are not reloaded while running.
-- Nothing on the storefront reads the catalog yet; templates and emails use it from PR-2232 on. See [LANGUAGE_PACKS.md](docs/guides/LANGUAGE_PACKS.md).
+- Storefront templates read it through `t` / `tn` in the request language (PR-2232); emails from PR-2237. A theme engine keeps one template copy per language a shopper used (at most 32 languages cached). A render error from `t` / `tn` (wrong arguments) is a 500 on that page: check the template call. See [LANGUAGE_PACKS.md](docs/guides/LANGUAGE_PACKS.md).
 
 ## Theme activation
 

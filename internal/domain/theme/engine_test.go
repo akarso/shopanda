@@ -69,7 +69,7 @@ func TestRender_WithLayout(t *testing.T) {
 	}{Name: "Widget", Description: "A fine widget"}
 
 	var buf bytes.Buffer
-	if err := e.Render(&buf, "product", data); err != nil {
+	if err := e.Render(&buf, "en", "product", data); err != nil {
 		t.Fatalf("Render: %v", err)
 	}
 
@@ -99,7 +99,7 @@ func TestRender_ListingWithLayout(t *testing.T) {
 	}{Items: []string{"A", "B"}}
 
 	var buf bytes.Buffer
-	if err := e.Render(&buf, "listing", data); err != nil {
+	if err := e.Render(&buf, "en", "listing", data); err != nil {
 		t.Fatalf("Render: %v", err)
 	}
 
@@ -123,7 +123,7 @@ func TestRender_WithoutLayout(t *testing.T) {
 
 	data := struct{ Name string }{Name: "Plain"}
 	var buf bytes.Buffer
-	if err := e.Render(&buf, "simple", data); err != nil {
+	if err := e.Render(&buf, "en", "simple", data); err != nil {
 		t.Fatalf("Render: %v", err)
 	}
 
@@ -144,7 +144,7 @@ func TestRender_NotFound(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	err = e.Render(&buf, "nonexistent", nil)
+	err = e.Render(&buf, "en", "nonexistent", nil)
 	if err == nil {
 		t.Fatal("expected error for missing template")
 	}

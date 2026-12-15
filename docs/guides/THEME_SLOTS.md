@@ -102,6 +102,27 @@ storefront:
 
 Checkout errors and success notices are not covered.
 
+### Translated text: `t` and `tn` (PR-2232)
+
+Write visible text through `t`, and text with a count through `tn`. The first argument is the English text (the msgid); it is shown when no language pack has a translation.
+
+```html
+<button>{{ t "Add to cart" }}</button>
+<p>{{ t "Hello, {name}" "name" .Customer.FirstName }}</p>
+<span>{{ tn "{count} item" .Cart.ItemCount }}</span>
+```
+
+| Rule | Behavior |
+| --- | --- |
+| Language | The request language (the store's languages, PR-2230) |
+| Placeholders | `t` takes name, value pairs after the msgid; `tn` fills `{count}` itself and takes more pairs after the count. An unknown `{name}` stays as written |
+| Count | Any Go integer; a string or float is a render error |
+| Wrong arguments | An odd number of name/value arguments, or a name that is not a string, fails the render (the page is a 500) |
+| Output | Plain text, escaped like any template value: a translation cannot add HTML |
+| Translations | [Language packs](LANGUAGE_PACKS.md) |
+
+The default theme does not use `t` everywhere yet (PR-2234).
+
 ---
 
 ## Theme inheritance

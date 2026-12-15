@@ -233,7 +233,7 @@ func accountNav(current string) storefront.StorefrontAccountNavData {
 func renderAccount(t *testing.T, name string, page any) string {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := loadDefaultTheme(t).Render(&buf, name, page); err != nil {
+	if err := loadDefaultTheme(t).Render(&buf, "en", name, page); err != nil {
 		t.Fatal(err)
 	}
 	return buf.String()

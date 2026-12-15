@@ -18,7 +18,7 @@
 | [PR-2220](PR-2220.md) | done | One theme per store |
 | [PR-2230](PR-2230.md) | done | Languages a store offers |
 | [PR-2231](PR-2231.md) | done | Message catalog and language pack format |
-| PR-2232 | planned | Theme `t` / `tn` functions, one template set per language |
+| [PR-2232](PR-2232.md) | done | Theme `t` / `tn` functions, one template set per language |
 | PR-2233 | planned | `shopanda i18n extract` / `check` |
 | PR-2234 | planned | Default theme templates translated through `t` |
 | PR-2235 | planned | Storefront Go strings through the catalog |

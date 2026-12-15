@@ -44,6 +44,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/domain/theme"
+	"github.com/akarso/shopanda/internal/domain/translation"
 	"github.com/akarso/shopanda/internal/infrastructure/localcache"
 	"github.com/akarso/shopanda/internal/infrastructure/themefs"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -1222,7 +1223,7 @@ func (h *StorefrontHandler) renderPageStatus(w http.ResponseWriter, r *http.Requ
 		w.Header().Set("Content-Security-Policy", storefrontCSPHeader(layout.CSPNonce, storefrontAllowsStripeCSP(data)))
 	}
 	var buf bytes.Buffer
-	if err := h.theme(r.Context()).Render(&buf, name, data); err != nil {
+	if err := h.theme(r.Context()).Render(&buf, translation.LanguageFromContext(r.Context()), name, data); err != nil {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}

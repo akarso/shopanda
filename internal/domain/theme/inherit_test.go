@@ -21,7 +21,7 @@ func TestLoad_ChildInheritsParentTemplate(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := e.Render(&buf, "listing", struct {
+	if err := e.Render(&buf, "en", "listing", struct {
 		Items []string
 	}{Items: []string{"X"}}); err != nil {
 		t.Fatalf("Render: %v", err)
@@ -38,7 +38,7 @@ func TestLoad_ChildOverrideWinsOverParent(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := e.Render(&buf, "product", struct {
+	if err := e.Render(&buf, "en", "product", struct {
 		Name        string
 		Description string
 	}{Name: "Widget", Description: "desc"}); err != nil {
@@ -50,7 +50,7 @@ func TestLoad_ChildOverrideWinsOverParent(t *testing.T) {
 	}
 
 	buf.Reset()
-	if err := e.Render(&buf, "listing", struct {
+	if err := e.Render(&buf, "en", "listing", struct {
 		Items []string
 	}{Items: []string{"A"}}); err != nil {
 		t.Fatalf("Render listing: %v", err)
@@ -87,7 +87,7 @@ func TestLoad_ParentLayoutOnlyInheritsPagesFromChild(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := e.Render(&buf, "product", struct{}{}); err != nil {
+	if err := e.Render(&buf, "en", "product", struct{}{}); err != nil {
 		t.Fatalf("Render: %v", err)
 	}
 	out := buf.String()

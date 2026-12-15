@@ -27,7 +27,7 @@ func TestLoad_StaticURLVersionsInheritedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := engine.Render(&buf, "home", nil); err != nil {
+	if err := engine.Render(&buf, "en", "home", nil); err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()
@@ -50,7 +50,7 @@ func TestNewEngine_StaticURLWithoutOptionIsPlainPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := engine.Render(&buf, "home", nil); err != nil {
+	if err := engine.Render(&buf, "en", "home", nil); err != nil {
 		t.Fatal(err)
 	}
 	if buf.String() != "/static/js/app.js" {

@@ -44,7 +44,7 @@ containers:
 	}
 
 	var buf bytes.Buffer
-	if err := engine.Render(&buf, "product", map[string]interface{}{
+	if err := engine.Render(&buf, "en", "product", map[string]interface{}{
 		"Layout":  map[string]interface{}{"SiteName": "Shopanda"},
 		"Product": map[string]interface{}{"Name": "Demo", "Slug": "demo", "Status": "active"},
 		"Blocks":  []interface{}{},

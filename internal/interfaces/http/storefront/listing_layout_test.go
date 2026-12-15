@@ -131,7 +131,7 @@ func TestStorefrontListing_ProductCard(t *testing.T) {
 
 func TestStorefrontListing_CarouselOmitsEmptyPrice(t *testing.T) {
 	var buf bytes.Buffer
-	err := loadDefaultTheme(t).Render(&buf, "home", storefront.StorefrontHomePageData{
+	err := loadDefaultTheme(t).Render(&buf, "en", "home", storefront.StorefrontHomePageData{
 		Blocks: []storefront.StorefrontContentBlock{{
 			Type:          "product_carousel",
 			CarouselTitle: "Featured",
