@@ -49,16 +49,30 @@ func Exponent(code string) int {
 // Formatter formats values for one format locale. The zero value is not
 // usable; build one with New. A Formatter is safe for concurrent use.
 type Formatter struct {
-	tag   string
-	money *currency.Formatter
-	loc   *time.Location // nil = UTC
+	tag    string
+	money  *currency.Formatter
+	number *currency.Formatter // plain numbers (weight), no currency
+	loc    *time.Location      // nil = UTC
+	weight string              // WeightKg or WeightLb; "" = kg
 }
 
 // New returns a Formatter for a BCP 47 tag ("pl-PL"). An empty or unknown tag
 // formats like English ("en").
 func New(tag string) Formatter {
 	tag = strings.TrimSpace(tag)
-	return Formatter{tag: tag, money: currency.NewFormatter(currency.NewLocale(tag))}
+	loc := currency.NewLocale(tag)
+	number := currency.NewFormatter(loc)
+	number.CurrencyDisplay = currency.DisplayNone
+	number.MinDigits = 0
+	number.MaxDigits = 3
+	return Formatter{tag: tag, money: currency.NewFormatter(loc), number: number}
+}
+
+// WithWeightUnit returns a copy of f that shows weight in unit (WeightKg or
+// WeightLb, PR-2213). Anything else shows kg.
+func (f Formatter) WithWeightUnit(unit string) Formatter {
+	f.weight = unit
+	return f
 }
 
 // In returns a copy of f that takes calendar days in loc (the store time
@@ -71,7 +85,7 @@ func (f Formatter) In(loc *time.Location) Formatter {
 // ForSettings returns the Formatter of a store's regional settings: its
 // format locale and time zone.
 func ForSettings(s Settings) Formatter {
-	return New(s.Format).In(s.TimeZone)
+	return New(s.Format).In(s.TimeZone).WithWeightUnit(s.WeightUnit)
 }
 
 // Tag returns the format locale the Formatter was built with.

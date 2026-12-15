@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/locale"
 )
 
 // ProductAttributeLister supplies catalog attribute definitions so product
@@ -143,10 +144,11 @@ func storefrontHumanizeAttrCode(code string) string {
 }
 
 // withStorefrontProductWeight adds a "Weight" row when the product ships by
-// weight and has a weight entered (PR-1992). Shown as kilograms.
-func withStorefrontProductWeight(props []StorefrontProductProperty, p *catalog.Product) []StorefrontProductProperty {
+// weight and has a weight entered (PR-1992), in the store's weight unit and
+// format locale: "1.25 kg", "1,25 kg", "1.5 lb", "8 oz" (PR-2213).
+func withStorefrontProductWeight(f locale.Formatter, props []StorefrontProductProperty, p *catalog.Product) []StorefrontProductProperty {
 	if p == nil || !p.ShipsByWeight() || p.WeightGrams == nil {
 		return props
 	}
-	return append(props, StorefrontProductProperty{Label: "Weight", Value: catalog.FormatWeightKg(*p.WeightGrams) + " kg"})
+	return append(props, StorefrontProductProperty{Label: "Weight", Value: f.Weight(*p.WeightGrams)})
 }

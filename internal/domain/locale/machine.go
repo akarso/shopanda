@@ -11,10 +11,14 @@ import (
 // for shoppers (use Formatter.Money). A code the ISO table does not know
 // gets 2 decimals.
 func MajorUnits(amount int64, currency string) string {
-	exp := Exponent(currency)
+	return scaledDecimal(amount, Exponent(currency))
+}
+
+// scaledDecimal writes n / 10^exp as a plain decimal string ("1.50").
+func scaledDecimal(n int64, exp int) string {
 	sign := ""
 	// Work on the decimal string so math.MinInt64 does not overflow.
-	digits := strconv.FormatInt(amount, 10)
+	digits := strconv.FormatInt(n, 10)
 	if strings.HasPrefix(digits, "-") {
 		sign, digits = "-", digits[1:]
 	}
