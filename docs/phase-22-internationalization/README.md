@@ -1,0 +1,41 @@
+# Phase 22 — Internationalization (shopper-facing)
+
+Shopanda can run several stores from one install, each with its own domain, currency, country and language. What a shopper sees is still mostly fixed to one region:
+
+- Prices show as `EUR 12.99` with a dot and 2 decimals everywhere.
+- Dates are ISO in UTC.
+- Weight is in kg.
+- The storefront wording is English text inside the theme's templates.
+
+A US store needs `$1,234.50`, `12/15/2026` in a US time zone, weight in lb and English wording. A Polish store next to it needs `1 234,50 zł`, `15.12.2026`, Europe/Warsaw, kg and Polish wording. This phase makes that possible.
+
+- Tracks, PRs and order: [`ROADMAP.md`](ROADMAP.md)
+- PR specs: [`prs/`](prs/)
+
+## Goals
+
+- Money, numbers and dates formatted for each store's locale, in every place a shopper reads them: storefront, emails, invoice PDF.
+- A shop time zone and a time zone per store, used for shopper-facing dates and for calendar boundaries ("today", report ranges, promotion schedules).
+- Weight shown and entered in kg or lb.
+- A first day of the week per store.
+- One theme per store, served at the same time.
+- Language packs: storefront wording, storefront JS, emails and invoice labels come from a per-language message file. A merchant can change single phrases.
+
+## Non-goals
+
+- Translating the admin. The admin stays English; a later phase.
+- New translatable content: category names, menus, attributes and shipping/payment method names (see "Not in this phase" in the roadmap).
+- Language prefixes in URLs, `hreflang`, right-to-left scripts.
+- Currency conversion between stores.
+
+## Status
+
+**Planned.** PR-2200 is the plan. Per-PR status: [`prs/README.md`](prs/README.md).
+
+## Relationship
+
+| Phase | Focus | Status |
+| --- | --- | --- |
+| Phase 21 | Follow-ups from Phases 19 and 20 | Done except Track E (staging checks) |
+| **Phase 22** | Internationalization (shopper-facing) | Planned |
+| Later | Admin translation; translatable categories, menus, attributes, method names | Not planned yet |
