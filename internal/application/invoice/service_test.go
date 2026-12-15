@@ -933,3 +933,41 @@ func TestGenerateFromOrder_SealsTimeZoneAndFormatSetting(t *testing.T) {
 		})
 	}
 }
+
+// PR-2237b: the label language is the order's (else the store's), sealed at
+// issue; a locale.format setting changes only the number format.
+func TestGenerateFromOrder_SealsLabelLanguage(t *testing.T) {
+	cases := []struct {
+		name, orderLang, storeLang, want string
+		cfg                              mapInvoiceConfig
+	}{
+		{"order language", "pl", "en", "pl", nil},
+		{"store language", "", "de", "de", nil},
+		{"format setting does not change it", "pl", "pl", "pl", mapInvoiceConfig{"store::s1::locale.format": "en-GB"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ord := paidOrder(t)
+			ord.Language = c.orderLang
+			orders := &fakeOrderRepo{orders: map[string]*order.Order{"ord-1": ord}}
+			storeLang := c.storeLang
+			svc := newService(orders, &fakeInvoiceRepo{}, &fakeRenderer{}, &fakeStorage{}).
+				WithDefaultStoreLookup(func(context.Context) (*store.Store, error) {
+					return &store.Store{ID: "s1", Language: storeLang, Country: "PL"}, nil
+				})
+			if c.cfg != nil {
+				svc = svc.WithRegionalConfig(c.cfg)
+			}
+			result, err := svc.GenerateFromOrder(context.Background(), appInvoice.GenerateInput{
+				OrderID:   "ord-1",
+				TaxAmount: shared.MustNewMoney(380, "EUR"),
+			})
+			if err != nil {
+				t.Fatalf("GenerateFromOrder: %v", err)
+			}
+			if got := result.Invoice.LabelLanguage(); got != c.want {
+				t.Errorf("label language = %q, want %q", got, c.want)
+			}
+		})
+	}
+}

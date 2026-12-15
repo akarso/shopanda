@@ -76,6 +76,10 @@ The default emails (`templates/emails/*.html`, built into the binary) write thei
 | Theme packs | Not used: emails read installed and core packs only |
 | Processes | `serve` and `worker` both render emails, so both need `i18n.packs_dir` |
 
+## Invoice PDF (PR-2237b)
+
+The invoice PDF labels (`INVOICE`, `Invoice #: {number}`, `Subtotal:`, `Qty`, …) come from the packs in the language sealed on the invoice at issue: the order's language, else the store's. A `locale.format` setting changes only how numbers and dates look, not the labels. Invoices issued before PR-2237b use the language of their format locale, else English. Theme packs are not used.
+
 ## Tooling: `i18n extract` and `i18n check`
 
 Run both from the repository root. They read only files: no config or database is needed.

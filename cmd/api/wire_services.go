@@ -579,7 +579,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, fmt.Errorf("mailer: %w", err)
 	}
 
-	invoicePDFRenderer := invoicepdf.NewRenderer()
+	invoicePDFRenderer := invoicepdf.NewRenderer(invoicepdf.WithMessages(messageCatalog)) // PR-2237b
 	voucherPDFRenderer := voucherpdf.NewRenderer()
 
 	storeIdentitySvc := storeidentity.NewService(

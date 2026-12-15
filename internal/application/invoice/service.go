@@ -361,6 +361,7 @@ func (s *Service) lookupDefaultStore(ctx context.Context) (*store.Store, error) 
 
 // sealRegional seals the format locale and the time zone of a new invoice.
 func (s *Service) sealRegional(ctx context.Context, inv *domainInvoice.Invoice, ord *order.Order, st *store.Store) error {
+	inv.SetLabelLanguage(issueLabelLanguage(ord, st))
 	format := issueFormatLocale(ord, st)
 	if s.regional == nil {
 		inv.SetFormatLocale(format)
@@ -384,6 +385,18 @@ func (s *Service) sealRegional(ctx context.Context, inv *domainInvoice.Invoice, 
 	inv.SetFormatLocale(format)
 	inv.SetTimeZone(zone.String())
 	return nil
+}
+
+// issueLabelLanguage is the label language sealed on a new invoice
+// (PR-2237b): the order language, else the store's.
+func issueLabelLanguage(ord *order.Order, st *store.Store) string {
+	if translation.PrimaryLanguage(ord.Language) != "" {
+		return ord.Language
+	}
+	if st != nil {
+		return st.Language
+	}
+	return ""
 }
 
 // issueFormatLocale is the money format sealed on a new invoice: the order

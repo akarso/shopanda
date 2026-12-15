@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/akarso/shopanda/internal/domain/i18n"
 	"github.com/akarso/shopanda/internal/domain/invoice"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/infrastructure/invoicepdf"
@@ -454,6 +455,46 @@ func TestRenderer_Render_DateByFormatLocale(t *testing.T) {
 		}
 		if text := extractUTF16PDFStrings(t, pdf); !strings.Contains(text, c.want) {
 			t.Errorf("%q: PDF text missing %q\n%s", c.tag, c.want, text)
+		}
+	}
+}
+
+// PR-2237b: labels come from the pack in the invoice's sealed language; an
+// older invoice uses its format locale's language, and without a pack they
+// stay English.
+func TestRenderer_Render_LabelsInInvoiceLanguage(t *testing.T) {
+	pl, err := i18n.NewPack("pl.yaml", "pl", map[string]i18n.Message{
+		"INVOICE":             {Text: "FAKTURA"},
+		"Invoice #: {number}": {Text: "Nr faktury: {number}"},
+		"Unit Price":          {Text: "Cena jedn."},
+		"Total:":              {Text: "Razem:"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	withPL := invoicepdf.NewRenderer(invoicepdf.WithMessages(i18n.NewCatalog(i18n.NewPackLayer(pl))))
+	for _, c := range []struct {
+		name, label, format string
+		r                   *invoicepdf.Renderer
+		want                []string
+	}{
+		{"sealed", "pl", "en-GB", withPL, []string{"FAKTURA", "Nr faktury: 42", "Cena jedn.", "Razem:", "Subtotal:"}},
+		{"older invoice", "", "pl-PL", withPL, []string{"FAKTURA", "Nr faktury: 42"}},
+		{"English", "en", "en-GB", withPL, []string{"INVOICE", "Invoice #: 42", "Unit Price", "Total:"}},
+		{"no pack", "pl", "pl-PL", invoicepdf.NewRenderer(), []string{"INVOICE", "Invoice #: 42"}},
+	} {
+		inv := testInvoice(t)
+		inv.SetLabelLanguage(c.label)
+		inv.SetFormatLocale(c.format)
+		pdf, err := c.r.Render(inv, invoice.SellerBlock{})
+		if err != nil {
+			t.Fatalf("%s: Render: %v", c.name, err)
+		}
+		text := extractUTF16PDFStrings(t, pdf)
+		for _, want := range c.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: PDF text missing %q\n%s", c.name, want, text)
+			}
 		}
 	}
 }

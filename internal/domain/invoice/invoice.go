@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/akarso/shopanda/internal/domain/shared"
+	"github.com/akarso/shopanda/internal/domain/translation"
 )
 
 // InvoiceStatus represents the state of an invoice.
@@ -41,6 +42,7 @@ type Invoice struct {
 	seller         SellerBlock // sealed at issue; empty for pre-PR-1205 rows
 	formatLocale   string      // sealed at issue (PR-2202); "" for older rows
 	timeZone       string      // IANA name sealed at issue (PR-2211); "" = UTC
+	labelLanguage  string      // label language sealed at issue (PR-2237b); "" for older rows
 }
 
 // NewInvoice creates an issued invoice with validation.
@@ -154,6 +156,29 @@ func (inv Invoice) FormatLocale() string { return inv.formatLocale }
 // loading from persistence.
 func (inv *Invoice) SetFormatLocale(tag string) {
 	inv.formatLocale = strings.TrimSpace(tag)
+}
+
+// LabelLanguage returns the language of the PDF labels sealed at issue
+// (PR-2237b): the order language, else the store's; "" for older rows.
+func (inv Invoice) LabelLanguage() string { return inv.labelLanguage }
+
+// SetLabelLanguage seals the label language before Save, or restores it when
+// loading from the database.
+func (inv *Invoice) SetLabelLanguage(lang string) {
+	inv.labelLanguage = strings.TrimSpace(lang)
+}
+
+// TextLanguage is the language the PDF labels are looked up in: the sealed
+// label language; for older invoices the language of the format locale
+// ("pl-PL" → "pl"), else English.
+func (inv Invoice) TextLanguage() string {
+	if inv.labelLanguage != "" {
+		return inv.labelLanguage
+	}
+	if lang := translation.PrimaryLanguage(inv.formatLocale); lang != "" {
+		return lang
+	}
+	return "en"
 }
 
 // TimeZone returns the IANA time zone the PDF date is taken in, sealed at
