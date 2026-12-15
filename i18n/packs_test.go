@@ -59,3 +59,42 @@ func TestCorePacks_SourceUpToDate(t *testing.T) {
 		}
 	}
 }
+
+// coreLanguages are the packs built into the binary (Q5, PR-2238): English,
+// the source, and Polish. Other languages are installed packs.
+var coreLanguages = []string{"en", "pl"}
+
+// PR-2238: every core pack is complete: i18n check -strict passes (no
+// missing or unused messages, the plural forms the language needs).
+func TestCorePacks_Complete(t *testing.T) {
+	packs, err := i18nfs.LoadFS(corei18n.Packs, corei18n.PacksDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byLang := map[string]i18n.Pack{}
+	for _, p := range packs {
+		byLang[p.Language] = p
+	}
+	if len(byLang) != len(coreLanguages) {
+		t.Errorf("core packs %v, want exactly %v", keys(byLang), coreLanguages)
+	}
+	source := byLang["en"]
+	for _, lang := range coreLanguages {
+		p, ok := byLang[lang]
+		if !ok {
+			t.Errorf("core pack %s.yaml is missing", lang)
+			continue
+		}
+		for _, problem := range i18n.Check(source, p) {
+			t.Errorf("%s: %v", p.Source, problem)
+		}
+	}
+}
+
+func keys(m map[string]i18n.Pack) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
