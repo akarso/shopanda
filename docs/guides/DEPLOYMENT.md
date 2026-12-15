@@ -241,6 +241,12 @@ Responses always include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DE
 
 Admin `PUT /api/v1/admin/themes/active` persists a store-scoped code and swaps that store's theme on this process (PR-2220: any store; a store without an activation uses the default store's theme). Other replicas pick it up on restart; at boot each process loads the theme of every store with an activation. Full-page cache keys are namespaced by theme token so an old-engine replica cannot refill keys for the new theme.
 
+### Language packs
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `SHOPANDA_I18N_PACKS_DIR` | No | empty | Directory of installed language packs (`<language>.yaml`, config `i18n.packs_dir`), above the core packs in the binary. Read at startup; a missing directory or an invalid pack stops startup. See [LANGUAGE_PACKS.md](LANGUAGE_PACKS.md) |
+
 ### CDN
 
 | Variable | Required | Default | Purpose |

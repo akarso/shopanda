@@ -373,6 +373,12 @@ Product docs: [docs/README.md](docs/README.md). Phase roadmaps and PR specs stay
 - To see which languages shoppers used before, compare `SELECT language, count(*) FROM orders WHERE created_at > now() - interval '90 days' GROUP BY language;` with `SELECT code, language, extra_languages FROM stores;`.
 - Without a store in the context (no default store yet) the old rule applies: any valid `?lang=` / `Accept-Language`, else `en`.
 
+## Language packs (PR-2231)
+
+- Boot builds the message catalog: installed packs from `i18n.packs_dir` (`SHOPANDA_I18N_PACKS_DIR`, empty = none) above the core packs in the binary. The log line `i18n.catalog.loaded` lists `installed` and `core` languages.
+- Startup fails with `i18n packs_dir: …` when the directory is set but missing, or a pack in it is invalid; the error names the file and the message (bad plural form, missing `other`, file name not matching `language`, msgid listed twice). Fix the file or unset the key and restart. Packs are not reloaded while running.
+- Nothing on the storefront reads the catalog yet; templates and emails use it from PR-2232 on. See [LANGUAGE_PACKS.md](docs/guides/LANGUAGE_PACKS.md).
+
 ## Theme activation
 
 - Catalog root is `frontend.themes_dir` (`SHOPANDA_FRONTEND_THEMES_DIR`, default `themes`). A theme is a child directory with `theme.yaml`.

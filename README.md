@@ -295,6 +295,7 @@ Index: [`docs/README.md`](docs/README.md). Product guides live in [`docs/guides/
 - [EU Compliance](docs/guides/COMPLIANCE_EU.md) — Omnibus, WEEE, EPR, GPSR mapping
 - [Integrator Platform](docs/guides/INTEGRATOR_PLATFORM.md) — ports, CSV/ERP seams, precedence
 - [Theme author guide](docs/guides/THEME_SLOTS.md) — child themes, slots, `theme:init`
+- [Language packs](docs/guides/LANGUAGE_PACKS.md) — shop wording per language, plurals, install
 - [Headless storefront](docs/guides/HEADLESS.md) — REST client notes + [`examples/headless-vanilla`](examples/headless-vanilla)
 - [Extension Points](docs/guides/EXTENSION_POINTS.md) — which mechanism to use (events, hooks, pipelines, workflows, registries)
 - [Plugin Composition](docs/guides/PLUGIN_COMPOSITION.md) — multi-plugin ordering and precedence
