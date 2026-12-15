@@ -86,7 +86,8 @@ func run() error {
 	}
 	cfg := result.Config
 
-	log := logger.New(cfg.Log.Level)
+	service := isServiceCommand(os.Args[1:])
+	log := commandLogger(service, cfg.Log.Level)
 
 	if result.DotEnvUsed {
 		log.Warn("app.config.dotenv", map[string]interface{}{
@@ -97,15 +98,17 @@ func run() error {
 		})
 	}
 
-	if result.EnvFilePath != "" {
-		log.Info("app.config.env_file", map[string]interface{}{
-			"path": result.EnvFilePath,
+	// Boot lines belong in a service log; a CLI run prints only its own result.
+	if service {
+		if result.EnvFilePath != "" {
+			log.Info("app.config.env_file", map[string]interface{}{
+				"path": result.EnvFilePath,
+			})
+		}
+		log.Info("app.config.loaded", map[string]interface{}{
+			"config": cfg.String(),
 		})
 	}
-
-	log.Info("app.config.loaded", map[string]interface{}{
-		"config": cfg.String(),
-	})
 
 	// Subcommand dispatch.
 	if len(os.Args) > 1 {
@@ -893,6 +896,28 @@ func registerDefaultSeeders(reg *seed.Registry) {
 	reg.Register(&seed.BasicAttributesSeeder{})
 }
 
+// isServiceCommand reports whether args start a long-running process (no
+// command means serve). Everything else is a CLI run.
+func isServiceCommand(args []string) bool {
+	if len(args) == 0 {
+		return true
+	}
+	switch args[0] {
+	case "serve", "dev", "worker", "scheduler":
+		return true
+	}
+	return false
+}
+
+// commandLogger logs services to stdout, as before. CLI runs log to stderr so
+// stdout carries only the command's output (e.g. config:export > file).
+func commandLogger(service bool, level string) *logger.JSONLogger {
+	if service {
+		return logger.New(level)
+	}
+	return logger.NewWithWriter(os.Stderr, level)
+}
+
 func isHelpArg(arg string) bool {
 	switch arg {
 	case "help", "--help", "-help", "-h":
@@ -911,7 +936,7 @@ func runHelp(w, errw io.Writer) {
 		fmt.Fprintf(errw, "\nnote: plugin commands not listed: load config: %v\n", err)
 		return
 	}
-	log := logger.New(result.Config.Log.Level)
+	log := commandLogger(false, result.Config.Log.Level)
 	registryFn := func() (*pluginCLIRuntime, error) {
 		return bootstrapPluginCLIRegistry(result.Config, log)
 	}

@@ -151,6 +151,8 @@ Environment variables override YAML values.
 
 `SHOPANDA_ENV_FILE` names an env file for the binary to read itself, for example `SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env ./shopanda migrate`. Its values apply only to variables not already set in the environment, so a service manager or a shell export still wins. When it is set, no `.env` is read, and a missing file is a startup error. Without it, the binary reads a `.env` beside the config file or in the working directory (a development convenience, logged as a warning).
 
+Logs go to stdout for `serve`, `dev`, `worker` and `scheduler`. Every other command is a CLI run: it logs to stderr, so stdout carries only its output (`config:export > settings.yaml` is clean YAML), and it skips the boot lines `app.config.loaded` / `app.config.env_file`.
+
 `help` (also `--help`, `-h`) works without a valid config. When the config does not load, it prints the core commands and the config error on stderr instead of the plugin commands.
 
 ### Server
