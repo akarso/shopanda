@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"github.com/akarso/shopanda/internal/infrastructure/postgres"
@@ -227,5 +228,55 @@ func TestConfigRepo_SetMany_RollbackOnError(t *testing.T) {
 	}
 	if val != nil {
 		t.Fatalf("value = %v, want nil after rollback", val)
+	}
+}
+
+func TestMigration154_CopiesPromotionTimeZoneToLocale(t *testing.T) {
+	repo := setupConfigRepo(t)
+	db := testDB(t)
+	ctx := context.Background()
+	stmt, err := os.ReadFile("../../../migrations/154_copy_promotion_time_zone_to_locale.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	run := func() {
+		t.Helper()
+		if _, err := db.Exec(string(stmt)); err != nil {
+			t.Fatalf("run migration: %v", err)
+		}
+	}
+	get := func(key string) interface{} {
+		t.Helper()
+		v, err := repo.Get(ctx, key)
+		if err != nil {
+			t.Fatalf("Get %s: %v", key, err)
+		}
+		return v
+	}
+
+	// Nothing to copy.
+	run()
+	if v := get("locale.time_zone"); v != nil {
+		t.Fatalf("locale.time_zone = %v, want unset", v)
+	}
+
+	if err := repo.Set(ctx, "marketing.promotions.time_zone", "America/New_York"); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	run()
+	if v := get("locale.time_zone"); v != "America/New_York" {
+		t.Fatalf("locale.time_zone = %v, want America/New_York", v)
+	}
+	if v := get("marketing.promotions.time_zone"); v != "America/New_York" {
+		t.Fatalf("old key = %v, want kept", v)
+	}
+
+	// A value already set under the new key wins; a re-run changes nothing.
+	if err := repo.Set(ctx, "locale.time_zone", "Asia/Tokyo"); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	run()
+	if v := get("locale.time_zone"); v != "Asia/Tokyo" {
+		t.Fatalf("locale.time_zone = %v, want Asia/Tokyo kept", v)
 	}
 }

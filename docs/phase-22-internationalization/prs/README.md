@@ -8,7 +8,7 @@
 | [PR-2203](PR-2203.md) | done | Dates in a locale pattern (storefront, emails, invoice) |
 | [PR-2204](PR-2204.md) | done | Admin money uses the currency's decimals (JPY, KWD) |
 | [PR-2205](PR-2205.md) | done | Machine price strings (JSON-LD, Omnibus, filters, OSS CSV) use the currency's decimals |
-| PR-2210 | planned | Regional settings per store: format locale, time zone, weight unit, first day of week |
+| [PR-2210](PR-2210.md) | done | Regional settings per store: format locale, time zone, weight unit, first day of week |
 | PR-2211 | planned | Shopper-facing dates in the store time zone |
 | PR-2212 | planned | Calendar boundaries in the shop time zone (dashboard, OSS, promotion start/end, scheduler) |
 | PR-2213 | planned | Storefront weight in kg or lb |

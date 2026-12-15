@@ -7062,8 +7062,7 @@
 
     function renderPromotionsGrid(container) {
         container.innerHTML = pageHeader('Promotions', '<a class="button" href="/admin/marketing/promotions/new" data-link id="new-promotion-btn">New Promotion</a>') + '<div id="promotions-grid"></div>' +
-            '<section id="promotion-time-zone"><h3>Time zone</h3><div id="promotion-time-zone-msg"></div><form id="promotion-time-zone-form"></form></section>';
-        renderPromotionTimeZoneSettings();
+            '<p class="admin-form-hint">Date, day of the week and time of day conditions use the time zone of the cart\'s store. Set it under <a href="/admin/settings/localization" data-link>Settings → Localization</a>.</p>';
 
         var grid = document.getElementById("promotions-grid");
         api("/admin/promotions?offset=0&limit=50").then(function (body) {
@@ -7104,47 +7103,6 @@
             grid.innerHTML = html;
         }).catch(function (err) {
             grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load promotions.')) + '</p>';
-        });
-    }
-
-    // PR-2105: shop time zone of the date, weekday and time of day conditions.
-    function renderPromotionTimeZoneSettings() {
-        var section = document.getElementById('promotion-time-zone');
-        var form = document.getElementById('promotion-time-zone-form');
-        if (!section || !form) {
-            return;
-        }
-        api('/admin/config?group=marketing').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                section.remove();
-                return;
-            }
-            if (!body || !body.data || typeof body.data !== 'object') {
-                setSettingsMessage('promotion-time-zone-msg', extractErrorMessage(body, 'Failed to load the time zone.'), true);
-                return;
-            }
-            var zone = String(valueOf(settingsPayloadFromResult(body).entries, 'marketing.promotions.time_zone', 'Europe/Warsaw'));
-            var zones = (typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function') ? Intl.supportedValuesOf('timeZone') : [];
-            var options = '';
-            for (var i = 0; i < zones.length; i++) {
-                options += '<option value="' + esc(zones[i]) + '"></option>';
-            }
-            form.innerHTML = '' +
-                '<label>Shop time zone<input type="text" name="time_zone" list="promotion-time-zone-list" required value="' + esc(zone) + '"></label>' +
-                '<datalist id="promotion-time-zone-list">' + options + '</datalist>' +
-                '<small class="admin-form-hint">Dates and times are in the shop time zone: the date, day of the week and time of day conditions of every promotion use it. An IANA name such as Europe/Warsaw.</small>' +
-                '<button type="submit">Save</button>';
-            form.addEventListener('submit', function (e) {
-                e.preventDefault();
-                var value = String(form.elements.time_zone.value || '').trim();
-                if (!value) {
-                    setSettingsMessage('promotion-time-zone-msg', 'Enter a time zone such as Europe/Warsaw.', true);
-                    return;
-                }
-                saveSettingsEntries('promotion-time-zone-msg', { 'marketing.promotions.time_zone': value });
-            });
-        }).catch(function (err) {
-            setSettingsMessage('promotion-time-zone-msg', extractErrorMessage(err, 'Failed to load the time zone.'), true);
         });
     }
 
@@ -7691,7 +7649,7 @@
     function renderPromotionRulesPanel() {
         return '<div id="promotion-rules-panel" hidden>' +
             '<fieldset><legend>Conditions</legend>' +
-            '<p class="hint">A product condition is true when at least one cart line matches. Use “Cart lines matching…” when several conditions must hold for the same line, or to count lines or items. Dates and times are in the shop time zone (set under Marketing → Promotions). Product attributes are listed when marked “Use in promotion rules” (Catalog → Attributes).</p>' +
+            '<p class="hint">A product condition is true when at least one cart line matches. Use “Cart lines matching…” when several conditions must hold for the same line, or to count lines or items. Dates and times are in the time zone of the cart’s store (Settings → Localization). Product attributes are listed when marked “Use in promotion rules” (Catalog → Attributes).</p>' +
             '<div id="promotion-rules-conditions" class="promo-rules-editor"></div>' +
             '</fieldset>' +
             '<fieldset><legend>Lines that get the discount</legend>' +
@@ -13784,15 +13742,18 @@
             '<div id="localization-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
             '<section><h3>Currency & Display</h3><div id="settings-currency-msg"></div><form id="settings-currency-form"></form></section>' +
+            '<section><h3>Regional settings</h3><div id="settings-regional-msg"></div><form id="settings-regional-form"></form></section>' +
             '<section><h3>Store Languages</h3><div id="localization-language-grid"></div></section>' +
             '</div>';
 
         Promise.all([
             api('/admin/stores'),
-            api('/admin/config?group=currency')
+            api('/admin/config?group=currency'),
+            api('/admin/config?group=regional')
         ]).then(function (results) {
             var storesResponse = results[0];
             var currencyResponse = results[1];
+            var regionalResponse = results[2];
 
             if ((storesResponse && storesResponse.error && storesResponse.error.code === 'forbidden') ||
                 (currencyResponse && currencyResponse.error && currencyResponse.error.code === 'forbidden')) {
@@ -13817,6 +13778,12 @@
 
             renderSettingsScopeBanner(stores, activeScope, 'localization-scope-banner');
             renderCurrencySettingsForm(container, currencyPayload.entries, currencyPayload.fieldScopes, activeScope.storeID);
+            if (regionalResponse && regionalResponse.data && typeof regionalResponse.data === 'object') {
+                var regionalPayload = settingsPayloadFromResult(regionalResponse);
+                renderRegionalSettingsForm(regionalPayload.entries, regionalPayload.fieldScopes, activeScope.storeID);
+            } else {
+                setSettingsMessage('settings-regional-msg', extractErrorMessage(regionalResponse, 'Failed to load regional settings.'), true);
+            }
             renderStoreLocalizationSummary(stores);
         }).catch(function () {
             container.innerHTML = '<h2>Localization</h2><p role="alert">Failed to load localization settings.</p>';
@@ -14737,6 +14704,53 @@
             e.preventDefault();
             saveSettingsEntries('settings-currency-msg', {
                 'default_currency': form.elements.default_currency.value
+            });
+        });
+    }
+
+    // PR-2210: format locale, time zone, weight unit and first day of the
+    // week. "" = automatic (from the store language and country); for a
+    // store, a blank time zone uses the shop value.
+    function renderRegionalSettingsForm(settings, fieldScopes, activeStoreID) {
+        var form = document.getElementById('settings-regional-form');
+        if (!form) {
+            return;
+        }
+        var keys = ['locale.format', 'locale.time_zone', 'locale.weight_unit', 'locale.first_day_of_week'];
+        var zones = (typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function') ? Intl.supportedValuesOf('timeZone') : [];
+        var zoneOptions = '';
+        for (var i = 0; i < zones.length; i++) {
+            zoneOptions += '<option value="' + esc(zones[i]) + '"></option>';
+        }
+        var choice = function (name, current, options) {
+            var html = '<select name="' + name + '">';
+            for (var j = 0; j < options.length; j++) {
+                html += '<option value="' + esc(options[j][0]) + '"' + (options[j][0] === current ? ' selected' : '') + '>' + esc(options[j][1]) + '</option>';
+            }
+            return html + '</select>';
+        };
+        form.innerHTML = '' +
+            renderFormScopeNote(fieldScopes, keys, activeStoreID) +
+            '<label>Format locale' + renderFieldScopeBadge(fieldScopes, 'locale.format') + '<input name="format" value="' + esc(valueOf(settings, 'locale.format', '')) + '" placeholder="Automatic, e.g. en-US"></label>' +
+            '<small class="admin-form-hint">A locale such as en-US or pl-PL. Leave blank to use the store language and country.</small>' +
+            '<label>Time zone' + renderFieldScopeBadge(fieldScopes, 'locale.time_zone') + '<input name="time_zone" list="settings-regional-zones" value="' + esc(valueOf(settings, 'locale.time_zone', 'Europe/Warsaw')) + '"' + (activeStoreID ? '' : ' required') + '></label>' +
+            '<datalist id="settings-regional-zones">' + zoneOptions + '</datalist>' +
+            '<small class="admin-form-hint">An IANA name such as Europe/Warsaw. Promotion date, day of the week and time of day conditions use the time zone of the cart\'s store.' + (activeStoreID ? ' Leave blank to use the shop time zone.' : '') + '</small>' +
+            '<label>Weight unit' + renderFieldScopeBadge(fieldScopes, 'locale.weight_unit') + choice('weight_unit', String(valueOf(settings, 'locale.weight_unit', '')), [['', 'Automatic (lb in US, LR, MM; else kg)'], ['kg', 'Kilograms (kg)'], ['lb', 'Pounds (lb)']]) + '</label>' +
+            '<label>First day of the week' + renderFieldScopeBadge(fieldScopes, 'locale.first_day_of_week') + choice('first_day_of_week', String(valueOf(settings, 'locale.first_day_of_week', '')), [['', 'Automatic (from the store country)'], ['monday', 'Monday'], ['sunday', 'Sunday'], ['saturday', 'Saturday']]) + '</label>' +
+            '<div class="admin-form-actions"><button type="submit">Save Regional Settings</button></div>';
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var zone = String(form.elements.time_zone.value || '').trim();
+            if (!zone && !activeStoreID) {
+                setSettingsMessage('settings-regional-msg', 'Enter a time zone such as Europe/Warsaw.', true);
+                return;
+            }
+            saveSettingsEntries('settings-regional-msg', {
+                'locale.format': String(form.elements.format.value || '').trim(),
+                'locale.time_zone': zone,
+                'locale.weight_unit': form.elements.weight_unit.value,
+                'locale.first_day_of_week': form.elements.first_day_of_week.value
             });
         });
     }

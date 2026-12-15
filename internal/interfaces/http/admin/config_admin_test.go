@@ -251,46 +251,105 @@ func TestConfigAdmin_Update_MarketingCartRecovery_InvalidDelay(t *testing.T) {
 	}
 }
 
-func TestConfigAdmin_PromotionTimeZone(t *testing.T) {
+func TestConfigAdmin_RegionalSettings(t *testing.T) {
 	repo := newMockConfigRepo()
 	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
 
 	rec := httptest.NewRecorder()
-	h.Get().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=marketing", nil))
+	h.Get().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=regional", nil))
 	var envelope struct {
 		Data struct {
-			Entries map[string]interface{} `json:"entries"`
+			Entries     map[string]interface{} `json:"entries"`
+			FieldScopes map[string]string      `json:"field_scopes"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
 		t.Fatalf("unmarshal: %v; body: %s", err, rec.Body.String())
 	}
-	if got := envelope.Data.Entries["marketing.promotions.time_zone"]; got != "Europe/Warsaw" {
-		t.Fatalf("default time zone = %v, want Europe/Warsaw", got)
+	// "" = automatic: from the store language and country.
+	wantDefaults := map[string]interface{}{
+		"locale.format":            "",
+		"locale.time_zone":         "Europe/Warsaw",
+		"locale.weight_unit":       "",
+		"locale.first_day_of_week": "",
+	}
+	for key, want := range wantDefaults {
+		if got := envelope.Data.Entries[key]; got != want {
+			t.Errorf("default %s = %v, want %q", key, got, want)
+		}
+		if got := envelope.Data.FieldScopes[key]; got != "store" {
+			t.Errorf("scope %s = %q, want store", key, got)
+		}
 	}
 
-	rec = httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"marketing.promotions.time_zone":" America/New_York "}}`))
-	req.Header.Set("Content-Type", "application/json")
-	h.Update().ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
-	}
-	if got := repo.entries["marketing.promotions.time_zone"]; got != "America/New_York" {
-		t.Fatalf("saved time zone = %v, want America/New_York", got)
-	}
-
-	for _, bad := range []string{`"Mars/Base"`, `""`, `"Local"`, `2`} {
-		rec = httptest.NewRecorder()
-		req = httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"marketing.promotions.time_zone":`+bad+`}}`))
+	put := func(query, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config"+query, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		h.Update().ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec = put("", `{"entries":{"locale.format":" pl-pl ","locale.time_zone":" America/New_York ","locale.weight_unit":"LB","locale.first_day_of_week":"Sunday"}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("shop: status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	wantShop := map[string]interface{}{
+		"locale.format":            "pl-PL",
+		"locale.time_zone":         "America/New_York",
+		"locale.weight_unit":       "lb",
+		"locale.first_day_of_week": "sunday",
+	}
+	for key, want := range wantShop {
+		if got := repo.entries[key]; got != want {
+			t.Errorf("saved %s = %v, want %q", key, got, want)
+		}
+	}
+
+	rec = put("?store_id=s1", `{"entries":{"locale.time_zone":"Europe/London","locale.weight_unit":""}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("store: status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	if got := repo.entries["store::s1::locale.time_zone"]; got != "Europe/London" {
+		t.Errorf("store time zone = %v, want Europe/London", got)
+	}
+	if got, ok := repo.entries["store::s1::locale.weight_unit"]; !ok || got != "" {
+		t.Errorf("store weight unit = %v (set %v), want \"\" (use the shop value)", got, ok)
+	}
+	if got := repo.entries["locale.time_zone"]; got != "America/New_York" {
+		t.Errorf("shop time zone = %v, want unchanged", got)
+	}
+
+	bad := []string{
+		`{"locale.time_zone":"Mars/Base"}`,
+		`{"locale.time_zone":"Local"}`,
+		`{"locale.time_zone":" "}`,
+		`{"locale.time_zone":2}`,
+		`{"locale.format":"not a tag!"}`,
+		`{"locale.weight_unit":"oz"}`,
+		`{"locale.first_day_of_week":"friday"}`,
+		`{"marketing.promotions.time_zone":"Europe/Warsaw"}`,
+	}
+	for _, entries := range bad {
+		rec = put("", `{"entries":`+entries+`}`)
 		if rec.Code != http.StatusUnprocessableEntity {
-			t.Fatalf("%s: status = %d, want %d; body: %s", bad, rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
+			t.Errorf("%s: status = %d, want %d; body: %s", entries, rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
 		}
-		if got := repo.entries["marketing.promotions.time_zone"]; got != "America/New_York" {
-			t.Fatalf("%s: saved time zone = %v, want unchanged", bad, got)
+	}
+	for key, want := range wantShop {
+		if got := repo.entries[key]; got != want {
+			t.Errorf("after bad input %s = %v, want unchanged %q", key, got, want)
 		}
+	}
+}
+
+func TestConfigAdmin_MarketingGroupHasNoTimeZone(t *testing.T) {
+	repo := newMockConfigRepo()
+	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
+	rec := httptest.NewRecorder()
+	h.Get().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=marketing", nil))
+	if strings.Contains(rec.Body.String(), "time_zone") {
+		t.Fatalf("marketing group still lists a time zone: %s", rec.Body.String())
 	}
 }
 

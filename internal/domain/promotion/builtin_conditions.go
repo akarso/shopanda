@@ -89,17 +89,17 @@ func builtinConditionTypes() []ConditionType {
 			Eval: cartValue(func(rc *RuleContext) interface{} { return rc.CustomerID != "" }),
 		},
 		{
-			ID: "date", Label: "Date (shop time zone)", Scope: ScopeCart,
+			ID: "date", Label: "Date (store time zone)", Scope: ScopeCart,
 			Operand: OperandDate, Operators: dateOps,
 			Eval: cartValue(func(rc *RuleContext) interface{} { return rc.LocalNow().Format("2006-01-02") }),
 		},
 		{
-			ID: "weekday", Label: "Day of the week (shop time zone)", Scope: ScopeCart,
+			ID: "weekday", Label: "Day of the week (store time zone)", Scope: ScopeCart,
 			Operand: OperandWeekday, Operators: idListOps,
 			Eval: cartValue(func(rc *RuleContext) interface{} { return weekdayKey[rc.LocalNow().Weekday()] }),
 		},
 		{
-			ID: "time_of_day", Label: "Time of day (shop time zone)", Scope: ScopeCart,
+			ID: "time_of_day", Label: "Time of day (store time zone)", Scope: ScopeCart,
 			Operand: OperandTime, Operators: timeOps,
 			Eval: cartValue(func(rc *RuleContext) interface{} { return rc.LocalNow().Format("15:04") }),
 		},

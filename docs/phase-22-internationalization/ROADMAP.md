@@ -53,7 +53,7 @@ Asked before the PR that needs the answer starts. Each has a proposed default; a
 | --- | --- | --- | --- |
 | Q1 | Which languages may a store show? Today the browser's `Accept-Language` wins over the store language (`language_middleware.go:18-56`), so a German browser on the US store would get German wherever a German pack exists. | A store has a primary language plus optional extra languages. `?lang=` and the browser pick only among those; anything else gets the primary language. | PR-2230 |
 | Q2 | How should imperial weight read on the storefront: `1.5 lb` always, ounces under 1 lb (`12 oz`), or pounds and ounces (`1 lb 8 oz`)? | Pounds with up to 2 decimals; ounces (whole) under 1 lb. Admin entry is decimal lb. | PR-2213 |
-| Q3 | In a multi-store shop, which time zone do promotion date, weekday and time rules use? Promotions are shared by all stores. | The time zone of the cart's store. | PR-2210 |
+| Q3 | In a multi-store shop, which time zone do promotion date, weekday and time rules use? Promotions are shared by all stores. | The time zone of the cart's store. **Owner: the cart's store (PR-2210).** | PR-2210 |
 | Q4 | Which time zone dates an invoice: the store's, or one shop (legal entity) time zone? | The shop time zone. The invoice is issued by the company, whichever store sold. | PR-2211 |
 | Q5 | Which language packs ship with the core? | English (the source) and Polish. Others are separate packs. | PR-2238 |
 
@@ -90,8 +90,8 @@ Money and numbers by format locale; dates in a locale pattern (still UTC until T
 
 | PR | What goes wrong today | Change | Status |
 | --- | --- | --- | --- |
-| PR-2210 | The only time zone is `marketing.promotions.time_zone` (shop-wide, promotions only; `internal/application/pricing/promotion_time_zone.go`). No unit, week or format-locale setting. | New admin group **Regional** with four keys, each store-scoped with a shop fallback. See "PR-2210 notes". | planned |
-| PR-2211 | Shopper-facing dates are UTC: a 23:30 order in Warsaw shows the next day. | `Formatter.Location` = store time zone for storefront account pages and emails. Invoice PDF date uses the time zone from Q4. | planned |
+| PR-2210 | The only time zone is `marketing.promotions.time_zone` (shop-wide, promotions only; `internal/application/pricing/promotion_time_zone.go`). No unit, week or format-locale setting. | New admin group **Regional** with four keys, each store-scoped with a shop fallback. See "PR-2210 notes". | done |
+| PR-2211 | Shopper-facing dates are UTC: a 23:30 order in Warsaw shows the next day. | `Formatter.Location` = store time zone for storefront account pages and emails. Invoice PDF date uses the time zone from Q4. The same call sites take the format locale from `locale.ResolveSettings` (`locale.format`, PR-2210) instead of language + country. | planned |
 | PR-2212 | Calendar boundaries are UTC or the admin's browser time zone. See "PR-2212 notes". | All four boundaries use the shop time zone, or the admin's selected store. | planned |
 | PR-2213 | The product page shows `Weight: 1.25 kg` (`storefront_product_details.go:145-151`, `catalog.FormatWeightKg`). | `Formatter.Weight(grams)` in the store's `locale.weight_unit` and decimal separator: kg up to 3 decimals; lb per Q2. 1 lb = 453.59237 g, 1 oz = 28.349523125 g (exact). | planned |
 | PR-2214 | Admin entry and display are kg only. See "PR-2214 notes". | The admin JS converts in the shop's `locale.weight_unit`; the API contract stays kg. | planned |
