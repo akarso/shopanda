@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-pdf/fpdf"
 
+	"github.com/akarso/shopanda/internal/domain/i18n"
 	"github.com/akarso/shopanda/internal/domain/invoice"
 	"github.com/akarso/shopanda/internal/domain/locale"
 )
@@ -31,11 +32,47 @@ const (
 var _ invoice.PDFRenderer = (*Renderer)(nil)
 
 // Renderer generates invoice PDFs using fpdf with an embedded UTF-8 font.
-type Renderer struct{}
+type Renderer struct {
+	messages i18n.Messages
+}
+
+// Option configures a Renderer.
+type Option func(*Renderer)
+
+// WithMessages translates the PDF labels with the shop catalog, in the
+// invoice's sealed language (PR-2237b). Without it the labels are English.
+func WithMessages(m i18n.Messages) Option {
+	return func(r *Renderer) { r.messages = m }
+}
 
 // NewRenderer creates a Renderer.
-func NewRenderer() *Renderer {
-	return &Renderer{}
+func NewRenderer(opts ...Option) *Renderer {
+	r := &Renderer{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(r)
+		}
+	}
+	return r
+}
+
+// labels is the catalog bound to one invoice's language; i18n extract lists
+// its T("…") calls.
+type labels struct {
+	m    i18n.Messages
+	lang string
+}
+
+// T is the label msgid in the invoice language, {name} filled from pairs.
+func (l labels) T(msgid string, args ...interface{}) string {
+	text := msgid
+	if l.m != nil {
+		text = l.m.Lookup(l.lang, msgid)
+	}
+	if out, err := i18n.Fill(msgid, text, args); err == nil {
+		return out
+	}
+	return text
 }
 
 // Render generates a PDF for the given invoice (may span pages).
@@ -51,16 +88,17 @@ func (r *Renderer) Render(inv invoice.Invoice, seller invoice.SellerBlock) ([]by
 		return nil, fmt.Errorf("invoicepdf: load font: %w", err)
 	}
 	pdf.AddPage()
+	tr := labels{m: r.messages, lang: inv.TextLanguage()}
 
 	seller = seller.SanitizeForPDF()
 
 	pdf.SetFont(fontFamily, "B", 20)
-	writeWrapped(pdf, "INVOICE", 10)
+	writeWrapped(pdf, tr.T("INVOICE"), 10)
 	pdf.Ln(4)
 
 	if !seller.IsEmpty() {
 		pdf.SetFont(fontFamily, "B", 11)
-		writeWrapped(pdf, "Seller", 6)
+		writeWrapped(pdf, tr.T("Seller"), 6)
 		pdf.SetFont(fontFamily, "", 10)
 		if name := strings.TrimSpace(seller.LegalName); name != "" {
 			writeWrapped(pdf, name, 5)
@@ -85,19 +123,19 @@ func (r *Renderer) Render(inv invoice.Invoice, seller invoice.SellerBlock) ([]by
 			writeWrapped(pdf, text, 5)
 		}
 		if phone := strings.TrimSpace(seller.Phone); phone != "" {
-			writeWrapped(pdf, "Phone: "+phone, 5)
+			writeWrapped(pdf, tr.T("Phone: {phone}", "phone", phone), 5)
 		}
 		if email := strings.TrimSpace(seller.Email); email != "" {
-			writeWrapped(pdf, "Email: "+email, 5)
+			writeWrapped(pdf, tr.T("Email: {email}", "email", email), 5)
 		}
 		pdf.Ln(4)
 	}
 
 	pdf.SetFont(fontFamily, "", 10)
-	writeWrapped(pdf, fmt.Sprintf("Invoice #: %d", inv.InvoiceNumber()), 6)
-	writeWrapped(pdf, fmt.Sprintf("Date: %s", locale.New(inv.FormatLocale()).In(sealedZone(inv.TimeZone())).Date(inv.CreatedAt())), 6)
-	writeWrapped(pdf, fmt.Sprintf("Order: %s", inv.OrderID()), 6)
-	writeWrapped(pdf, fmt.Sprintf("Customer: %s", inv.CustomerID()), 6)
+	writeWrapped(pdf, tr.T("Invoice #: {number}", "number", inv.InvoiceNumber()), 6)
+	writeWrapped(pdf, tr.T("Date: {date}", "date", locale.New(inv.FormatLocale()).In(sealedZone(inv.TimeZone())).Date(inv.CreatedAt())), 6)
+	writeWrapped(pdf, tr.T("Order: {id}", "id", inv.OrderID()), 6)
+	writeWrapped(pdf, tr.T("Customer: {id}", "id", inv.CustomerID()), 6)
 	pdf.Ln(6)
 
 	pdf.SetAutoPageBreak(false, 0)
@@ -124,11 +162,11 @@ func (r *Renderer) Render(inv invoice.Invoice, seller invoice.SellerBlock) ([]by
 			if err := ensureSpace(pdf, headerH+rowLine); err != nil {
 				return nil, err
 			}
-			writeTableHeader(pdf)
+			writeTableHeader(pdf, tr)
 			tableStarted = true
 		}
 		pdf.SetFont(fontFamily, "", 9)
-		if err := writeItemRow(pdf, item.Name, item.SKU, item.Quantity, unit, discount, total); err != nil {
+		if err := writeItemRow(pdf, tr, item.Name, item.SKU, item.Quantity, unit, discount, total); err != nil {
 			return nil, err
 		}
 	}
@@ -141,18 +179,18 @@ func (r *Renderer) Render(inv invoice.Invoice, seller invoice.SellerBlock) ([]by
 	const totalsX = 145.0
 
 	pdf.SetX(totalsX)
-	pdf.CellFormat(20, 7, "Subtotal:", "", 0, "R", false, 0, "")
+	pdf.CellFormat(20, 7, tr.T("Subtotal:"), "", 0, "R", false, 0, "")
 	pdf.CellFormat(25, 7, money.Money(inv.SubtotalAmount()), "", 0, "R", false, 0, "")
 	pdf.Ln(7)
 
 	pdf.SetX(totalsX)
-	pdf.CellFormat(20, 7, "Tax:", "", 0, "R", false, 0, "")
+	pdf.CellFormat(20, 7, tr.T("Tax:"), "", 0, "R", false, 0, "")
 	pdf.CellFormat(25, 7, money.Money(inv.TaxAmount()), "", 0, "R", false, 0, "")
 	pdf.Ln(7)
 
 	pdf.SetFont(fontFamily, "B", 10)
 	pdf.SetX(totalsX)
-	pdf.CellFormat(20, 7, "Total:", "", 0, "R", false, 0, "")
+	pdf.CellFormat(20, 7, tr.T("Total:"), "", 0, "R", false, 0, "")
 	pdf.CellFormat(25, 7, money.Money(inv.TotalAmount()), "", 0, "R", false, 0, "")
 
 	if err := pdf.Error(); err != nil {
@@ -182,14 +220,14 @@ const (
 	headerH     = 8.0
 )
 
-func writeTableHeader(pdf *fpdf.Fpdf) {
+func writeTableHeader(pdf *fpdf.Fpdf, tr labels) {
 	pdf.SetFont(fontFamily, "B", 9)
-	pdf.CellFormat(colName, headerH, "Item", "1", 0, "", false, 0, "")
-	pdf.CellFormat(colSKU, headerH, "SKU", "1", 0, "", false, 0, "")
-	pdf.CellFormat(colQty, headerH, "Qty", "1", 0, "C", false, 0, "")
-	pdf.CellFormat(colUnit, headerH, "Unit Price", "1", 0, "R", false, 0, "")
-	pdf.CellFormat(colDiscount, headerH, "Discount", "1", 0, "R", false, 0, "")
-	pdf.CellFormat(colTotal, headerH, "Net", "1", 0, "R", false, 0, "")
+	pdf.CellFormat(colName, headerH, tr.T("Item"), "1", 0, "", false, 0, "")
+	pdf.CellFormat(colSKU, headerH, tr.T("SKU"), "1", 0, "", false, 0, "")
+	pdf.CellFormat(colQty, headerH, tr.T("Qty"), "1", 0, "C", false, 0, "")
+	pdf.CellFormat(colUnit, headerH, tr.T("Unit Price"), "1", 0, "R", false, 0, "")
+	pdf.CellFormat(colDiscount, headerH, tr.T("Discount"), "1", 0, "R", false, 0, "")
+	pdf.CellFormat(colTotal, headerH, tr.T("Net"), "1", 0, "R", false, 0, "")
 	pdf.Ln(headerH)
 }
 
@@ -219,7 +257,7 @@ func ensureSpace(pdf *fpdf.Fpdf, need float64) error {
 
 // writeItemRow draws one invoice line. Quantity and amounts stay on the first
 // fragment only; overflow continues as name/SKU text (not a second priced row).
-func writeItemRow(pdf *fpdf.Fpdf, name, sku string, qty int, unitPrice, discount, lineTotal string) error {
+func writeItemRow(pdf *fpdf.Fpdf, tr labels, name, sku string, qty int, unitPrice, discount, lineTotal string) error {
 	name = strings.TrimSpace(name)
 	sku = strings.TrimSpace(sku)
 	nameLines := pdf.SplitText(name, colName-1)
@@ -242,7 +280,7 @@ func writeItemRow(pdf *fpdf.Fpdf, name, sku string, qty int, unitPrice, discount
 			if err := ensureSpace(pdf, headerH+rowLine); err != nil {
 				return err
 			}
-			writeTableHeader(pdf)
+			writeTableHeader(pdf, tr)
 			pdf.SetFont(fontFamily, "", 9)
 			_, y = pdf.GetXY()
 			room = int((pageBottom(pdf) - y) / rowLine)
@@ -263,7 +301,7 @@ func writeItemRow(pdf *fpdf.Fpdf, name, sku string, qty int, unitPrice, discount
 			if err := ensureSpace(pdf, headerH+chunkH); err != nil {
 				return err
 			}
-			writeTableHeader(pdf)
+			writeTableHeader(pdf, tr)
 			pdf.SetFont(fontFamily, "", 9)
 		}
 

@@ -274,6 +274,7 @@ func TestInvoiceRepo_SellerSnapshotRoundTrip(t *testing.T) {
 	})
 	inv.SetFormatLocale("pl-PL")     // PR-2202
 	inv.SetTimeZone("Europe/Warsaw") // PR-2211
+	inv.SetLabelLanguage("pl")       // PR-2237b
 	if err := repo.Save(ctx, &inv); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -290,6 +291,9 @@ func TestInvoiceRepo_SellerSnapshotRoundTrip(t *testing.T) {
 	}
 	if got.TimeZone() != "Europe/Warsaw" {
 		t.Errorf("TimeZone = %q, want Europe/Warsaw", got.TimeZone())
+	}
+	if got.LabelLanguage() != "pl" {
+		t.Errorf("LabelLanguage = %q, want pl", got.LabelLanguage())
 	}
 	seller := got.Seller()
 	if seller.LegalName != "Spółka\nŁódź" {
