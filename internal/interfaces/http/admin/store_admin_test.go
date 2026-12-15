@@ -359,3 +359,60 @@ func TestStoreAdmin_Update_InvalidLanguage(t *testing.T) {
 		t.Fatalf("status = %d, want %d\nbody: %s", rec.Code, http.StatusUnprocessableEntity, rec.Body.String())
 	}
 }
+
+// PR-2230: extra_languages on create and update, validated like language.
+func TestStoreAdmin_ExtraLanguages(t *testing.T) {
+	var created *store.Store
+	now := time.Now()
+	existing := store.NewStoreFromDB("s-1", "us", "US", "USD", "US", "en", "", false, now, now)
+	existing.ExtraLanguages = []string{"es"}
+	var updated *store.Store
+	repo := &mockStoreAdminRepo{
+		createFn: func(_ context.Context, s *store.Store) error { created = s; return nil },
+		findByIDFn: func(_ context.Context, id string) (*store.Store, error) {
+			if id != "s-1" {
+				return nil, nil
+			}
+			cp := *existing
+			cp.ExtraLanguages = append([]string(nil), existing.ExtraLanguages...)
+			return &cp, nil
+		},
+		updateFn: func(_ context.Context, s *store.Store) error { updated = s; return nil },
+	}
+	mux := newStoreAdminRouter(admin.NewStoreAdminHandler(repo, storeAdminBus()))
+	send := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := send("POST", "/api/v1/admin/stores", `{"code":"us","name":"US","currency":"USD","country":"US","language":"en","extra_languages":["es","PT-br"]}`)
+	if rec.Code != http.StatusCreated || created == nil || strings.Join(created.ExtraLanguages, ",") != "es,pt-BR" {
+		t.Fatalf("create: %d %s %+v", rec.Code, rec.Body.String(), created)
+	}
+	if !strings.Contains(rec.Body.String(), `"ExtraLanguages":["es","pt-BR"]`) {
+		t.Errorf("create body = %s, want ExtraLanguages", rec.Body.String())
+	}
+	if rec := send("POST", "/api/v1/admin/stores", `{"code":"x","name":"X","currency":"USD","country":"US","language":"en","extra_languages":["en"]}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("create with primary as extra: %d, want 422", rec.Code)
+	}
+
+	if rec := send("PUT", "/api/v1/admin/stores/s-1", `{"extra_languages":["de","fr"]}`); rec.Code != http.StatusOK || strings.Join(updated.ExtraLanguages, ",") != "de,fr" {
+		t.Fatalf("update: %d %s", rec.Code, rec.Body.String())
+	}
+	updated = nil
+	if rec := send("PUT", "/api/v1/admin/stores/s-1", `{"name":"United States"}`); rec.Code != http.StatusOK || strings.Join(updated.ExtraLanguages, ",") != "es" {
+		t.Fatalf("update without the field keeps extras: %d %v", rec.Code, updated)
+	}
+	if rec := send("PUT", "/api/v1/admin/stores/s-1", `{"extra_languages":[]}`); rec.Code != http.StatusOK || len(updated.ExtraLanguages) != 0 {
+		t.Fatalf("clear extras: %d %v", rec.Code, updated.ExtraLanguages)
+	}
+	if rec := send("PUT", "/api/v1/admin/stores/s-1", `{"language":"es"}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("primary equal to an extra: %d %s, want 422", rec.Code, rec.Body.String())
+	}
+	if rec := send("PUT", "/api/v1/admin/stores/s-1", `{"language":"es","extra_languages":["en"]}`); rec.Code != http.StatusOK || updated.Language != "es" || strings.Join(updated.ExtraLanguages, ",") != "en" {
+		t.Errorf("swap primary and extra: %d %s", rec.Code, rec.Body.String())
+	}
+}

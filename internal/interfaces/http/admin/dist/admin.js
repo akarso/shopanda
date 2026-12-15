@@ -4965,6 +4965,7 @@
             currency: pick(raw, "currency", "Currency"),
             country: pick(raw, "country", "Country"),
             language: pick(raw, "language", "Language"),
+            extra_languages: pick(raw, "extra_languages", "ExtraLanguages") || [],
             domain: pick(raw, "domain", "Domain"),
             is_default: !!pick(raw, "is_default", "IsDefault")
         };
@@ -10000,7 +10001,7 @@
                         '<td>' + esc(store.name || store.code || store.id || '') + '</td>' +
                         '<td>' + esc(store.code || '') + '</td>' +
                         '<td>' + esc(store.domain || '') + '</td>' +
-                        '<td>' + esc(store.language || '') + '</td>' +
+                        '<td>' + esc((store.language || '') + (store.extra_languages && store.extra_languages.length ? ' (+ ' + store.extra_languages.join(', ') + ')' : '')) + '</td>' +
                         '<td>' + esc(store.currency || '') + '</td>' +
                         '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
                         (canWrite ? '<td><button type="button" class="stores-edit-btn" data-store-id="' + esc(store.id || '') + '">Edit</button> ' +
@@ -10057,6 +10058,7 @@
             domain: form.elements.domain,
             country: form.elements.country,
             language: form.elements.language,
+            extra_languages: form.elements.extra_languages,
             currency: form.elements.currency,
             is_default: form.elements.is_default
         }, store || {});
@@ -10074,6 +10076,7 @@
                 domain: form.elements.domain.value,
                 country: form.elements.country.value,
                 language: form.elements.language.value,
+                extra_languages: form.elements.extra_languages.value,
                 currency: form.elements.currency.value,
                 is_default: !!form.elements.is_default.checked
             });
@@ -14529,6 +14532,7 @@
                 domain: form.elements.domain,
                 country: form.elements.country,
                 language: form.elements.language,
+                extra_languages: form.elements.extra_languages,
                 currency: form.elements.currency,
                 is_default: form.elements.is_default
             }, store || {});
@@ -14551,6 +14555,7 @@
                 domain: form.elements.domain.value,
                 country: form.elements.country.value,
                 language: form.elements.language.value,
+                extra_languages: form.elements.extra_languages.value,
                 currency: form.elements.currency.value,
                 is_default: !!form.elements.is_default.checked
             };

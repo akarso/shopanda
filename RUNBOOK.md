@@ -230,7 +230,7 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 
 **Check:**
 - Use the hit/(hit+miss) definition — do **not** treat rising `bypass` (logged-in SkipStore, unsafe HTML, attr-allowlist errors) as an FPC regression.
-- Vary-key cardinality: keys include store × language × currency × auth. Unexpected `?lang=` / `Accept-Language` values or many stores multiply keys and lower per-key hit rate.
+- Vary-key cardinality: keys include store × language × currency × auth. Since PR-2230 the language is one of the store's languages (primary + extra), so unknown `?lang=` / `Accept-Language` values no longer add keys; many stores or many extra languages still multiply them.
 - TTL too short (`cache.full_page.ttl` / per-route `route_ttl`) — pages expire before reuse (soft expiry becomes miss after delete).
 - Allowlist coverage: only templates in the FPC allowlist are cached; everything else never appears in these counters.
 - Rising `shopanda_fpc_backend_get_errors_total` (or process-local `backend_get_errors` / Get-failure logs): cache backend issues — fix Redis/Postgres, not TTL. Request outcomes stay hit/miss/bypass when a page was still served.
@@ -365,6 +365,13 @@ Checkout method order limits are stored in the store currency's minor units. Cha
 ## Planning
 
 Product docs: [docs/README.md](docs/README.md). Phase roadmaps and PR specs stay on the `dev` branch under `docs/phase-*`.
+
+## Request language (PR-2230)
+
+- `LanguageMiddleware` (after `StoreMiddleware`, every route including `/api/v1`) picks the request language only among the store's languages: `stores.language` (primary) and `stores.extra_languages` (`TEXT[]`, migration 156, default `{}`). Order: `?lang=` if offered, then the first `Accept-Language` tag by q-value that is offered, else the primary language. A tag matches exactly, else by base language (`es-MX` → `es`, `pt` → `pt-BR`); the store's spelling is used.
+- Before PR-2230 any valid `?lang=` or browser language won, so a German browser on an English-only store got German content where a German translation existed. After the upgrade every store has no extra languages: shoppers and headless clients get the primary language until **Other languages** is filled in on the store form (`extra_languages` in `POST`/`PUT /api/v1/admin/stores`).
+- To see which languages shoppers used before, compare `SELECT language, count(*) FROM orders WHERE created_at > now() - interval '90 days' GROUP BY language;` with `SELECT code, language, extra_languages FROM stores;`.
+- Without a store in the context (no default store yet) the old rule applies: any valid `?lang=` / `Accept-Language`, else `en`.
 
 ## Theme activation
 

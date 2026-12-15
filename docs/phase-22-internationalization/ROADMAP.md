@@ -51,7 +51,7 @@ Asked before the PR that needs the answer starts. Each has a proposed default; a
 
 | ID | Question | Proposed default | Needed by |
 | --- | --- | --- | --- |
-| Q1 | Which languages may a store show? Today the browser's `Accept-Language` wins over the store language (`language_middleware.go:18-56`), so a German browser on the US store would get German wherever a German pack exists. | A store has a primary language plus optional extra languages. `?lang=` and the browser pick only among those; anything else gets the primary language. | PR-2230 |
+| Q1 | Which languages may a store show? Today the browser's `Accept-Language` wins over the store language (`language_middleware.go:18-56`), so a German browser on the US store would get German wherever a German pack exists. | A store has a primary language plus optional extra languages. `?lang=` and the browser pick only among those; anything else gets the primary language. **Owner: as proposed, on every route including `/api/v1` (PR-2230).** | PR-2230 |
 | Q2 | How should imperial weight read on the storefront: `1.5 lb` always, ounces under 1 lb (`12 oz`), or pounds and ounces (`1 lb 8 oz`)? | Pounds with up to 2 decimals; ounces (whole) under 1 lb. Admin entry is decimal lb. **Owner: as proposed (PR-2213).** | PR-2213 |
 | Q3 | In a multi-store shop, which time zone do promotion date, weekday and time rules use? Promotions are shared by all stores. | The time zone of the cart's store. **Owner: the cart's store (PR-2210).** | PR-2210 |
 | Q4 | Which time zone dates an invoice: the store's, or one shop (legal entity) time zone? | The shop time zone. The invoice is issued by the company, whichever store sold. **Owner: the shop time zone, sealed on the invoice at issue (PR-2211).** | PR-2211 |
@@ -220,7 +220,7 @@ Today the storefront has no translation system for its own text: the wording is 
 
 | PR | Change | Status |
 | --- | --- | --- |
-| PR-2230 | Store languages per Q1: which languages a store offers, and `LanguageMiddleware` choosing only among them. Suggested storage: `stores.extra_languages TEXT[]` next to `Language` (primary), edited on the store form (stores add/edit from PR-1970/PR-1971). Tests for the middleware order and fallback. | planned |
+| PR-2230 | Store languages per Q1: which languages a store offers, and `LanguageMiddleware` choosing only among them. Suggested storage: `stores.extra_languages TEXT[]` next to `Language` (primary), edited on the store form (stores add/edit from PR-1970/PR-1971). Tests for the middleware order and fallback. | done |
 | PR-2231 | Message catalog: `internal/domain/i18n` (or extend `translation`): `Catalog.Lookup(lang, msgid)`, `Plural(lang, msgid, n)`, the pack loader, precedence and language chain, plus `i18n.packs_dir` (config example, env override, `internal/platform/config` flatten map, DEPLOYMENT.md). Invalid pack → startup error naming the file and key. New guide `docs/guides/LANGUAGE_PACKS.md` (format, plurals, placeholders, install, precedence). | planned |
 | PR-2232 | Theme engine: `t` / `tn`, per-language template clones, `Render` with the request language. A storefront test renders the same page in two languages. Benchmark: render time with clones vs. today. | planned |
 | PR-2233 | CLI `shopanda i18n extract` (scan templates, Go `T(` calls and JS `t(` calls; write `i18n/packs/en.yaml` with every msgid) and `shopanda i18n check <pack>` (missing, unused, bad placeholders or plural forms). Root README (new CLI). | planned |

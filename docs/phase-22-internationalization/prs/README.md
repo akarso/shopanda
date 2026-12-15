@@ -16,7 +16,7 @@
 | [PR-2215](PR-2215.md) | done | Product CSV weight in lb |
 | [PR-2216](PR-2216.md) | done | First day of the week |
 | [PR-2220](PR-2220.md) | done | One theme per store |
-| PR-2230 | planned | Languages a store offers |
+| [PR-2230](PR-2230.md) | done | Languages a store offers |
 | PR-2231 | planned | Message catalog and language pack format |
 | PR-2232 | planned | Theme `t` / `tn` functions, one template set per language |
 | PR-2233 | planned | `shopanda i18n extract` / `check` |

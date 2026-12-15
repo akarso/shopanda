@@ -345,3 +345,17 @@ test("Stores rows offer Copy and open the copy in the editor", function () {
     assert.match(copy, /storeCopyRequest/);
     assert.match(copy, /storeEditHref\(/);
 });
+
+// PR-2230: the store form edits the extra languages as a comma list.
+test("store form edits extra languages as a list", function () {
+    const html = ui.generalStoreFieldsHTML();
+    assert.match(html, /<input name="extra_languages" placeholder="e\.g\. es, pt-BR">/);
+    const fields = { extra_languages: { value: "" } };
+    ui.applyGeneralStoreValues(fields, { extra_languages: ["es", "pt-BR"] });
+    assert.equal(fields.extra_languages.value, "es, pt-BR");
+    ui.applyGeneralStoreValues(fields, {});
+    assert.equal(fields.extra_languages.value, "");
+    assert.deepEqual(ui.buildGeneralStorePutBody({ extra_languages: " es,pt-BR ; de  fr," }).extra_languages, ["es", "pt-BR", "de", "fr"]);
+    assert.deepEqual(ui.buildGeneralStorePutBody({ extra_languages: "" }).extra_languages, []);
+    assert.equal("extra_languages" in ui.buildGeneralStorePutBody({ code: "pl" }), false, "callers without the field do not clear it");
+});
