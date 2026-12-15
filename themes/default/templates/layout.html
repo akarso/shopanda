@@ -13,6 +13,8 @@
     <link rel="stylesheet" href="{{ .Layout.StyleCSSURL }}">
     <link rel="stylesheet" href="{{ .Layout.CustomCSSURL }}">
     {{ range .Layout.Assets.HeadCSS }}<link rel="stylesheet" href="{{ .URL }}">{{ end }}
+    <script type="application/json" id="i18n">{{ script_messages }}</script>
+    <script src="{{ static_url "js/i18n.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
     {{ if or .Layout.EnableCart .Layout.EnableSearchSuggest }}<script src="{{ .Layout.HtmxJSURL }}" defer></script>{{ end }}
     {{ if .Layout.ShellScriptURL }}<script src="{{ .Layout.ShellScriptURL }}" defer></script>{{ end }}
     {{ range .Layout.Assets.HeadJS }}<script src="{{ .URL }}"{{ if $.Layout.CSPEnabled }} nonce="{{ $.Layout.CSPNonce }}"{{ end }} defer></script>{{ end }}

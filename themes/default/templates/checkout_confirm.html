@@ -67,7 +67,7 @@
                     if (result.error) {
                         submitting = false;
                         if (errEl) {
-                            errEl.textContent = result.error.message || "Payment could not be confirmed.";
+                            errEl.textContent = result.error.message || "{{ t "Payment could not be confirmed." }}";
                             errEl.hidden = false;
                         }
                         if (submitBtn) { submitBtn.disabled = false; }

@@ -7,6 +7,10 @@
         api.bind(document, window);
     }
 })(function () {
+    // t is the page's text for msgid (i18n.js, PR-2236), else the msgid.
+    function t(msgid, values) {
+        return typeof ShopandaI18n !== "undefined" ? ShopandaI18n.t(msgid, values) : msgid;
+    }
     var utility = "details.account-widget[open], details.cart-widget__details[open], details.site-category-menu[open], details.listing-sort[open]";
 
     function refreshMiniCart(shell, win) {
@@ -227,6 +231,18 @@
         return "light";
     }
 
+    // schemeWords is the toggle's label and title for mode, one whole
+    // sentence per mode so a translation can word each its own way.
+    function schemeWords(mode) {
+        if (mode === "light") {
+            return { label: t("Color scheme: light. Switch to dark."), title: t("Color scheme: light") };
+        }
+        if (mode === "dark") {
+            return { label: t("Color scheme: dark. Switch to system."), title: t("Color scheme: dark") };
+        }
+        return { label: t("Color scheme: system. Switch to light."), title: t("Color scheme: system") };
+    }
+
     function readScheme(win) {
         try {
             var stored = win.localStorage ? win.localStorage.getItem(SCHEME_KEY) : null;
@@ -259,8 +275,9 @@
             root.setAttribute("data-theme", mode);
         }
         if (button) {
-            button.setAttribute("aria-label", "Color scheme: " + mode + ". Switch to " + nextScheme(mode) + ".");
-            button.setAttribute("title", "Color scheme: " + mode);
+            var words = schemeWords(mode);
+            button.setAttribute("aria-label", words.label);
+            button.setAttribute("title", words.title);
         }
     }
 

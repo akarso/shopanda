@@ -22,6 +22,7 @@ type loadOptions struct {
 	staticURL  StaticURLFunc
 	messages   Messages
 	themePacks i18n.Layer
+	scripts    []string
 }
 
 // StaticURLFunc maps a theme static path ("js/x.js") to its public URL,
@@ -54,8 +55,10 @@ type Engine struct {
 	// messages backs t / tn; with it, pages are unexecuted masters and
 	// clones holds one template set per language (PR-2232).
 	messages Messages
-	mu       sync.Mutex
-	clones   map[string]map[string]*template.Template
+	// scripts are the msgids the theme's JS uses (PR-2236).
+	scripts []string
+	mu      sync.Mutex
+	clones  map[string]map[string]*template.Template
 }
 
 // NewEngine builds an engine from already-resolved inherited templates.
@@ -78,7 +81,7 @@ func NewEngine(resolved ResolvedTemplates, meta Theme, opts ...Option) (*Engine,
 		funcMap[k] = v
 	}
 	funcMap["static_url"] = staticURLFunc(cfg.staticURL)
-	for k, v := range translateFuncs(nil, "") {
+	for k, v := range translateFuncs(nil, "", nil) {
 		funcMap[k] = v
 	}
 	pages := make(map[string]*template.Template, len(resolved.PageFiles))
@@ -95,6 +98,7 @@ func NewEngine(resolved ResolvedTemplates, meta Theme, opts ...Option) (*Engine,
 		pages:       pages,
 		staticRoots: append([]string(nil), resolved.StaticRoots...),
 		messages:    messages,
+		scripts:     append([]string(nil), cfg.scripts...),
 		clones:      map[string]map[string]*template.Template{},
 	}, nil
 }

@@ -243,3 +243,30 @@ func TestEngine_Translate(t *testing.T) {
 		t.Errorf("nil engine = %q", got)
 	}
 }
+
+// PR-2236: script_messages is JSON of the translated script texts only, so
+// an English page carries {}; markup in a translation cannot end the script.
+func TestRender_ScriptMessages(t *testing.T) {
+	dir := writeI18nTheme(t)
+	page := `{{ define "content" }}<script type="application/json" id="i18n">{{ script_messages }}</script>{{ end }}{{ template "layout.html" . }}`
+	if err := os.WriteFile(filepath.Join(dir, "templates", "scripts.html"), []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e, err := themeapp.Load(dir, theme.WithMessages(testCatalog(t)),
+		theme.WithScriptMessages([]string{"Sale", "Add to cart", "Not translated"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for lang, want := range map[string]string{
+		"pl": `<script type="application/json" id="i18n">{"Add to cart":"Dodaj do koszyka","Sale":"\u003cb\u003ePromocja\u003c/b\u003e"}</script>`,
+		"en": `<script type="application/json" id="i18n">{}</script>`,
+	} {
+		var buf bytes.Buffer
+		if err := e.Render(&buf, lang, "scripts", nil); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("%s: got %s\nwant %s", lang, buf.String(), want)
+		}
+	}
+}

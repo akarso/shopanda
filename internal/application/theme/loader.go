@@ -25,7 +25,11 @@ func Load(dir string, opts ...domtheme.Option) (*domtheme.Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("theme: load: %w", err)
 	}
-	base := []domtheme.Option{staticURL}
+	scripts, err := scriptMsgids(dir)
+	if err != nil {
+		return nil, fmt.Errorf("theme: load: %w", err)
+	}
+	base := []domtheme.Option{staticURL, domtheme.WithScriptMessages(scripts)}
 	if len(packs) > 0 {
 		base = append(base, domtheme.WithThemePacks(i18n.NewPackLayer(packs...)))
 	}
@@ -53,4 +57,28 @@ func loadThemePacks(dir string) ([]i18n.Pack, error) {
 		packs = append(packs, loaded...)
 	}
 	return packs, nil
+}
+
+// scriptMsgids collects the t('…') msgids of <theme>/static JS for the theme
+// and each parent (PR-2236), so a page can carry their translations.
+func scriptMsgids(dir string) ([]string, error) {
+	chain, err := themefs.ThemeChain(dir)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, theme := range chain {
+		ids, err := i18nfs.ScriptMsgids(filepath.Join(theme, "static"))
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			if !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	return out, nil
 }

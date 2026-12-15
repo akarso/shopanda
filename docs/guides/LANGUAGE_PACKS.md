@@ -54,6 +54,10 @@ Server error messages are written by services in English (`cart is empty`). The 
 
 Country names on checkout and in saved addresses come from CLDR in the request language (`Niemcy` for `DE` in `pl`), not from packs.
 
+## Storefront script text (PR-2236)
+
+Theme scripts call `t('…')` too. The server finds those msgids in the theme's `static/` JS when it loads the theme, and each page carries their translations in the page language as JSON (`<script type="application/json" id="i18n">`). A pack translates script text like any other msgid; `extract` already lists them in `en.yaml`. Details: [THEME_SLOTS.md](THEME_SLOTS.md#script-text-t-in-theme-js-pr-2236).
+
 ## Tooling: `i18n extract` and `i18n check`
 
 Run both from the repository root. They read only files: no config or database is needed.
