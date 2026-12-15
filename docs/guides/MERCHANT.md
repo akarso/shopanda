@@ -396,7 +396,7 @@ Open **Customers → Customers** at `/admin/customers` to browse accounts and op
 
 ### Store credit
 
-On a customer detail page, use the **Store Credit** panel to view balance and issue credit in the selected currency (PR-611).
+On a customer detail page, use the **Store Credit** panel to view balance and issue credit in the selected currency (PR-611). Enter the amount with that currency's decimals: `25.00` EUR, `1000` JPY, `1.250` KWD (PR-2204; before, a yen amount was taken 100 times too large). Amounts across the admin show the currency's own decimals in your browser's format.
 
 Select a currency in the header switcher if the panel asks for one. Store credit covers goods, shipping, and fees. A checkout with VAT still needs a payment method for the tax.
 
