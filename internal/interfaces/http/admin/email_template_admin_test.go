@@ -405,14 +405,15 @@ func TestEmailTemplateAdmin_CartRecoverySampleFields(t *testing.T) {
 func TestEmailTemplateAdmin_CartRecoveryBuiltinUsesPrice(t *testing.T) {
 	repo := &etTemplateRepo{}
 	_, mux := newEmailTemplateAdmin(t, repo, &etMailerStub{})
-	// No DB row → builtin body reads .Quantity and .Price.
+	// No DB row → the built-in default (the embedded file, PR-2237) reads
+	// .Quantity and .UnitPrice.
 	req := withAdminID(httptest.NewRequest(http.MethodPost, "/api/v1/admin/email-templates/cart_recovery/preview", bytes.NewReader([]byte("{}"))))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("preview: %s", rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "9.99") || !strings.Contains(rec.Body.String(), "× 2") {
+	if !strings.Contains(rec.Body.String(), "9.99") || !strings.Contains(rec.Body.String(), `\u003e2\u003c/td\u003e`) {
 		t.Fatalf("builtin cart_recovery sample missing Price/Quantity: %s", rec.Body.String())
 	}
 }

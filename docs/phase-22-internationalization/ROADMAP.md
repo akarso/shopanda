@@ -227,7 +227,8 @@ Today the storefront has no translation system for its own text: the wording is 
 | PR-2234 | Default theme templates use `t` / `tn` for every visible string, including `aria-label`, `title` and `placeholder`. A test fails if a template has visible English text outside `t` (simple text-node scan with an allow list). | done |
 | PR-2235 | Storefront Go strings: product detail labels, flashes, checkout errors (`customerErrorText`), account messages. `theme.yaml` `storefront.messages` (PR-2121) becomes a theme-level override layer and keeps working; document it as superseded by `i18n/<lang>.yaml`. | done |
 | PR-2236 | Storefront JS: the page carries the messages its scripts use as `<script type="application/json" id="i18n">`. A small `t()` helper in the theme JS, used by `password-toggle.js`, `pdp-gallery.js`, `pdp-assignment.js`, `pdp-reviews.js`, `listing-filters.js`, `range-filter.js`, `checkout-draft.js`. Node tests. | done |
-| PR-2237 | Emails and invoice. Core default email templates (`notification/service.go`, `t.Register`) use `t` in the email's language. Merchant email templates per store and locale (`email_template_repo.go`) still win. Invoice PDF labels ("Invoice #", "Subtotal:", "Qty", `invoicepdf/renderer.go:95,142,187`) come from the pack in the order's language. | planned |
+| PR-2237 | Emails. Core default email templates use `t` in the email's language; the defaults are the `templates/emails` files built into the binary (owner: embed, drop the Go copies). Merchant email templates per store and locale (`email_template_repo.go`) still win. Split from the invoice part (owner). | done |
+| PR-2237b | Invoice PDF labels ("Invoice #", "Subtotal:", "Qty", `invoicepdf/renderer.go`) from the pack in a label language sealed on the invoice at issue (owner: seal it; one column and migration; older invoices use the format locale's language). | planned |
 | PR-2238 | Core packs per Q5: complete `pl.yaml`. A unit test runs `i18n check` on every core pack (no missing msgids, valid plurals). | planned |
 | PR-2239 | Merchant overrides: admin screen **Storefront wording** (English UI) listing msgids for a chosen language with the pack value and an override field, backed by the `translations` table. Saving purges the page cache for that language. Permission like other content settings. | planned |
 
@@ -237,7 +238,7 @@ Today the storefront has no translation system for its own text: the wording is 
 2. Track A in order: PR-2201 first (it fixes a live email bug and adds the formatter every later PR uses), then PR-2202, PR-2203, PR-2204, PR-2205.
 3. Track B after PR-2201: PR-2210 first, then PR-2211 (needs PR-2203), PR-2212, PR-2213–PR-2215 in order, PR-2216.
 4. Track C (PR-2220) at any time; it is independent.
-5. Track D after PR-2201: PR-2230 → PR-2231 → PR-2232 → PR-2233 → PR-2234–PR-2236 in any order → PR-2237 (after PR-2211; same email files) → PR-2238 → PR-2239.
+5. Track D after PR-2201: PR-2230 → PR-2231 → PR-2232 → PR-2233 → PR-2234–PR-2236 in any order → PR-2237 (after PR-2211; same email files) → PR-2237b → PR-2238 → PR-2239.
 
 ## Done when
 

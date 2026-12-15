@@ -1,0 +1,4 @@
+<!-- Subject: {{ t "Your vouchers for order {id}" "id" .Data.OrderID }} -->
+{{if .Data.FirstName}}<h1>{{ t "Hi {name}," "name" .Data.FirstName }}</h1>{{else}}<h1>{{ t "Your vouchers" }}</h1>{{end}}
+<p>{{ t "Vouchers for order {id} are attached as a PDF." "id" .Data.OrderID }}</p>
+<ul>{{range .Data.Codes}}<li><code>{{.}}</code></li>{{end}}</ul>

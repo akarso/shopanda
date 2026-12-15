@@ -4,17 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
-	"strings"
 
 	"github.com/akarso/shopanda/internal/domain/i18n"
 )
 
-// Messages is the wording catalog behind the t / tn template functions
-// (PR-2232). *i18n.Catalog implements it.
-type Messages interface {
-	Lookup(lang, msgid string) string
-	Plural(lang, msgid string, n int) string
-}
+// Messages is the wording catalog behind t / tn (PR-2232).
+type Messages = i18n.Messages
 
 // WithMessages backs t / tn with catalog. Without it both show the msgid
 // with its placeholders filled.
@@ -64,7 +59,7 @@ func (e *Engine) Translate(lang, msgid string, args ...interface{}) string {
 	if e != nil && e.messages != nil {
 		text = e.messages.Lookup(lang, msgid)
 	}
-	if out, err := fillPlaceholders(msgid, text, args); err == nil {
+	if out, err := i18n.Fill(msgid, text, args); err == nil {
 		return out
 	}
 	return text
@@ -77,7 +72,7 @@ func (e *Engine) TranslatePlural(lang, msgid string, n int, args ...interface{})
 	if e != nil && e.messages != nil {
 		text = e.messages.Plural(lang, msgid, n)
 	}
-	if out, err := fillPlaceholders(msgid, text, append([]interface{}{"count", n}, args...)); err == nil {
+	if out, err := i18n.Fill(msgid, text, append([]interface{}{"count", n}, args...)); err == nil {
 		return out
 	}
 	return text
@@ -91,29 +86,11 @@ const maxLanguageClones = 32
 // translateFuncs returns t, tn and script_messages bound to lang. A nil m
 // returns the msgid.
 func translateFuncs(m Messages, lang string, scripts []string) template.FuncMap {
-	return template.FuncMap{
-		"script_messages": func() template.JS {
-			return scriptMessages(m, lang, scripts)
-		},
-		"t": func(msgid string, args ...interface{}) (string, error) {
-			text := msgid
-			if m != nil {
-				text = m.Lookup(lang, msgid)
-			}
-			return fillPlaceholders(msgid, text, args)
-		},
-		"tn": func(msgid string, count interface{}, args ...interface{}) (string, error) {
-			n, ok := toInt(count)
-			if !ok {
-				return "", fmt.Errorf("tn %q: count must be an integer, got %T", msgid, count)
-			}
-			text := msgid
-			if m != nil {
-				text = m.Plural(lang, msgid, n)
-			}
-			return fillPlaceholders(msgid, text, append([]interface{}{"count", n}, args...))
-		},
+	funcs := template.FuncMap(i18n.TemplateFuncs(m, lang))
+	funcs["script_messages"] = func() template.JS {
+		return scriptMessages(m, lang, scripts)
 	}
+	return funcs
 }
 
 // scriptMessages is the JSON object msgid → text of the scripts' msgids that
@@ -134,81 +111,6 @@ func scriptMessages(m Messages, lang string, msgids []string) template.JS {
 		return template.JS("{}")
 	}
 	return template.JS(b)
-}
-
-// fillPlaceholders replaces {name} with its value in one pass, so a value
-// that contains braces is not substituted again. An unknown {name} stays as
-// written. The result is plain text: html/template escapes it.
-func fillPlaceholders(msgid, text string, args []interface{}) (string, error) {
-	if len(args) == 0 {
-		return text, nil
-	}
-	if len(args)%2 != 0 {
-		return "", fmt.Errorf("t %q: arguments must be name, value pairs", msgid)
-	}
-	for i := 0; i < len(args); i += 2 {
-		if name, ok := args[i].(string); !ok || name == "" {
-			return "", fmt.Errorf("t %q: placeholder name must be a string, got %T", msgid, args[i])
-		}
-	}
-	var b strings.Builder
-	b.Grow(len(text))
-	for {
-		open := strings.IndexByte(text, '{')
-		if open < 0 {
-			break
-		}
-		end := strings.IndexByte(text[open:], '}')
-		if end < 0 {
-			break
-		}
-		name := text[open+1 : open+end]
-		value, ok := placeholderValue(args, name)
-		b.WriteString(text[:open])
-		if ok {
-			b.WriteString(value)
-		} else {
-			b.WriteString(text[open : open+end+1])
-		}
-		text = text[open+end+1:]
-	}
-	b.WriteString(text)
-	return b.String(), nil
-}
-
-func placeholderValue(args []interface{}, name string) (string, bool) {
-	for i := 0; i < len(args); i += 2 {
-		if args[i].(string) == name {
-			return fmt.Sprint(args[i+1]), true
-		}
-	}
-	return "", false
-}
-
-func toInt(v interface{}) (int, bool) {
-	switch n := v.(type) {
-	case int:
-		return n, true
-	case int8:
-		return int(n), true
-	case int16:
-		return int(n), true
-	case int32:
-		return int(n), true
-	case int64:
-		return int(n), true
-	case uint:
-		return int(n), true
-	case uint8:
-		return int(n), true
-	case uint16:
-		return int(n), true
-	case uint32:
-		return int(n), true
-	case uint64:
-		return int(n), true
-	}
-	return 0, false
 }
 
 // languagePage returns the page template for lang. html/template binds
@@ -255,7 +157,7 @@ func SourceTextFuncs() template.FuncMap {
 // bad arguments leave text unchanged. For wording that does not come from
 // the catalog (theme.yaml storefront.messages).
 func FillPlaceholders(text string, args ...interface{}) string {
-	if out, err := fillPlaceholders(text, text, args); err == nil {
+	if out, err := i18n.Fill(text, text, args); err == nil {
 		return out
 	}
 	return text

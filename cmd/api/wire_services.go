@@ -567,6 +567,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 
 	// Email notifications (needs jobQueue from setupWorker).
 	mailTemplates := mail.NewTemplates()
+	mailTemplates.SetMessages(messageCatalog) // PR-2237: t / tn in emails
 	notification.RegisterTemplates(mailTemplates)
 	backinstock.RegisterTemplates(mailTemplates) // PR-1984
 	emailLayout, err := loadFileEmailTemplates(mailTemplates, defaultEmailTemplatesDir, log)

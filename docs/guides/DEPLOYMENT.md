@@ -613,7 +613,8 @@ Do not separate the binary from its working directory unless you deliberately wa
 - `migrations/` for `setup` and `migrate`
 - `openapi.yaml` for `/docs/openapi.yaml`
 - `themes/` if `SHOPANDA_FRONTEND_ENABLED=true`
-- `templates/emails/` for transactional HTML (file templates overwrite builtins; resolved from cwd, then `/app/templates/emails` in containers; missing dir keeps builtins)
+- `templates/emails/` for transactional HTML (file templates overwrite builtins; resolved from cwd, then `/app/templates/emails` in containers; missing dir keeps builtins). Since PR-2237 the builtins are these same files, built into the binary, so a missing directory sends the same emails
+- `i18n.packs_dir` on the `worker` as well as `serve` (PR-2237): both render emails in the order's or store's language
 
 ### Create the config and environment files
 

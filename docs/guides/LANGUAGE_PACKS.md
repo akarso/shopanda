@@ -58,6 +58,24 @@ Country names on checkout and in saved addresses come from CLDR in the request l
 
 Theme scripts call `t('…')` too. The server finds those msgids in the theme's `static/` JS when it loads the theme, and each page carries their translations in the page language as JSON (`<script type="application/json" id="i18n">`). A pack translates script text like any other msgid; `extract` already lists them in `en.yaml`. Details: [THEME_SLOTS.md](THEME_SLOTS.md#script-text-t-in-theme-js-pr-2236).
 
+## Emails (PR-2237)
+
+The default emails (`templates/emails/*.html`, built into the binary) write their subject and text through `t` / `tn`, like theme templates:
+
+```html
+<!-- Subject: {{ t "Order {id} — Shipped" "id" .Data.OrderID }} -->
+<p>{{ t "This link expires in {time}." "time" .Data.ExpiresIn }}</p>
+```
+
+| Rule | Behavior |
+| --- | --- |
+| Language | The language the email template lookup uses: the order's language, else the store's (the sign-up page's for back-in-stock); an email without one reads the English pack |
+| Precedence | A merchant template saved for the store and locale (Content → Email templates) still replaces the whole email; it may use `t` / `tn` too |
+| Files on disk | A `templates/emails` directory next to the binary still replaces the built-in files at startup; keep `t` in copies of them, or they stay English |
+| Text built in Go | Link lifetimes (`1 hour`, `45 minutes`) and the claim email's plain-text part use the same catalog |
+| Theme packs | Not used: emails read installed and core packs only |
+| Processes | `serve` and `worker` both render emails, so both need `i18n.packs_dir` |
+
 ## Tooling: `i18n extract` and `i18n check`
 
 Run both from the repository root. They read only files: no config or database is needed.
@@ -71,9 +89,9 @@ shopanda i18n check pl.yaml    # compare a pack with en.yaml
 
 | Where (default) | Flag | What counts as a message |
 | --- | --- | --- |
-| `themes/default/templates` (`*.html`) | `-templates` | `{{ t "…" }}`, `{{ tn "…" .Count }}` |
+| `themes/default/templates`, `templates/emails` (`*.html`) | `-templates` | `{{ t "…" }}`, `{{ tn "…" .Count }}` |
 | `themes/default/static/js` (`*.js`, not `*.min.js`) | `-js` | `t('…')`, `tn('…', n)` with a quoted msgid (`''`, `""`, or a template literal without `${}`) |
-| `internal` (`*.go`, not `_test.go`) | `-go` | a call to a function or method named `T` or `Tn`; the msgid is its first quoted-string argument |
+| `internal`, `cmd` (`*.go`, not `_test.go`) | `-go` | a call to a function or method named `T` or `Tn`; the msgid is its first quoted-string argument |
 
 Flags take comma-separated directories; `-go ""` skips Go. `testdata`, `vendor`, `node_modules` and dot directories are skipped. `-out` changes the file written (default `i18n/packs/en.yaml`).
 

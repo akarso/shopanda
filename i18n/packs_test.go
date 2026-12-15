@@ -29,9 +29,9 @@ func TestCorePacksLoad(t *testing.T) {
 // (PR-2233), and every core pack passes i18n check without errors.
 func TestCorePacks_SourceUpToDate(t *testing.T) {
 	res, err := i18nfs.Extract(i18nfs.ExtractOptions{
-		TemplateDirs: []string{"../themes/default/templates"},
+		TemplateDirs: []string{"../themes/default/templates", "../templates/emails"},
 		JSDirs:       []string{"../themes/default/static/js"},
-		GoDirs:       []string{"../internal"},
+		GoDirs:       []string{"../internal", "../cmd"},
 	})
 	if err != nil {
 		t.Fatal(err)

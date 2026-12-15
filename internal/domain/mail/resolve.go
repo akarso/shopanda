@@ -84,7 +84,7 @@ func RenderWithOverrides(
 			if err != nil {
 				return RenderResult{}, err
 			}
-			msg, err := executeNamed(parts, name, to, data)
+			msg, err := executeNamed(parts, name, to, data, t.catalog(), requested)
 			if err != nil {
 				return RenderResult{}, err
 			}
@@ -98,7 +98,7 @@ func RenderWithOverrides(
 		}
 	}
 
-	msg, err := t.Render(name, to, data)
+	msg, err := t.renderIn(requested, name, to, data)
 	if err != nil {
 		return RenderResult{}, err
 	}
@@ -122,6 +122,6 @@ func ValidateRenderable(name, subject, body string, data interface{}) error {
 	if err != nil {
 		return err
 	}
-	_, err = executeNamed(parts, name, "validate@example.com", data)
+	_, err = executeNamed(parts, name, "validate@example.com", data, nil, "")
 	return err
 }

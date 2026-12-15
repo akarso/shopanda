@@ -2041,7 +2041,7 @@ func TestHandleInvoiceCreated(t *testing.T) {
 		t.Error("payload.subject is empty")
 	}
 	// PR-2201: money in major units (no store: English format).
-	if body, _ := job.Payload["body"].(string); !strings.Contains(body, "Total: <strong>€50.00</strong>") {
+	if body, _ := job.Payload["body"].(string); !strings.Contains(body, "<strong>€50.00</strong>") {
 		t.Errorf("body missing formatted total: %s", body)
 	}
 	// Verify attachment is serialized in payload.
