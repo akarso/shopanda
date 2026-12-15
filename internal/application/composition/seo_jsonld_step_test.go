@@ -194,6 +194,27 @@ func TestJSONLDProductStep_OfferFromMeta(t *testing.T) {
 	}
 }
 
+// PR-2205: JSON-LD price uses the currency's ISO decimals.
+func TestJSONLDProductStep_PriceCurrencyDecimals(t *testing.T) {
+	prod := catalog.Product{ID: "p1", Name: "Widget", Slug: "widget"}
+	for _, c := range []struct {
+		amount int64
+		code   string
+		want   string
+	}{{1235, "JPY", "1235"}, {1234, "KWD", "1.234"}, {123450, "EUR", "1234.50"}} {
+		amount := c.amount
+		ctx := composition.NewProductContext(&prod)
+		ctx.Meta[composition.MetaOffer] = composition.PublicOffer{VariantID: "v", Amount: &amount, Currency: c.code, InStock: true}
+		if err := composition.NewJSONLDProductStep().Apply(ctx); err != nil {
+			t.Fatalf("Apply: %v", err)
+		}
+		offers := ctx.Blocks[0].Data["jsonld"].(map[string]interface{})["offers"].(map[string]interface{})
+		if offers["price"] != c.want {
+			t.Errorf("%s price = %v, want %s", c.code, offers["price"], c.want)
+		}
+	}
+}
+
 func TestJSONLDProductStep_OmitsStockOnlyAndGrouped(t *testing.T) {
 	prod := catalog.Product{ID: "p1", Name: "Widget", Slug: "widget"}
 	s := composition.NewJSONLDProductStep()

@@ -23,7 +23,7 @@ type zeroStockDisplayReader interface {
 	ZeroStockDisplays(ctx context.Context, productIDs []string) (map[string]inventory.ZeroStockDisplay, error)
 }
 
-// storefrontZeroQuantityLabel is the stock text of a product with no stock
+// storefrontZeroQuantityLabel is the English (msgid) of the stock text of a product with no stock
 // whose zero stock display is show_zero (PR-1983).
 const storefrontZeroQuantityLabel = "0 in stock"
 
@@ -65,7 +65,7 @@ func (h *StorefrontHandler) withZeroStockLabels(ctx context.Context, cards []Sto
 	for i := range cards {
 		c := &cards[i]
 		if c.StockKnown && !c.InStock && !c.Backorder && displays[c.productID] == inventory.ZeroStockShowZero {
-			c.Availability = storefrontZeroQuantityLabel
+			c.Availability = h.T(ctx, "0 in stock")
 		}
 	}
 	return cards

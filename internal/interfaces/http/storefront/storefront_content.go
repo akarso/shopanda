@@ -62,7 +62,7 @@ func (h *StorefrontHandler) CMSPage() http.HandlerFunc {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
-		if !h.hasTemplate("page") {
+		if !h.hasTemplate(r.Context(), "page") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -79,12 +79,12 @@ func (h *StorefrontHandler) CMSPage() http.HandlerFunc {
 		cacheapp.AddPageTags(r.Context(), tags...)
 		data := StorefrontCMSPageData{
 			Layout:  h.layoutForCacheablePage(w, r, nil),
-			Theme:   h.themeMeta(),
+			Theme:   h.themeMeta(r.Context()),
 			Title:   page.Title(),
 			Content: cms.SanitizeHTML(page.Content()),
 			Blocks:  blocks,
 		}
-		h.renderPage(w, "page", data)
+		h.renderPage(w, r, "page", data)
 	})
 }
 

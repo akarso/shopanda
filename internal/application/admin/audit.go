@@ -73,6 +73,9 @@ const (
 	AuditContentBlockUpdate AuditAction = "content_block.update"
 	AuditContentBlockDelete AuditAction = "content_block.delete"
 
+	AuditWordingUpdate AuditAction = "wording.update" // PR-2239
+	AuditWordingDelete AuditAction = "wording.delete"
+
 	AuditEmailTemplateList     AuditAction = "email_template.list"
 	AuditEmailTemplateRead     AuditAction = "email_template.read"
 	AuditEmailTemplateUpdate   AuditAction = "email_template.update"

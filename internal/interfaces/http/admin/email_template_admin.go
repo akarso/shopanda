@@ -164,7 +164,7 @@ func (h *EmailTemplateAdminHandler) parseLocaleParam(r *http.Request) (string, e
 	return locale, nil
 }
 
-func (h *EmailTemplateAdminHandler) sampleEmailData(ctx context.Context, name string) mail.EmailData {
+func (h *EmailTemplateAdminHandler) sampleEmailData(ctx context.Context, name, locale string) mail.EmailData {
 	ed := h.brand.BrandEmailData(ctx, h.storeURL)
 	if ed.StoreURL == "" {
 		ed.StoreURL = h.storeURL
@@ -183,7 +183,7 @@ func (h *EmailTemplateAdminHandler) sampleEmailData(ctx context.Context, name st
 		"ClaimURL":       base + "/account/orders/claim?claim_token=sample-claim",
 		"CartURL":        base + "/cart",
 		"NewEmail":       "new@example.com",
-		"ExpiresIn":      "1 hour",
+		"ExpiresIn":      h.templates.Tn(locale, "{count} hour", 1),
 		"TrackingNumber": "TRACK123",
 		"Carrier":        "demo-carrier",
 		"Codes":          []string{"ABCD-EFGH-IJKL"},
@@ -197,7 +197,7 @@ func (h *EmailTemplateAdminHandler) sampleEmailData(ctx context.Context, name st
 	}
 	switch name {
 	case "cart_recovery":
-		// Match recoveryItems: file uses Quantity/UnitPrice/LineTotal; builtin still reads Price.
+		// Match recoveryItems: defaults use Quantity/UnitPrice/LineTotal; Price is kept for merchant templates that read it.
 		common["Items"] = []map[string]interface{}{
 			{
 				"Name":      "Sample Item",
@@ -230,7 +230,7 @@ func attachmentOmittedNote(name string) string {
 }
 
 func (h *EmailTemplateAdminHandler) renderNamed(ctx context.Context, storeID, name, locale, to string, exact bool) (mail.RenderResult, mail.EmailData, error) {
-	ed := h.sampleEmailData(ctx, name)
+	ed := h.sampleEmailData(ctx, name, locale)
 	var opts []mail.RenderOption
 	if exact {
 		opts = append(opts, mail.WithExactLocale())
@@ -478,7 +478,7 @@ func (h *EmailTemplateAdminHandler) Put() http.HandlerFunc {
 			httpshared.JSONError(w, err)
 			return
 		}
-		sample := h.sampleEmailData(r.Context(), name)
+		sample := h.sampleEmailData(r.Context(), name, parsedLocale)
 		if err := mail.ValidateRenderable(name, req.Subject, req.Body, sample); err != nil {
 			err = apperror.Validation(err.Error())
 			h.audit(r, adminapp.AuditEmailTemplateUpdate, name, map[string]interface{}{"locale": parsedLocale}, err)

@@ -28,7 +28,7 @@ func TestLoad_ChildOverridesPartialOnly(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := e.Render(&buf, "product", struct{ Name string }{Name: "Widget"}); err != nil {
+	if err := e.Render(&buf, "en", "product", struct{ Name string }{Name: "Widget"}); err != nil {
 		t.Fatalf("Render: %v", err)
 	}
 	out := buf.String()

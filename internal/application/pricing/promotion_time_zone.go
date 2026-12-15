@@ -3,63 +3,48 @@ package pricing
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
+
+	"github.com/akarso/shopanda/internal/domain/locale"
+	domain "github.com/akarso/shopanda/internal/domain/pricing"
+	"github.com/akarso/shopanda/internal/domain/store"
 )
 
-const (
-	// ConfigKeyPromotionTimeZone is the shop time zone (IANA name) of the
-	// date, weekday and time of day promotion conditions.
-	ConfigKeyPromotionTimeZone = "marketing.promotions.time_zone"
-	// DefaultPromotionTimeZone applies while the setting is unset.
-	DefaultPromotionTimeZone = "Europe/Warsaw"
-)
-
-// TimeZoneFunc returns the shop time zone of promotion conditions.
-type TimeZoneFunc func(ctx context.Context) (*time.Location, error)
+// TimeZoneFunc returns the time zone of the date, weekday and time of day
+// promotion conditions for the cart's store ("" = no store: the shop).
+type TimeZoneFunc func(ctx context.Context, storeID string) (*time.Location, error)
 
 // ConfigGetter reads one shop setting.
 type ConfigGetter interface {
 	Get(ctx context.Context, key string) (interface{}, error)
 }
 
-// ParsePromotionTimeZone returns the location of an IANA time zone name.
-// Blank, "Local" and unknown names are rejected.
-func ParsePromotionTimeZone(value interface{}) (*time.Location, error) {
-	name, ok := value.(string)
-	if !ok {
-		return nil, fmt.Errorf("%s must be a time zone name such as %s", ConfigKeyPromotionTimeZone, DefaultPromotionTimeZone)
-	}
-	name = strings.TrimSpace(name)
-	if name == "" || name == "Local" {
-		return nil, fmt.Errorf("%s must be a time zone name such as %s", ConfigKeyPromotionTimeZone, DefaultPromotionTimeZone)
-	}
-	loc, err := time.LoadLocation(name)
-	if err != nil {
-		return nil, fmt.Errorf("%s: unknown time zone %q", ConfigKeyPromotionTimeZone, name)
-	}
-	return loc, nil
-}
-
-// PromotionTimeZone reads the shop time zone from config. An unset or
-// invalid stored value falls back to DefaultPromotionTimeZone; the admin
-// refuses to save an invalid one.
+// PromotionTimeZone resolves the regional time zone of the cart's store
+// (PR-2210, Q3): the store's locale.time_zone, the shop's, then the Phase 21
+// marketing.promotions.time_zone, then Europe/Warsaw.
 func PromotionTimeZone(config ConfigGetter) TimeZoneFunc {
-	return func(ctx context.Context) (*time.Location, error) {
-		value, err := config.Get(ctx, ConfigKeyPromotionTimeZone)
+	return func(ctx context.Context, storeID string) (*time.Location, error) {
+		loc, err := locale.ResolveTimeZone(ctx, config, storeID)
 		if err != nil {
 			return nil, fmt.Errorf("promotion time zone: %w", err)
 		}
-		if loc, err := ParsePromotionTimeZone(value); err == nil {
-			return loc, nil
-		}
-		return time.LoadLocation(DefaultPromotionTimeZone)
+		return loc, nil
 	}
 }
 
-func (f TimeZoneFunc) location(ctx context.Context) (*time.Location, error) {
+func (f TimeZoneFunc) location(ctx context.Context, pctx *domain.PricingContext) (*time.Location, error) {
 	if f == nil {
 		return time.UTC, nil
 	}
-	return f(ctx)
+	return f(ctx, pricingStoreID(ctx, pctx))
+}
+
+// pricingStoreID is the store of the cart being priced: the request store,
+// else the store_id the caller put in Meta (workers have no request store).
+func pricingStoreID(ctx context.Context, pctx *domain.PricingContext) string {
+	if st := store.FromContext(ctx); st != nil && st.ID != "" {
+		return st.ID
+	}
+	id, _ := pctx.Meta["store_id"].(string)
+	return id
 }

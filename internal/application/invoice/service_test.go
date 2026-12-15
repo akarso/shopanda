@@ -13,6 +13,7 @@ import (
 	domainInvoice "github.com/akarso/shopanda/internal/domain/invoice"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/shared"
+	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/logger"
@@ -138,11 +139,15 @@ type fakeRenderer struct {
 	called bool
 	err    error
 	seller domainInvoice.SellerBlock
+	format string
+	zone   string
 }
 
-func (f *fakeRenderer) Render(_ domainInvoice.Invoice, seller domainInvoice.SellerBlock) ([]byte, error) {
+func (f *fakeRenderer) Render(inv domainInvoice.Invoice, seller domainInvoice.SellerBlock) ([]byte, error) {
 	f.called = true
 	f.seller = seller
+	f.format = inv.FormatLocale()
+	f.zone = inv.TimeZone()
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -497,7 +502,7 @@ func TestGenerateFromOrder_SealsSellerSnapshot(t *testing.T) {
 	}
 	svc := newService(orders, invoices, renderer, &fakeStorage{}).
 		WithSellerLoader(loader).
-		WithDefaultStoreLookup(func(context.Context) (string, error) { return "store-1", nil })
+		WithDefaultStoreLookup(func(context.Context) (*store.Store, error) { return &store.Store{ID: "store-1"}, nil })
 
 	result, err := svc.GenerateFromOrder(context.Background(), appInvoice.GenerateInput{
 		OrderID:   "ord-1",
@@ -533,7 +538,7 @@ func TestGenerateFromOrder_SellerLoaderErrorSkipsSave(t *testing.T) {
 	loader := &fakeSellerLoader{err: fmt.Errorf("db down")}
 	svc := newService(orders, invoices, renderer, &fakeStorage{}).
 		WithSellerLoader(loader).
-		WithDefaultStoreLookup(func(context.Context) (string, error) { return "store-1", nil })
+		WithDefaultStoreLookup(func(context.Context) (*store.Store, error) { return &store.Store{ID: "store-1"}, nil })
 
 	_, err := svc.GenerateFromOrder(context.Background(), appInvoice.GenerateInput{
 		OrderID:   "ord-1",
@@ -556,7 +561,7 @@ func TestGenerateFromOrder_MissingDefaultStoreErrors(t *testing.T) {
 	invoices := &fakeInvoiceRepo{}
 	svc := newService(orders, invoices, &fakeRenderer{}, &fakeStorage{}).
 		WithSellerLoader(&fakeSellerLoader{}).
-		WithDefaultStoreLookup(func(context.Context) (string, error) { return "", nil })
+		WithDefaultStoreLookup(func(context.Context) (*store.Store, error) { return nil, nil })
 
 	_, err := svc.GenerateFromOrder(context.Background(), appInvoice.GenerateInput{
 		OrderID:   "ord-1",
@@ -843,5 +848,126 @@ func TestHandleOrderPaid_InvoiceUsesNetLines(t *testing.T) {
 	}
 	if inv.TotalAmount().Amount() != 2829 || inv.TotalAmount().Amount() != pay.Amount()+ord.StoreCreditApplied.Amount() {
 		t.Fatalf("invoice total = %d, want 2829 = payable %d + credit %d", inv.TotalAmount().Amount(), pay.Amount(), ord.StoreCreditApplied.Amount())
+	}
+}
+
+// PR-2202: the money format is sealed at issue from the order language (else
+// the store's) and the default store country, and the first render uses it.
+func TestGenerateFromOrder_SealsFormatLocale(t *testing.T) {
+	cases := []struct {
+		orderLang string
+		st        *store.Store
+		want      string
+	}{
+		{"pl", &store.Store{ID: "s1", Language: "en", Country: "PL"}, "pl-PL"},
+		{"", &store.Store{ID: "s1", Language: "de", Country: "AT"}, "de-AT"},
+		{"en", nil, "en"},
+	}
+	for _, c := range cases {
+		ord := paidOrder(t)
+		ord.Language = c.orderLang
+		orders := &fakeOrderRepo{orders: map[string]*order.Order{"ord-1": ord}}
+		invoices := &fakeInvoiceRepo{}
+		renderer := &fakeRenderer{}
+		st := c.st
+		svc := newService(orders, invoices, renderer, &fakeStorage{}).
+			WithDefaultStoreLookup(func(context.Context) (*store.Store, error) { return st, nil })
+		result, err := svc.GenerateFromOrder(context.Background(), appInvoice.GenerateInput{
+			OrderID:   "ord-1",
+			TaxAmount: shared.MustNewMoney(380, "EUR"),
+		})
+		if err != nil {
+			t.Fatalf("%q: GenerateFromOrder: %v", c.orderLang, err)
+		}
+		if got := result.Invoice.FormatLocale(); got != c.want || renderer.format != c.want {
+			t.Errorf("order %q store %+v: sealed %q, rendered %q, want %q", c.orderLang, c.st, got, renderer.format, c.want)
+		}
+	}
+}
+
+type mapInvoiceConfig map[string]interface{}
+
+func (c mapInvoiceConfig) Get(_ context.Context, key string) (interface{}, error) { return c[key], nil }
+
+// PR-2211, Q4: the invoice is dated in the shop time zone (not the store's),
+// sealed at issue with the format locale, which a locale.format setting of
+// the default store decides.
+func TestGenerateFromOrder_SealsTimeZoneAndFormatSetting(t *testing.T) {
+	cases := []struct {
+		name       string
+		cfg        mapInvoiceConfig
+		wantZone   string
+		wantFormat string
+	}{
+		{"no config wired", nil, "", "pl-PL"},
+		{"default shop zone", mapInvoiceConfig{}, "Europe/Warsaw", "pl-PL"},
+		{"shop zone, not the store's", mapInvoiceConfig{"locale.time_zone": "Europe/Berlin", "store::s1::locale.time_zone": "America/New_York"}, "Europe/Berlin", "pl-PL"},
+		{"store format setting", mapInvoiceConfig{"store::s1::locale.format": "en-GB"}, "Europe/Warsaw", "en-GB"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ord := paidOrder(t)
+			ord.Language = "pl"
+			orders := &fakeOrderRepo{orders: map[string]*order.Order{"ord-1": ord}}
+			renderer := &fakeRenderer{}
+			svc := newService(orders, &fakeInvoiceRepo{}, renderer, &fakeStorage{}).
+				WithDefaultStoreLookup(func(context.Context) (*store.Store, error) {
+					return &store.Store{ID: "s1", Language: "pl", Country: "PL"}, nil
+				})
+			if c.cfg != nil {
+				svc = svc.WithRegionalConfig(c.cfg)
+			}
+			result, err := svc.GenerateFromOrder(context.Background(), appInvoice.GenerateInput{
+				OrderID:   "ord-1",
+				TaxAmount: shared.MustNewMoney(380, "EUR"),
+			})
+			if err != nil {
+				t.Fatalf("GenerateFromOrder: %v", err)
+			}
+			if got := result.Invoice.TimeZone(); got != c.wantZone || renderer.zone != c.wantZone {
+				t.Errorf("zone sealed %q, rendered %q, want %q", got, renderer.zone, c.wantZone)
+			}
+			if got := result.Invoice.FormatLocale(); got != c.wantFormat {
+				t.Errorf("format = %q, want %q", got, c.wantFormat)
+			}
+		})
+	}
+}
+
+// PR-2237b: the label language is the order's (else the store's), sealed at
+// issue; a locale.format setting changes only the number format.
+func TestGenerateFromOrder_SealsLabelLanguage(t *testing.T) {
+	cases := []struct {
+		name, orderLang, storeLang, want string
+		cfg                              mapInvoiceConfig
+	}{
+		{"order language", "pl", "en", "pl", nil},
+		{"store language", "", "de", "de", nil},
+		{"format setting does not change it", "pl", "pl", "pl", mapInvoiceConfig{"store::s1::locale.format": "en-GB"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ord := paidOrder(t)
+			ord.Language = c.orderLang
+			orders := &fakeOrderRepo{orders: map[string]*order.Order{"ord-1": ord}}
+			storeLang := c.storeLang
+			svc := newService(orders, &fakeInvoiceRepo{}, &fakeRenderer{}, &fakeStorage{}).
+				WithDefaultStoreLookup(func(context.Context) (*store.Store, error) {
+					return &store.Store{ID: "s1", Language: storeLang, Country: "PL"}, nil
+				})
+			if c.cfg != nil {
+				svc = svc.WithRegionalConfig(c.cfg)
+			}
+			result, err := svc.GenerateFromOrder(context.Background(), appInvoice.GenerateInput{
+				OrderID:   "ord-1",
+				TaxAmount: shared.MustNewMoney(380, "EUR"),
+			})
+			if err != nil {
+				t.Fatalf("GenerateFromOrder: %v", err)
+			}
+			if got := result.Invoice.LabelLanguage(); got != c.want {
+				t.Errorf("label language = %q, want %q", got, c.want)
+			}
+		})
 	}
 }

@@ -88,7 +88,7 @@ func newClaimTTLServeRuntime(t *testing.T, mailer mail.Mailer, tmpl *mail.Templa
 }
 
 func TestClaimEmailTokenTTL_ThroughAttachWiring(t *testing.T) {
-	tmpl := mail.NewTemplates()
+	tmpl := englishMail(t)
 	notification.RegisterTemplates(tmpl)
 	lr, err := loadFileEmailTemplates(tmpl, filepath.Join("..", "..", "templates", "emails"), logger.NewWithWriter(io.Discard, "error"))
 	if err != nil {
@@ -161,20 +161,33 @@ func TestClaimEmailTokenTTL_ThroughAttachWiring(t *testing.T) {
 }
 
 func TestFormatClaimTokenTTL(t *testing.T) {
-	if formatClaimTokenTTL(storefront.DefaultSecurityEmailTokenTTL) != "30 minutes" {
-		t.Fatalf("format default = %q", formatClaimTokenTTL(storefront.DefaultSecurityEmailTokenTTL))
+	if formatClaimTokenTTL(englishMail(t), "en", storefront.DefaultSecurityEmailTokenTTL) != "30 minutes" {
+		t.Fatalf("format default = %q", formatClaimTokenTTL(englishMail(t), "en", storefront.DefaultSecurityEmailTokenTTL))
 	}
-	if formatClaimTokenTTL(storefront.OrderClaimEmailTokenTTL) != "45 minutes" {
-		t.Fatalf("format claim = %q", formatClaimTokenTTL(storefront.OrderClaimEmailTokenTTL))
+	if formatClaimTokenTTL(englishMail(t), "en", storefront.OrderClaimEmailTokenTTL) != "45 minutes" {
+		t.Fatalf("format claim = %q", formatClaimTokenTTL(englishMail(t), "en", storefront.OrderClaimEmailTokenTTL))
 	}
-	if formatClaimTokenTTL(90*time.Second) != "1 minute" {
-		t.Fatalf("format 90s = %q", formatClaimTokenTTL(90*time.Second))
+	if formatClaimTokenTTL(englishMail(t), "en", 90*time.Second) != "1 minute" {
+		t.Fatalf("format 90s = %q", formatClaimTokenTTL(englishMail(t), "en", 90*time.Second))
 	}
 	// Sub-minute must not round up past ExpiresAt.
-	if formatClaimTokenTTL(30*time.Second) != "30 seconds" {
-		t.Fatalf("format 30s = %q, want 30 seconds", formatClaimTokenTTL(30*time.Second))
+	if formatClaimTokenTTL(englishMail(t), "en", 30*time.Second) != "30 seconds" {
+		t.Fatalf("format 30s = %q, want 30 seconds", formatClaimTokenTTL(englishMail(t), "en", 30*time.Second))
 	}
-	if formatClaimTokenTTL(500*time.Millisecond) != "less than 1 second" {
-		t.Fatalf("format 500ms = %q, want less than 1 second", formatClaimTokenTTL(500*time.Millisecond))
+	if formatClaimTokenTTL(englishMail(t), "en", 500*time.Millisecond) != "less than 1 second" {
+		t.Fatalf("format 500ms = %q, want less than 1 second", formatClaimTokenTTL(englishMail(t), "en", 500*time.Millisecond))
 	}
+}
+
+// englishMail is a mail registry with the core packs, as serve wires it
+// (PR-2237): English plural forms come from i18n/packs/en.yaml.
+func englishMail(t *testing.T) *mail.Templates {
+	t.Helper()
+	catalog, err := loadMessageCatalog("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm := mail.NewTemplates()
+	tm.SetMessages(catalog)
+	return tm
 }

@@ -58,7 +58,7 @@ func TestStorefrontDarkScheme_TokensBootAndToggle(t *testing.T) {
 	}
 
 	header := read("templates/_header.html")
-	if !strings.Contains(header, `class="scheme-toggle" data-scheme-toggle aria-label="Color scheme: system" hidden>`) {
+	if !strings.Contains(header, `class="scheme-toggle" data-scheme-toggle aria-label="{{ t "Color scheme: system" }}" hidden>`) {
 		t.Fatal("scheme toggle must render hidden until the script binds it")
 	}
 

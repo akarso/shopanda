@@ -1,4 +1,4 @@
-{{ define "title" }}Home{{ end }}
+{{ define "title" }}{{ t "Home" }}{{ end }}
 {{ define "content" }}
 {{ if .Blocks }}
 {{slot . "home.hero" "before"}}
@@ -11,8 +11,8 @@
         <h1>{{ .Layout.SiteName }}</h1>
         {{ if .Layout.Tagline }}<p>{{ .Layout.Tagline }}</p>{{ end }}
         <div class="hero-panel__actions">
-            <a class="button-link" href="/products">Browse products</a>
-            {{ if .Layout.Categories }}<a class="text-link" href="#home-categories-label">Shop by category</a>{{ end }}
+            <a class="button-link" href="/products">{{ t "Browse products" }}</a>
+            {{ if .Layout.Categories }}<a class="text-link" href="#home-categories-label">{{ t "Shop by category" }}</a>{{ end }}
         </div>
     </div>
 </section>

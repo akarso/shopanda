@@ -75,3 +75,55 @@ func sameGrams(a, b *int64) bool {
 	}
 	return *a == *b
 }
+
+// PR-2215: a shop in lb exports weight_lb and variant_weight_lb, and the file
+// imports back to the same grams.
+func TestProductCSV_WeightLbRoundTrip(t *testing.T) {
+	src := &mockProductRepo{products: []catalog.Product{
+		{ID: "mug", Name: "Mug", Slug: "mug", Type: catalog.TypeSimple, Status: catalog.StatusDraft,
+			HasWeight: true, WeightGrams: weightGrams(1250), VisibilityModes: catalog.DefaultVisibilityAxes()},
+	}}
+	vars := &mockVariantRepo{variants: map[string][]catalog.Variant{
+		"mug": {{ID: "v1", ProductID: "mug", SKU: "MUG-S"}, {ID: "v2", ProductID: "mug", SKU: "MUG-L", WeightGrams: weightGrams(1500),
+			Attributes: map[string]interface{}{"weight_lb": "attr"}}},
+	}}
+	var buf bytes.Buffer
+	if _, err := exporter.NewProductExporter(src, vars).WithWeightUnit("lb").Export(context.Background(), &buf); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	records := parseCSV(t, bytes.NewBuffer(buf.Bytes()))
+	col := map[string]int{}
+	for i, h := range records[0] {
+		if _, dup := col[h]; dup {
+			t.Fatalf("header %q twice: %v", h, records[0])
+		}
+		col[h] = i
+	}
+	for _, kg := range []string{"weight_kg", "variant_weight_kg"} {
+		if _, ok := col[kg]; ok {
+			t.Fatalf("lb export has %s: %v", kg, records[0])
+		}
+	}
+	cells := map[string][2]string{}
+	for _, r := range records[1:] {
+		cells[r[col["sku"]]] = [2]string{r[col["weight_lb"]], r[col["variant_weight_lb"]]}
+	}
+	if cells["MUG-S"] != [2]string{"2.756", ""} || cells["MUG-L"] != [2]string{"2.756", "3.307"} {
+		t.Fatalf("cells = %v", cells)
+	}
+
+	dst := &roundTripProductRepo{}
+	dstVars := &recordingVariantRepo{}
+	res, err := importer.NewProductImporter(dst, dstVars, nil).Import(context.Background(), bytes.NewReader(buf.Bytes()))
+	if err != nil || len(res.Errors) != 0 || res.Products != 1 {
+		t.Fatalf("Import: %+v %v", res, err)
+	}
+	if !sameGrams(dst.products[0].WeightGrams, weightGrams(1250)) {
+		t.Fatalf("product weight = %v", dst.products[0].WeightGrams)
+	}
+	for _, v := range dstVars.variants {
+		if v.SKU == "MUG-L" && !sameGrams(v.WeightGrams, weightGrams(1500)) {
+			t.Fatalf("%s weight = %v", v.SKU, v.WeightGrams)
+		}
+	}
+}

@@ -1,6 +1,6 @@
-<!-- Subject: Order {{.Data.OrderID}} — Confirmation -->
-{{if .Data.FirstName}}<h1>Thank you, {{.Data.FirstName}}!</h1>{{else}}<h1>Thank you for your order!</h1>{{end}}
-<p>Your order <strong>{{.Data.OrderID}}</strong> has been paid and confirmed.</p>
+<!-- Subject: {{ t "Order {id} — Confirmation" "id" .Data.OrderID }} -->
+{{if .Data.FirstName}}<h1>{{ t "Thank you, {name}!" "name" .Data.FirstName }}</h1>{{else}}<h1>{{ t "Thank you for your order!" }}</h1>{{end}}
+<p>{{ t "Your order {id} has been paid and confirmed." "id" .Data.OrderID }}</p>
 
 {{range .Data.PaymentInstructions}}
 <p style="white-space: pre-line; margin: 16px 0 0;">{{.}}</p>
@@ -10,9 +10,9 @@
 <table width="100%" cellpadding="8" cellspacing="0" style="border-collapse: collapse; margin: 24px 0;">
   <thead>
     <tr style="background: #f8f8f8; border-bottom: 2px solid #eaeaea;">
-      <th align="left" style="padding: 8px;">Product</th>
-      <th align="center" style="padding: 8px;">Qty</th>
-      <th align="right" style="padding: 8px;">Price</th>
+      <th align="left" style="padding: 8px;">{{ t "Product" }}</th>
+      <th align="center" style="padding: 8px;">{{ t "Qty" }}</th>
+      <th align="right" style="padding: 8px;">{{ t "Price" }}</th>
     </tr>
   </thead>
   <tbody>
@@ -36,53 +36,52 @@
         {{end}}
       </td>
       <td align="center" style="padding: 8px;">{{.Qty}}</td>
-      <td align="right" style="padding: 8px;">{{.Price}}{{if .HasDiscount}}<div style="color: #666666; font-size: 12px;">Discount -{{.Discount}}</div>{{end}}</td>
+      <td align="right" style="padding: 8px;">{{.Price}}{{if .HasDiscount}}<div style="color: #666666; font-size: 12px;">{{ t "Discount -{amount}" "amount" .Discount }}</div>{{end}}</td>
     </tr>
     {{end}}
   </tbody>
   <tfoot>
     {{if .Data.Subtotal}}
     <tr style="border-top: 2px solid #eaeaea;">
-      <td colspan="2" align="right" style="padding: 8px;">Subtotal</td>
+      <td colspan="2" align="right" style="padding: 8px;">{{ t "Subtotal" }}</td>
       <td align="right" style="padding: 8px;">{{.Data.Subtotal}}</td>
     </tr>
     {{if .Data.HasDiscount}}
     <tr>
-      <td colspan="2" align="right" style="padding: 8px;">Discount</td>
+      <td colspan="2" align="right" style="padding: 8px;">{{ t "Discount" }}</td>
       <td align="right" style="padding: 8px;">-{{.Data.Discount}}</td>
     </tr>
     {{end}}
     {{if .Data.HasShipping}}
     <tr>
-      <td colspan="2" align="right" style="padding: 8px;">Shipping</td>
+      <td colspan="2" align="right" style="padding: 8px;">{{ t "Shipping" }}</td>
       <td align="right" style="padding: 8px;">{{.Data.Shipping}}</td>
     </tr>
     {{end}}
     {{if .Data.HasFees}}
     <tr>
-      <td colspan="2" align="right" style="padding: 8px;">Fees</td>
+      <td colspan="2" align="right" style="padding: 8px;">{{ t "Fees" }}</td>
       <td align="right" style="padding: 8px;">{{.Data.Fees}}</td>
     </tr>
     {{end}}
     <tr>
-      <td colspan="2" align="right" style="padding: 8px;">Tax</td>
+      <td colspan="2" align="right" style="padding: 8px;">{{ t "Tax" }}</td>
       <td align="right" style="padding: 8px;">{{.Data.Tax}}</td>
     </tr>
     {{end}}
     <tr style="border-top: 2px solid #eaeaea;">
-      <td colspan="2" align="right" style="padding: 8px;"><strong>Total</strong></td>
+      <td colspan="2" align="right" style="padding: 8px;"><strong>{{ t "Total" }}</strong></td>
       <td align="right" style="padding: 8px;"><strong>{{.Data.Total}}</strong></td>
     </tr>
   </tfoot>
 </table>
 {{end}}
 
-<p>We'll notify you when your order ships.</p>
+<p>{{ t "We'll notify you when your order ships." }}</p>
 
 {{if .Data.Guest}}
 <p style="color: #999999; font-size: 13px;">
-  Keep this email — it is your order reference. You can use this email address
-  later to claim the order from a customer account.
+  {{ t "Keep this email — it is your order reference. You can use this email address later to claim the order from a customer account." }}
 </p>
 {{end}}
 
@@ -90,7 +89,7 @@
 <p style="margin: 24px 0;">
   <a href="{{.StoreURL}}/account/orders/{{.Data.OrderID}}"
      style="display: inline-block; padding: 12px 24px; background: #333333; color: #ffffff; text-decoration: none; border-radius: 4px;">
-    View Order
+    {{ t "View Order" }}
   </a>
 </p>
 {{end}}

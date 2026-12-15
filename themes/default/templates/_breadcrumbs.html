@@ -1,6 +1,6 @@
 {{/* Breadcrumb trail from .Breadcrumbs (Label, URL, Current) (PR-1335). */}}
 {{ if .Breadcrumbs }}
-<nav class="breadcrumbs" aria-label="Breadcrumbs">
+<nav class="breadcrumbs" aria-label="{{ t "Breadcrumbs" }}">
     {{ range .Breadcrumbs }}
     {{ if .Current }}
     <span aria-current="page">{{ .Label }}</span>

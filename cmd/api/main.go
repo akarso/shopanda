@@ -32,8 +32,10 @@ import (
 	slotsApp "github.com/akarso/shopanda/internal/application/slots"
 	storeidentity "github.com/akarso/shopanda/internal/application/storeidentity"
 	webhookApp "github.com/akarso/shopanda/internal/application/webhook"
+	wordingApp "github.com/akarso/shopanda/internal/application/wording"
 	"github.com/akarso/shopanda/internal/domain/cache"
 	"github.com/akarso/shopanda/internal/domain/customer"
+	"github.com/akarso/shopanda/internal/domain/i18n"
 	"github.com/akarso/shopanda/internal/domain/jobs"
 	"github.com/akarso/shopanda/internal/domain/mail"
 	"github.com/akarso/shopanda/internal/domain/rbac"
@@ -67,6 +69,11 @@ func main() {
 }
 
 func run() error {
+	// i18n tooling reads only files: no config, so theme authors can run it
+	// without server settings (PR-2233).
+	if len(os.Args) > 1 && os.Args[1] == "i18n" {
+		return runI18n(os.Stdout, os.Args[2:])
+	}
 	result, err := config.Load(config.FindConfigFile())
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -402,6 +409,15 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		rt.pendingPaymentExpiry.Run(paymentExpiryCtx, paymentsettle.PendingExpiryInterval)
 	}()
 
+	// Reload merchant wording so a change saved on another replica applies
+	// here within wordingApp.ReloadInterval (PR-2239).
+	wordingReloadCtx, wordingReloadCancel := context.WithCancel(serveCtx)
+	wordingReloadDone := make(chan struct{})
+	go func() {
+		defer close(wordingReloadDone)
+		rt.wording.RunReload(wordingReloadCtx, wordingApp.ReloadInterval)
+	}()
+
 	// Metrics: dedicated listener, only started when metrics.enabled (see
 	// configs/config.example.yaml). Scrapes are stateless, so an abrupt
 	// Close() on shutdown is sufficient — no drain grace needed.
@@ -410,8 +426,8 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		// Scheduler/worker are already running goroutines at this point —
 		// cancel and wait for them (bounded) instead of leaking them into a
 		// process that returns an error but doesn't necessarily exit.
-		earlyCancels := []func(){workerCancel, roleReloadCancel, fieldReloadCancel, paymentExpiryCancel}
-		earlyDones := []<-chan struct{}{workerDone, roleReloadDone, fieldReloadDone, paymentExpiryDone}
+		earlyCancels := []func(){workerCancel, roleReloadCancel, fieldReloadCancel, paymentExpiryCancel, wordingReloadCancel}
+		earlyDones := []<-chan struct{}{workerDone, roleReloadDone, fieldReloadDone, paymentExpiryDone, wordingReloadDone}
 		if schedulerCancel != nil {
 			earlyCancels = append(earlyCancels, schedulerCancel)
 			earlyDones = append(earlyDones, schedulerDone)
@@ -431,8 +447,8 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		cancels = append(cancels, schedulerCancel)
 		dones = append(dones, schedulerDone)
 	}
-	cancels = append(cancels, workerCancel, roleReloadCancel, fieldReloadCancel, paymentExpiryCancel)
-	dones = append(dones, workerDone, roleReloadDone, fieldReloadDone, paymentExpiryDone)
+	cancels = append(cancels, workerCancel, roleReloadCancel, fieldReloadCancel, paymentExpiryCancel, wordingReloadCancel)
+	dones = append(dones, workerDone, roleReloadDone, fieldReloadDone, paymentExpiryDone, wordingReloadDone)
 	if metricsSrv != nil {
 		cancels = append(cancels, func() { metricsSrv.Close() })
 		dones = append(dones, metricsDone)
@@ -927,6 +943,8 @@ Commands:
   extension-field retire <code>
                        Soft-delete a plugin-only field; purge values with [--purge-values --confirm-idle]
   theme:init <name>    Create a child theme directory; does not activate it
+  i18n extract         Write every msgid in templates, JS and Go to i18n/packs/en.yaml
+  i18n check <pack>    Report missing/unused messages, bad placeholders and plural forms
   admin:create --email <e> [--name <n>] [--password-stdin]
                        Create an active admin (role admin); password is prompted twice
                        without echo, or read as one line from stdin with --password-stdin
@@ -994,14 +1012,15 @@ func (e storefrontOrderClaimEmailer) SendClaimEmail(ctx context.Context, contact
 		ctx = context.Background()
 	}
 
-	ed := e.brand.BrandEmailData(ctx, strings.TrimRight(strings.TrimSpace(e.storeURL), "/"))
-	ed.Data = map[string]interface{}{
-		"ClaimURL":  claimLink,
-		"ExpiresIn": formatClaimTokenTTL(e.tokenTTL),
-	}
 	// order_claim is not overridable: a FindDefault failure must not block the
 	// file/builtin body (same fail-open as auth mail via prepareEmailStore).
 	storeID, locale := e.resolveStoreLocale(ctx)
+	expires := formatClaimTokenTTL(e.templates, locale, e.tokenTTL)
+	ed := e.brand.BrandEmailData(ctx, strings.TrimRight(strings.TrimSpace(e.storeURL), "/"))
+	ed.Data = map[string]interface{}{
+		"ClaimURL":  claimLink,
+		"ExpiresIn": expires,
+	}
 	res, err := mail.RenderWithOverrides(ctx, e.templates, e.overrides, storeID, "order_claim", locale, contactEmail, ed)
 	if err != nil {
 		return fmt.Errorf("storefront order claim emailer: render: %w", err)
@@ -1016,9 +1035,10 @@ func (e storefrontOrderClaimEmailer) SendClaimEmail(ctx context.Context, contact
 	if !claimBodyContainsURL(msg.Body, claimLink) {
 		return fmt.Errorf("storefront order claim emailer: rendered body missing claim URL")
 	}
-	msg.Text = "Use the link below to claim your guest order and view it in your account:\n\n" +
-		claimLink + "\n\nThis link expires in " + formatClaimTokenTTL(e.tokenTTL) + ".\n\n" +
-		"If you did not place an order with us, you can safely ignore this email.\n"
+	tr := e.templates
+	msg.Text = tr.T(locale, "Use the link below to claim your guest order and view it in your account:") + "\n\n" +
+		claimLink + "\n\n" + tr.T(locale, "This link expires in {time}.", "time", expires) + "\n\n" +
+		tr.T(locale, "If you did not place an order with us, you can safely ignore this email.") + "\n"
 	if !strings.Contains(msg.Text, claimLink) {
 		return fmt.Errorf("storefront order claim emailer: plain text missing claim URL")
 	}
@@ -1061,32 +1081,27 @@ func (e storefrontOrderClaimEmailer) resolveStoreLocale(ctx context.Context) (st
 	return storeID, locale
 }
 
-func formatClaimTokenTTL(d time.Duration) string {
+func formatClaimTokenTTL(tr *mail.Templates, lang string, d time.Duration) string {
 	if d <= 0 {
 		d = storefront.DefaultSecurityEmailTokenTTL
 	}
 	// Truncate toward zero so the advertised lifetime never exceeds ExpiresAt.
-	mins := int(d / time.Minute)
-	if mins >= 1 {
-		if mins == 1 {
-			return "1 minute"
-		}
-		return fmt.Sprintf("%d minutes", mins)
+	if mins := int(d / time.Minute); mins >= 1 {
+		return tr.Tn(lang, "{count} minute", mins)
 	}
 	secs := int(d / time.Second)
 	if secs < 1 {
-		return "less than 1 second"
+		return tr.T(lang, "less than 1 second")
 	}
-	if secs == 1 {
-		return "1 second"
-	}
-	return fmt.Sprintf("%d seconds", secs)
+	return tr.Tn(lang, "{count} second", secs)
 }
 
 // setupWorker creates a job queue, worker, mail handler, and cache cleanup
 // handler. It returns the configured worker, the job queue (needed by
 // notification services), and the cache instance.
-func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugin.App, metricsRecorder metrics.Recorder) (*jobs.Worker, jobs.Queue, cache.Cache, *cacheApp.FPCObserver, error) {
+// messageCatalog is the wording catalog emails render with, merchant
+// overrides included (PR-2239: newWording).
+func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugin.App, metricsRecorder metrics.Recorder, messageCatalog *i18n.Catalog) (*jobs.Worker, jobs.Queue, cache.Cache, *cacheApp.FPCObserver, error) {
 	if metricsRecorder == nil {
 		metricsRecorder = metrics.Noop()
 	}
@@ -1119,7 +1134,10 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 	}
 	jobWorker.Register(cacheApp.NewCleanupHandler(ed, log))
 
+	// PR-2237: the worker renders cart recovery and back-in-stock emails,
+	// so it reads the same wording catalog as serve.
 	mailTemplates := mail.NewTemplates()
+	mailTemplates.SetMessages(messageCatalog)
 	notification.RegisterTemplates(mailTemplates)
 	backinstock.RegisterTemplates(mailTemplates) // PR-1984
 	emailLayout, err := loadFileEmailTemplates(mailTemplates, defaultEmailTemplatesDir, log)
@@ -1180,7 +1198,7 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 		Templates:    mailTemplates,
 		Layout:       emailLayout,
 		Overrides:    mail.RepoOverrideSource{Repo: emailTemplateRepo},
-		ResolveStore: defaultStoreIDAndLocale(storeRepo),
+		ResolveStore: defaultRecoveryStore(storeRepo),
 		Queue:        jobQueue,
 		StoreURL:     cfg.Server.PublicBaseURL,
 		Settings:     configRepo,
@@ -1370,8 +1388,15 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 	}
 
 	metricsRecorder, metricsHandler := newMetrics(cfg)
+	// PR-2239: emails here use the merchant's wording; serve saves it, this
+	// process reloads it every wordingApp.ReloadInterval.
+	wordingSvc, messageCatalog, err := newWorkerWording(conn, cfg, log)
+	if err != nil {
+		shutdownTracing()
+		return err
+	}
 	// setupWorker binds CapJobs / CapMedia; assert after bind (serve order).
-	jobWorker, jobQueue, appCache, fpcObs, err := setupWorker(conn, cfg, log, pluginApp, metricsRecorder)
+	jobWorker, jobQueue, appCache, fpcObs, err := setupWorker(conn, cfg, log, pluginApp, metricsRecorder, messageCatalog)
 	if err != nil {
 		shutdownTracing()
 		return err
@@ -1469,6 +1494,14 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 	// (PR-1937, D13). Nothing is loaded without a bound OrdersPort.
 	var shutdownCancels []func()
 	var shutdownDones []<-chan struct{}
+	wordingReloadCtx, wordingReloadCancel := context.WithCancel(ctx)
+	wordingReloadDone := make(chan struct{})
+	go func() {
+		defer close(wordingReloadDone)
+		wordingSvc.RunReload(wordingReloadCtx, wordingApp.ReloadInterval)
+	}()
+	shutdownCancels = append(shutdownCancels, wordingReloadCancel)
+	shutdownDones = append(shutdownDones, wordingReloadDone)
 	if fieldService != nil {
 		fieldReloadCtx, fieldReloadCancel := context.WithCancel(ctx)
 		fieldReloadDone := make(chan struct{})

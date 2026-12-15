@@ -535,28 +535,28 @@ func storefrontClearSecurityVerifyCookie(w http.ResponseWriter, r *http.Request)
 
 func (h *StorefrontHandler) AccountVerifyEmail() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.auth == nil || h.security == nil || !h.hasTemplate("account_verify_email") {
+		if h.auth == nil || h.security == nil || !h.hasTemplate(r.Context(), "account_verify_email") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
 		page := StorefrontAccountEmailVerificationPageData{
 			Layout:      h.layoutDataBestEffort(w, r),
-			Theme:       h.themeMeta(),
+			Theme:       h.themeMeta(r.Context()),
 			ContinueURL: storefrontSafeRedirectPath(r.URL.Query().Get("redirect_to"), storefrontEmailVerificationDefaultRedirect),
 		}
 		if token := strings.TrimSpace(r.URL.Query().Get("email_token")); token != "" {
 			customerID, redirectTo, ok := h.security.verifyEmailToken(token, storefrontEmailTokenPurposeAccountEmail)
 			if !ok {
 				page.ContinueURL = "/account/login"
-				page.ErrorMessage = h.shopMessage("This email verification link is invalid or has expired.")
-				h.renderPageStatus(w, "account_verify_email", page, http.StatusUnauthorized)
+				page.ErrorMessage = h.T(r.Context(), "This email verification link is invalid or has expired.")
+				h.renderPageStatus(w, r, "account_verify_email", page, http.StatusUnauthorized)
 				return
 			}
 			if err := h.auth.MarkEmailVerified(r.Context(), customerID); err != nil {
 				if apperror.Is(err, apperror.CodeNotFound) {
 					page.ContinueURL = "/account/login"
-					page.ErrorMessage = h.shopMessage("This email verification link is invalid or has expired.")
-					h.renderPageStatus(w, "account_verify_email", page, http.StatusUnauthorized)
+					page.ErrorMessage = h.T(r.Context(), "This email verification link is invalid or has expired.")
+					h.renderPageStatus(w, r, "account_verify_email", page, http.StatusUnauthorized)
 					return
 				}
 				h.log.Error("storefront.account.email_verification_failed", err, map[string]interface{}{
@@ -567,13 +567,13 @@ func (h *StorefrontHandler) AccountVerifyEmail() http.HandlerFunc {
 				return
 			}
 			page.ContinueURL = storefrontSafeRedirectPath(redirectTo, storefrontEmailVerificationDefaultRedirect)
-			page.SuccessMessage = "Your email address is verified."
-			h.renderPage(w, "account_verify_email", page)
+			page.SuccessMessage = h.T(r.Context(), "Your email address is verified.")
+			h.renderPage(w, r, "account_verify_email", page)
 			return
 		}
 		if r.URL.Query().Get("sent") == "1" {
-			page.SuccessMessage = "Check your email for a verification link to confirm this address."
-			h.renderPage(w, "account_verify_email", page)
+			page.SuccessMessage = h.T(r.Context(), "Check your email for a verification link to confirm this address.")
+			h.renderPage(w, r, "account_verify_email", page)
 			return
 		}
 		http.NotFound(w, r)
@@ -597,7 +597,7 @@ func (h *StorefrontHandler) requireStorefrontSecurityVerification(w http.Respons
 
 func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.auth == nil || h.security == nil || !h.hasTemplate("account_security_verify") {
+		if h.auth == nil || h.security == nil || !h.hasTemplate(r.Context(), "account_security_verify") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -615,7 +615,7 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 		}
 		page := StorefrontAccountSecurityVerifyPageData{
 			Layout:     h.layoutDataBestEffort(w, r),
-			Theme:      h.themeMeta(),
+			Theme:      h.themeMeta(r.Context()),
 			CSRFToken:  httpshared.CSRFToken(r),
 			RedirectTo: storefrontSafeRedirectPath(r.URL.Query().Get("redirect_to"), "/account/security"),
 			Email:      profile.Email,
@@ -623,8 +623,8 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 		if token := strings.TrimSpace(r.URL.Query().Get("email_token")); token != "" {
 			redirectTo, ok := h.security.verifySecurityEmailToken(token, customerID)
 			if !ok {
-				page.ErrorMessage = h.shopMessage("This verification link is invalid or has expired.")
-				h.renderPageStatus(w, "account_security_verify", page, http.StatusUnauthorized)
+				page.ErrorMessage = h.T(r.Context(), "This verification link is invalid or has expired.")
+				h.renderPageStatus(w, r, "account_security_verify", page, http.StatusUnauthorized)
 				return
 			}
 			h.log.Info("storefront.account.security.verified", map[string]interface{}{
@@ -638,7 +638,7 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 			return
 		}
 		if r.URL.Query().Get("email_sent") == "1" {
-			page.SuccessMessage = "We sent a secure verification link to your email."
+			page.SuccessMessage = h.T(r.Context(), "We sent a secure verification link to your email.")
 		}
 		if h.security.hasFreshSession(r, customerID) {
 			http.Redirect(w, r, page.RedirectTo, http.StatusSeeOther)
@@ -649,7 +649,7 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 			return
 		}
 		if r.Method == http.MethodGet {
-			h.renderPage(w, "account_security_verify", page)
+			h.renderPage(w, r, "account_security_verify", page)
 			return
 		}
 		if err := r.ParseForm(); err != nil {
@@ -661,7 +661,7 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 			now := time.Now().UTC()
 			if err := h.security.canSendEmailLink(customerID, now); err != nil {
 				page.ErrorMessage = h.accountErrorMessage(r, err)
-				h.renderPageStatus(w, "account_security_verify", page, storefrontAccountErrorStatus(err))
+				h.renderPageStatus(w, r, "account_security_verify", page, storefrontAccountErrorStatus(err))
 				return
 			}
 			token, err := h.security.securityEmailToken(customerID, page.RedirectTo, now)
@@ -676,7 +676,7 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 			}
 			if err := h.auth.RequestSecurityVerificationLink(r.Context(), customerID, verifyURL); err != nil {
 				page.ErrorMessage = h.accountErrorMessage(r, err)
-				h.renderPageStatus(w, "account_security_verify", page, storefrontAccountErrorStatus(err))
+				h.renderPageStatus(w, r, "account_security_verify", page, storefrontAccountErrorStatus(err))
 				return
 			}
 			h.security.markEmailLinkSent(customerID, now)
@@ -688,7 +688,7 @@ func (h *StorefrontHandler) AccountSecurityVerify() http.HandlerFunc {
 		}
 		if err := h.auth.VerifyPassword(r.Context(), customerID, r.FormValue("password")); err != nil {
 			page.ErrorMessage = h.accountErrorMessage(r, err)
-			h.renderPageStatus(w, "account_security_verify", page, storefrontAccountErrorStatus(err))
+			h.renderPageStatus(w, r, "account_security_verify", page, storefrontAccountErrorStatus(err))
 			return
 		}
 		storefrontSetSecurityVerifyCookie(w, r, h.security, customerID)

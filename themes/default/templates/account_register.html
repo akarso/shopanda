@@ -1,9 +1,9 @@
-{{ define "title" }}Create account{{ end }}
+{{ define "title" }}{{ t "Create account" }}{{ end }}
 
 {{ define "content" }}
 <section class="account-shell account-shell--gate">
     <section class="account-panel">
-        <h1>Create account</h1>
+        <h1>{{ t "Create account" }}</h1>
         {{ if .SuccessMessage }}<p class="account-notice">{{ .SuccessMessage }}</p>{{ end }}
         {{ if .ErrorMessage }}<p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>{{ end }}
         <form class="checkout-form" action="/account/register" method="post">
@@ -11,26 +11,26 @@
             <input type="hidden" name="redirect_to" value="{{ .RedirectTo }}">
             <div class="checkout-form__grid">
                 <label>
-                    <span>First name</span>
+                    <span>{{ t "First name" }}</span>
                     <input name="first_name" value="{{ .FirstName }}" autocomplete="given-name">
                 </label>
                 <label>
-                    <span>Last name</span>
+                    <span>{{ t "Last name" }}</span>
                     <input name="last_name" value="{{ .LastName }}" autocomplete="family-name">
                 </label>
                 <label class="checkout-form__full">
-                    <span>Email</span>
+                    <span>{{ t "Email" }}</span>
                     <input name="email" type="email" value="{{ .Email }}" autocomplete="email" required>
                 </label>
                 <label class="checkout-form__full">
-                    <span>Password</span>
+                    <span>{{ t "Password" }}</span>
                     <input name="password" type="password" autocomplete="new-password" minlength="8" required>
-                    <small class="muted-note">Minimum 8 characters.</small>
+                    <small class="muted-note">{{ t "Minimum 8 characters." }}</small>
                 </label>
             </div>
-            <button type="submit">Create account</button>
+            <button type="submit">{{ t "Create account" }}</button>
         </form>
-        <p class="account-switch"><a href="/account/login{{ if .RedirectTo }}?redirect_to={{ .RedirectTo | urlquery }}{{ end }}">Already have an account?</a></p>
+        <p class="account-switch"><a href="/account/login{{ if .RedirectTo }}?redirect_to={{ .RedirectTo | urlquery }}{{ end }}">{{ t "Already have an account?" }}</a></p>
     </section>
 </section>
 <script src="{{ static_url "js/password-toggle.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>

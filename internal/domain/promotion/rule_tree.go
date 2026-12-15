@@ -53,15 +53,15 @@ type RuleContext struct {
 	StoreID    string
 	StoreCode  string
 	Now        time.Time
-	// Location is the shop time zone of the date, weekday and time of day
-	// conditions. Nil means UTC.
+	// Location is the time zone of the cart's store (locale.time_zone,
+	// PR-2210) for the date, weekday and time of day conditions. Nil means UTC.
 	Location    *time.Location
 	LoadCatalog CatalogLoader
 
 	catalogLoaded bool
 }
 
-// LocalNow returns Now in the shop time zone.
+// LocalNow returns Now in the store time zone.
 func (rc *RuleContext) LocalNow() time.Time {
 	if rc.Location == nil {
 		return rc.Now.UTC()

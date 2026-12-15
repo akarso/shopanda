@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	texttemplate "text/template"
+
+	"github.com/akarso/shopanda/internal/domain/i18n"
 )
 
 // Template origin labels for admin list/get (not including "db", which is
@@ -42,6 +44,60 @@ type Templates struct {
 	mu      sync.RWMutex
 	tmpls   map[string]*NamedParts
 	sources map[string]TemplateSource
+	// messages backs t / tn in every template (PR-2237); nil shows msgids.
+	messages i18n.Messages
+}
+
+// SetMessages backs t / tn with the shop's catalog (wired once at boot).
+func (t *Templates) SetMessages(m i18n.Messages) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.messages = m
+}
+
+// textLanguage is the language email wording is looked up in: an email
+// without one reads the English pack, as msgids are English. (Override
+// lookup keeps its own rule and never assumes "en".)
+func textLanguage(lang string) string {
+	if lang == "" {
+		return "en"
+	}
+	return lang
+}
+
+func (t *Templates) catalog() i18n.Messages {
+	if t == nil {
+		return nil
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.messages
+}
+
+// T is email wording built in Go (a link lifetime, a plain-text part) in
+// lang, like {{ t }} in a template; i18n extract lists T("…") calls. Bad
+// arguments leave the text unfilled.
+func (t *Templates) T(lang, msgid string, args ...interface{}) string {
+	text := msgid
+	if m := t.catalog(); m != nil {
+		text = m.Lookup(textLanguage(lang), msgid)
+	}
+	if out, err := i18n.Fill(msgid, text, args); err == nil {
+		return out
+	}
+	return text
+}
+
+// Tn is T with a count: the plural form for n, {count} filled.
+func (t *Templates) Tn(lang, msgid string, n int, args ...interface{}) string {
+	text := msgid
+	if m := t.catalog(); m != nil {
+		text = m.Plural(textLanguage(lang), msgid, n)
+	}
+	if out, err := i18n.Fill(msgid, text, append([]interface{}{"count", n}, args...)); err == nil {
+		return out
+	}
+	return text
 }
 
 // NewTemplates creates an empty template registry.
@@ -67,11 +123,11 @@ func ParseNamed(name, subject, body string) (*NamedParts, error) {
 	if name == "" {
 		return nil, fmt.Errorf("mail.Templates.Register: name must not be empty")
 	}
-	subj, err := texttemplate.New(name + ".subject").Parse(subject)
+	subj, err := texttemplate.New(name + ".subject").Funcs(i18n.TemplateFuncs(nil, "")).Parse(subject)
 	if err != nil {
 		return nil, fmt.Errorf("mail: parse subject %q: %w", name, err)
 	}
-	bodyTmpl, err := htmltemplate.New(name).Parse(body)
+	bodyTmpl, err := htmltemplate.New(name).Funcs(i18n.TemplateFuncs(nil, "")).Parse(body)
 	if err != nil {
 		return nil, fmt.Errorf("mail: parse body %q: %w", name, err)
 	}
@@ -175,23 +231,43 @@ func (t *Templates) Has(name string) bool {
 	return ok
 }
 
-// Render builds a Message by executing the named template with the given data.
+// Render builds a Message by executing the named template with the given
+// data, its wording in English. RenderWithOverrides renders in a language.
 func (t *Templates) Render(name, to string, data interface{}) (Message, error) {
+	return t.renderIn("", name, to, data)
+}
+
+func (t *Templates) renderIn(lang, name, to string, data interface{}) (Message, error) {
 	t.mu.RLock()
 	parts, ok := t.tmpls[name]
+	m := t.messages
 	t.mu.RUnlock()
 	if !ok {
 		return Message{}, fmt.Errorf("mail: unknown template %q", name)
 	}
-	return executeNamed(parts, name, to, data)
+	return executeNamed(parts, name, to, data, m, lang)
 }
 
-func executeNamed(parts *NamedParts, name, to string, data interface{}) (Message, error) {
+// executeNamed runs copies of parts with t / tn bound to lang (PR-2237):
+// html/template fixes functions once a template has run, so the parsed
+// parts are never executed themselves and stay shared by every language.
+func executeNamed(parts *NamedParts, name, to string, data interface{}, m i18n.Messages, lang string) (Message, error) {
 	if parts == nil || parts.subject == nil || parts.body == nil {
 		return Message{}, fmt.Errorf("mail: nil template parts for %q", name)
 	}
+	funcs := i18n.TemplateFuncs(m, textLanguage(lang))
+	subjectTmpl, err := parts.subject.Clone()
+	if err != nil {
+		return Message{}, fmt.Errorf("mail: clone subject %q: %w", name, err)
+	}
+	bodyTmpl, err := parts.body.Clone()
+	if err != nil {
+		return Message{}, fmt.Errorf("mail: clone body %q: %w", name, err)
+	}
+	subjectTmpl.Funcs(funcs)
+	bodyTmpl.Funcs(funcs)
 	var subBuf bytes.Buffer
-	if err := parts.subject.Execute(&subBuf, data); err != nil {
+	if err := subjectTmpl.Execute(&subBuf, data); err != nil {
 		return Message{}, fmt.Errorf("mail: render subject %q: %w", name, err)
 	}
 	subject := subBuf.String()
@@ -199,7 +275,7 @@ func executeNamed(parts *NamedParts, name, to string, data interface{}) (Message
 		return Message{}, fmt.Errorf("mail: render subject %q: must not contain CR or LF", name)
 	}
 	var bodyBuf bytes.Buffer
-	if err := parts.body.Execute(&bodyBuf, data); err != nil {
+	if err := bodyTmpl.Execute(&bodyBuf, data); err != nil {
 		return Message{}, fmt.Errorf("mail: render body %q: %w", name, err)
 	}
 	return Message{

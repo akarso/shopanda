@@ -13,6 +13,7 @@ import (
 
 	appAuth "github.com/akarso/shopanda/internal/application/auth"
 	"github.com/akarso/shopanda/internal/domain/customer"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/theme"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -180,7 +181,7 @@ type StorefrontAccountSecurityPageData struct {
 
 func (h *StorefrontHandler) Login() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.auth == nil || !h.hasTemplate("account_login") {
+		if h.auth == nil || !h.hasTemplate(r.Context(), "account_login") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -191,19 +192,19 @@ func (h *StorefrontHandler) Login() http.HandlerFunc {
 
 		page := StorefrontAccountLoginPageData{
 			Layout:     h.layoutDataBestEffort(w, r),
-			Theme:      h.themeMeta(),
+			Theme:      h.themeMeta(r.Context()),
 			CSRFToken:  httpshared.CSRFToken(r),
 			RedirectTo: "/account/orders",
 		}
 		if r.Method == http.MethodGet {
 			page.RedirectTo = storefrontSafeRedirectPath(r.URL.Query().Get("redirect_to"), "/account/orders")
 			if r.URL.Query().Get("password_changed") == "1" {
-				page.SuccessMessage = "Password changed. Sign in again to continue."
+				page.SuccessMessage = h.T(r.Context(), "Password changed. Sign in again to continue.")
 			}
 			if r.URL.Query().Get("logged_out") == "1" {
-				page.SuccessMessage = "You have been signed out."
+				page.SuccessMessage = h.T(r.Context(), "You have been signed out.")
 			}
-			h.renderPage(w, "account_login", page)
+			h.renderPage(w, r, "account_login", page)
 			return
 		}
 
@@ -220,14 +221,14 @@ func (h *StorefrontHandler) Login() http.HandlerFunc {
 		})
 		if err != nil {
 			page.ErrorMessage = h.accountErrorMessage(r, err)
-			h.renderPageStatus(w, "account_login", page, storefrontAccountErrorStatus(err))
+			h.renderPageStatus(w, r, "account_login", page, storefrontAccountErrorStatus(err))
 			return
 		}
 		if out.MFARequired {
 			// This page has no MFA code step (PR-1931): no session, and the
 			// guest cart stays a guest cart.
-			page.ErrorMessage = h.shopMessage("This account uses two-step sign-in. Sign in through the admin panel.")
-			h.renderPageStatus(w, "account_login", page, http.StatusForbidden)
+			page.ErrorMessage = h.T(r.Context(), "This account uses two-step sign-in. Sign in through the admin panel.")
+			h.renderPageStatus(w, r, "account_login", page, http.StatusForbidden)
 			return
 		}
 		if err := h.syncStorefrontGuestCart(w, r, out.CustomerID); err != nil {
@@ -240,7 +241,7 @@ func (h *StorefrontHandler) Login() http.HandlerFunc {
 
 func (h *StorefrontHandler) Register() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.auth == nil || !h.hasTemplate("account_register") {
+		if h.auth == nil || !h.hasTemplate(r.Context(), "account_register") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -251,16 +252,16 @@ func (h *StorefrontHandler) Register() http.HandlerFunc {
 
 		page := StorefrontAccountRegisterPageData{
 			Layout:     h.layoutDataBestEffort(w, r),
-			Theme:      h.themeMeta(),
+			Theme:      h.themeMeta(r.Context()),
 			CSRFToken:  httpshared.CSRFToken(r),
 			RedirectTo: "/account/orders",
 		}
 		if r.Method == http.MethodGet {
 			page.RedirectTo = storefrontSafeRedirectPath(r.URL.Query().Get("redirect_to"), "/account/orders")
 			if r.URL.Query().Get("account_deleted") == "1" {
-				page.SuccessMessage = "Account deleted. You can create a new one any time."
+				page.SuccessMessage = h.T(r.Context(), "Account deleted. You can create a new one any time.")
 			}
-			h.renderPage(w, "account_register", page)
+			h.renderPage(w, r, "account_register", page)
 			return
 		}
 
@@ -280,7 +281,7 @@ func (h *StorefrontHandler) Register() http.HandlerFunc {
 		})
 		if err != nil {
 			page.ErrorMessage = h.accountErrorMessage(r, err)
-			h.renderPageStatus(w, "account_register", page, storefrontAccountErrorStatus(err))
+			h.renderPageStatus(w, r, "account_register", page, storefrontAccountErrorStatus(err))
 			return
 		}
 		if err := h.syncStorefrontGuestCart(w, r, out.CustomerID); err != nil {
@@ -414,7 +415,7 @@ func (h *StorefrontHandler) Logout() http.HandlerFunc {
 
 func (h *StorefrontHandler) AccountOrders() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.orders == nil || !h.hasTemplate("account_orders") {
+		if h.orders == nil || !h.hasTemplate(r.Context(), "account_orders") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -428,26 +429,27 @@ func (h *StorefrontHandler) AccountOrders() http.HandlerFunc {
 			return
 		}
 		rows := make([]StorefrontAccountOrderRow, 0, len(orders))
+		money := storefrontLocale(r.Context())
 		for i := range orders {
-			rows = append(rows, storefrontAccountOrderRow(&orders[i]))
+			rows = append(rows, storefrontAccountOrderRow(money, &orders[i]))
 		}
 		layout := h.layoutDataBestEffort(w, r)
 		page := StorefrontAccountOrdersPageData{
 			Layout:       layout,
-			Theme:        h.themeMeta(),
+			Theme:        h.themeMeta(r.Context()),
 			AccountNav:   storefrontAccountNav("orders"),
 			Orders:       rows,
-			EmptyMessage: "You have not placed any orders yet.",
+			EmptyMessage: h.T(r.Context(), "You have not placed any orders yet."),
 			ClaimNotice:  layout.ClaimNotice,
 		}
 		h.applyGuestOrderNotice(r, customerID, &page)
-		h.renderPage(w, "account_orders", page)
+		h.renderPage(w, r, "account_orders", page)
 	}
 }
 
 func (h *StorefrontHandler) AccountOrderDetail() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.orders == nil || !h.hasTemplate("account_order_detail") {
+		if h.orders == nil || !h.hasTemplate(r.Context(), "account_order_detail") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -471,15 +473,15 @@ func (h *StorefrontHandler) AccountOrderDetail() http.HandlerFunc {
 			return
 		}
 		if r.URL.Query().Get("return_requested") == "1" {
-			page.SuccessMessage = "Return request submitted. We will review it shortly."
+			page.SuccessMessage = h.T(r.Context(), "Return request submitted. We will review it shortly.")
 		}
-		h.renderPage(w, "account_order_detail", page)
+		h.renderPage(w, r, "account_order_detail", page)
 	}
 }
 
 func (h *StorefrontHandler) AccountProfile() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.auth == nil || !h.hasTemplate("account_profile") {
+		if h.auth == nil || !h.hasTemplate(r.Context(), "account_profile") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -495,9 +497,9 @@ func (h *StorefrontHandler) AccountProfile() http.HandlerFunc {
 		page := storefrontAccountProfilePage(h, w, r, profile)
 		if r.Method == http.MethodGet {
 			if r.URL.Query().Get("updated") == "1" {
-				page.SuccessMessage = "Profile updated."
+				page.SuccessMessage = h.T(r.Context(), "Profile updated.")
 			}
-			h.renderPage(w, "account_profile", page)
+			h.renderPage(w, r, "account_profile", page)
 			return
 		}
 		if err := r.ParseForm(); err != nil {
@@ -510,7 +512,7 @@ func (h *StorefrontHandler) AccountProfile() http.HandlerFunc {
 			LastName:   r.FormValue("last_name"),
 		}); err != nil {
 			page.ProfileErrorMessage = h.accountErrorMessage(r, err)
-			h.renderPageStatus(w, "account_profile", page, storefrontAccountErrorStatus(err))
+			h.renderPageStatus(w, r, "account_profile", page, storefrontAccountErrorStatus(err))
 			return
 		}
 		http.Redirect(w, r, "/account/profile?updated=1", http.StatusSeeOther)
@@ -519,7 +521,7 @@ func (h *StorefrontHandler) AccountProfile() http.HandlerFunc {
 
 func (h *StorefrontHandler) AccountSecurity() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.auth == nil || !h.hasTemplate("account_security") {
+		if h.auth == nil || !h.hasTemplate(r.Context(), "account_security") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -540,15 +542,15 @@ func (h *StorefrontHandler) AccountSecurity() http.HandlerFunc {
 		}
 		page := storefrontAccountSecurityPage(h, w, r, profile)
 		if r.URL.Query().Get("email_change") == "sent" {
-			page.EmailChangeMessage = "Check your new email address for a link to confirm the change. Your current email stays active until you confirm."
+			page.EmailChangeMessage = h.T(r.Context(), "Check your new email address for a link to confirm the change. Your current email stays active until you confirm.")
 		}
-		h.renderPage(w, "account_security", page)
+		h.renderPage(w, r, "account_security", page)
 	}
 }
 
 func (h *StorefrontHandler) AccountPassword() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.auth == nil || !h.hasTemplate("account_security") {
+		if h.auth == nil || !h.hasTemplate(r.Context(), "account_security") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -579,7 +581,7 @@ func (h *StorefrontHandler) AccountPassword() http.HandlerFunc {
 		})
 		if err != nil {
 			page.PasswordErrorMessage = h.accountErrorMessage(r, err)
-			h.renderPageStatus(w, "account_security", page, storefrontAccountErrorStatus(err))
+			h.renderPageStatus(w, r, "account_security", page, storefrontAccountErrorStatus(err))
 			return
 		}
 		storefrontClearSecurityVerifyCookie(w, r)
@@ -590,7 +592,7 @@ func (h *StorefrontHandler) AccountPassword() http.HandlerFunc {
 
 func (h *StorefrontHandler) AccountDelete() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.account == nil || h.auth == nil || !h.hasTemplate("account_security") {
+		if h.account == nil || h.auth == nil || !h.hasTemplate(r.Context(), "account_security") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -615,14 +617,14 @@ func (h *StorefrontHandler) AccountDelete() http.HandlerFunc {
 		}
 		page := storefrontAccountSecurityPage(h, w, r, profile)
 		if !strings.EqualFold(strings.TrimSpace(r.FormValue("confirm_delete")), "delete") {
-			page.DeleteErrorMessage = h.shopMessage("Type DELETE to confirm account removal.")
-			h.renderPageStatus(w, "account_security", page, http.StatusUnprocessableEntity)
+			page.DeleteErrorMessage = h.T(r.Context(), "Type DELETE to confirm account removal.")
+			h.renderPageStatus(w, r, "account_security", page, http.StatusUnprocessableEntity)
 			return
 		}
 		if err := h.account.DeleteAccount(r.Context(), customerID); err != nil {
 			if apperror.Is(err, apperror.CodeValidation) {
-				page.DeleteErrorMessage = customerErrorText(err)
-				h.renderPageStatus(w, "account_security", page, http.StatusUnprocessableEntity)
+				page.DeleteErrorMessage = h.customerErrorText(r.Context(), err)
+				h.renderPageStatus(w, r, "account_security", page, http.StatusUnprocessableEntity)
 				return
 			}
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
@@ -694,7 +696,7 @@ func storefrontAccountNav(current string) StorefrontAccountNavData {
 func storefrontAccountProfilePage(h *StorefrontHandler, w http.ResponseWriter, r *http.Request, profile *customer.Customer) StorefrontAccountProfilePageData {
 	return StorefrontAccountProfilePageData{
 		Layout:     h.layoutDataBestEffort(w, r),
-		Theme:      h.themeMeta(),
+		Theme:      h.themeMeta(r.Context()),
 		AccountNav: storefrontAccountNav("profile"),
 		CSRFToken:  httpshared.CSRFToken(r),
 		Email:      profile.Email,
@@ -706,18 +708,18 @@ func storefrontAccountProfilePage(h *StorefrontHandler, w http.ResponseWriter, r
 func storefrontAccountSecurityPage(h *StorefrontHandler, w http.ResponseWriter, r *http.Request, profile *customer.Customer) StorefrontAccountSecurityPageData {
 	return StorefrontAccountSecurityPageData{
 		Layout:     h.layoutDataBestEffort(w, r),
-		Theme:      h.themeMeta(),
+		Theme:      h.themeMeta(r.Context()),
 		AccountNav: storefrontAccountNav("security"),
 		CSRFToken:  httpshared.CSRFToken(r),
 		Email:      profile.Email,
 	}
 }
 
-func storefrontAccountOrderRow(o *order.Order) StorefrontAccountOrderRow {
+func storefrontAccountOrderRow(loc locale.Formatter, o *order.Order) StorefrontAccountOrderRow {
 	return StorefrontAccountOrderRow{
 		ID:        o.ID,
-		DateText:  o.CreatedAt.UTC().Format("2006-01-02"),
-		TotalText: storefrontOrderTotalText(o),
+		DateText:  loc.Date(o.CreatedAt),
+		TotalText: storefrontOrderTotalText(loc, o),
 		Status:    storefrontAccountOrderStatus(o.Status()),
 		URL:       "/account/orders/" + o.ID,
 	}
@@ -726,12 +728,12 @@ func storefrontAccountOrderRow(o *order.Order) StorefrontAccountOrderRow {
 // storefrontOrderTotalText is the order total on account pages: goods +
 // shipping + fees + tax, before store credit (the invoice total, PR-1913,
 // PR-1927).
-func storefrontOrderTotalText(o *order.Order) string {
+func storefrontOrderTotalText(money locale.Formatter, o *order.Order) string {
 	grand, err := o.GrandTotal()
 	if err != nil {
 		return ""
 	}
-	return formatStorefrontMoney(grand.Amount(), grand.Currency())
+	return formatStorefrontMoney(money, grand.Amount(), grand.Currency())
 }
 
 func storefrontAccountOrderStatus(status order.OrderStatus) string {
@@ -748,21 +750,12 @@ func storefrontAccountOrderStatus(status order.OrderStatus) string {
 func (h *StorefrontHandler) accountErrorMessage(r *http.Request, err error) string {
 	var appErr *apperror.Error
 	if storefrontAccountErrorStatus(err) != http.StatusInternalServerError && errors.As(err, &appErr) && appErr.Message != "" {
-		return h.shopMessage(appErr.Message)
+		return h.shopMessage(r.Context(), appErr.Message)
 	}
 	h.log.Error("storefront.account.error", err, map[string]interface{}{
 		"path": r.URL.Path,
 	})
-	return h.shopMessage("Sorry, something went wrong. Please try again later.")
-}
-
-// shopMessage returns the active theme's wording for msg
-// (theme.yaml storefront.messages), else msg as a sentence (PR-2121).
-func (h *StorefrontHandler) shopMessage(msg string) string {
-	if text, ok := h.themeMeta().Storefront.Message(msg); ok {
-		return text
-	}
-	return tidyMessage(msg)
+	return h.T(r.Context(), "Sorry, something went wrong. Please try again later.")
 }
 
 // tidyMessage turns a lower-case server text into a sentence: capital first

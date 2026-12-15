@@ -1,8 +1,8 @@
 {{ if .Filters }}
 <details class="listing-filters-disclosure" open>
-<summary class="listing-filters-disclosure__summary">Filters</summary>
+<summary class="listing-filters-disclosure__summary">{{ t "Filters" }}</summary>
 {{slot_container "plp.filters"}}
-<aside class="listing-filters" aria-label="Available filters">
+<aside class="listing-filters" aria-label="{{ t "Available filters" }}">
     {{ range $i, $f := .Filters }}
     {{ $open := or .Range (lt $i 3) }}{{ range .Values }}{{ if .Selected }}{{ $open = true }}{{ end }}{{ end }}
     <details class="facet-group"{{ if $open }} open{{ end }}>
@@ -17,16 +17,16 @@
                 <input type="range" min="{{ .Range.BoundMin }}" max="{{ .Range.BoundMax }}" step="{{ .Range.Step }}" value="{{ .Range.ValueMax }}" data-range="max" aria-label="{{ .Range.MaxLabel }}">
             </div>
             <div class="range-filter__values">
-                <label>From
+                <label>{{ t "From" }}
                     <input type="number" name="{{ .Range.MinName }}" min="{{ .Range.BoundMin }}" max="{{ .Range.BoundMax }}" step="{{ .Range.Step }}" value="{{ .Range.ValueMin }}" data-range-number="min" inputmode="decimal">
                 </label>
-                <label>To
+                <label>{{ t "To" }}
                     <input type="number" name="{{ .Range.MaxName }}" min="{{ .Range.BoundMin }}" max="{{ .Range.BoundMax }}" step="{{ .Range.Step }}" value="{{ .Range.ValueMax }}" data-range-number="max" inputmode="decimal">
                 </label>
             </div>
             <div class="range-filter__actions">
-                <button type="submit">Apply</button>
-                {{ if .Range.Active }}<a href="{{ .Range.ClearURL }}">Clear</a>{{ end }}
+                <button type="submit">{{ t "Apply" }}</button>
+                {{ if .Range.Active }}<a href="{{ .Range.ClearURL }}">{{ t "Clear" }}</a>{{ end }}
             </div>
         </form>
         {{ else }}

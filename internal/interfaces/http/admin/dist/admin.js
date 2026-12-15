@@ -188,6 +188,7 @@
         "/admin/content/navigation": { title: "Navigation", render: renderNavigationGrid, auth: true },
         "/admin/content/blocks": { title: "Blocks", render: renderBlocksGrid, auth: true },
         "/admin/content/email-templates": { title: "Email Templates", render: renderEmailTemplatesGrid, auth: true },
+        "/admin/content/wording": { title: "Storefront Wording", render: renderWordingPage, auth: true },
         "/admin/content/home-blocks": { title: "Home Blocks", render: renderHomeBlockPlacements, auth: true },
         "/admin/media": { title: "Media", render: renderMediaLibrary, auth: true },
         // Appearance
@@ -1479,7 +1480,7 @@
             '<form id="variant-create-form" class="variant-inline" style="margin-top:1rem;">' +
             '<label>SKU<input name="sku" required></label>' +
             '<label>Name<input name="name"></label>' +
-            '<label>Weight (kg)<input name="weight" type="text" inputmode="decimal" placeholder="blank = product weight"></label>' +
+            '<label>Weight (<span data-weight-unit>kg</span>)<input name="weight" type="text" inputmode="decimal" placeholder="blank = product weight"></label>' +
             '<button type="submit">Add Variant</button>' +
             '</form>' +
             '</section>' +
@@ -1509,6 +1510,7 @@
         renderProductScopeBanner(activeScope);
 
         var requests = [api("/admin/forms/product.form")];
+        var regionalRequest = loadShopRegional();
         if (productID) {
             requests.push(api("/admin/products/" + encodeURIComponent(productID)));
             if (activeScope.language) {
@@ -1516,7 +1518,12 @@
             }
         }
 
-        Promise.all(requests).then(function (results) {
+        Promise.all([regionalRequest].concat(requests)).then(function (all) {
+            var results = all.slice(1);
+            var unitSpans = document.querySelectorAll("#variant-create-form [data-weight-unit]");
+            for (var u = 0; u < unitSpans.length; u++) {
+                unitSpans[u].textContent = weightUnitLabel();
+            }
             var schema = results[0] && results[0].data && results[0].data.form;
             var product = null;
             var translations = {};
@@ -3064,6 +3071,39 @@
         return html + weightHTML;
     }
 
+    // Shop regional settings (PR-2214): the weight unit for product weights
+    // and rate tiers. Loaded once; a failed load is not kept and falls back
+    // to kg, the unit the API takes.
+    var shopWeightUnit = "kg";
+    var shopRegionalRequest = null;
+
+    function loadShopRegional() {
+        if (!shopRegionalRequest) {
+            shopRegionalRequest = api("/admin/regional").then(function (body) {
+                var unit = body && body.data && body.data.weight_unit;
+                if (body && body.error) {
+                    shopRegionalRequest = null;
+                    return shopWeightUnit;
+                }
+                shopWeightUnit = unit === "lb" ? "lb" : "kg";
+                return shopWeightUnit;
+            }, function () {
+                shopRegionalRequest = null;
+                return shopWeightUnit;
+            });
+        }
+        return shopRegionalRequest;
+    }
+
+    function weightUnitLabel() {
+        return shopWeightUnit === "lb" ? "lb" : "kg";
+    }
+
+    function weightEntryToKgText(text) {
+        var weightAPI = productWeightFieldAPI();
+        return weightAPI ? weightAPI.toKgText(text, shopWeightUnit) : String(text || "").trim();
+    }
+
     // Product weight (PR-1992) — helpers in product_weight_field.js.
     function productWeightFieldAPI() {
         return (typeof ShopandaProductWeightField !== "undefined") ? ShopandaProductWeightField : null;
@@ -3071,13 +3111,13 @@
 
     function productWeightSectionHTML(product) {
         var weightAPI = productWeightFieldAPI();
-        return weightAPI ? weightAPI.sectionHTML(product && product.weight) : "";
+        return weightAPI ? weightAPI.sectionHTML(product && product.weight, shopWeightUnit) : "";
     }
 
     function appendProductWeightPayload(form, payload) {
         var weightAPI = productWeightFieldAPI();
         if (weightAPI) {
-            weightAPI.appendPayload(form, payload);
+            weightAPI.appendPayload(form, payload, shopWeightUnit);
         }
     }
 
@@ -3091,9 +3131,9 @@
     function productWeightVariantCell(grams) {
         var weightAPI = productWeightFieldAPI();
         if (weightAPI) {
-            return weightAPI.variantCellHTML(grams);
+            return weightAPI.variantCellHTML(grams, shopWeightUnit);
         }
-        return '<input data-field="weight" type="text" inputmode="decimal" aria-label="Weight in kg" value="">';
+        return '<input data-field="weight" type="text" inputmode="decimal" aria-label="Weight in ' + weightUnitLabel() + '" value="">';
     }
 
     function productAttributeSelectNeedsEmptyOption(field) {
@@ -3371,7 +3411,7 @@
                 sku: createForm.elements.sku.value,
                 name: createForm.elements.name.value
             };
-            var w = createForm.elements.weight.value.trim();
+            var w = weightEntryToKgText(createForm.elements.weight.value);
             if (w !== "") {
                 payload.weight = w;
             }
@@ -3456,7 +3496,7 @@
                 var name = row.querySelector('[data-field="name"]').value;
                 var weightRaw = row.querySelector('[data-field="weight"]').value;
                 var payload = { sku: sku, name: name };
-                payload.weight = weightRaw.trim();
+                payload.weight = weightEntryToKgText(weightRaw);
                 api("/admin/products/" + encodeURIComponent(productID) + "/variants/" + encodeURIComponent(variantID), {
                     method: "PUT",
                     body: JSON.stringify(payload)
@@ -4926,6 +4966,7 @@
             currency: pick(raw, "currency", "Currency"),
             country: pick(raw, "country", "Country"),
             language: pick(raw, "language", "Language"),
+            extra_languages: pick(raw, "extra_languages", "ExtraLanguages") || [],
             domain: pick(raw, "domain", "Domain"),
             is_default: !!pick(raw, "is_default", "IsDefault")
         };
@@ -7062,8 +7103,7 @@
 
     function renderPromotionsGrid(container) {
         container.innerHTML = pageHeader('Promotions', '<a class="button" href="/admin/marketing/promotions/new" data-link id="new-promotion-btn">New Promotion</a>') + '<div id="promotions-grid"></div>' +
-            '<section id="promotion-time-zone"><h3>Time zone</h3><div id="promotion-time-zone-msg"></div><form id="promotion-time-zone-form"></form></section>';
-        renderPromotionTimeZoneSettings();
+            '<p class="admin-form-hint">Date, day of the week and time of day conditions use the time zone of the cart\'s store. Set it under <a href="/admin/settings/localization" data-link>Settings → Localization</a>.</p>';
 
         var grid = document.getElementById("promotions-grid");
         api("/admin/promotions?offset=0&limit=50").then(function (body) {
@@ -7104,47 +7144,6 @@
             grid.innerHTML = html;
         }).catch(function (err) {
             grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load promotions.')) + '</p>';
-        });
-    }
-
-    // PR-2105: shop time zone of the date, weekday and time of day conditions.
-    function renderPromotionTimeZoneSettings() {
-        var section = document.getElementById('promotion-time-zone');
-        var form = document.getElementById('promotion-time-zone-form');
-        if (!section || !form) {
-            return;
-        }
-        api('/admin/config?group=marketing').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                section.remove();
-                return;
-            }
-            if (!body || !body.data || typeof body.data !== 'object') {
-                setSettingsMessage('promotion-time-zone-msg', extractErrorMessage(body, 'Failed to load the time zone.'), true);
-                return;
-            }
-            var zone = String(valueOf(settingsPayloadFromResult(body).entries, 'marketing.promotions.time_zone', 'Europe/Warsaw'));
-            var zones = (typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function') ? Intl.supportedValuesOf('timeZone') : [];
-            var options = '';
-            for (var i = 0; i < zones.length; i++) {
-                options += '<option value="' + esc(zones[i]) + '"></option>';
-            }
-            form.innerHTML = '' +
-                '<label>Shop time zone<input type="text" name="time_zone" list="promotion-time-zone-list" required value="' + esc(zone) + '"></label>' +
-                '<datalist id="promotion-time-zone-list">' + options + '</datalist>' +
-                '<small class="admin-form-hint">Dates and times are in the shop time zone: the date, day of the week and time of day conditions of every promotion use it. An IANA name such as Europe/Warsaw.</small>' +
-                '<button type="submit">Save</button>';
-            form.addEventListener('submit', function (e) {
-                e.preventDefault();
-                var value = String(form.elements.time_zone.value || '').trim();
-                if (!value) {
-                    setSettingsMessage('promotion-time-zone-msg', 'Enter a time zone such as Europe/Warsaw.', true);
-                    return;
-                }
-                saveSettingsEntries('promotion-time-zone-msg', { 'marketing.promotions.time_zone': value });
-            });
-        }).catch(function (err) {
-            setSettingsMessage('promotion-time-zone-msg', extractErrorMessage(err, 'Failed to load the time zone.'), true);
         });
     }
 
@@ -7541,15 +7540,12 @@
             conditions: conditions,
             actions: actions
         };
+        // PR-2212: local time in the shop time zone; the server converts it.
         if (form.elements.start_at.value) {
-            payload.start_at = form.elements.start_at.value.length === 16
-                ? form.elements.start_at.value + ':00Z'
-                : form.elements.start_at.value;
+            payload.start_at = String(form.elements.start_at.value).trim();
         }
         if (form.elements.end_at.value) {
-            payload.end_at = form.elements.end_at.value.length === 16
-                ? form.elements.end_at.value + ':00Z'
-                : form.elements.end_at.value;
+            payload.end_at = String(form.elements.end_at.value).trim();
         }
         return { payload: payload };
     }
@@ -7576,17 +7572,26 @@
             payload.action_buy_qty = parseInt(form.elements.action_buy_qty.value, 10) || 0;
             payload.action_get_qty = parseInt(form.elements.action_get_qty.value, 10) || 0;
         }
+        // PR-2212: local time in the shop time zone; the server converts it.
         if (form.elements.start_at.value) {
-            payload.start_at = form.elements.start_at.value.length === 16
-                ? form.elements.start_at.value + ':00Z'
-                : form.elements.start_at.value;
+            payload.start_at = String(form.elements.start_at.value).trim();
         }
         if (form.elements.end_at.value) {
-            payload.end_at = form.elements.end_at.value.length === 16
-                ? form.elements.end_at.value + ':00Z'
-                : form.elements.end_at.value;
+            payload.end_at = String(form.elements.end_at.value).trim();
         }
         return payload;
+    }
+
+    // PR-2212: start/end as the server shows them in the shop time zone.
+    // Older responses without *_local fall back to the UTC value.
+    function promotionLocalTime(promotion, key) {
+        if (!promotion) {
+            return '';
+        }
+        if (promotion[key + '_local']) {
+            return String(promotion[key + '_local']);
+        }
+        return promotion[key] ? String(promotion[key]).substring(0, 16) : '';
     }
 
     function renderPromotionFormFields(promotion) {
@@ -7674,8 +7679,9 @@
             '<label>Actions<textarea name="actions_json" rows="8">' + esc(actionsJSON) + '</textarea></label>' +
             '<button type="button" class="secondary" id="promotion-sync-json-btn">Sync from guided fields</button>' +
             '</div>' +
-            '<label>Start at<input name="start_at" value="' + esc(promotion && promotion.start_at ? String(promotion.start_at).substring(0, 16) : '') + '" placeholder="2026-01-01T00:00"></label>' +
-            '<label>End at<input name="end_at" value="' + esc(promotion && promotion.end_at ? String(promotion.end_at).substring(0, 16) : '') + '" placeholder="2026-12-31T23:59"></label>' +
+            '<label>Start at<input name="start_at" value="' + esc(promotionLocalTime(promotion, 'start_at')) + '" placeholder="2026-01-01T00:00"></label>' +
+            '<label>End at<input name="end_at" value="' + esc(promotionLocalTime(promotion, 'end_at')) + '" placeholder="2026-12-31T23:59"></label>' +
+            '<small class="admin-form-hint">Start and end are in the shop time zone' + (promotion && promotion.time_zone ? ' (' + esc(promotion.time_zone) + ')' : '') + ', set under Settings → Localization.</small>' +
             '<label><input type="checkbox" name="active"' + (isActive ? ' checked' : '') + '> Active</label>' +
             '<label><input type="checkbox" name="coupon_bound"' + (couponBound ? ' checked' : '') + '> Requires coupon code</label>' +
             '<div style="margin-top:1rem"><button type="submit">Save</button>' +
@@ -7691,7 +7697,7 @@
     function renderPromotionRulesPanel() {
         return '<div id="promotion-rules-panel" hidden>' +
             '<fieldset><legend>Conditions</legend>' +
-            '<p class="hint">A product condition is true when at least one cart line matches. Use “Cart lines matching…” when several conditions must hold for the same line, or to count lines or items. Dates and times are in the shop time zone (set under Marketing → Promotions). Product attributes are listed when marked “Use in promotion rules” (Catalog → Attributes).</p>' +
+            '<p class="hint">A product condition is true when at least one cart line matches. Use “Cart lines matching…” when several conditions must hold for the same line, or to count lines or items. Dates and times are in the time zone of the cart’s store (Settings → Localization). Product attributes are listed when marked “Use in promotion rules” (Catalog → Attributes).</p>' +
             '<div id="promotion-rules-conditions" class="promo-rules-editor"></div>' +
             '</fieldset>' +
             '<fieldset><legend>Lines that get the discount</legend>' +
@@ -7723,7 +7729,9 @@
             api('/admin/promotions/rule-types'),
             soft('/admin/categories'),
             soft('/admin/stores'),
-            soft('/admin/attributes')
+            soft('/admin/attributes'),
+            // Shop first day of the week for the weekday boxes (PR-2216).
+            soft('/admin/regional')
         ]).then(function (res) {
             var types = res[0] && res[0].data;
             if (!types || !Array.isArray(types.condition_types)) {
@@ -7742,7 +7750,8 @@
                 types: types.condition_types,
                 operators: types.operators || [],
                 lookups: lookups,
-                defaultCurrency: stores.length ? (stores[0].Currency || stores[0].currency || '') : ''
+                defaultCurrency: stores.length ? (stores[0].Currency || stores[0].currency || '') : '',
+                firstDayOfWeek: (res[4] && res[4].first_day_of_week) || ''
             };
         }).catch(function (err) {
             return { error: extractErrorMessage(err, 'Failed to load condition types.') };
@@ -7881,6 +7890,7 @@
                     types: ctx.types,
                     operators: ctx.operators,
                     lookups: ctx.lookups,
+                    firstDayOfWeek: ctx.firstDayOfWeek,
                     allowLines: extra.allowLines,
                     rootLabel: extra.rootLabel,
                     productLabels: state.productLabels,
@@ -9992,7 +10002,7 @@
                         '<td>' + esc(store.name || store.code || store.id || '') + '</td>' +
                         '<td>' + esc(store.code || '') + '</td>' +
                         '<td>' + esc(store.domain || '') + '</td>' +
-                        '<td>' + esc(store.language || '') + '</td>' +
+                        '<td>' + esc((store.language || '') + (store.extra_languages && store.extra_languages.length ? ' (+ ' + store.extra_languages.join(', ') + ')' : '')) + '</td>' +
                         '<td>' + esc(store.currency || '') + '</td>' +
                         '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
                         (canWrite ? '<td><button type="button" class="stores-edit-btn" data-store-id="' + esc(store.id || '') + '">Edit</button> ' +
@@ -10049,6 +10059,7 @@
             domain: form.elements.domain,
             country: form.elements.country,
             language: form.elements.language,
+            extra_languages: form.elements.extra_languages,
             currency: form.elements.currency,
             is_default: form.elements.is_default
         }, store || {});
@@ -10066,6 +10077,7 @@
                 domain: form.elements.domain.value,
                 country: form.elements.country.value,
                 language: form.elements.language.value,
+                extra_languages: form.elements.extra_languages.value,
                 currency: form.elements.currency.value,
                 is_default: !!form.elements.is_default.checked
             });
@@ -10386,8 +10398,8 @@
                         "<p><strong>Balance:</strong> " + esc(formatMoney(balanceAmount, balanceCurrency)) + "</p>" +
                         "<label>Currency <select id=\"customer-store-credit-currency\">" + currencyOptions + "</select></label>" +
                         "<form id=\"customer-store-credit-issue-form\" style=\"margin-top:1rem\">" +
-                        "<label>Issue amount<input name=\"amount\" type=\"number\" min=\"0.01\" step=\"0.01\" required placeholder=\"25.00\"></label>" +
-                        "<p class=\"settings-scope-note\">Enter the amount in major units (e.g. 25.00 " + esc(balanceCurrency) + ").</p>" +
+                        "<label>Issue amount<input name=\"amount\" type=\"number\" min=\"" + esc(ShopandaAdminMoney.moneyStep(balanceCurrency)) + "\" step=\"" + esc(ShopandaAdminMoney.moneyStep(balanceCurrency)) + "\" required></label>" +
+                        "<p class=\"settings-scope-note\">Enter the amount in major units (e.g. " + esc(formatMoney(ShopandaAdminMoney.toMinorUnits(25, balanceCurrency), balanceCurrency)) + ").</p>" +
                         "<label>Note<input name=\"note\" placeholder=\"Goodwill credit\"></label>" +
                         "<div style=\"margin-top:0.75rem\"><button type=\"submit\">Issue credit</button></div>" +
                         "</form>" +
@@ -10431,7 +10443,7 @@
                                 return;
                             }
                             var payload = {
-                                amount: Math.round(amountValue * 100),
+                                amount: ShopandaAdminMoney.toMinorUnits(amountValue, balanceCurrency),
                                 note: issueForm.elements.note.value
                             };
                             storeCreditApi(
@@ -10618,27 +10630,23 @@
 
     function renderShippingZonesPanel(panel, msgEl, zones) {
         var html = '' +
-            '<p class="admin-form-hint">Countries on active zones are the ones shoppers can choose at checkout and on a saved address. Use two-letter codes, for example PL for Poland. Weight-based rates and free-shipping thresholds are stored with the zone. Prices use minor currency units (e.g. 500 = €5.00).</p>' +
+            '<p class="admin-form-hint">Countries on active zones are the ones shoppers can choose at checkout and on a saved address. Use two-letter codes, for example PL for Poland. Weight-based rates are stored with the zone; free shipping is the Free shipping method under Shipping methods. Prices use minor currency units (e.g. 500 = €5.00).</p>' +
             '<p><button type="button" id="shipping-zone-create-toggle">Add zone</button></p>' +
             '<div id="shipping-zone-create-form" hidden></div>' +
             '<table class="admin-table admin-table-list"><thead><tr>' +
-            '<th>Name</th><th>Countries</th><th>Priority</th><th>Active</th><th>Free shipping</th><th>Actions</th>' +
+            '<th>Name</th><th>Countries</th><th>Priority</th><th>Active</th><th>Actions</th>' +
             '</tr></thead><tbody>';
 
         if (zones.length === 0) {
-            html += emptyStateCell(6, "No countries yet. Add a zone to choose where you sell.");
+            html += emptyStateCell(5, "No countries yet. Add a zone to choose where you sell.");
         } else {
             for (var i = 0; i < zones.length; i++) {
                 var zone = zones[i];
-                var freeLabel = zone.free_shipping_threshold > 0
-                    ? formatMoney(Number(zone.free_shipping_threshold || 0), zone.free_shipping_currency || 'EUR')
-                    : '—';
                 html += '<tr>' +
                     '<td>' + esc(zone.name || '') + '</td>' +
                     '<td>' + esc(formatShippingCountries(zone.countries)) + '</td>' +
                     '<td>' + esc(String(zone.priority || 0)) + '</td>' +
                     '<td>' + esc(zone.active ? 'yes' : 'no') + '</td>' +
-                    '<td>' + esc(freeLabel) + '</td>' +
                     '<td>' +
                     '<button type="button" class="shipping-zone-edit-btn" data-zone-id="' + esc(zone.id || '') + '">Edit</button> ' +
                     '<button type="button" class="shipping-zone-rates-btn" data-zone-id="' + esc(zone.id || '') + '">Rates</button> ' +
@@ -10735,9 +10743,6 @@
             '<label>Countries you sell to (ISO codes, comma-separated)<input name="countries" required value="' + esc(zone ? formatShippingCountries(zone.countries) : '') + '" placeholder="PL, DE"></label>' +
             '<label>Priority<input name="priority" type="number" value="' + esc(zone ? String(zone.priority || 0) : '0') + '"></label>' +
             (isEdit ? '<label><input type="checkbox" name="active"' + (zone.active ? ' checked' : '') + '> Active</label>' : '') +
-            '<label>Free shipping threshold (minor units, 0 = disabled)<input name="free_shipping_threshold" type="number" min="0" value="' + esc(zone ? String(zone.free_shipping_threshold || 0) : '0') + '"></label>' +
-            '<p class="admin-form-hint">Not used at checkout. Use the Free shipping method under Shipping methods.</p>' +
-            '<label>Free shipping currency<input name="free_shipping_currency" value="' + esc(zone ? (zone.free_shipping_currency || 'EUR') : 'EUR') + '"></label>' +
             '<div style="margin-top:0.75rem">' +
             '<button type="submit">' + (isEdit ? 'Save zone' : 'Create zone') + '</button> ' +
             '<button type="button" class="shipping-zone-form-cancel">Cancel</button>' +
@@ -10767,9 +10772,7 @@
             var payload = {
                 name: form.elements.name.value,
                 countries: countries,
-                priority: parseInt(form.elements.priority.value, 10) || 0,
-                free_shipping_threshold: parseInt(form.elements.free_shipping_threshold.value, 10) || 0,
-                free_shipping_currency: form.elements.free_shipping_currency.value || 'EUR'
+                priority: parseInt(form.elements.priority.value, 10) || 0
             };
             if (isEdit) {
                 payload.active = form.elements.active.checked;
@@ -10802,7 +10805,9 @@
         host.hidden = false;
         host.innerHTML = '<h4>Rates for ' + esc(zone.name || zone.id || '') + '</h4><p>Loading rates…</p>';
 
-        api('/admin/shipping/zones/' + encodeURIComponent(zone.id) + '/rates').then(function (body) {
+        Promise.all([loadShopRegional(), api('/admin/shipping/zones/' + encodeURIComponent(zone.id) + '/rates')]).then(function (loaded) {
+            var body = loaded[1];
+            var unit = weightUnitLabel();
             if (body && body.error) {
                 host.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to load rate tiers.') + '</p>';
                 return;
@@ -10814,16 +10819,16 @@
             }
 
             var html = '' +
-                '<p class="admin-form-hint">Weight values are in kilograms, with a comma or a dot (e.g. 1,25), up to 3 decimals. Max weight 0 or empty means no upper limit.</p>' +
-                '<table class="admin-table"><thead><tr><th>Min kg</th><th>Max kg</th><th>Price</th><th>Actions</th></tr></thead><tbody>';
+                '<p class="admin-form-hint">Weight values are in ' + (unit === 'lb' ? 'pounds, up to 2 decimals' : 'kilograms, up to 3 decimals') + ', with a comma or a dot (e.g. 1,25). Max weight 0 or empty means no upper limit.</p>' +
+                '<table class="admin-table"><thead><tr><th>Min ' + unit + '</th><th>Max ' + unit + '</th><th>Price</th><th>Actions</th></tr></thead><tbody>';
             if (rates.length === 0) {
                 html += emptyStateCell(4, "No rate tiers yet.");
             } else {
                 for (var i = 0; i < rates.length; i++) {
                     var rate = rates[i];
                     html += '<tr>' +
-                        '<td>' + esc(ShopandaProductWeightField.formatKgNumber(rate.min_weight) || '0') + '</td>' +
-                        '<td>' + (Number(rate.max_weight) > 0 ? esc(ShopandaProductWeightField.formatKgNumber(rate.max_weight)) : 'no limit') + '</td>' +
+                        '<td>' + esc(ShopandaProductWeightField.formatWeightNumber(rate.min_weight, unit) || '0') + '</td>' +
+                        '<td>' + (Number(rate.max_weight) > 0 ? esc(ShopandaProductWeightField.formatWeightNumber(rate.max_weight, unit)) : 'no limit') + '</td>' +
                         '<td>' + esc(formatMoney(Number(rate.price || 0), rate.currency || 'EUR')) + '</td>' +
                         '<td><button type="button" class="shipping-rate-delete-btn danger" data-rate-id="' + esc(rate.id || '') + '">Delete</button></td>' +
                         '</tr>';
@@ -10832,8 +10837,8 @@
             html += '</tbody></table>' +
                 '<h5>Add rate tier</h5>' +
                 '<form id="shipping-rate-create-form">' +
-                '<label>Min weight (kg)<input name="min_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
-                '<label>Max weight (kg, 0 = unlimited)<input name="max_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
+                '<label>Min weight (' + unit + ')<input name="min_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
+                '<label>Max weight (' + unit + ', 0 = unlimited)<input name="max_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
                 '<label>Price (minor units)<input name="price" type="number" min="0" required></label>' +
                 '<label>Currency<input name="currency" value="EUR"></label>' +
                 '<div style="margin-top:0.75rem"><button type="submit">Add rate</button></div>' +
@@ -10845,9 +10850,10 @@
             createForm.addEventListener('submit', function (e) {
                 e.preventDefault();
                 var payload = {
-                    // Sent as typed: the server reads "1,25" or "1.25" and refuses anything else.
-                    min_weight: createForm.elements.min_weight.value.trim(),
-                    max_weight: createForm.elements.max_weight.value.trim(),
+                    // kg sent as typed: the server reads "1,25" or "1.25" and refuses
+                    // anything else. lb is converted to kg text first (PR-2214).
+                    min_weight: weightEntryToKgText(createForm.elements.min_weight.value),
+                    max_weight: weightEntryToKgText(createForm.elements.max_weight.value),
                     price: parseInt(createForm.elements.price.value, 10) || 0,
                     currency: createForm.elements.currency.value || 'EUR'
                 };
@@ -11162,6 +11168,201 @@
             out.push(fmt(locales[i]));
         }
         return out.join(", ");
+    }
+
+    // PR-2239b: Storefront wording — merchant overrides of language pack
+    // texts per store language, on the PR-2239 API. Helpers (filter, paging,
+    // markup, request bodies) live in wording_admin_ui.js.
+    var WORDING_PAGE_SIZE = 50;
+
+    function renderWordingPage(container) {
+        var W = window.ShopandaWordingAdminUI;
+        var canWrite = userHasPermission("content.write");
+        container.innerHTML = '<h2>Storefront Wording</h2>' +
+            '<p class="admin-form-hint">Replace any storefront, email or invoice text in a store language. ' +
+            'Your text wins over the language packs and the theme. Pages in that language show it at once; emails and other servers within a minute. ' +
+            'Keep placeholders such as <code>{name}</code>.</p>' +
+            '<div class="wording-toolbar">' +
+            '<label>Language <select id="wording-language" disabled></select></label>' +
+            '<label>Search <input type="search" id="wording-search" placeholder="Text, pack or override"></label>' +
+            '<label>Show <select id="wording-show">' +
+            '<option value="all">All texts</option><option value="overridden">Overridden</option><option value="untranslated">Not translated</option>' +
+            '</select></label></div>' +
+            '<div id="wording-grid"><p aria-busy="true">Loading…</p></div>';
+
+        var langSel = document.getElementById("wording-language");
+        var search = document.getElementById("wording-search");
+        var show = document.getElementById("wording-show");
+        var grid = document.getElementById("wording-grid");
+        var state = { language: "", messages: [], pluralForms: [], page: 1, visible: [], seq: 0 };
+
+        function fail(body, fallback) {
+            if (body && body.error && body.error.code === "forbidden") {
+                grid.innerHTML = adminAlertHTML("Your account does not have content access.", "danger");
+                return;
+            }
+            grid.innerHTML = adminAlertHTML(extractErrorMessage(body, fallback), "danger");
+        }
+
+        function wordingURL(lang) {
+            return "/admin/wording/" + encodeURIComponent(lang);
+        }
+
+        function paint() {
+            var filtered = W.filterMessages(state.messages, search.value, show.value);
+            var p = W.pageSlice(filtered, state.page, WORDING_PAGE_SIZE);
+            state.page = p.page;
+            state.visible = p.items;
+            var html = '<table class="admin-table admin-table-list wording-table"><thead><tr>' +
+                "<th>Text</th><th>Pack text</th><th>Override</th></tr></thead><tbody>";
+            if (p.items.length === 0) {
+                html += emptyStateCell(3, "No texts match.");
+            }
+            for (var i = 0; i < p.items.length; i++) {
+                html += W.rowHTML(p.items[i], i, state.pluralForms, canWrite);
+            }
+            html += "</tbody></table>";
+            html += '<nav class="wording-pager" aria-label="Pages">' +
+                '<button type="button" class="secondary outline" data-action="prev"' + (p.page <= 1 ? " disabled" : "") + ">Previous</button> " +
+                "<span>Page " + p.page + " of " + p.pages + " (" + filtered.length + " texts)</span> " +
+                '<button type="button" class="secondary outline" data-action="next"' + (p.page >= p.pages ? " disabled" : "") + ">Next</button></nav>";
+            grid.innerHTML = html;
+        }
+
+        function load() {
+            state.language = langSel.value;
+            var seq = ++state.seq;
+            grid.innerHTML = '<p aria-busy="true">Loading…</p>';
+            api(wordingURL(state.language)).then(function (body) {
+                if (seq !== state.seq) {
+                    return;
+                }
+                var data = body && body.data;
+                if (!data || !Array.isArray(data.messages)) {
+                    fail(body, "Failed to load texts.");
+                    return;
+                }
+                state.messages = data.messages;
+                state.pluralForms = data.plural_forms || [];
+                state.page = 1;
+                paint();
+            }).catch(function (err) {
+                if (seq === state.seq) {
+                    fail(err, "Failed to load texts.");
+                }
+            });
+        }
+
+        function setStatus(index, message) {
+            var el = grid.querySelector('[data-status="' + index + '"]');
+            if (el) {
+                el.textContent = message;
+            }
+        }
+
+        function save(index) {
+            var m = state.visible[index];
+            var values = {};
+            var inputs = grid.querySelectorAll('input[data-index="' + index + '"]');
+            for (var i = 0; i < inputs.length; i++) {
+                values[inputs[i].getAttribute("data-form")] = inputs[i].value;
+            }
+            var res = W.putBody(m, values, state.pluralForms);
+            if (!res.ok) {
+                setStatus(index, res.error);
+                return;
+            }
+            setStatus(index, "Saving…");
+            var lang = state.language;
+            api(wordingURL(lang), { method: "PUT", body: JSON.stringify(res.body) }).then(function (body) {
+                if (!body || body.error) {
+                    setStatus(index, extractErrorMessage(body, "Could not save."));
+                    return;
+                }
+                m.override = res.body.forms ? { forms: res.body.forms } : { text: res.body.text };
+                if (lang === state.language) {
+                    paint();
+                }
+                showAdminToast("Saved. Pages in " + lang + " show the new text.", "success");
+            }).catch(function (err) {
+                setStatus(index, extractErrorMessage(err, "Could not save."));
+            });
+        }
+
+        function reset(index) {
+            var m = state.visible[index];
+            var lang = state.language;
+            confirmAdmin("Go back to the pack text for “" + m.msgid + "”?").then(function (confirmed) {
+                if (!confirmed) {
+                    return;
+                }
+                apiDelete(wordingURL(lang) + "?msgid=" + encodeURIComponent(m.msgid)).then(function (body) {
+                    if (body && body.error) {
+                        setStatus(index, extractErrorMessage(body, "Could not reset."));
+                        return;
+                    }
+                    m.override = null;
+                    if (lang === state.language) {
+                        paint();
+                    }
+                    showAdminToast("Reset to the pack text.", "success");
+                }).catch(function (err) {
+                    setStatus(index, extractErrorMessage(err, "Could not reset."));
+                });
+            });
+        }
+
+        grid.addEventListener("click", function (e) {
+            var btn = e.target.closest("button[data-action]");
+            if (!btn || !grid.contains(btn)) {
+                return;
+            }
+            var action = btn.getAttribute("data-action");
+            var index = parseInt(btn.getAttribute("data-index"), 10);
+            if (action === "prev" || action === "next") {
+                state.page += action === "next" ? 1 : -1;
+                paint();
+            } else if (action === "save") {
+                save(index);
+            } else if (action === "reset") {
+                reset(index);
+            }
+        });
+        search.addEventListener("input", function () {
+            state.page = 1;
+            paint();
+        });
+        show.addEventListener("change", function () {
+            state.page = 1;
+            paint();
+        });
+        langSel.addEventListener("change", load);
+
+        api("/admin/wording").then(function (body) {
+            var langs = body && body.data && body.data.languages;
+            if (!Array.isArray(langs)) {
+                fail(body, "Failed to load store languages.");
+                return;
+            }
+            if (langs.length === 0) {
+                grid.innerHTML = adminAlertHTML("No store offers a language yet.", "info");
+                return;
+            }
+            var html = "";
+            var preferred = langs[0];
+            for (var i = 0; i < langs.length; i++) {
+                html += '<option value="' + esc(langs[i]) + '">' + esc(langs[i]) + "</option>";
+                if (preferred === "en" && langs[i] !== "en") {
+                    preferred = langs[i];
+                }
+            }
+            langSel.innerHTML = html;
+            langSel.value = preferred;
+            langSel.disabled = false;
+            load();
+        }).catch(function (err) {
+            fail(err, "Failed to load store languages.");
+        });
     }
 
     function renderEmailTemplatesGrid(container) {
@@ -12169,7 +12370,7 @@
                         return;
                     }
                     confirmAdmin("Activate theme \"" + code + "\" for the current store? " +
-                        "This saves the selection for that store. On this process the live storefront also reloads unless another store is configured as the default.", { danger: false }).then(function (confirmed) {
+                        "That store's storefront switches to it on this process; other running processes pick it up on restart.", { danger: false }).then(function (confirmed) {
                         if (!confirmed) {
                             return;
                         }
@@ -13793,15 +13994,18 @@
             '<div id="localization-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
             '<section><h3>Currency & Display</h3><div id="settings-currency-msg"></div><form id="settings-currency-form"></form></section>' +
+            '<section><h3>Regional settings</h3><div id="settings-regional-msg"></div><form id="settings-regional-form"></form></section>' +
             '<section><h3>Store Languages</h3><div id="localization-language-grid"></div></section>' +
             '</div>';
 
         Promise.all([
             api('/admin/stores'),
-            api('/admin/config?group=currency')
+            api('/admin/config?group=currency'),
+            api('/admin/config?group=regional')
         ]).then(function (results) {
             var storesResponse = results[0];
             var currencyResponse = results[1];
+            var regionalResponse = results[2];
 
             if ((storesResponse && storesResponse.error && storesResponse.error.code === 'forbidden') ||
                 (currencyResponse && currencyResponse.error && currencyResponse.error.code === 'forbidden')) {
@@ -13826,6 +14030,12 @@
 
             renderSettingsScopeBanner(stores, activeScope, 'localization-scope-banner');
             renderCurrencySettingsForm(container, currencyPayload.entries, currencyPayload.fieldScopes, activeScope.storeID);
+            if (regionalResponse && regionalResponse.data && typeof regionalResponse.data === 'object') {
+                var regionalPayload = settingsPayloadFromResult(regionalResponse);
+                renderRegionalSettingsForm(regionalPayload.entries, regionalPayload.fieldScopes, activeScope.storeID);
+            } else {
+                setSettingsMessage('settings-regional-msg', extractErrorMessage(regionalResponse, 'Failed to load regional settings.'), true);
+            }
             renderStoreLocalizationSummary(stores);
         }).catch(function () {
             container.innerHTML = '<h2>Localization</h2><p role="alert">Failed to load localization settings.</p>';
@@ -14518,6 +14728,7 @@
                 domain: form.elements.domain,
                 country: form.elements.country,
                 language: form.elements.language,
+                extra_languages: form.elements.extra_languages,
                 currency: form.elements.currency,
                 is_default: form.elements.is_default
             }, store || {});
@@ -14540,6 +14751,7 @@
                 domain: form.elements.domain.value,
                 country: form.elements.country.value,
                 language: form.elements.language.value,
+                extra_languages: form.elements.extra_languages.value,
                 currency: form.elements.currency.value,
                 is_default: !!form.elements.is_default.checked
             };
@@ -14738,16 +14950,61 @@
     function renderCurrencySettingsForm(container, settings, fieldScopes, activeStoreID) {
         var form = document.getElementById('settings-currency-form');
         form.innerHTML = '' +
-            renderFormScopeNote(fieldScopes, ['default_currency', 'currency.display_format'], activeStoreID) +
+            renderFormScopeNote(fieldScopes, ['default_currency'], activeStoreID) +
             '<label>Default Currency' + renderFieldScopeBadge(fieldScopes, 'default_currency') + '<input name="default_currency" value="' + esc(valueOf(settings, 'default_currency', 'EUR')) + '"></label>' +
-            '<label>Display Format' + renderFieldScopeBadge(fieldScopes, 'currency.display_format') + '<input name="display_format" value="' + esc(valueOf(settings, 'currency.display_format', '{currency} {amount}')) + '"></label>' +
-            '<small class="admin-form-hint">Use {currency} and {amount} placeholders, for example "{currency} {amount}" or "{amount} {currency}".</small>' +
+            '<small class="admin-form-hint">Shoppers see prices formatted for the store language and country, for example "$1,234.50" or "1234,50 zł".</small>' +
             '<div class="admin-form-actions"><button type="submit">Save Currency Settings</button></div>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
             saveSettingsEntries('settings-currency-msg', {
-                'default_currency': form.elements.default_currency.value,
-                'currency.display_format': form.elements.display_format.value
+                'default_currency': form.elements.default_currency.value
+            });
+        });
+    }
+
+    // PR-2210: format locale, time zone, weight unit and first day of the
+    // week. "" = automatic (from the store language and country); for a
+    // store, a blank time zone uses the shop value.
+    function renderRegionalSettingsForm(settings, fieldScopes, activeStoreID) {
+        var form = document.getElementById('settings-regional-form');
+        if (!form) {
+            return;
+        }
+        var keys = ['locale.format', 'locale.time_zone', 'locale.weight_unit', 'locale.first_day_of_week'];
+        var zones = (typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function') ? Intl.supportedValuesOf('timeZone') : [];
+        var zoneOptions = '';
+        for (var i = 0; i < zones.length; i++) {
+            zoneOptions += '<option value="' + esc(zones[i]) + '"></option>';
+        }
+        var choice = function (name, current, options) {
+            var html = '<select name="' + name + '">';
+            for (var j = 0; j < options.length; j++) {
+                html += '<option value="' + esc(options[j][0]) + '"' + (options[j][0] === current ? ' selected' : '') + '>' + esc(options[j][1]) + '</option>';
+            }
+            return html + '</select>';
+        };
+        form.innerHTML = '' +
+            renderFormScopeNote(fieldScopes, keys, activeStoreID) +
+            '<label>Format locale' + renderFieldScopeBadge(fieldScopes, 'locale.format') + '<input name="format" value="' + esc(valueOf(settings, 'locale.format', '')) + '" placeholder="Automatic, e.g. en-US"></label>' +
+            '<small class="admin-form-hint">A locale such as en-US or pl-PL. Leave blank to use the store language and country.</small>' +
+            '<label>Time zone' + renderFieldScopeBadge(fieldScopes, 'locale.time_zone') + '<input name="time_zone" list="settings-regional-zones" value="' + esc(valueOf(settings, 'locale.time_zone', 'Europe/Warsaw')) + '"' + (activeStoreID ? '' : ' required') + '></label>' +
+            '<datalist id="settings-regional-zones">' + zoneOptions + '</datalist>' +
+            '<small class="admin-form-hint">An IANA name such as Europe/Warsaw. Promotion date, day of the week and time of day conditions use the time zone of the cart\'s store.' + (activeStoreID ? ' Leave blank to use the shop time zone.' : '') + '</small>' +
+            '<label>Weight unit' + renderFieldScopeBadge(fieldScopes, 'locale.weight_unit') + choice('weight_unit', String(valueOf(settings, 'locale.weight_unit', '')), [['', 'Automatic (lb in US, LR, MM; else kg)'], ['kg', 'Kilograms (kg)'], ['lb', 'Pounds (lb)']]) + '</label>' +
+            '<label>First day of the week' + renderFieldScopeBadge(fieldScopes, 'locale.first_day_of_week') + choice('first_day_of_week', String(valueOf(settings, 'locale.first_day_of_week', '')), [['', 'Automatic (from the store country)'], ['monday', 'Monday'], ['sunday', 'Sunday'], ['saturday', 'Saturday']]) + '</label>' +
+            '<div class="admin-form-actions"><button type="submit">Save Regional Settings</button></div>';
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var zone = String(form.elements.time_zone.value || '').trim();
+            if (!zone && !activeStoreID) {
+                setSettingsMessage('settings-regional-msg', 'Enter a time zone such as Europe/Warsaw.', true);
+                return;
+            }
+            saveSettingsEntries('settings-regional-msg', {
+                'locale.format': String(form.elements.format.value || '').trim(),
+                'locale.time_zone': zone,
+                'locale.weight_unit': form.elements.weight_unit.value,
+                'locale.first_day_of_week': form.elements.first_day_of_week.value
             });
         });
     }
@@ -16375,9 +16632,10 @@
         return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
     }
 
+    // formatMoney shows minor units in the currency's decimals and the
+    // browser locale ("$1,234.50", "¥1,235"); see admin_money.js (PR-2204).
     function formatMoney(amount, currency) {
-        var val = (amount / 100).toFixed(2);
-        return currency ? currency + " " + val : val;
+        return ShopandaAdminMoney.formatMoney(amount, currency);
     }
 
     function esc(str) {

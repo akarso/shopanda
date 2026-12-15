@@ -1,15 +1,15 @@
-<!-- Subject: Invoice #{{.Data.InvoiceNumber}} for Order {{.Data.OrderID}} -->
-<h1>Your Invoice</h1>
-<p>Hi{{if .Data.FirstName}} {{.Data.FirstName}}{{end}},</p>
-<p>Invoice <strong>#{{.Data.InvoiceNumber}}</strong> for order <strong>{{.Data.OrderID}}</strong> is attached as a PDF.</p>
+<!-- Subject: {{ t "Invoice #{number} for Order {id}" "number" .Data.InvoiceNumber "id" .Data.OrderID }} -->
+<h1>{{ t "Your Invoice" }}</h1>
+<p>{{if .Data.FirstName}}{{ t "Hi {name}," "name" .Data.FirstName }}{{else}}{{ t "Hi," }}{{end}}</p>
+<p>{{ t "Invoice #{number} for order {id} is attached as a PDF." "number" .Data.InvoiceNumber "id" .Data.OrderID }}</p>
 
 {{if .Data.Items}}
 <table width="100%" cellpadding="8" cellspacing="0" style="border-collapse: collapse; margin: 24px 0;">
   <thead>
     <tr style="background: #f8f8f8; border-bottom: 2px solid #eaeaea;">
-      <th align="left" style="padding: 8px;">Product</th>
-      <th align="center" style="padding: 8px;">Qty</th>
-      <th align="right" style="padding: 8px;">Price</th>
+      <th align="left" style="padding: 8px;">{{ t "Product" }}</th>
+      <th align="center" style="padding: 8px;">{{ t "Qty" }}</th>
+      <th align="right" style="padding: 8px;">{{ t "Price" }}</th>
     </tr>
   </thead>
   <tbody>
@@ -17,28 +17,30 @@
     <tr style="border-bottom: 1px solid #eaeaea;">
       <td style="padding: 8px;">{{.Name}}</td>
       <td align="center" style="padding: 8px;">{{.Qty}}</td>
-      <td align="right" style="padding: 8px;">{{.Price}}{{if .HasDiscount}}<div style="color: #666666; font-size: 12px;">Discount -{{.Discount}}</div>{{end}}</td>
+      <td align="right" style="padding: 8px;">{{.Price}}{{if .HasDiscount}}<div style="color: #666666; font-size: 12px;">{{ t "Discount -{amount}" "amount" .Discount }}</div>{{end}}</td>
     </tr>
     {{end}}
   </tbody>
   <tfoot>
     <tr style="border-top: 2px solid #eaeaea;">
-      <td colspan="2" align="right" style="padding: 8px;"><strong>Total</strong></td>
+      <td colspan="2" align="right" style="padding: 8px;"><strong>{{ t "Total" }}</strong></td>
       <td align="right" style="padding: 8px;"><strong>{{.Data.Total}}</strong></td>
     </tr>
   </tfoot>
 </table>
+{{else}}
+<p>{{ t "Total: {amount}" "amount" .Data.Total }}</p>
 {{end}}
 
 <p style="color: #999999; font-size: 13px; margin-top: 24px;">
-  The invoice PDF is attached to this email. Please keep it for your records.
+  {{ t "The invoice PDF is attached to this email. Please keep it for your records." }}
 </p>
 
 {{if and .StoreURL (not .Data.Guest)}}
 <p style="margin: 24px 0;">
   <a href="{{.StoreURL}}/account/orders/{{.Data.OrderID}}"
      style="display: inline-block; padding: 12px 24px; background: #333333; color: #ffffff; text-decoration: none; border-radius: 4px;">
-    View Order
+    {{ t "View Order" }}
   </a>
 </p>
 {{end}}

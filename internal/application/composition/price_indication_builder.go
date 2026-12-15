@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shared"
 )
@@ -177,8 +178,8 @@ func buildPriceIndicationBlockFromSnapshot(
 	}
 
 	data := priceIndicationData{
-		CurrentPrice:   formatMajorUnits(currentPrice.Amount.Amount()),
-		Lowest30dPrice: formatMajorUnits(lowest.Amount.Amount()),
+		CurrentPrice:   locale.MajorUnits(currentPrice.Amount.Amount(), currentPrice.Amount.Currency()),
+		Lowest30dPrice: locale.MajorUnits(lowest.Amount.Amount(), lowest.Amount.Currency()),
 		Currency:       currentPrice.Amount.Currency(),
 		RecordedAt:     lowest.RecordedAt.Format(time.RFC3339),
 	}
@@ -260,10 +261,6 @@ func indicationsFromPublicOffers(
 		return nil, nil
 	}
 	return indications, nil
-}
-
-func formatMajorUnits(minor int64) string {
-	return fmt.Sprintf("%.2f", float64(minor)/100.0)
 }
 
 // PriceIndicationsFromMeta reads per-product Omnibus data populated by ListingPriceIndicationStep.

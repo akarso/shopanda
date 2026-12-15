@@ -1,8 +1,8 @@
-{{ define "title" }}Checkout: Shipping{{ end }}
+{{ define "title" }}{{ t "Checkout: Shipping" }}{{ end }}
 
 {{ define "content" }}
 <section class="checkout-shell">
-    <h1>Shipping</h1>
+    <h1>{{ t "Shipping" }}</h1>
 
     {{slot_container "checkout.progress"}}
     {{ template "_checkout_progress.html" . }}
@@ -24,7 +24,7 @@
                 <p class="checkout-form__error" role="alert">{{ .ErrorMessage }}</p>
                 {{ end }}
                 <fieldset class="checkout-fieldset">
-                    <legend>Shipping method</legend>
+                    <legend>{{ t "Shipping method" }}</legend>
                     {{ range .Rates }}
                     <label class="checkout-rate{{ if .Selected }} checkout-rate--selected{{ end }}">
                         <input type="radio" name="shipping_method" value="{{ .Method }}" {{ if .Selected }}checked{{ end }} required>
@@ -36,8 +36,8 @@
                     {{ end }}
                 </fieldset>
                 <div class="checkout-actions">
-                    <a class="chip" href="/checkout/address">Edit address</a>
-                    {{ if .Rates }}<button type="submit">Continue to Payment</button>{{ end }}
+                    <a class="chip" href="/checkout/address">{{ t "Edit address" }}</a>
+                    {{ if .Rates }}<button type="submit">{{ t "Continue to Payment" }}</button>{{ end }}
                 </div>
             </form>
         </section>
@@ -45,7 +45,7 @@
 
         {{slot_container "checkout.summary"}}
         <aside class="checkout-summary-panel">
-            <h2>Shipping to</h2>
+            <h2>{{ t "Shipping to" }}</h2>
             <div class="checkout-summary-panel__address">
                 <strong>{{ .Address.FirstName }} {{ .Address.LastName }}</strong>
                 <span>{{ .Address.Street }}</span>
@@ -53,7 +53,7 @@
                 <span>{{ .Address.Country }}</span>
             </div>
             <div class="checkout-summary-panel__totals">
-                <span>Subtotal</span>
+                <span>{{ t "Subtotal" }}</span>
                 <strong>{{ .Summary.SubtotalText }}</strong>
             </div>
         </aside>

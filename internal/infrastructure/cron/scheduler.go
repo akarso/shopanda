@@ -359,9 +359,12 @@ type cronExpr struct {
 }
 
 // matches returns true if the time t satisfies the cron expression.
+// Fields are read in UTC, whatever the process time zone (PR-2212): a
+// spec's "3" is 03:00 UTC on every host.
 // DOM and DOW follow Vixie cron semantics: when both are restricted (non-*),
 // the day matches if either DOM or DOW matches.
 func (c *cronExpr) matches(t time.Time) bool {
+	t = t.UTC()
 	if !c.minute.contains(t.Minute()) || !c.hour.contains(t.Hour()) || !c.month.contains(int(t.Month())) {
 		return false
 	}
@@ -380,7 +383,7 @@ func (c *cronExpr) matches(t time.Time) bool {
 // syntactically valid but practically impossible spec; returns the zero
 // Time if no match is found within the bound.
 func (c *cronExpr) next(after time.Time) time.Time {
-	t := after.Truncate(time.Minute).Add(time.Minute)
+	t := after.UTC().Truncate(time.Minute).Add(time.Minute)
 	const maxLookahead = 4 * 366 * 24 * 60 // ~4 years of minutes
 	for i := 0; i < maxLookahead; i++ {
 		if c.matches(t) {

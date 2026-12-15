@@ -17,7 +17,7 @@ import (
 // effect once that link is confirmed.
 func (h *StorefrontHandler) AccountEmailChange() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.auth == nil || h.security == nil || !h.hasTemplate("account_security") {
+		if h.auth == nil || h.security == nil || !h.hasTemplate(r.Context(), "account_security") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -46,7 +46,7 @@ func (h *StorefrontHandler) AccountEmailChange() http.HandlerFunc {
 		now := time.Now().UTC()
 		if err := h.security.canSendEmailLink(customerID, now); err != nil {
 			page.EmailErrorMessage = h.accountErrorMessage(r, err)
-			h.renderPageStatus(w, "account_security", page, storefrontAccountErrorStatus(err))
+			h.renderPageStatus(w, r, "account_security", page, storefrontAccountErrorStatus(err))
 			return
 		}
 		nonce, err := newStorefrontEmailChangeNonce()
@@ -71,7 +71,7 @@ func (h *StorefrontHandler) AccountEmailChange() http.HandlerFunc {
 			VerifyURL:  confirmURL,
 		}); err != nil {
 			page.EmailErrorMessage = h.accountErrorMessage(r, err)
-			h.renderPageStatus(w, "account_security", page, storefrontAccountErrorStatus(err))
+			h.renderPageStatus(w, r, "account_security", page, storefrontAccountErrorStatus(err))
 			return
 		}
 		h.security.markEmailLinkSent(customerID, now)
@@ -85,13 +85,13 @@ func (h *StorefrontHandler) AccountEmailChange() http.HandlerFunc {
 // It does not require an active session, so the link works from any device.
 func (h *StorefrontHandler) AccountEmailChangeConfirm() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.auth == nil || h.security == nil || !h.hasTemplate("account_verify_email") {
+		if h.auth == nil || h.security == nil || !h.hasTemplate(r.Context(), "account_verify_email") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
 		page := StorefrontAccountEmailVerificationPageData{
 			Layout:      h.layoutDataBestEffort(w, r),
-			Theme:       h.themeMeta(),
+			Theme:       h.themeMeta(r.Context()),
 			ContinueURL: "/account/login",
 		}
 		token := strings.TrimSpace(r.URL.Query().Get("email_token"))
@@ -101,8 +101,8 @@ func (h *StorefrontHandler) AccountEmailChangeConfirm() http.HandlerFunc {
 		}
 		customerID, newEmail, nonce, ok := h.security.verifyEmailChangeToken(token)
 		if !ok {
-			page.ErrorMessage = h.shopMessage("This email change link is invalid or has expired.")
-			h.renderPageStatus(w, "account_verify_email", page, http.StatusUnauthorized)
+			page.ErrorMessage = h.T(r.Context(), "This email change link is invalid or has expired.")
+			h.renderPageStatus(w, r, "account_verify_email", page, http.StatusUnauthorized)
 			return
 		}
 		if _, err := h.auth.ConfirmEmailChange(r.Context(), appAuth.ConfirmEmailChangeInput{
@@ -112,11 +112,11 @@ func (h *StorefrontHandler) AccountEmailChangeConfirm() http.HandlerFunc {
 		}); err != nil {
 			switch {
 			case apperror.Is(err, apperror.CodeConflict):
-				page.ErrorMessage = h.shopMessage("That email address is already in use by another account.")
-				h.renderPageStatus(w, "account_verify_email", page, http.StatusConflict)
+				page.ErrorMessage = h.T(r.Context(), "That email address is already in use by another account.")
+				h.renderPageStatus(w, r, "account_verify_email", page, http.StatusConflict)
 			case apperror.Is(err, apperror.CodeUnauthorized):
-				page.ErrorMessage = h.shopMessage("This email change link is invalid or has expired.")
-				h.renderPageStatus(w, "account_verify_email", page, http.StatusUnauthorized)
+				page.ErrorMessage = h.T(r.Context(), "This email change link is invalid or has expired.")
+				h.renderPageStatus(w, r, "account_verify_email", page, http.StatusUnauthorized)
 			default:
 				h.log.Error("storefront.account.email_change_failed", err, map[string]interface{}{
 					"customer_id": customerID,
@@ -127,7 +127,7 @@ func (h *StorefrontHandler) AccountEmailChangeConfirm() http.HandlerFunc {
 			return
 		}
 		page.ContinueURL = "/account/security"
-		page.SuccessMessage = "Your email address has been updated. Sign in with your new address next time."
-		h.renderPage(w, "account_verify_email", page)
+		page.SuccessMessage = h.T(r.Context(), "Your email address has been updated. Sign in with your new address next time.")
+		h.renderPage(w, r, "account_verify_email", page)
 	}
 }

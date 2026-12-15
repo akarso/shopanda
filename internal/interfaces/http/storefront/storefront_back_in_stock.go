@@ -73,17 +73,17 @@ func (h *StorefrontHandler) notifyForm(r *http.Request, productID string, stockK
 func (h *StorefrontHandler) renderBackInStock(w http.ResponseWriter, r *http.Request, page StorefrontBackInStockPageData, status int) {
 	w.Header().Set("Cache-Control", "no-store")
 	page.Layout = h.layoutDataBestEffort(w, r)
-	page.Theme = h.themeMeta()
+	page.Theme = h.themeMeta(r.Context())
 	if page.BackURL == "" {
 		page.BackURL = "/"
 	}
-	h.renderPageStatus(w, "back_in_stock", page, status)
+	h.renderPageStatus(w, r, "back_in_stock", page, status)
 }
 
 // BackInStockSubscribe handles POST /back-in-stock.
 func (h *StorefrontHandler) BackInStockSubscribe() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.backInStock == nil || !h.hasTemplate("back_in_stock") {
+		if h.backInStock == nil || !h.hasTemplate(r.Context(), "back_in_stock") {
 			http.NotFound(w, r)
 			return
 		}
@@ -108,17 +108,17 @@ func (h *StorefrontHandler) BackInStockSubscribe() http.HandlerFunc {
 			in.Language = lang
 		}
 		status, err := h.backInStock.Subscribe(r.Context(), in)
-		page := StorefrontBackInStockPageData{Title: "Back-in-stock alert", BackURL: back}
+		page := StorefrontBackInStockPageData{Title: h.T(r.Context(), "Back-in-stock alert"), BackURL: back}
 		if err != nil {
 			page.IsError = true
-			page.Message = backInStockErrorMessage(err)
+			page.Message = h.backInStockErrorMessage(r.Context(), err)
 			h.renderBackInStock(w, r, page, backInStockErrorStatus(err))
 			return
 		}
 		if status == inventory.SubscriptionPending {
-			page.Message = "Check your inbox: we sent a link to confirm the alert."
+			page.Message = h.T(r.Context(), "Check your inbox: we sent a link to confirm the alert.")
 		} else {
-			page.Message = "Done. We will email you once when the product is back in stock."
+			page.Message = h.T(r.Context(), "Done. We will email you once when the product is back in stock.")
 		}
 		h.renderBackInStock(w, r, page, http.StatusOK)
 	}
@@ -127,27 +127,38 @@ func (h *StorefrontHandler) BackInStockSubscribe() http.HandlerFunc {
 // BackInStockConfirm handles GET and POST /back-in-stock/confirm. GET only
 // shows a button so link scanners cannot confirm for the shopper.
 func (h *StorefrontHandler) BackInStockConfirm() http.HandlerFunc {
-	return h.backInStockTokenAction("/back-in-stock/confirm", "Confirm the alert",
-		"Confirm that you want one email when the product is back in stock.",
-		"Your alert is confirmed. We will email you once when the product is back.",
-		func(ctx context.Context, token string) error { return h.backInStock.Confirm(ctx, token) })
+	return h.backInStockTokenAction("/back-in-stock/confirm", func(tx storefrontText) backInStockWords {
+		return backInStockWords{
+			button: tx.T("Confirm the alert"),
+			prompt: tx.T("Confirm that you want one email when the product is back in stock."),
+			done:   tx.T("Your alert is confirmed. We will email you once when the product is back."),
+		}
+	}, func(ctx context.Context, token string) error { return h.backInStock.Confirm(ctx, token) })
 }
 
 // BackInStockUnsubscribe handles GET and POST /back-in-stock/unsubscribe.
 func (h *StorefrontHandler) BackInStockUnsubscribe() http.HandlerFunc {
-	return h.backInStockTokenAction("/back-in-stock/unsubscribe", "Unsubscribe",
-		"Stop this back-in-stock alert?",
-		"You are unsubscribed. You will not get this alert.",
-		func(ctx context.Context, token string) error { return h.backInStock.Unsubscribe(ctx, token) })
+	return h.backInStockTokenAction("/back-in-stock/unsubscribe", func(tx storefrontText) backInStockWords {
+		return backInStockWords{
+			button: tx.T("Unsubscribe"),
+			prompt: tx.T("Stop this back-in-stock alert?"),
+			done:   tx.T("You are unsubscribed. You will not get this alert."),
+		}
+	}, func(ctx context.Context, token string) error { return h.backInStock.Unsubscribe(ctx, token) })
 }
 
-func (h *StorefrontHandler) backInStockTokenAction(action, button, prompt, done string, run func(context.Context, string) error) http.HandlerFunc {
+// backInStockWords is the text of a token page, in the request language.
+type backInStockWords struct{ button, prompt, done string }
+
+func (h *StorefrontHandler) backInStockTokenAction(action string, words func(storefrontText) backInStockWords, run func(context.Context, string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.backInStock == nil || !h.hasTemplate("back_in_stock") {
+		text := words(h.text(r.Context()))
+		button, prompt, done := text.button, text.prompt, text.done
+		if h.backInStock == nil || !h.hasTemplate(r.Context(), "back_in_stock") {
 			http.NotFound(w, r)
 			return
 		}
-		page := StorefrontBackInStockPageData{Title: "Back-in-stock alert"}
+		page := StorefrontBackInStockPageData{Title: h.T(r.Context(), "Back-in-stock alert")}
 		if r.Method == http.MethodGet {
 			token := strings.TrimSpace(r.URL.Query().Get("token"))
 			if token == "" {
@@ -165,7 +176,7 @@ func (h *StorefrontHandler) backInStockTokenAction(action, button, prompt, done 
 		}
 		if err := run(r.Context(), strings.TrimSpace(r.PostFormValue("token"))); err != nil {
 			page.IsError = true
-			page.Message = backInStockErrorMessage(err)
+			page.Message = h.backInStockErrorMessage(r.Context(), err)
 			h.renderBackInStock(w, r, page, backInStockErrorStatus(err))
 			return
 		}
@@ -176,12 +187,12 @@ func (h *StorefrontHandler) backInStockTokenAction(action, button, prompt, done 
 
 // backInStockErrorMessage shows shopper-safe messages; anything else is
 // generic.
-func backInStockErrorMessage(err error) string {
+func (h *StorefrontHandler) backInStockErrorMessage(ctx context.Context, err error) string {
 	var appErr *apperror.Error
 	if errors.As(err, &appErr) && (appErr.Code == apperror.CodeValidation || appErr.Code == apperror.CodeRateLimited || appErr.Code == apperror.CodeNotFound) {
-		return appErr.Message
+		return h.customerErrorText(ctx, err)
 	}
-	return "Something went wrong. Please try again later."
+	return h.T(ctx, "Something went wrong. Please try again later.")
 }
 
 func backInStockErrorStatus(err error) int {

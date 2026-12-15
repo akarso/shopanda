@@ -9,6 +9,7 @@ import (
 	"time"
 
 	domaincache "github.com/akarso/shopanda/internal/domain/cache"
+	"github.com/akarso/shopanda/internal/domain/i18n"
 )
 
 // Full-page cache route templates (PR-1044). A template must be on this
@@ -281,6 +282,21 @@ func FooterMenuTag() string { return "fpc:footer" }
 // inactive or empty (PR-2120).
 func HeaderMenuTag() string { return "fpc:header" }
 
+// LanguageTag marks pages rendered in lang (PR-2239): saving merchant
+// wording in lang purges them.
+func LanguageTag(lang string) string { return tagged("lang", strings.ToLower(lang)) }
+
+// LanguageTags are the tags of a page in lang: one per language in its
+// chain, so a pl change also purges pl-PL pages.
+func LanguageTags(lang string) []string {
+	chain := i18n.Chain(lang)
+	out := make([]string, 0, len(chain))
+	for _, l := range chain {
+		out = append(out, LanguageTag(l))
+	}
+	return out
+}
+
 // IsFPCTag reports whether tag is one the storefront FPC writes (or the
 // shared listing/navigation shells). Used so admin Clear-by-tag does not
 // treat unrelated L2 consumers as FPC purges.
@@ -292,7 +308,7 @@ func IsFPCTag(tag string) bool {
 	if tag == ListingTag() || tag == NavigationTag() {
 		return true
 	}
-	for _, prefix := range []string{"product:", "category:", "page:", "cms:", "fpc:", "branding:", "identity:"} {
+	for _, prefix := range []string{"product:", "category:", "page:", "cms:", "fpc:", "branding:", "identity:", "lang:"} {
 		if strings.HasPrefix(tag, prefix) {
 			return true
 		}

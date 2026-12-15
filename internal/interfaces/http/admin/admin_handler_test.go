@@ -89,6 +89,9 @@ func TestAdminHandler_IndexHTML(t *testing.T) {
 	if feedbackPos < 0 || feedbackPos > adminPos {
 		t.Fatal("index.html must load admin_feedback.js before admin.js")
 	}
+	if moneyPos := strings.Index(body, `src="/admin/admin_money.js"`); moneyPos < 0 || moneyPos > adminPos {
+		t.Fatal("index.html must load admin_money.js before admin.js (PR-2204)")
+	}
 }
 
 func TestAdminHandler_VendoredAssets(t *testing.T) {
@@ -414,8 +417,10 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if !strings.Contains(normalizedBody, "default credentials") {
 		t.Fatalf("expected login credential guidance in JS")
 	}
-	if !strings.Contains(normalizedBody, "{currency}") || !strings.Contains(normalizedBody, "{amount}") {
-		t.Fatalf("expected currency display format hint in JS")
+	// PR-2202: the unused display format setting is gone; prices follow the
+	// store's language and country.
+	if strings.Contains(normalizedBody, "currency.display_format") || !strings.Contains(normalizedBody, "formatted for the store language and country") {
+		t.Fatalf("expected currency format hint without display_format in JS")
 	}
 	if strings.Contains(normalizedBody, "admin@example.com") {
 		t.Fatalf("expected no hardcoded seeded admin email in JS")
@@ -1091,19 +1096,37 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if strings.Contains(normalizedBody, `api("/admin/payments?offset=0&limit=200")`) {
 		t.Fatalf("order page still scans the newest 200 payments for the order's payment")
 	}
-	expectedPromotionTimeZoneWiring := []string{
-		"renderPromotionTimeZoneSettings",
-		"marketing.promotions.time_zone",
-		"promotion-time-zone-form",
-		"Dates and times are in the shop time zone",
+	expectedRegionalWiring := []string{
+		"renderRegionalSettingsForm",
+		"/admin/config?group=regional",
+		"settings-regional-form",
+		"locale.time_zone",
+		"locale.weight_unit",
+		"locale.first_day_of_week",
+		"locale.format",
+		"Dates and times are in the time zone of the cart’s store",
 	}
-	for _, expected := range expectedPromotionTimeZoneWiring {
+	for _, expected := range expectedRegionalWiring {
 		if !strings.Contains(normalizedBody, expected) {
-			t.Fatalf("expected promotion time zone wiring %q in JS", expected)
+			t.Fatalf("expected regional settings wiring %q in JS", expected)
 		}
+	}
+	if strings.Contains(normalizedBody, "marketing.promotions.time_zone") || strings.Contains(normalizedBody, "promotion-time-zone-form") {
+		t.Fatalf("promotions page still edits the Phase 21 time zone key")
+	}
+	for _, expected := range []string{"promotionLocalTime", "_local", "Start and end are in the shop time zone"} {
+		if !strings.Contains(normalizedBody, expected) {
+			t.Fatalf("expected promotion local time wiring %q in JS", expected)
+		}
+	}
+	if strings.Contains(normalizedBody, ":00Z") {
+		t.Fatalf("promotion form still sends start/end as UTC (:00Z)")
 	}
 	if strings.Contains(normalizedBody, "Dates and times are UTC") {
 		t.Fatalf("rule builder hint still says dates and times are UTC")
+	}
+	if strings.Contains(normalizedBody, "free_shipping_threshold") || strings.Contains(normalizedBody, "free-shipping thresholds are stored") {
+		t.Fatalf("shipping zones still show the zone free-shipping threshold")
 	}
 	if !strings.Contains(normalizedBody, "Customer not found.") || !strings.Contains(normalizedBody, "Failed to load customer.") {
 		t.Fatalf("expected customer detail error messages in JS")

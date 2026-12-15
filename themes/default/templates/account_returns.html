@@ -1,19 +1,19 @@
-{{ define "title" }}Returns{{ end }}
+{{ define "title" }}{{ t "Returns" }}{{ end }}
 
 {{ define "content" }}
 <section class="account-shell account-shell--app">
     <div class="account-nav-slot">{{ template "_account_nav.html" . }}</div>
     <div class="account-main">
-        <h1>Returns</h1>
+        <h1>{{ t "Returns" }}</h1>
         <section class="account-panel">
             {{ if .Returns }}
-            <div class="account-orders-table account-orders-table--returns" role="table" aria-label="Return requests">
+            <div class="account-orders-table account-orders-table--returns" role="table" aria-label="{{ t "Return requests" }}">
                 <div class="account-orders-table__head" role="row">
-                    <span role="columnheader">Return</span>
-                    <span role="columnheader">Order</span>
-                    <span role="columnheader">Date</span>
-                    <span role="columnheader">Status</span>
-                    <span role="columnheader">Action</span>
+                    <span role="columnheader">{{ t "Return" }}</span>
+                    <span role="columnheader">{{ t "Order" }}</span>
+                    <span role="columnheader">{{ t "Date" }}</span>
+                    <span role="columnheader">{{ t "Status" }}</span>
+                    <span role="columnheader">{{ t "Action" }}</span>
                 </div>
                 {{ range .Returns }}
                 <div class="account-orders-table__row" role="row">
@@ -25,7 +25,7 @@
                         {{ if .CanCancel }}
                         <form action="/account/returns/{{ .ID }}/cancel" method="post">
                             <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
-                            <button type="submit" class="account-quiet-button">Cancel</button>
+                            <button type="submit" class="account-quiet-button">{{ t "Cancel" }}</button>
                         </form>
                         {{ else }}
                         —

@@ -11,37 +11,30 @@ import (
 	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/shipping"
+	"github.com/akarso/shopanda/internal/domain/translation"
 )
 
 // storefrontCheckoutCountries is the address list used when no shipping-zone
 // repository is wired (tests and a storefront built without a database).
-var storefrontCheckoutCountries = []StorefrontCheckoutOption{
-	{Value: "DE", Label: "Germany"},
-	{Value: "FR", Label: "France"},
-	{Value: "IT", Label: "Italy"},
-	{Value: "NL", Label: "Netherlands"},
-	{Value: "ES", Label: "Spain"},
-	{Value: "US", Label: "United States"},
-}
+var storefrontCheckoutCountries = []string{"DE", "FR", "IT", "NL", "ES", "US"}
 
 func (h *StorefrontHandler) checkoutCountryOptions(ctx context.Context, selected string) []StorefrontCheckoutOption {
 	selected = storefrontNormalizeCountry(selected)
-	if h == nil || h.shippingZones == nil {
-		options := make([]StorefrontCheckoutOption, len(storefrontCheckoutCountries))
-		copy(options, storefrontCheckoutCountries)
-		for i := range options {
-			options[i].Selected = options[i].Value == selected
-		}
-		return options
+	lang := translation.LanguageFromContext(ctx)
+	codes := storefrontCheckoutCountries
+	if h != nil && h.shippingZones != nil {
+		codes = h.sellToCodes(ctx)
 	}
-	codes := h.sellToCodes(ctx)
 	options := make([]StorefrontCheckoutOption, 0, len(codes))
 	for _, code := range codes {
 		options = append(options, StorefrontCheckoutOption{
 			Value:    code,
-			Label:    storefrontCountryName(code),
+			Label:    storefrontCountryName(lang, code),
 			Selected: code == selected,
 		})
+	}
+	if h == nil || h.shippingZones == nil {
+		return options // the fallback list keeps its order
 	}
 	sort.Slice(options, func(i, j int) bool {
 		if options[i].Label == options[j].Label {
@@ -54,11 +47,7 @@ func (h *StorefrontHandler) checkoutCountryOptions(ctx context.Context, selected
 
 func (h *StorefrontHandler) sellToCodes(ctx context.Context) []string {
 	if h == nil || h.shippingZones == nil {
-		codes := make([]string, len(storefrontCheckoutCountries))
-		for i, option := range storefrontCheckoutCountries {
-			codes[i] = option.Value
-		}
-		return codes
+		return append([]string(nil), storefrontCheckoutCountries...)
 	}
 	zones, err := checkoutmethod.LoadZones(ctx, h.shippingZones)
 	if err != nil {
@@ -94,9 +83,9 @@ func (h *StorefrontHandler) unsoldCountryMessage(ctx context.Context, code strin
 		return ""
 	}
 	if h.shippingZones != nil && len(h.sellToCodes(ctx)) == 0 {
-		return "This shop is not selling to any country yet."
+		return h.T(ctx, "This shop is not selling to any country yet.")
 	}
-	return "Choose a country this shop sells to."
+	return h.T(ctx, "Choose a country this shop sells to.")
 }
 
 func storefrontNormalizeCountry(code string) string {
@@ -107,7 +96,9 @@ func storefrontNormalizeCountry(code string) string {
 	return normalized
 }
 
-func storefrontCountryName(code string) string {
+// storefrontCountryName is the country's name in lang (CLDR, PR-2235),
+// English when lang has no names.
+func storefrontCountryName(lang, code string) string {
 	code = storefrontNormalizeCountry(code)
 	if code == "" {
 		return ""
@@ -116,16 +107,22 @@ func storefrontCountryName(code string) string {
 	if err != nil || !region.IsCountry() {
 		return code
 	}
-	name := display.English.Regions().Name(region)
+	name := ""
+	if tag, err := language.Parse(lang); err == nil {
+		name = display.Regions(tag).Name(region)
+	}
+	if name == "" {
+		name = display.English.Regions().Name(region)
+	}
 	if name == "" || name == code {
 		return code
 	}
 	return name
 }
 
-func storefrontCountryLabel(code string) string {
+func storefrontCountryLabel(lang, code string) string {
 	code = strings.TrimSpace(code)
-	if name := storefrontCountryName(code); name != "" {
+	if name := storefrontCountryName(lang, code); name != "" {
 		return name
 	}
 	return code

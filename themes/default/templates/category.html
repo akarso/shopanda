@@ -15,7 +15,7 @@
 
 {{ if .Subcategories }}
 <section class="page-intro category-subnav">
-    <span class="eyebrow">Sub-categories</span>
+    <span class="eyebrow">{{ t "Sub-categories" }}</span>
     <div class="listing-toolbar__group">
         {{ range .Subcategories }}
         <a class="chip" href="{{ .URL }}">{{ .Name }}</a>
@@ -30,17 +30,17 @@
 <div class="listing-results">
 
 {{ if .Products }}
-<section class="product-listing product-listing--{{ .View }}" aria-label="Products in category">
+<section class="product-listing product-listing--{{ .View }}" aria-label="{{ t "Products in category" }}">
     {{ range .Products }}
     {{ template "_product_card.html" . }}
     {{ end }}
 </section>
 {{ else }}
 <section class="page-intro listing-empty">
-    <span class="eyebrow">Nothing to show</span>
+    <span class="eyebrow">{{ t "Nothing to show" }}</span>
     <h2>{{ .EmptyMessage }}</h2>
-    <p>Try a sibling category or browse the full catalog.</p>
-    <a class="button-link" href="/products">Browse all products</a>
+    <p>{{ t "Try a sibling category or browse the full catalog." }}</p>
+    <a class="button-link" href="/products">{{ t "Browse all products" }}</a>
 </section>
 {{ end }}
 

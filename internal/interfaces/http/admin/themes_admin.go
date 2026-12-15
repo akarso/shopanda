@@ -19,8 +19,8 @@ type ThemesAdminHandler struct {
 	auditor *adminapp.Auditor
 	mu      sync.Mutex
 	// OnActivated is optional; called after a successful activate with store id,
-	// load path, and theme code. Wire swaps the storefront engine only when
-	// storeID is the process default store (or when no default store exists).
+	// load path, and theme code. Wire swaps that store's storefront engine
+	// (PR-2220: every store, not only the default one).
 	OnActivated func(storeID, path, code string) error
 }
 

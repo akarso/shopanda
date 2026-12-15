@@ -142,7 +142,7 @@
 
     function buildGeneralStorePutBody(fields) {
         fields = fields || {};
-        return {
+        var body = {
             code: fields.code || "",
             name: fields.name || "",
             domain: fields.domain || "",
@@ -151,6 +151,16 @@
             currency: fields.currency || "",
             is_default: !!fields.is_default
         };
+        if (fields.extra_languages !== undefined) {
+            body.extra_languages = languageList(fields.extra_languages);
+        }
+        return body;
+    }
+
+    // languageList splits "es, pt-BR" (commas, semicolons or spaces) into
+    // tags; the server validates them (PR-2230).
+    function languageList(text) {
+        return String(text == null ? "" : text).split(/[\s,;]+/).filter(function (s) { return s !== ""; });
     }
 
     // generalStoreFieldsHTML is the store record form body shared by
@@ -163,6 +173,8 @@
             '<label>Domain / URL<input name="domain"></label>' +
             '<label>Country<input name="country" required></label>' +
             '<label>Language<input name="language" required></label>' +
+            '<label>Other languages<input name="extra_languages" placeholder="e.g. es, pt-BR"></label>' +
+            '<p class="settings-scope-note">Shoppers may switch to these besides the main language, with ?lang= or their browser setting. Leave empty for the main language only.</p>' +
             '<label>Currency<input name="currency" required></label>' +
             '<label><input type="checkbox" name="is_default"> Default store</label>';
     }
@@ -251,6 +263,9 @@
         }
         if (targets.currency) {
             targets.currency.value = store.currency || "";
+        }
+        if (targets.extra_languages) {
+            targets.extra_languages.value = (Array.isArray(store.extra_languages) ? store.extra_languages : []).join(", ");
         }
         if (targets.is_default) {
             targets.is_default.checked = !!store.is_default;

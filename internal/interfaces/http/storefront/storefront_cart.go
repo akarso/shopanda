@@ -2,6 +2,7 @@ package storefront
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -26,10 +27,10 @@ import (
 )
 
 var storefrontMiniCartTemplate = template.Must(template.New("storefront-mini-cart").Parse(`
-<section class="mini-cart-panel" aria-label="Mini cart">
+<section class="mini-cart-panel" aria-label="{{ .Words.Panel }}">
     <div class="mini-cart-panel__header">
-        <strong>Cart</strong>
-        <a href="{{ .CartURL }}">View cart</a>
+        <strong>{{ .Words.Cart }}</strong>
+        <a href="{{ .CartURL }}">{{ .Words.ViewCart }}</a>
     </div>
     {{ if .Items }}
     <ul class="mini-cart-panel__items">
@@ -46,7 +47,7 @@ var storefrontMiniCartTemplate = template.Must(template.New("storefront-mini-car
         {{ end }}
     </ul>
     <div class="mini-cart-panel__footer">
-        <span>{{ .Summary.TotalQuantity }} item(s)</span>
+        <span>{{ .Words.Items }}</span>
         <strong>{{ .Summary.SubtotalText }}</strong>
     </div>
     {{ else }}
@@ -162,11 +163,18 @@ type storefrontMiniCartData struct {
 	Items        []StorefrontCartItem
 	Summary      StorefrontCartSummary
 	EmptyMessage string
+	Words        storefrontMiniCartWords
+}
+
+// storefrontMiniCartWords is the mini cart's text in the request language
+// (PR-2235; the fragment template is Go, not theme, so it has no t).
+type storefrontMiniCartWords struct {
+	Panel, Cart, ViewCart, Items string
 }
 
 func (h *StorefrontHandler) Cart() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !h.hasTemplate("cart") {
+		if !h.hasTemplate(r.Context(), "cart") {
 			http.Error(w, "Not Found", http.StatusNotFound)
 			return
 		}
@@ -177,14 +185,14 @@ func (h *StorefrontHandler) Cart() http.HandlerFunc {
 			return
 		}
 		page.CrossSells = h.crossSellCards(r, page.Items)
-		h.renderPage(w, "cart", page)
+		h.renderPage(w, r, "cart", page)
 	}
 }
 
 func (h *StorefrontHandler) CartCountFragment() http.HandlerFunc {
 	return withFragmentCacheControl(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(h.cartLabelBestEffort(r, "Cart (0)")))
+		_, _ = w.Write([]byte(h.cartLabelBestEffort(r, h.T(r.Context(), "Cart ({count})", "count", 0))))
 	})
 }
 
@@ -202,6 +210,12 @@ func (h *StorefrontHandler) MiniCartFragment() http.HandlerFunc {
 			Items:        page.Items,
 			Summary:      page.Summary,
 			EmptyMessage: page.EmptyMessage,
+			Words: storefrontMiniCartWords{
+				Panel:    h.T(r.Context(), "Mini cart"),
+				Cart:     h.T(r.Context(), "Cart"),
+				ViewCart: h.T(r.Context(), "View cart"),
+				Items:    h.Tn(r.Context(), "{count} item", page.Summary.TotalQuantity),
+			},
 		}); err != nil {
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
@@ -255,7 +269,7 @@ func (h *StorefrontHandler) AddToCart() http.HandlerFunc {
 					"quantity":    quantity,
 				})
 			}
-			http.Error(w, storefrontCartCustomerMessage(err, status), status)
+			http.Error(w, h.storefrontCartCustomerMessage(r.Context(), err, status), status)
 			return
 		}
 		h.writeCartMutationResponse(w, r, strings.TrimSpace(r.FormValue("redirect_to")), false, false)
@@ -300,7 +314,7 @@ func (h *StorefrontHandler) UpdateCart() http.HandlerFunc {
 					"quantity":    quantity,
 				})
 			}
-			http.Error(w, storefrontCartCustomerMessage(err, status), status)
+			http.Error(w, h.storefrontCartCustomerMessage(r.Context(), err, status), status)
 			return
 		}
 		h.writeCartMutationResponse(w, r, "/cart", true, true)
@@ -343,7 +357,7 @@ func (h *StorefrontHandler) RemoveCartItem() http.HandlerFunc {
 					"variant_id":  variantID,
 				})
 			}
-			http.Error(w, storefrontCartCustomerMessage(err, status), status)
+			http.Error(w, h.storefrontCartCustomerMessage(r.Context(), err, status), status)
 			return
 		}
 		h.writeCartMutationResponse(w, r, "/cart", true, true)
@@ -362,7 +376,7 @@ func (h *StorefrontHandler) writeCartMutationResponse(w http.ResponseWriter, r *
 			return
 		}
 		page.CrossSells = h.crossSellCards(r, page.Items)
-		h.renderPage(w, "cart", page)
+		h.renderPage(w, r, "cart", page)
 		return
 	}
 	if storefrontIsHTMX(r) {
@@ -392,13 +406,14 @@ func (h *StorefrontHandler) buildCartPageResponse(w http.ResponseWriter, r *http
 }
 
 func (h *StorefrontHandler) buildCartPageData(r *http.Request, layout StorefrontLayoutData, currentCart *cart.Cart) (StorefrontCartPageData, error) {
+	money := storefrontLocale(r.Context())
 	page := StorefrontCartPageData{
 		Layout:       layout,
-		Theme:        h.themeMeta(),
-		EmptyMessage: "Your cart is empty.",
+		Theme:        h.themeMeta(r.Context()),
+		EmptyMessage: h.T(r.Context(), "Your cart is empty."),
 	}
 	if currentCart == nil || len(currentCart.Items) == 0 {
-		page.Summary.SubtotalText = formatStorefrontMoney(0, storefrontCurrency(r))
+		page.Summary.SubtotalText = formatStorefrontMoney(money, 0, storefrontCurrency(r))
 		return page, nil
 	}
 	items := make([]StorefrontCartItem, 0, len(currentCart.Items))
@@ -422,26 +437,27 @@ func (h *StorefrontHandler) buildCartPageData(r *http.Request, layout Storefront
 	page.Summary = StorefrontCartSummary{
 		ItemCount:     len(currentCart.Items),
 		TotalQuantity: currentCart.TotalQuantity(),
-		SubtotalText:  formatStorefrontMoney(subtotal.Amount(), subtotal.Currency()),
+		SubtotalText:  formatStorefrontMoney(money, subtotal.Amount(), subtotal.Currency()),
 		subtotal:      subtotal,
 	}
 	return page, nil
 }
 
 func (h *StorefrontHandler) storefrontCartItem(r *http.Request, cartID string, item cart.Item, lineTotal shared.Money) (StorefrontCartItem, error) {
+	money := storefrontLocale(r.Context())
 	view := StorefrontCartItem{
 		ProductName:   item.VariantID,
 		VariantID:     item.VariantID,
 		Quantity:      item.Quantity,
-		UnitPriceText: formatStorefrontMoney(item.UnitPrice.Amount(), item.UnitPrice.Currency()),
-		LineTotalText: formatStorefrontMoney(lineTotal.Amount(), lineTotal.Currency()),
+		UnitPriceText: formatStorefrontMoney(money, item.UnitPrice.Amount(), item.UnitPrice.Currency()),
+		LineTotalText: formatStorefrontMoney(money, lineTotal.Amount(), lineTotal.Currency()),
 	}
 	if h.extensions != nil {
 		extensions, err := cartItemExtensions(r.Context(), h.extensions, cartID, item.VariantID)
 		if err != nil {
 			return StorefrontCartItem{}, err
 		}
-		view.Extensions = storefrontExtensionDisplays(extensions)
+		view.Extensions = storefrontExtensionDisplays(h.text(r.Context()), extensions)
 	}
 	if h.variants == nil {
 		return view, nil
@@ -649,6 +665,7 @@ func combinationLabel(options []catalog.ConfigurableOption, selections []catalog
 // variant returns hideCatalogPrice so the page does not keep the first
 // variant's amount.
 func (h *StorefrontHandler) prepareConfigurablePrices(r *http.Request, form *StorefrontCartFormData, bindings []catalog.ConfigurableVariantBinding) ([]catalog.ConfigurableVariantBinding, bool) {
+	money := storefrontLocale(r.Context())
 	if h.configurablePrices == nil {
 		return nil, true
 	}
@@ -711,10 +728,10 @@ func (h *StorefrontHandler) prepareConfigurablePrices(r *http.Request, form *Sto
 	form.SellPriceCurrency = currency
 	form.SellPriceVariantID = minVariant
 	if minAmount == maxAmount {
-		form.PriceText = formatStorefrontMoney(minAmount, currency)
+		form.PriceText = formatStorefrontMoney(money, minAmount, currency)
 		return priced, false
 	}
-	form.PriceText = "From " + formatStorefrontMoney(minAmount, currency) + " to " + formatStorefrontMoney(maxAmount, currency)
+	form.PriceText = "From " + formatStorefrontMoney(money, minAmount, currency) + " to " + formatStorefrontMoney(money, maxAmount, currency)
 	return priced, false
 }
 
@@ -814,7 +831,7 @@ func cartExtensionActor(customerID string) string {
 	return "guest"
 }
 
-func storefrontExtensionDisplays(items []cartItemExtensionResponse) []StorefrontCartExtensionDisplay {
+func storefrontExtensionDisplays(tx storefrontText, items []cartItemExtensionResponse) []StorefrontCartExtensionDisplay {
 	if len(items) == 0 {
 		return nil
 	}
@@ -826,20 +843,20 @@ func storefrontExtensionDisplays(items []cartItemExtensionResponse) []Storefront
 		}
 		out = append(out, StorefrontCartExtensionDisplay{
 			Label: label,
-			Value: formatStorefrontExtensionValue(item.Value),
+			Value: formatStorefrontExtensionValue(tx, item.Value),
 		})
 	}
 	return out
 }
 
-func formatStorefrontExtensionValue(value interface{}) string {
+func formatStorefrontExtensionValue(tx storefrontText, value interface{}) string {
 	if value == nil {
 		return ""
 	}
 	switch v := value.(type) {
 	case bool:
 		if v {
-			return "Yes"
+			return tx.T("Yes")
 		}
 		return "No"
 	default:
@@ -860,9 +877,9 @@ func (h *StorefrontHandler) cartLabelBestEffort(r *http.Request, fallback string
 		return fallback
 	}
 	if currentCart == nil {
-		return "Cart (0)"
+		return h.T(r.Context(), "Cart ({count})", "count", 0)
 	}
-	return fmt.Sprintf("Cart (%d)", currentCart.TotalQuantity())
+	return h.T(r.Context(), "Cart ({count})", "count", currentCart.TotalQuantity())
 }
 
 func (h *StorefrontHandler) currentCart(r *http.Request) (*cart.Cart, error) {
@@ -1075,7 +1092,7 @@ func (h *StorefrontHandler) variantIDForAdd(r *http.Request) (string, int, strin
 		if apperror.Is(err, apperror.CodeValidation) {
 			status = http.StatusUnprocessableEntity
 		}
-		return "", status, storefrontCartCustomerMessage(err, status)
+		return "", status, h.storefrontCartCustomerMessage(r.Context(), err, status)
 	}
 	return variantID, 0, ""
 }
@@ -1094,7 +1111,7 @@ func (h *StorefrontHandler) variantIDFromConfigurableSelection(r *http.Request) 
 			"path":       r.URL.Path,
 			"product_id": productID,
 		})
-		return "", http.StatusInternalServerError, storefrontCartCustomerMessage(err, http.StatusInternalServerError), true
+		return "", http.StatusInternalServerError, h.storefrontCartCustomerMessage(r.Context(), err, http.StatusInternalServerError), true
 	}
 	if product == nil || product.Type != catalog.TypeConfigurable {
 		return "", 0, "", false
@@ -1105,13 +1122,13 @@ func (h *StorefrontHandler) variantIDFromConfigurableSelection(r *http.Request) 
 			"path":       r.URL.Path,
 			"product_id": product.ID,
 		})
-		return "", http.StatusInternalServerError, storefrontCartCustomerMessage(err, http.StatusInternalServerError), true
+		return "", http.StatusInternalServerError, h.storefrontCartCustomerMessage(r.Context(), err, http.StatusInternalServerError), true
 	}
 	if len(options) == 0 {
 		return "", 0, "", false
 	}
 	if h.configurableBindings == nil {
-		return "", http.StatusInternalServerError, storefrontCartCustomerMessage(apperror.Internal("configurable bindings are not configured"), http.StatusInternalServerError), true
+		return "", http.StatusInternalServerError, h.storefrontCartCustomerMessage(r.Context(), apperror.Internal("configurable bindings are not configured"), http.StatusInternalServerError), true
 	}
 	selections, selErr := configurableSelectionsForAdd(r)
 	if selErr != nil {
@@ -1126,7 +1143,7 @@ func (h *StorefrontHandler) variantIDFromConfigurableSelection(r *http.Request) 
 		if apperror.Is(err, apperror.CodeNotFound) {
 			status = http.StatusNotFound
 		}
-		return "", status, storefrontCartCustomerMessage(err, status), true
+		return "", status, h.storefrontCartCustomerMessage(r.Context(), err, status), true
 	}
 	posted := strings.TrimSpace(r.FormValue("variant_id"))
 	if posted != "" && posted != variantID {
@@ -1139,7 +1156,7 @@ func (h *StorefrontHandler) variantIDFromConfigurableSelection(r *http.Request) 
 			"product_id": product.ID,
 			"variant_id": variantID,
 		})
-		return "", http.StatusInternalServerError, storefrontCartCustomerMessage(priceErr, http.StatusInternalServerError), true
+		return "", http.StatusInternalServerError, h.storefrontCartCustomerMessage(r.Context(), priceErr, http.StatusInternalServerError), true
 	}
 	if !hasPrice {
 		return "", http.StatusUnprocessableEntity, "that combination is not available", true
@@ -1241,11 +1258,11 @@ func storefrontSafeRedirectPath(raw, fallback string) string {
 // storefrontCartCustomerMessage is the shopper-facing cart mutation text.
 // HTTP 500 and above use the same generic line as checkout. Lower statuses
 // keep customerErrorText (validation, not found).
-func storefrontCartCustomerMessage(err error, status int) string {
+func (h *StorefrontHandler) storefrontCartCustomerMessage(ctx context.Context, err error, status int) string {
 	if status >= http.StatusInternalServerError {
-		return "Sorry, something went wrong. Please try again later."
+		return h.T(ctx, "Sorry, something went wrong. Please try again later.")
 	}
-	return customerErrorText(err)
+	return h.customerErrorText(ctx, err)
 }
 
 func (h *StorefrontHandler) logStorefrontCartError(event string, err error, r *http.Request, ctx map[string]interface{}) {

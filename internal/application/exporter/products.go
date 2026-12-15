@@ -24,6 +24,14 @@ var productCSVBaseHeader = []string{
 	"variant_name", "variant_weight_kg",
 }
 
+// productCSVLbColumns are the pound weight columns (PR-2215). They replace
+// weight_kg and variant_weight_kg in an export WithWeightUnit("lb"), and are
+// reserved (never attribute columns) either way, like the import.
+var productCSVLbColumns = map[string]string{
+	"weight_kg":         "weight_lb",
+	"variant_weight_kg": "variant_weight_lb",
+}
+
 func productCSVHeaderKey(s string) string {
 	return strings.TrimSpace(strings.ToLower(s))
 }
@@ -45,10 +53,19 @@ type Result struct {
 
 // ProductExporter writes products and their variants to CSV.
 type ProductExporter struct {
-	products  catalog.ProductRepository
-	variants  catalog.VariantRepository
-	rowHooks  *RowHookRunner
-	relations RelationLister
+	products   catalog.ProductRepository
+	variants   catalog.VariantRepository
+	rowHooks   *RowHookRunner
+	relations  RelationLister
+	weightUnit string
+}
+
+// WithWeightUnit writes weights in the shop unit (PR-2215): "lb" writes
+// weight_lb and variant_weight_lb in pounds with up to 3 decimals; anything
+// else keeps weight_kg and variant_weight_kg.
+func (exp *ProductExporter) WithWeightUnit(unit string) *ProductExporter {
+	exp.weightUnit = unit
+	return exp
 }
 
 // RelationLister reads related-product lists for many products.
@@ -84,7 +101,8 @@ const pageSize = 100
 // explode_order_lines, requires_linked_parent, visibility_catalog/search/
 // individually/purchasable, has_weight, weight_kg, image_url, gallery_images
 // ("|"-separated URLs), upsells, cross_sells ("|"-separated related product
-// slugs), variant_name, variant_weight_kg (kg with a dot, empty = none), plus
+// slugs), variant_name, variant_weight_kg (kg with a dot, empty = none;
+// weight_lb / variant_weight_lb instead WithWeightUnit("lb")), plus
 // any attribute keys found across all
 // variants. Attribute columns are sorted alphabetically. Mode columns export
 // the stored values (empty pricing/stock → fixed, empty explode → false,
@@ -144,9 +162,12 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 	// 2. Sort attribute keys for deterministic column order.
 	// Keys that collide with productCSVBaseHeader are omitted so they cannot
 	// overwrite taxonomy/identity cells or duplicate header names (PR-1052).
-	baseColumns := make(map[string]struct{}, len(productCSVBaseHeader))
+	baseColumns := make(map[string]struct{}, len(productCSVBaseHeader)+len(productCSVLbColumns))
 	for _, col := range productCSVBaseHeader {
 		baseColumns[productCSVHeaderKey(col)] = struct{}{}
+	}
+	for _, col := range productCSVLbColumns {
+		baseColumns[col] = struct{}{}
 	}
 	var omittedReserved []string
 	sortedAttrs := make([]string, 0, len(attrKeys))
@@ -160,7 +181,14 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 	sort.Strings(sortedAttrs)
 	sort.Strings(omittedReserved)
 
-	baseHeader := append([]string{}, productCSVBaseHeader...)
+	inLb := exp.weightUnit == "lb"
+	baseHeader := make([]string, 0, len(productCSVBaseHeader)+len(sortedAttrs))
+	for _, col := range productCSVBaseHeader {
+		if lb, ok := productCSVLbColumns[col]; ok && inLb {
+			col = lb
+		}
+		baseHeader = append(baseHeader, col)
+	}
 	baseHeader = append(baseHeader, sortedAttrs...)
 
 	// 3. Run row hooks and collect processed rows.
@@ -209,6 +237,12 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 			"cross_sells":             related[r.product.ID][1],
 			"variant_name":            r.variant.Name,
 			"variant_weight_kg":       exportWeightKg(r.variant.WeightGrams),
+		}
+		if inLb {
+			delete(rowMap, "weight_kg")
+			delete(rowMap, "variant_weight_kg")
+			rowMap["weight_lb"] = exportWeightLb(r.product.WeightGrams)
+			rowMap["variant_weight_lb"] = exportWeightLb(r.variant.WeightGrams)
 		}
 		for k := range attrKeys {
 			if isReservedProductCSVColumn(baseColumns, k) {
@@ -299,6 +333,13 @@ func exportWeightKg(g *int64) string {
 		return ""
 	}
 	return catalog.FormatWeightKg(*g)
+}
+
+func exportWeightLb(g *int64) string {
+	if g == nil {
+		return ""
+	}
+	return catalog.FormatWeightLb(*g)
 }
 
 func exportGalleryURLs(attrs map[string]interface{}) string {

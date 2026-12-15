@@ -36,6 +36,7 @@ type Config struct {
 	Queue       QueueConfig       `yaml:"queue"`
 	Plugins     PluginsConfig     `yaml:"plugins"`
 	Frontend    FrontendConfig    `yaml:"frontend"`
+	I18n        I18nConfig        `yaml:"i18n"`
 	CDN         CDNConfig         `yaml:"cdn"`
 	Webhooks    WebhooksConfig    `yaml:"webhooks"`
 	RateLimit   RateLimitConfig   `yaml:"rate_limit"`
@@ -46,6 +47,15 @@ type Config struct {
 	Tracing     TracingConfig     `yaml:"tracing"`
 	Dev         DevConfig         `yaml:"dev"`
 	StoreCredit StoreCreditConfig `yaml:"store_credit"`
+}
+
+// I18nConfig holds the shop wording options (PR-2231).
+type I18nConfig struct {
+	// PacksDir holds installed language packs (<language>.yaml), above the
+	// core packs in the binary. Empty means none; a set directory that does
+	// not exist, or an invalid pack in it, stops startup.
+	// Env: SHOPANDA_I18N_PACKS_DIR
+	PacksDir string `yaml:"packs_dir"`
 }
 
 // CatalogConfig holds catalog / visibility runtime options (PR-1057)
@@ -1349,6 +1359,9 @@ func applyEnv(cfg *Config) error {
 	if v := os.Getenv("SHOPANDA_FRONTEND_THEMES_DIR"); v != "" {
 		cfg.Frontend.ThemesDir = v
 	}
+	if v := os.Getenv("SHOPANDA_I18N_PACKS_DIR"); v != "" {
+		cfg.I18n.PacksDir = v
+	}
 	if v := os.Getenv("SHOPANDA_FRONTEND_CSP_ENABLED"); v != "" {
 		cfg.Frontend.CSPEnabled = parseEnvBool(v)
 	}
@@ -1623,6 +1636,7 @@ func flattenWith(cfg *Config, redact func(string) string) map[string]string {
 	m["frontend.themes_dir"] = cfg.Frontend.ThemesDir
 	m["frontend.strict_slot_markers"] = strconv.FormatBool(cfg.Frontend.StrictSlotMarkers)
 	m["frontend.claim_url"] = cfg.Frontend.ClaimURL
+	m["i18n.packs_dir"] = cfg.I18n.PacksDir
 	m["dev.embed_scheduler"] = strconv.FormatBool(cfg.Dev.EmbedScheduler)
 	m["cdn.base_url"] = cfg.CDN.BaseURL
 	m["payment.stripe.enabled"] = strconv.FormatBool(cfg.Payment.Stripe.Enabled)

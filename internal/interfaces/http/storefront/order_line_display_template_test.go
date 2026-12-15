@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	extensionapp "github.com/akarso/shopanda/internal/application/extension"
+	"github.com/akarso/shopanda/internal/domain/theme"
 	"github.com/akarso/shopanda/internal/interfaces/http/storefront"
 )
 
@@ -59,7 +60,7 @@ func assertThemeLineDisplayTemplate(t *testing.T, rel string, data interface{}) 
 		t.Fatalf("read %s: %v", rel, err)
 	}
 	src := `{{ define "_account_nav.html" }}{{ end }}` + "\n" + string(body) + "\n{{ template \"content\" . }}\n"
-	tmpl, err := template.New(filepath.Base(rel)).Funcs(template.FuncMap{"static_url": func(path string) string { return "/static/" + path }}).Parse(src)
+	tmpl, err := template.New(filepath.Base(rel)).Funcs(theme.SourceTextFuncs()).Funcs(template.FuncMap{"static_url": func(path string) string { return "/static/" + path }}).Parse(src)
 	if err != nil {
 		t.Fatalf("parse %s: %v", rel, err)
 	}

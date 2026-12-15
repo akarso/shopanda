@@ -95,14 +95,15 @@ func StaticURL(roots []string, rel string) string {
 }
 
 // StaticHandler serves /static/{path...} from inherited theme static roots.
-// roots is called per request so a watched engine swap is visible.
-func StaticHandler(roots func() []string, noStore bool) http.Handler {
+// roots is called per request with it, so a watched engine swap is visible
+// and the request store picks its own theme (PR-2220).
+func StaticHandler(roots func(*http.Request) []string, noStore bool) http.Handler {
 	if roots == nil {
-		roots = func() []string { return nil }
+		roots = func(*http.Request) []string { return nil }
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rel := strings.TrimPrefix(path.Clean("/"+r.PathValue("path")), "/")
-		full, err := ResolveStaticFile(roots(), rel)
+		full, err := ResolveStaticFile(roots(r), rel)
 		if err != nil {
 			http.NotFound(w, r)
 			return
