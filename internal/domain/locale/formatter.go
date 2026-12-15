@@ -1,11 +1,12 @@
-// Package locale formats values a shopper reads (money today; dates, numbers
+// Package locale formats values a shopper reads (money and dates; numbers
 // and weight in later Phase 22 PRs) for a format locale such as "en-US" or
-// "pl-PL". Machine formats (JSON, CSV, JSON-LD, form values) never go through
-// it.
+// "pl-PL" and a time zone, and resolves a store's regional settings.
+// Machine formats (JSON, CSV, JSON-LD, form values) never go through it.
 package locale
 
 import (
 	"strings"
+	"time"
 
 	"github.com/bojanz/currency"
 	"golang.org/x/text/language"
@@ -50,6 +51,7 @@ func Exponent(code string) int {
 type Formatter struct {
 	tag   string
 	money *currency.Formatter
+	loc   *time.Location // nil = UTC
 }
 
 // New returns a Formatter for a BCP 47 tag ("pl-PL"). An empty or unknown tag
@@ -57,6 +59,19 @@ type Formatter struct {
 func New(tag string) Formatter {
 	tag = strings.TrimSpace(tag)
 	return Formatter{tag: tag, money: currency.NewFormatter(currency.NewLocale(tag))}
+}
+
+// In returns a copy of f that takes calendar days in loc (the store time
+// zone, PR-2211). A nil loc means UTC.
+func (f Formatter) In(loc *time.Location) Formatter {
+	f.loc = loc
+	return f
+}
+
+// ForSettings returns the Formatter of a store's regional settings: its
+// format locale and time zone.
+func ForSettings(s Settings) Formatter {
+	return New(s.Format).In(s.TimeZone)
 }
 
 // Tag returns the format locale the Formatter was built with.

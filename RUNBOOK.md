@@ -1055,6 +1055,14 @@ Plugin authors: [PLUGIN_COMPOSITION.md](docs/guides/PLUGIN_COMPOSITION.md) (forw
 - **After upgrade:** fixed-amount and minimum-cart-total promotions saved before PR-1914 have no currency and **do not apply** until an admin sets one (Marketing → Promotions → edit → Currency). Renaming or deactivating them still works without a currency.
 - Find them: `SELECT id, name, type FROM promotions WHERE (actions->>'type' = 'fixed' AND actions->>'currency' IS NULL) OR (conditions->>'type' = 'min_cart_total' AND conditions->>'currency' IS NULL);`
 
+### Shopper dates and format locale (PR-2211)
+
+- Dates on storefront account pages and in emails are taken in the store time zone (`store::<id>::locale.time_zone`, else the shop `locale.time_zone`, default `Europe/Warsaw`). Before PR-2211 they were UTC days.
+- `locale.format` (store, then shop) replaces store language + country for money and dates on the storefront, in emails, in cart recovery and on new invoices. Unset = language + country, as before.
+- Invoices seal `time_zone` (shop value at issue, migration 155) next to `format_locale`. `''` (issued before PR-2211) renders the UTC date; re-rendered PDFs do not move.
+- Full-page cache: a changed format locale shows on cached product and listing pages after their TTL; there is no purge on save. Account pages are not cached.
+- A config error while reading the settings is logged (`locale.settings.resolve` on the storefront, `notification: regional settings lookup failed` in emails) and the store defaults are used. Cart recovery and invoice issue fail instead of guessing: the recovery job errors and runs again; the invoice is not issued with an unsealed date.
+
 ### Promotion time zone (PR-2105)
 
 - The date, weekday and time of day conditions of promotion rules use the time zone of the cart's store: `store::<id>::locale.time_zone`, else the shop `locale.time_zone` (admin **Settings → Localization → Regional settings**; default `Europe/Warsaw`). Before PR-2105 they used UTC; from PR-2105 to PR-2210, one shop value `marketing.promotions.time_zone`.

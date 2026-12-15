@@ -34,6 +34,7 @@ type Service struct {
 	log          logger.Logger
 	seller       SellerLoader
 	defaultStore func(context.Context) (*store.Store, error)
+	regional     locale.ConfigGetter
 }
 
 // NewService creates an invoice application service.
@@ -84,6 +85,15 @@ func (s *Service) WithSellerLoader(loader SellerLoader) *Service {
 // the format locale (PR-2202). Lookup errors fail generation.
 func (s *Service) WithDefaultStoreLookup(fn func(context.Context) (*store.Store, error)) *Service {
 	s.defaultStore = fn
+	return s
+}
+
+// WithRegionalConfig seals the regional settings on new invoices (PR-2211):
+// the shop time zone (Q4: the company issues the invoice, whichever store
+// sold) and the default store's format locale setting. Without it the date
+// is taken in UTC and the format is the order language + store country.
+func (s *Service) WithRegionalConfig(cfg locale.ConfigGetter) *Service {
+	s.regional = cfg
 	return s
 }
 
@@ -205,7 +215,9 @@ func (s *Service) GenerateFromOrder(ctx context.Context, input GenerateInput) (*
 		return nil, err
 	}
 	inv.SetSellerSnapshot(seller)
-	inv.SetFormatLocale(issueFormatLocale(ord, st))
+	if err := s.sealRegional(ctx, &inv, ord, st); err != nil {
+		return nil, err
+	}
 
 	// Render inside SavePreparing so a layout failure rolls the insert back
 	// (no stuck row). Storage stays after commit — transient store errors
@@ -345,6 +357,33 @@ func (s *Service) lookupDefaultStore(ctx context.Context) (*store.Store, error) 
 		return nil, fmt.Errorf("invoice: default store lookup: %w", err)
 	}
 	return st, nil
+}
+
+// sealRegional seals the format locale and the time zone of a new invoice.
+func (s *Service) sealRegional(ctx context.Context, inv *domainInvoice.Invoice, ord *order.Order, st *store.Store) error {
+	format := issueFormatLocale(ord, st)
+	if s.regional == nil {
+		inv.SetFormatLocale(format)
+		return nil
+	}
+	storeID := ""
+	if st != nil {
+		storeID = st.ID
+	}
+	set, err := locale.ResolveFormat(ctx, s.regional, storeID)
+	if err != nil {
+		return fmt.Errorf("invoice: format locale: %w", err)
+	}
+	if set != "" {
+		format = set
+	}
+	zone, err := locale.ResolveTimeZone(ctx, s.regional, "")
+	if err != nil {
+		return fmt.Errorf("invoice: time zone: %w", err)
+	}
+	inv.SetFormatLocale(format)
+	inv.SetTimeZone(zone.String())
+	return nil
 }
 
 // issueFormatLocale is the money format sealed on a new invoice: the order

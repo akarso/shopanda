@@ -78,6 +78,23 @@ type RecoveryHandlerConfig struct {
 	Log          logger.Logger
 }
 
+// recoveryFormatter formats recovery email money: the store's format locale
+// setting (PR-2211), else its language and country (PR-2201).
+func (h *RecoveryHandler) recoveryFormatter(ctx context.Context, st RecoveryStore) (locale.Formatter, error) {
+	tag := ""
+	if h.settings != nil {
+		format, err := locale.ResolveFormat(ctx, h.settings, st.ID)
+		if err != nil {
+			return locale.Formatter{}, fmt.Errorf("cart recovery: format locale: %w", err)
+		}
+		tag = format
+	}
+	if tag == "" {
+		tag = locale.Tag(st.Locale, st.Country)
+	}
+	return locale.New(tag), nil
+}
+
 // RecoveryStore is the store a recovery email is written for. Locale is the
 // primary language (template lookup and money format); Country completes
 // the money format locale (PR-2201).
@@ -209,7 +226,10 @@ func (h *RecoveryHandler) processCart(ctx context.Context, c *domainCart.Cart, b
 	if err != nil {
 		return err
 	}
-	money := locale.New(locale.Tag(st.Locale, st.Country))
+	money, err := h.recoveryFormatter(ctx, st)
+	if err != nil {
+		return err
+	}
 	items, err := h.recoveryItems(ctx, c, money)
 	if err != nil {
 		return err

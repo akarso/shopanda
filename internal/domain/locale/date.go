@@ -24,10 +24,14 @@ var monthFirstRegions = map[string]bool{"US": true}
 
 // Date formats t as a calendar date for shoppers: "12/15/2026" (en-US),
 // "15/12/2026" (en-GB), "15.12.2026" (pl, de), else ISO "2026-12-15". The
-// day is taken in UTC; PR-2211 adds the store time zone. Machine dates
-// (APIs, sitemaps) never go through it.
+// day is taken in the Formatter's time zone (In), UTC by default. Machine
+// dates (APIs, sitemaps) never go through it.
 func (f Formatter) Date(t time.Time) string {
-	return t.In(time.UTC).Format(dateLayout(f.tag))
+	loc := f.loc
+	if loc == nil {
+		loc = time.UTC
+	}
+	return t.In(loc).Format(dateLayout(f.tag))
 }
 
 func dateLayout(tag string) string {

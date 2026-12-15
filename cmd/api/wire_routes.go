@@ -30,6 +30,7 @@ import (
 	"github.com/akarso/shopanda/internal/platform/plugin"
 
 	shophttp "github.com/akarso/shopanda/internal/interfaces/http"
+	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 )
 
 func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, conn *sql.DB, serveCtx context.Context) (http.Handler, error) {
@@ -53,6 +54,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Use(admin.AdminContextMiddleware())
 	router.Use(shophttp.CSRFMiddleware(cfg.RateLimit.TrustedProxies...))
 	router.Use(shophttp.StoreMiddleware(rt.repos.storeRepo, log))
+	router.Use(httpshared.RegionalMiddleware(rt.repos.configRepo, log)) // after StoreMiddleware (PR-2211)
 	router.Use(shophttp.LanguageMiddleware())
 	noCachePrefixes := []string{
 		"/setup",

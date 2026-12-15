@@ -263,7 +263,7 @@ func (s *Service) resolveDefaultStore(ctx context.Context) (emailStore, error) {
 	if st == nil {
 		return emailStore{}, nil
 	}
-	return emailStore{ID: st.ID, Name: strings.TrimSpace(st.Name), Language: st.Language, Country: st.Country}, nil
+	return s.withRegional(ctx, emailStore{ID: st.ID, Name: strings.TrimSpace(st.Name), Language: st.Language, Country: st.Country}), nil
 }
 
 // prepareEmailStore resolves the default store once. Fail closed only when

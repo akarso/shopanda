@@ -189,3 +189,22 @@ func assertSettings(t *testing.T, name string, got locale.Settings, format, zone
 		t.Errorf("%s: first day = %s, want %s", name, got.FirstDayOfWeek, week)
 	}
 }
+
+func TestResolveFormat(t *testing.T) {
+	cfg := settingsConfig{values: map[string]interface{}{
+		"locale.format":            "de-DE",
+		"store::s1::locale.format": "en-GB",
+		"store::s3::locale.format": "",
+	}}
+	cases := map[string]string{"s1": "en-GB", "s2": "de-DE", "s3": "de-DE", "": "de-DE"}
+	for id, want := range cases {
+		got, err := locale.ResolveFormat(context.Background(), cfg, id)
+		if err != nil || got != want {
+			t.Errorf("store %q = %q, %v; want %q", id, got, err, want)
+		}
+	}
+	got, err := locale.ResolveFormat(context.Background(), settingsConfig{}, "s1")
+	if err != nil || got != "" {
+		t.Errorf("unset = %q, %v; want \"\" (caller uses language + country)", got, err)
+	}
+}
