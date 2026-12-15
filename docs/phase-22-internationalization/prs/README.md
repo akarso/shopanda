@@ -25,7 +25,7 @@
 | [PR-2236](PR-2236.md) | done | Storefront JS strings |
 | [PR-2237](PR-2237.md) | done | Email defaults through `t` |
 | [PR-2237b](PR-2237b.md) | done | Invoice PDF labels in a sealed language |
-| PR-2238 | planned | Core packs (English, Polish) and coverage test |
+| [PR-2238](PR-2238.md) | done | Core packs (English, Polish) and coverage test |
 | PR-2239 | planned | Merchant wording overrides in admin |
 
 A PR spec (`PR-<id>.md`) is written when the PR is done.

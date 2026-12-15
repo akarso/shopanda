@@ -46,6 +46,12 @@ Highest first. Each layer that has no text for the message falls through to the 
 
 Each layer tries the full language chain before the next layer: for `pl-PL` that is `pl-PL`, then `pl`. So an installed `pl.yaml` wins over a core `pl-PL.yaml`.
 
+## Core packs (PR-2238)
+
+The binary ships two packs: `en.yaml` (the source, written by `extract`) and `pl.yaml`, a full Polish translation using the informal "Ty". A store whose language is `pl` (or `pl-PL`) shows Polish storefront text, emails and invoice labels without installing anything. Other languages are separate packs in `i18n.packs_dir`. An installed `pl.yaml` or a theme's `i18n/pl.yaml` still wins over the core one, message by message.
+
+A test runs `check` on every core pack: no missing msgid, no unused one, right placeholders and plural forms. So a change that adds or edits a msgid must also update `i18n/packs/pl.yaml`; run `shopanda i18n check -strict i18n/packs/pl.yaml` to see what is missing.
+
 ## Storefront text from Go (PR-2235)
 
 Labels, flashes, checkout notices and errors that storefront handlers build in Go go through the same catalog in the request language: `h.T(ctx, "Cart ({count})", "count", n)`, `h.Tn(ctx, "{count} item", n)`. `extract` finds these calls like template `t`.
@@ -103,7 +109,7 @@ Flags take comma-separated directories; `-go ""` skips Go. `testdata`, `vendor`,
 - Existing entries keep their text, so edited English stays. Entries no longer used are removed.
 - A new plural msgid gets `one` and `other` set to the msgid; `extract` prints `fill in the plural forms` until `other` is changed (`"{count} items"`).
 - A msgid used with both `t` and `tn` is an error naming both places.
-- A test fails when `en.yaml` is out of date, so run `extract` after changing a template's text.
+- A test fails when `en.yaml` is out of date, so run `extract` after changing a template's text, then add the Polish text to `pl.yaml` ([Core packs](#core-packs-pr-2238)).
 
 **`check <pack>`** (`-source` changes the source pack):
 

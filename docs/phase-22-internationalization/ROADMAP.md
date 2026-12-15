@@ -55,7 +55,7 @@ Asked before the PR that needs the answer starts. Each has a proposed default; a
 | Q2 | How should imperial weight read on the storefront: `1.5 lb` always, ounces under 1 lb (`12 oz`), or pounds and ounces (`1 lb 8 oz`)? | Pounds with up to 2 decimals; ounces (whole) under 1 lb. Admin entry is decimal lb. **Owner: as proposed (PR-2213).** | PR-2213 |
 | Q3 | In a multi-store shop, which time zone do promotion date, weekday and time rules use? Promotions are shared by all stores. | The time zone of the cart's store. **Owner: the cart's store (PR-2210).** | PR-2210 |
 | Q4 | Which time zone dates an invoice: the store's, or one shop (legal entity) time zone? | The shop time zone. The invoice is issued by the company, whichever store sold. **Owner: the shop time zone, sealed on the invoice at issue (PR-2211).** | PR-2211 |
-| Q5 | Which language packs ship with the core? | English (the source) and Polish. Others are separate packs. | PR-2238 |
+| Q5 | Which language packs ship with the core? | English (the source) and Polish. Others are separate packs. **Owner: as proposed; Polish in the informal "Ty" (PR-2238).** | PR-2238 |
 
 ## Track A — Locale formatting (first)
 
@@ -229,7 +229,7 @@ Today the storefront has no translation system for its own text: the wording is 
 | PR-2236 | Storefront JS: the page carries the messages its scripts use as `<script type="application/json" id="i18n">`. A small `t()` helper in the theme JS, used by `password-toggle.js`, `pdp-gallery.js`, `pdp-assignment.js`, `pdp-reviews.js`, `listing-filters.js`, `range-filter.js`, `checkout-draft.js`. Node tests. | done |
 | PR-2237 | Emails. Core default email templates use `t` in the email's language; the defaults are the `templates/emails` files built into the binary (owner: embed, drop the Go copies). Merchant email templates per store and locale (`email_template_repo.go`) still win. Split from the invoice part (owner). | done |
 | PR-2237b | Invoice PDF labels ("Invoice #", "Subtotal:", "Qty", `invoicepdf/renderer.go`) from the pack in a label language sealed on the invoice at issue (owner: seal it; one column and migration; older invoices use the format locale's language). | done |
-| PR-2238 | Core packs per Q5: complete `pl.yaml`. A unit test runs `i18n check` on every core pack (no missing msgids, valid plurals). | planned |
+| PR-2238 | Core packs per Q5: complete `pl.yaml`. A unit test runs `i18n check` on every core pack (no missing msgids, valid plurals). | done |
 | PR-2239 | Merchant overrides: admin screen **Storefront wording** (English UI) listing msgids for a chosen language with the pack value and an override field, backed by the `translations` table. Saving purges the page cache for that language. Permission like other content settings. | planned |
 
 ## Order

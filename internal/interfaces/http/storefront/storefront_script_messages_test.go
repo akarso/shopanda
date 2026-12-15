@@ -24,15 +24,16 @@ func TestDefaultTheme_ScriptMessagesInPageLanguage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pl, err := i18n.NewPack("pl.yaml", "pl", map[string]i18n.Message{
-		"Show password": {Text: "Pokaż hasło"},
-		"Close":         {Text: "Zamknij"},
-		"Home":          {Text: "Strona główna"}, // template text, not a script text
+	// A language without a core pack, so only this pack's texts show.
+	de, err := i18n.NewPack("de.yaml", "de", map[string]i18n.Message{
+		"Show password": {Text: "Passwort anzeigen"},
+		"Close":         {Text: "Schließen"},
+		"Home":          {Text: "Startseite"}, // template text, not a script text
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog := i18n.NewCatalog(i18n.NewPackLayer(pl), i18n.NewPackLayer(core...))
+	catalog := i18n.NewCatalog(i18n.NewPackLayer(de), i18n.NewPackLayer(core...))
 	engine, err := themeapp.Load(filepath.Join(repoThemesRoot(t), "default"), theme.WithSlotSource(nil), theme.WithMessages(catalog))
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +42,7 @@ func TestDefaultTheme_ScriptMessagesInPageLanguage(t *testing.T) {
 		composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), newStorefrontSearchMock())
 
 	for lang, want := range map[string]string{
-		"pl": `<script type="application/json" id="i18n">{"Close":"Zamknij","Show password":"Pokaż hasło"}</script>`,
+		"de": `<script type="application/json" id="i18n">{"Close":"Schließen","Show password":"Passwort anzeigen"}</script>`,
 		"en": `<script type="application/json" id="i18n">{}</script>`,
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
