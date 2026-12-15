@@ -202,3 +202,34 @@ func unescapeJS(s string) string {
 	}
 	return b.String()
 }
+
+// ScriptMsgids returns the sorted msgids of t('…') calls in the *.js files
+// under dir (not *.min.js), for a theme's script messages (PR-2236). tn
+// calls are left out: scripts have no plural forms yet. A missing dir has
+// none.
+func ScriptMsgids(dir string) ([]string, error) {
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return nil, nil
+	}
+	files, err := listFiles(dir, ".js")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, path := range files {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("i18n scripts: %w", err)
+		}
+		ids, _ := JSMsgids(path, src)
+		for _, id := range ids {
+			if !id.Plural && !seen[id.ID] {
+				seen[id.ID] = true
+				out = append(out, id.ID)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}

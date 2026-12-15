@@ -19,6 +19,10 @@
         api.bind(document, window);
     }
 })(function () {
+    // t is the page's text for msgid (i18n.js, PR-2236), else the msgid.
+    function t(msgid, values) {
+        return typeof ShopandaI18n !== "undefined" ? ShopandaI18n.t(msgid, values) : msgid;
+    }
     var STORE_KEY = "shopanda-listing-filters";
     var REGIONS = ".listing-filters, .listing-toolbar, .pagination, .category-subnav";
 
@@ -340,7 +344,7 @@
                 addIntent(intents, groupName(group), true);
                 remember();
             }
-            load(url, true, { region: "listing-filters", group: groupName(group), text: "Apply" });
+            load(url, true, { region: "listing-filters", group: groupName(group), text: t("Apply") });
         });
 
         if (!win.history.state) {

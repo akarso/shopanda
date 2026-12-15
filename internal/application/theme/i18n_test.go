@@ -77,3 +77,34 @@ func TestLoad_InvalidThemePack(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// PR-2236: the page's script messages are the t('…') msgids of the theme's
+// static JS, child and parent; *.min.js, x.t() and tn are not read.
+func TestLoad_ScriptMessages(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"parent/theme.yaml":             "name: parent\nversion: \"1\"\n",
+		"parent/templates/home.html":    `<script type="application/json" id="i18n">{{ script_messages }}</script>`,
+		"parent/static/js/a.js":         `button.textContent = t("Close");`,
+		"child/theme.yaml":              "name: child\nversion: \"1\"\nparent: ../parent\n",
+		"child/static/js/nested/b.js":   "x.t('Skip'); label = t('Open'); n = tn('{count} file', 2);",
+		"child/static/js/vendor.min.js": `t("Min")`,
+	})
+	shop, err := i18n.NewPack("pl.yaml", "pl", map[string]i18n.Message{
+		"Close": {Text: "Zamknij"}, "Open": {Text: "Otwórz"}, "Skip": {Text: "Pomiń"}, "Min": {Text: "Mini"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := themeapp.Load(filepath.Join(root, "child"), domtheme.WithMessages(i18n.NewCatalog(i18n.NewPackLayer(shop))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := e.Render(&buf, "pl", "home", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := buf.String(), `<script type="application/json" id="i18n">{"Close":"Zamknij","Open":"Otwórz"}</script>`; got != want {
+		t.Fatalf("render = %q, want %q", got, want)
+	}
+}

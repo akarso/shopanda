@@ -10,6 +10,10 @@
         api.enhanceAll(document, document);
     }
 })(function () {
+    // t is the page's text for msgid (i18n.js, PR-2236), else the msgid.
+    function t(msgid, values) {
+        return typeof ShopandaI18n !== "undefined" ? ShopandaI18n.t(msgid, values) : msgid;
+    }
     var MARK = "data-password-toggle";
     var SELECTOR = 'input[type="password"]:not([' + MARK + "])";
     var seq = 0;
@@ -34,8 +38,8 @@
         var button = doc.createElement("button");
         button.setAttribute("type", "button");
         button.className = "password-toggle";
-        button.textContent = "Show password";
-        button.setAttribute("aria-label", "Show password");
+        button.textContent = t("Show password");
+        button.setAttribute("aria-label", t("Show password"));
         button.setAttribute("aria-controls", input.id);
         button.setAttribute("aria-pressed", "false");
         button.addEventListener("click", function () {

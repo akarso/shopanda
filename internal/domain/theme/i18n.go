@@ -1,6 +1,7 @@
 package theme
 
 import (
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"strings"
@@ -29,6 +30,14 @@ func WithMessages(m Messages) Option {
 func WithThemePacks(layer i18n.Layer) Option {
 	return func(o *loadOptions) {
 		o.themePacks = layer
+	}
+}
+
+// WithScriptMessages lists the msgids the theme's scripts pass to t('…')
+// (PR-2236). script_messages prints the translated ones for the page.
+func WithScriptMessages(msgids []string) Option {
+	return func(o *loadOptions) {
+		o.scripts = append([]string(nil), msgids...)
 	}
 }
 
@@ -79,9 +88,13 @@ func (e *Engine) TranslatePlural(lang, msgid string, n int, args ...interface{})
 // real shop stays far below; past the bound a render clones without caching.
 const maxLanguageClones = 32
 
-// translateFuncs returns t and tn bound to lang. A nil m returns the msgid.
-func translateFuncs(m Messages, lang string) template.FuncMap {
+// translateFuncs returns t, tn and script_messages bound to lang. A nil m
+// returns the msgid.
+func translateFuncs(m Messages, lang string, scripts []string) template.FuncMap {
 	return template.FuncMap{
+		"script_messages": func() template.JS {
+			return scriptMessages(m, lang, scripts)
+		},
 		"t": func(msgid string, args ...interface{}) (string, error) {
 			text := msgid
 			if m != nil {
@@ -101,6 +114,26 @@ func translateFuncs(m Messages, lang string) template.FuncMap {
 			return fillPlaceholders(msgid, text, append([]interface{}{"count", n}, args...))
 		},
 	}
+}
+
+// scriptMessages is the JSON object msgid → text of the scripts' msgids that
+// have a translation in lang; the rest the script shows as written, so an
+// English page carries {}. json.Marshal escapes <, > and &, so the text
+// cannot close the <script type="application/json"> element around it.
+func scriptMessages(m Messages, lang string, msgids []string) template.JS {
+	out := map[string]string{}
+	if m != nil {
+		for _, id := range msgids {
+			if text := m.Lookup(lang, id); text != id {
+				out[id] = text
+			}
+		}
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return template.JS("{}")
+	}
+	return template.JS(b)
 }
 
 // fillPlaceholders replaces {name} with its value in one pass, so a value
@@ -200,7 +233,7 @@ func (e *Engine) languagePage(lang, name string) (*template.Template, error) {
 	if err != nil {
 		return nil, fmt.Errorf("theme: clone %q for %q: %w", name, lang, err)
 	}
-	clone.Funcs(translateFuncs(e.messages, lang))
+	clone.Funcs(translateFuncs(e.messages, lang, e.scripts))
 	if set == nil {
 		if len(e.clones) >= maxLanguageClones {
 			return clone, nil
@@ -215,7 +248,7 @@ func (e *Engine) languagePage(lang, name string) (*template.Template, error) {
 // SourceTextFuncs is t / tn showing the msgid with its placeholders filled,
 // for code that parses theme templates outside an Engine (tests, tools).
 func SourceTextFuncs() template.FuncMap {
-	return translateFuncs(nil, "")
+	return translateFuncs(nil, "", nil)
 }
 
 // FillPlaceholders fills {name} in text from name, value pairs, as t does;

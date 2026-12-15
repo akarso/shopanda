@@ -469,6 +469,29 @@ Page behavior ships as files under `static/js/` (for example `pdp-assignment.js`
 
 `/static/*` is served with a one-year cache outside dev mode, so always use `static_url` for theme files you reference from templates; a plain `/static/...` path would keep serving the old file after an upgrade. A child theme can replace a script by shipping a file with the same path.
 
+### Script text: `t()` in theme JS (PR-2236)
+
+Visible text that a script writes (labels, `aria-label`, status lines) goes through `t('…')` with the English text as msgid, like `t` in templates. Each default-theme script has its own small wrapper, so it still shows English when the helper is missing:
+
+```js
+function t(msgid, values) {
+    return typeof ShopandaI18n !== "undefined" ? ShopandaI18n.t(msgid, values) : msgid;
+}
+button.textContent = t("Show password");
+status.textContent = t("Image {n} of {total}", { n: 2, total: 5 });
+```
+
+| Rule | Behavior |
+| --- | --- |
+| Which texts | When the theme loads, the server reads every `t('…')` with a quoted msgid in `static/**/*.js` of the theme and its parents (not `*.min.js`) |
+| On the page | `layout.html` prints `<script type="application/json" id="i18n">{{ script_messages }}</script>` and loads `static_url "js/i18n.js"` before other scripts. Only texts with a translation in the page language are listed, so an English page carries `{}` |
+| Placeholders | `{name}` filled from the values object; an unknown one stays as written |
+| Plurals | No `tn` in scripts yet: write a sentence that does not depend on a count |
+| A child `layout.html` | Must keep both lines, or its scripts show English |
+| Text in a template's inline JS | Use template `t`: `"{{ t "Payment could not be confirmed." }}"` inside a `<script>` string is escaped for JS. In an `hx-on` attribute put the text in a `data-` attribute (`data-added-text="{{ t "Added to cart." }}"`) and read it with `getAttribute`, because `hx-on` values are not escaped as JS |
+| Plugin assets | Not scanned; plugin JS brings its own wording |
+| Reload | Script texts are read when the theme loads (startup or activation) |
+
 ### CSS and JavaScript
 
 | Need | Use |

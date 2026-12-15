@@ -22,7 +22,7 @@
 | [PR-2233](PR-2233.md) | done | `shopanda i18n extract` / `check` |
 | [PR-2234](PR-2234.md) | done | Default theme templates translated through `t` |
 | [PR-2235](PR-2235.md) | done | Storefront Go strings through the catalog |
-| PR-2236 | planned | Storefront JS strings |
+| [PR-2236](PR-2236.md) | done | Storefront JS strings |
 | PR-2237 | planned | Email defaults and invoice labels |
 | PR-2238 | planned | Core packs (English, Polish) and coverage test |
 | PR-2239 | planned | Merchant wording overrides in admin |
