@@ -11,8 +11,23 @@ import (
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
+// wordingOverrides is the merchant's wording layer (PR-2239), checked so an
+// override also beats theme.yaml storefront.messages.
+type wordingOverrides interface {
+	Has(lang, msgid string) bool
+}
+
+// WithWordingOverrides makes merchant overrides (the catalog's top layer)
+// win over theme.yaml storefront.messages. The theme engines' catalog must
+// carry the same layer (i18n.Catalog.WithOverrides).
+func (h *StorefrontHandler) WithWordingOverrides(o wordingOverrides) *StorefrontHandler {
+	h.wordingOverrides = o
+	return h
+}
+
 // T is the storefront's own Go text in the request language (PR-2235),
-// like {{ t }} in templates. Wording, highest first: theme.yaml
+// like {{ t }} in templates. Wording, highest first: the merchant's override
+// (PR-2239), theme.yaml
 // storefront.messages (PR-2121; only in the store's primary language, as it
 // has no language of its own), the theme's i18n/<lang>.yaml, installed and
 // core packs, then msgid. shopanda i18n extract lists every h.T("…") call.
@@ -26,22 +41,26 @@ func (h *StorefrontHandler) Tn(ctx context.Context, msgid string, n int, args ..
 }
 
 func (h *StorefrontHandler) translate(ctx context.Context, msgid string, args ...interface{}) string {
-	if text, ok := h.themeWording(ctx, msgid); ok {
+	if text, ok := h.themeWording(ctx, msgid, msgid); ok {
 		return theme.FillPlaceholders(text, args...)
 	}
 	return h.theme(ctx).Translate(translation.LanguageFromContext(ctx), msgid, args...)
 }
 
 func (h *StorefrontHandler) translatePlural(ctx context.Context, msgid string, n int, args ...interface{}) string {
-	if text, ok := h.themeWording(ctx, msgid); ok {
+	if text, ok := h.themeWording(ctx, msgid, msgid); ok {
 		return theme.FillPlaceholders(text, append([]interface{}{"count", n}, args...)...)
 	}
 	return h.theme(ctx).TranslatePlural(translation.LanguageFromContext(ctx), msgid, n, args...)
 }
 
 // themeWording is the theme.yaml storefront.messages entry for text when the
-// request is in the store's primary language (or there is no store).
-func (h *StorefrontHandler) themeWording(ctx context.Context, text string) (string, bool) {
+// request is in the store's primary language (or there is no store), and
+// the merchant has no override of msgid (the pack key of text).
+func (h *StorefrontHandler) themeWording(ctx context.Context, text, msgid string) (string, bool) {
+	if h != nil && h.wordingOverrides != nil && h.wordingOverrides.Has(translation.LanguageFromContext(ctx), msgid) {
+		return "", false
+	}
 	if st := store.FromContext(ctx); st != nil && st.Language != "" {
 		lang, ok := translation.LanguageOK(ctx)
 		if ok && !sameLanguage(lang, st.Language) {
@@ -63,7 +82,7 @@ func sameLanguage(a, b string) bool {
 // serverMessages lists for i18n extract.
 func (h *StorefrontHandler) shopMessage(ctx context.Context, msg string) string {
 	sentence := tidyMessage(msg)
-	if text, ok := h.themeWording(ctx, msg); ok {
+	if text, ok := h.themeWording(ctx, msg, sentence); ok {
 		return text
 	}
 	return h.theme(ctx).Translate(translation.LanguageFromContext(ctx), sentence)
@@ -82,10 +101,10 @@ func (h *StorefrontHandler) customerErrorText(ctx context.Context, err error) st
 	if errors.As(err, &appErr) && appErr.Message != "" {
 		msg = appErr.Message
 	}
-	if text, ok := h.themeWording(ctx, msg); ok {
+	sentence := tidyMessage(msg)
+	if text, ok := h.themeWording(ctx, msg, sentence); ok {
 		return text
 	}
-	sentence := tidyMessage(msg)
 	if text := h.theme(ctx).Translate(translation.LanguageFromContext(ctx), sentence); text != sentence {
 		return text
 	}

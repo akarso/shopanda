@@ -32,8 +32,10 @@ import (
 	slotsApp "github.com/akarso/shopanda/internal/application/slots"
 	storeidentity "github.com/akarso/shopanda/internal/application/storeidentity"
 	webhookApp "github.com/akarso/shopanda/internal/application/webhook"
+	wordingApp "github.com/akarso/shopanda/internal/application/wording"
 	"github.com/akarso/shopanda/internal/domain/cache"
 	"github.com/akarso/shopanda/internal/domain/customer"
+	"github.com/akarso/shopanda/internal/domain/i18n"
 	"github.com/akarso/shopanda/internal/domain/jobs"
 	"github.com/akarso/shopanda/internal/domain/mail"
 	"github.com/akarso/shopanda/internal/domain/rbac"
@@ -407,6 +409,15 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		rt.pendingPaymentExpiry.Run(paymentExpiryCtx, paymentsettle.PendingExpiryInterval)
 	}()
 
+	// Reload merchant wording so a change saved on another replica applies
+	// here within wordingApp.ReloadInterval (PR-2239).
+	wordingReloadCtx, wordingReloadCancel := context.WithCancel(serveCtx)
+	wordingReloadDone := make(chan struct{})
+	go func() {
+		defer close(wordingReloadDone)
+		rt.wording.RunReload(wordingReloadCtx, wordingApp.ReloadInterval)
+	}()
+
 	// Metrics: dedicated listener, only started when metrics.enabled (see
 	// configs/config.example.yaml). Scrapes are stateless, so an abrupt
 	// Close() on shutdown is sufficient — no drain grace needed.
@@ -415,8 +426,8 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		// Scheduler/worker are already running goroutines at this point —
 		// cancel and wait for them (bounded) instead of leaking them into a
 		// process that returns an error but doesn't necessarily exit.
-		earlyCancels := []func(){workerCancel, roleReloadCancel, fieldReloadCancel, paymentExpiryCancel}
-		earlyDones := []<-chan struct{}{workerDone, roleReloadDone, fieldReloadDone, paymentExpiryDone}
+		earlyCancels := []func(){workerCancel, roleReloadCancel, fieldReloadCancel, paymentExpiryCancel, wordingReloadCancel}
+		earlyDones := []<-chan struct{}{workerDone, roleReloadDone, fieldReloadDone, paymentExpiryDone, wordingReloadDone}
 		if schedulerCancel != nil {
 			earlyCancels = append(earlyCancels, schedulerCancel)
 			earlyDones = append(earlyDones, schedulerDone)
@@ -436,8 +447,8 @@ func runServe(cfg *config.Config, log logger.Logger, embedScheduler bool) error 
 		cancels = append(cancels, schedulerCancel)
 		dones = append(dones, schedulerDone)
 	}
-	cancels = append(cancels, workerCancel, roleReloadCancel, fieldReloadCancel, paymentExpiryCancel)
-	dones = append(dones, workerDone, roleReloadDone, fieldReloadDone, paymentExpiryDone)
+	cancels = append(cancels, workerCancel, roleReloadCancel, fieldReloadCancel, paymentExpiryCancel, wordingReloadCancel)
+	dones = append(dones, workerDone, roleReloadDone, fieldReloadDone, paymentExpiryDone, wordingReloadDone)
 	if metricsSrv != nil {
 		cancels = append(cancels, func() { metricsSrv.Close() })
 		dones = append(dones, metricsDone)
@@ -1088,7 +1099,9 @@ func formatClaimTokenTTL(tr *mail.Templates, lang string, d time.Duration) strin
 // setupWorker creates a job queue, worker, mail handler, and cache cleanup
 // handler. It returns the configured worker, the job queue (needed by
 // notification services), and the cache instance.
-func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugin.App, metricsRecorder metrics.Recorder) (*jobs.Worker, jobs.Queue, cache.Cache, *cacheApp.FPCObserver, error) {
+// messageCatalog is the wording catalog emails render with, merchant
+// overrides included (PR-2239: newWording).
+func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugin.App, metricsRecorder metrics.Recorder, messageCatalog *i18n.Catalog) (*jobs.Worker, jobs.Queue, cache.Cache, *cacheApp.FPCObserver, error) {
 	if metricsRecorder == nil {
 		metricsRecorder = metrics.Noop()
 	}
@@ -1123,10 +1136,6 @@ func setupWorker(conn *sql.DB, cfg *config.Config, log logger.Logger, app *plugi
 
 	// PR-2237: the worker renders cart recovery and back-in-stock emails,
 	// so it reads the same wording catalog as serve.
-	messageCatalog, err := loadMessageCatalog(cfg.I18n.PacksDir, log)
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
 	mailTemplates := mail.NewTemplates()
 	mailTemplates.SetMessages(messageCatalog)
 	notification.RegisterTemplates(mailTemplates)
@@ -1379,8 +1388,15 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 	}
 
 	metricsRecorder, metricsHandler := newMetrics(cfg)
+	// PR-2239: emails here use the merchant's wording; serve saves it, this
+	// process reloads it every wordingApp.ReloadInterval.
+	wordingSvc, messageCatalog, err := newWorkerWording(conn, cfg, log)
+	if err != nil {
+		shutdownTracing()
+		return err
+	}
 	// setupWorker binds CapJobs / CapMedia; assert after bind (serve order).
-	jobWorker, jobQueue, appCache, fpcObs, err := setupWorker(conn, cfg, log, pluginApp, metricsRecorder)
+	jobWorker, jobQueue, appCache, fpcObs, err := setupWorker(conn, cfg, log, pluginApp, metricsRecorder, messageCatalog)
 	if err != nil {
 		shutdownTracing()
 		return err
@@ -1478,6 +1494,14 @@ func runWorker(cfg *config.Config, log logger.Logger) error {
 	// (PR-1937, D13). Nothing is loaded without a bound OrdersPort.
 	var shutdownCancels []func()
 	var shutdownDones []<-chan struct{}
+	wordingReloadCtx, wordingReloadCancel := context.WithCancel(ctx)
+	wordingReloadDone := make(chan struct{})
+	go func() {
+		defer close(wordingReloadDone)
+		wordingSvc.RunReload(wordingReloadCtx, wordingApp.ReloadInterval)
+	}()
+	shutdownCancels = append(shutdownCancels, wordingReloadCancel)
+	shutdownDones = append(shutdownDones, wordingReloadDone)
 	if fieldService != nil {
 		fieldReloadCtx, fieldReloadCancel := context.WithCancel(ctx)
 		fieldReloadDone := make(chan struct{})

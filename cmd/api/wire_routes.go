@@ -359,6 +359,11 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("DELETE /api/v1/admin/email-templates/{name}", requireContentWrite(rt.emailTemplateAdmin.Delete()))
 	router.Handle("POST /api/v1/admin/email-templates/{name}/preview", requireContentRead(rt.emailTemplateAdmin.Preview()))
 	router.Handle("POST /api/v1/admin/email-templates/{name}/test-send", requireContentWrite(rt.emailTemplateAdmin.TestSend()))
+	// PR-2239: storefront wording (merchant overrides of pack texts).
+	router.Handle("GET /api/v1/admin/wording", requireContentRead(rt.wordingAdmin.Languages()))
+	router.Handle("GET /api/v1/admin/wording/{language}", requireContentRead(rt.wordingAdmin.List()))
+	router.Handle("PUT /api/v1/admin/wording/{language}", requireContentWrite(rt.wordingAdmin.Put()))
+	router.Handle("DELETE /api/v1/admin/wording/{language}", requireContentWrite(rt.wordingAdmin.Delete()))
 	router.Handle("GET /api/v1/admin/coupons", requireProductsRead(rt.couponAdmin.List()))
 	router.Handle("GET /api/v1/admin/coupons/{id}", requireProductsRead(rt.couponAdmin.Get()))
 	router.Handle("POST /api/v1/admin/coupons", requireProductsWrite(rt.couponAdmin.Create()))
@@ -532,6 +537,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 		}
 		sfHandler = storefront.NewStorefrontHandler(themeEngine, rt.repos.productRepo, rt.repos.categoryRepo, rt.pdp, rt.plp, rt.searchEngine).
 			WithVisibilityFacts(rt.visibilityFacts, rt.visibilityOpts).
+			WithWordingOverrides(rt.wording).
 			WithBus(rt.bus).
 			WithLegalConfig(rt.repos.configRepo).
 			WithStoreIdentity(rt.storeIdentitySvc).

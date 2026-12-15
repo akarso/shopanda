@@ -143,7 +143,10 @@ func (l *PackLayer) Languages() []string {
 // hit wins, so a higher layer's base language beats a lower layer's region.
 // Nothing found gives the msgid.
 type Catalog struct {
-	layers []Layer
+	// overrides is the merchant's wording (PR-2239), above every layer;
+	// WithLayer keeps it on top.
+	overrides Layer
+	layers    []Layer
 
 	// chains memoizes Chain per request language: parsing a tag costs more
 	// than the lookup itself, and a page calls t many times.
@@ -177,10 +180,34 @@ func NewCatalog(layers ...Layer) *Catalog {
 // catalog of top alone.
 func (c *Catalog) WithLayer(top Layer) *Catalog {
 	layers := []Layer{top}
+	var overrides Layer
 	if c != nil {
 		layers = append(layers, c.layers...)
+		overrides = c.overrides
 	}
-	return NewCatalog(layers...)
+	out := NewCatalog(layers...)
+	out.overrides = overrides
+	return out
+}
+
+// WithOverrides returns a catalog with the merchant's wording above all of
+// c's layers and above any layer added later with WithLayer (PR-2239). c is
+// not changed.
+func (c *Catalog) WithOverrides(overrides Layer) *Catalog {
+	var layers []Layer
+	if c != nil {
+		layers = c.layers
+	}
+	out := NewCatalog(layers...)
+	out.overrides = overrides
+	return out
+}
+
+// Message is the message for msgid in lang's chain without placeholders
+// filled, and whether any layer has it.
+func (c *Catalog) Message(lang, msgid string) (Message, bool) {
+	m, _, ok := c.find(lang, msgid)
+	return m, ok
 }
 
 // Lookup returns the text of msgid in lang (a plural message gives its
@@ -226,11 +253,23 @@ func (c *Catalog) find(lang, msgid string) (Message, language.Tag, bool) {
 		return Message{}, language.Und, false
 	}
 	chain := c.chain(lang)
+	if c.overrides != nil {
+		if m, tag, ok := findIn(c.overrides, chain, msgid); ok {
+			return m, tag, true
+		}
+	}
 	for _, l := range c.layers {
-		for _, link := range chain {
-			if m, ok := l.Message(link.lang, msgid); ok {
-				return m, link.tag, true
-			}
+		if m, tag, ok := findIn(l, chain, msgid); ok {
+			return m, tag, true
+		}
+	}
+	return Message{}, language.Und, false
+}
+
+func findIn(l Layer, chain []chainLink, msgid string) (Message, language.Tag, bool) {
+	for _, link := range chain {
+		if m, ok := l.Message(link.lang, msgid); ok {
+			return m, link.tag, true
 		}
 	}
 	return Message{}, language.Und, false

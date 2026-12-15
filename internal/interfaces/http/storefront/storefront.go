@@ -55,6 +55,7 @@ import (
 
 // StorefrontHandler renders SSR pages using the theme engine.
 type StorefrontHandler struct {
+	wordingOverrides     wordingOverrides       // PR-2239, storefront_i18n.go
 	stockRules           storefrontStockRules   // PR-1982, storefront_stock_rules.go
 	backInStock          backInStockService     // PR-1984, storefront_back_in_stock.go
 	engine               *theme.Engine          // default store's theme; stores without their own use it
