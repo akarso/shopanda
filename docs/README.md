@@ -40,6 +40,7 @@ PRs targeting `dev` still write a PR spec and update the phase index/roadmap. PR
 - [EU Compliance](guides/COMPLIANCE_EU.md)
 - [Integrator Platform](guides/INTEGRATOR_PLATFORM.md)
 - [Theme author guide](guides/THEME_SLOTS.md)
+- [Language packs](guides/LANGUAGE_PACKS.md) — shop wording per language, plurals, install
 - [Headless storefront](guides/HEADLESS.md)
 - [Extension Points](guides/EXTENSION_POINTS.md)
 - [Plugin Composition](guides/PLUGIN_COMPOSITION.md)

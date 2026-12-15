@@ -68,6 +68,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/customer"
 	domaindownload "github.com/akarso/shopanda/internal/domain/download"
+	"github.com/akarso/shopanda/internal/domain/i18n"
 	"github.com/akarso/shopanda/internal/domain/invoice"
 	"github.com/akarso/shopanda/internal/domain/jobs"
 	"github.com/akarso/shopanda/internal/domain/mail"
@@ -116,6 +117,10 @@ type serveRuntime struct {
 	rateLimitClose   func()
 
 	metricsRecorder metrics.Recorder
+
+	// messageCatalog is the shop wording catalog (PR-2231): installed packs
+	// above the core packs. Templates and emails read it from PR-2232.
+	messageCatalog *i18n.Catalog
 
 	searchEngine search.SearchEngine
 
@@ -309,6 +314,10 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	}
 	if initCtx == nil {
 		initCtx = context.Background()
+	}
+	messageCatalog, err := loadMessageCatalog(cfg.I18n.PacksDir, log)
+	if err != nil {
+		return nil, err
 	}
 	// Event bus (created early for plugin init and later handlers).
 	bus := event.NewBus(log)
@@ -1597,6 +1606,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		rateLimitFactory:               rateLimitFactory,
 		rateLimitClose:                 rateLimitClose,
 		metricsRecorder:                metricsRecorder,
+		messageCatalog:                 messageCatalog,
 		searchEngine:                   searchEngine,
 		tokenParser:                    tokenParser,
 		jwtIssuer:                      jwtIssuer,

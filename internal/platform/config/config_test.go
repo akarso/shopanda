@@ -2518,3 +2518,25 @@ func TestStripeConfig_DisabledSkipsSecretValidation(t *testing.T) {
 		t.Fatalf("Load() error: %v, want disabled Stripe to skip secret validation", err)
 	}
 }
+
+// PR-2231: i18n.packs_dir is the installed language pack directory; empty
+// (default) means none.
+func TestI18nPacksDir_FlattenAndEnv(t *testing.T) {
+	withTestBaseURL(t)
+	path := writeYAML(t, "i18n:\n  packs_dir: \"lang-packs\"\n")
+	cfg, err := loadIsolated(t, path)
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if cfg.Config.I18n.PacksDir != "lang-packs" || Get("i18n.packs_dir") != "lang-packs" {
+		t.Errorf("packs_dir = %q / %q, want lang-packs", cfg.Config.I18n.PacksDir, Get("i18n.packs_dir"))
+	}
+	t.Setenv("SHOPANDA_I18N_PACKS_DIR", "env-packs")
+	if cfg, err = loadIsolated(t, path); err != nil || cfg.Config.I18n.PacksDir != "env-packs" || Get("i18n.packs_dir") != "env-packs" {
+		t.Errorf("after env: %q %v", Get("i18n.packs_dir"), err)
+	}
+	t.Setenv("SHOPANDA_I18N_PACKS_DIR", "")
+	if cfg, err = loadIsolated(t, writeYAML(t, "server:\n  port: 8080\n")); err != nil || cfg.Config.I18n.PacksDir != "" {
+		t.Errorf("default = %q, %v; want empty", cfg.Config.I18n.PacksDir, err)
+	}
+}
