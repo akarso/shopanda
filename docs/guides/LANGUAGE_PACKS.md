@@ -45,6 +45,44 @@ Highest first. Each layer that has no text for the message falls through to the 
 
 Each layer tries the full language chain before the next layer: for `pl-PL` that is `pl-PL`, then `pl`. So an installed `pl.yaml` wins over a core `pl-PL.yaml`.
 
+## Tooling: `i18n extract` and `i18n check`
+
+Run both from the repository root. They read only files: no config or database is needed.
+
+```sh
+shopanda i18n extract          # rewrite i18n/packs/en.yaml from the code
+shopanda i18n check pl.yaml    # compare a pack with en.yaml
+```
+
+**`extract`** scans:
+
+| Where (default) | Flag | What counts as a message |
+| --- | --- | --- |
+| `themes/default/templates` (`*.html`) | `-templates` | `{{ t "…" }}`, `{{ tn "…" .Count }}` |
+| `themes/default/static/js` (`*.js`, not `*.min.js`) | `-js` | `t('…')`, `tn('…', n)` with a quoted msgid (`''`, `""`, or a template literal without `${}`) |
+| `internal` (`*.go`, not `_test.go`) | `-go` | a call to a function or method named `T` or `Tn`; the msgid is its first quoted-string argument |
+
+Flags take comma-separated directories; `-go ""` skips Go. `testdata`, `vendor`, `node_modules` and dot directories are skipped. `-out` changes the file written (default `i18n/packs/en.yaml`).
+
+- A msgid that is not a literal (`{{ t .Label }}`) cannot be extracted: it is printed as a warning with its file and line.
+- Existing entries keep their text, so edited English stays. Entries no longer used are removed.
+- A new plural msgid gets `one` and `other` set to the msgid; `extract` prints `fill in the plural forms` until `other` is changed (`"{count} items"`).
+- A msgid used with both `t` and `tn` is an error naming both places.
+- A test fails when `en.yaml` is out of date, so run `extract` after changing a template's text.
+
+**`check <pack>`** (`-source` changes the source pack):
+
+| Finding | Level |
+| --- | --- |
+| Placeholder not in the msgid, or a msgid placeholder missing (a plural form may leave out `{count}`) | error |
+| Plain text where the source has plural forms, or the reverse | error |
+| A plural form the language needs is missing (`pl`: `one`, `few`, `many`, `other`) | error |
+| A msgid without translation | warning |
+| A translation of a msgid no longer in the source | warning |
+| A plural form the language does not use (`two` in `pl`) | warning |
+
+It exits non-zero on errors; with `-strict` also on warnings (useful in CI for a complete pack).
+
 ## Installing a pack
 
 1. Put the files in one directory, for example `i18n/` next to the binary.

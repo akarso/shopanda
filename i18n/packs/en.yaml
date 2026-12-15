@@ -1,5 +1,4 @@
-# Core English pack (PR-2231). msgids are the English source text, so this
-# pack only needs plural forms and wording that differs from the msgid.
-# `shopanda i18n extract` (PR-2233) fills it from templates and code.
+# Source pack: every msgid in use. Written by `shopanda i18n extract`;
+# edit the English text and plural forms, not the keys.
 language: en
 messages: {}
