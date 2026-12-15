@@ -1714,7 +1714,7 @@ func TestStorefrontHandler_CheckoutFlow_Manual_OK(t *testing.T) {
 	if payable.Amount() != 3500 || orders.saved.ShippingAmount.Amount() != 500 {
 		t.Fatalf("payable = %d shipping = %d, want 3500 and 500", payable.Amount(), orders.saved.ShippingAmount.Amount())
 	}
-	if !strings.Contains(body, "EUR 35.00") {
+	if !strings.Contains(body, "€35.00") {
 		t.Fatalf("confirmation page missing order total: %s", body)
 	}
 	if !strings.Contains(body, `href="/account/orders/`+orders.saved.ID+`"`) {

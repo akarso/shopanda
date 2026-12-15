@@ -13,6 +13,7 @@ import (
 
 	appAuth "github.com/akarso/shopanda/internal/application/auth"
 	"github.com/akarso/shopanda/internal/domain/customer"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/order"
 	"github.com/akarso/shopanda/internal/domain/theme"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -428,8 +429,9 @@ func (h *StorefrontHandler) AccountOrders() http.HandlerFunc {
 			return
 		}
 		rows := make([]StorefrontAccountOrderRow, 0, len(orders))
+		money := storefrontMoney(r.Context())
 		for i := range orders {
-			rows = append(rows, storefrontAccountOrderRow(&orders[i]))
+			rows = append(rows, storefrontAccountOrderRow(money, &orders[i]))
 		}
 		layout := h.layoutDataBestEffort(w, r)
 		page := StorefrontAccountOrdersPageData{
@@ -713,11 +715,11 @@ func storefrontAccountSecurityPage(h *StorefrontHandler, w http.ResponseWriter, 
 	}
 }
 
-func storefrontAccountOrderRow(o *order.Order) StorefrontAccountOrderRow {
+func storefrontAccountOrderRow(money locale.Formatter, o *order.Order) StorefrontAccountOrderRow {
 	return StorefrontAccountOrderRow{
 		ID:        o.ID,
 		DateText:  o.CreatedAt.UTC().Format("2006-01-02"),
-		TotalText: storefrontOrderTotalText(o),
+		TotalText: storefrontOrderTotalText(money, o),
 		Status:    storefrontAccountOrderStatus(o.Status()),
 		URL:       "/account/orders/" + o.ID,
 	}
@@ -726,12 +728,12 @@ func storefrontAccountOrderRow(o *order.Order) StorefrontAccountOrderRow {
 // storefrontOrderTotalText is the order total on account pages: goods +
 // shipping + fees + tax, before store credit (the invoice total, PR-1913,
 // PR-1927).
-func storefrontOrderTotalText(o *order.Order) string {
+func storefrontOrderTotalText(money locale.Formatter, o *order.Order) string {
 	grand, err := o.GrandTotal()
 	if err != nil {
 		return ""
 	}
-	return formatStorefrontMoney(grand.Amount(), grand.Currency())
+	return formatStorefrontMoney(money, grand.Amount(), grand.Currency())
 }
 
 func storefrontAccountOrderStatus(status order.OrderStatus) string {

@@ -522,7 +522,7 @@ Open **Operations → Payments** at `/admin/operations/payments`. The first sect
 - If you switch off every payment method for a store, shoppers see "No payment method is available for this cart right now" at checkout and cannot order. Keep at least one on.
 - Online refunds from the order page depend on Stripe being installed and keyed in the server environment, not on the checkout switch.
 
-Below that, *Currency & Display* sets the currency display format. Payment **provider credentials** (Stripe keys, etc.) remain deployment-level configuration—coordinate with your technical operator.
+Below that, *Currency & Display* sets the default currency. Prices on the storefront, in emails and on invoices are formatted for the store's language and country (`$1,234.50` for English and US, `1234,50 zł` for Polish and Poland); there is no separate display format. The former *Display Format* field had no effect and was removed in PR-2202. An invoice keeps the format it was issued with. Payment **provider credentials** (Stripe keys, etc.) remain deployment-level configuration—coordinate with your technical operator.
 
 ### Jobs
 

@@ -949,7 +949,7 @@ func TestStorefrontHandler_Cart_OK(t *testing.T) {
 	if !strings.Contains(body, "value=\"2\"") {
 		t.Fatalf("body missing quantity: %s", body)
 	}
-	if !strings.Contains(body, "EUR 30.00") {
+	if !strings.Contains(body, "€30.00") {
 		t.Fatalf("body missing subtotal: %s", body)
 	}
 }
@@ -988,7 +988,7 @@ func TestStorefrontHandler_CartUpdate_HTMX(t *testing.T) {
 	if !strings.Contains(body, "value=\"3\"") {
 		t.Fatalf("body missing updated quantity: %s", body)
 	}
-	if !strings.Contains(body, "EUR 45.00") {
+	if !strings.Contains(body, "€45.00") {
 		t.Fatalf("body missing updated subtotal: %s", body)
 	}
 }

@@ -3,6 +3,7 @@ package invoice
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/akarso/shopanda/internal/domain/shared"
@@ -38,6 +39,7 @@ type Invoice struct {
 	totalAmount    shared.Money
 	createdAt      time.Time
 	seller         SellerBlock // sealed at issue; empty for pre-PR-1205 rows
+	formatLocale   string      // sealed at issue (PR-2202); "" for older rows
 }
 
 // NewInvoice creates an issued invoice with validation.
@@ -141,6 +143,16 @@ func (inv Invoice) Seller() SellerBlock { return inv.seller }
 // SetSellerSnapshot seals the seller block before Save (issue time only).
 func (inv *Invoice) SetSellerSnapshot(s SellerBlock) {
 	inv.seller = s.SanitizeForPDF()
+}
+
+// FormatLocale returns the BCP 47 tag the PDF formats money with ("pl-PL"),
+// sealed at issue. "" (invoices issued before PR-2202) formats like English.
+func (inv Invoice) FormatLocale() string { return inv.formatLocale }
+
+// SetFormatLocale seals the format locale before Save, or restores it when
+// loading from persistence.
+func (inv *Invoice) SetFormatLocale(tag string) {
+	inv.formatLocale = strings.TrimSpace(tag)
 }
 
 // SetSellerSnapshotFromDB restores the seller snapshot when loading from persistence.

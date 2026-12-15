@@ -392,13 +392,14 @@ func (h *StorefrontHandler) buildCartPageResponse(w http.ResponseWriter, r *http
 }
 
 func (h *StorefrontHandler) buildCartPageData(r *http.Request, layout StorefrontLayoutData, currentCart *cart.Cart) (StorefrontCartPageData, error) {
+	money := storefrontMoney(r.Context())
 	page := StorefrontCartPageData{
 		Layout:       layout,
 		Theme:        h.themeMeta(),
 		EmptyMessage: "Your cart is empty.",
 	}
 	if currentCart == nil || len(currentCart.Items) == 0 {
-		page.Summary.SubtotalText = formatStorefrontMoney(0, storefrontCurrency(r))
+		page.Summary.SubtotalText = formatStorefrontMoney(money, 0, storefrontCurrency(r))
 		return page, nil
 	}
 	items := make([]StorefrontCartItem, 0, len(currentCart.Items))
@@ -422,19 +423,20 @@ func (h *StorefrontHandler) buildCartPageData(r *http.Request, layout Storefront
 	page.Summary = StorefrontCartSummary{
 		ItemCount:     len(currentCart.Items),
 		TotalQuantity: currentCart.TotalQuantity(),
-		SubtotalText:  formatStorefrontMoney(subtotal.Amount(), subtotal.Currency()),
+		SubtotalText:  formatStorefrontMoney(money, subtotal.Amount(), subtotal.Currency()),
 		subtotal:      subtotal,
 	}
 	return page, nil
 }
 
 func (h *StorefrontHandler) storefrontCartItem(r *http.Request, cartID string, item cart.Item, lineTotal shared.Money) (StorefrontCartItem, error) {
+	money := storefrontMoney(r.Context())
 	view := StorefrontCartItem{
 		ProductName:   item.VariantID,
 		VariantID:     item.VariantID,
 		Quantity:      item.Quantity,
-		UnitPriceText: formatStorefrontMoney(item.UnitPrice.Amount(), item.UnitPrice.Currency()),
-		LineTotalText: formatStorefrontMoney(lineTotal.Amount(), lineTotal.Currency()),
+		UnitPriceText: formatStorefrontMoney(money, item.UnitPrice.Amount(), item.UnitPrice.Currency()),
+		LineTotalText: formatStorefrontMoney(money, lineTotal.Amount(), lineTotal.Currency()),
 	}
 	if h.extensions != nil {
 		extensions, err := cartItemExtensions(r.Context(), h.extensions, cartID, item.VariantID)
@@ -649,6 +651,7 @@ func combinationLabel(options []catalog.ConfigurableOption, selections []catalog
 // variant returns hideCatalogPrice so the page does not keep the first
 // variant's amount.
 func (h *StorefrontHandler) prepareConfigurablePrices(r *http.Request, form *StorefrontCartFormData, bindings []catalog.ConfigurableVariantBinding) ([]catalog.ConfigurableVariantBinding, bool) {
+	money := storefrontMoney(r.Context())
 	if h.configurablePrices == nil {
 		return nil, true
 	}
@@ -711,10 +714,10 @@ func (h *StorefrontHandler) prepareConfigurablePrices(r *http.Request, form *Sto
 	form.SellPriceCurrency = currency
 	form.SellPriceVariantID = minVariant
 	if minAmount == maxAmount {
-		form.PriceText = formatStorefrontMoney(minAmount, currency)
+		form.PriceText = formatStorefrontMoney(money, minAmount, currency)
 		return priced, false
 	}
-	form.PriceText = "From " + formatStorefrontMoney(minAmount, currency) + " to " + formatStorefrontMoney(maxAmount, currency)
+	form.PriceText = "From " + formatStorefrontMoney(money, minAmount, currency) + " to " + formatStorefrontMoney(money, maxAmount, currency)
 	return priced, false
 }
 

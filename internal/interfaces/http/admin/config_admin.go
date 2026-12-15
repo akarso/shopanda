@@ -75,7 +75,6 @@ var configGroupKeys = map[string][]string{
 	},
 	"currency": {
 		"default_currency",
-		"currency.display_format",
 	},
 	"tax": {
 		"tax.default_class",
@@ -110,7 +109,6 @@ var configKeyScopes = map[string]string{
 	"store.address":                    configScopeStore,
 	"store.logo":                       configScopeStore,
 	"default_currency":                 configScopeStore,
-	"currency.display_format":          configScopeStore,
 	"tax.default_class":                configScopeStore,
 	"tax.included":                     configScopeStore,
 	"legal.omnibus_enabled":            configScopeStore,
@@ -433,7 +431,7 @@ func (h *ConfigAdminHandler) defaultValue(key string) interface{} {
 		return h.pluginConfigs.ValueFromConfig(h.cfg, key)
 	}
 	switch key {
-	case "store.address", "store.logo", "currency.display_format", "tax.default_class":
+	case "store.address", "store.logo", "tax.default_class":
 		return ""
 	case "tax.included":
 		return false

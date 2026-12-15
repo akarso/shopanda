@@ -414,8 +414,10 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if !strings.Contains(normalizedBody, "default credentials") {
 		t.Fatalf("expected login credential guidance in JS")
 	}
-	if !strings.Contains(normalizedBody, "{currency}") || !strings.Contains(normalizedBody, "{amount}") {
-		t.Fatalf("expected currency display format hint in JS")
+	// PR-2202: the unused display format setting is gone; prices follow the
+	// store's language and country.
+	if strings.Contains(normalizedBody, "currency.display_format") || !strings.Contains(normalizedBody, "formatted for the store language and country") {
+		t.Fatalf("expected currency format hint without display_format in JS")
 	}
 	if strings.Contains(normalizedBody, "admin@example.com") {
 		t.Fatalf("expected no hardcoded seeded admin email in JS")

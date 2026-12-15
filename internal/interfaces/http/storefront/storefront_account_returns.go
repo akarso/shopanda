@@ -182,6 +182,7 @@ func (h *StorefrontHandler) renderOrderDetailWithMessage(w http.ResponseWriter, 
 }
 
 func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r *http.Request, o *order.Order, customerID string) (StorefrontAccountOrderDetailPageData, error) {
+	money := storefrontMoney(r.Context())
 	items, err := h.storefrontOrderLineItems(r.Context(), o)
 	if err != nil {
 		return StorefrontAccountOrderDetailPageData{}, err
@@ -195,26 +196,26 @@ func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r
 		OrderID:    o.ID,
 		DateText:   o.CreatedAt.UTC().Format("2006-01-02"),
 		Status:     storefrontAccountOrderStatus(o.Status()),
-		TotalText:  storefrontOrderTotalText(o),
-		TaxText:    formatStorefrontMoney(o.TaxAmount.Amount(), o.TaxAmount.Currency()),
+		TotalText:  storefrontOrderTotalText(money, o),
+		TaxText:    formatStorefrontMoney(money, o.TaxAmount.Amount(), o.TaxAmount.Currency()),
 		Items:      items,
 		BackURL:    "/account/orders",
 		ReturnsURL: "/account/returns",
 	}
 
 	if subtotal, err := o.Subtotal(); err == nil {
-		page.SubtotalText = formatStorefrontMoney(subtotal.Amount(), subtotal.Currency())
+		page.SubtotalText = formatStorefrontMoney(money, subtotal.Amount(), subtotal.Currency())
 	} else {
-		page.SubtotalText = formatStorefrontMoney(o.TotalAmount.Amount(), o.TotalAmount.Currency())
+		page.SubtotalText = formatStorefrontMoney(money, o.TotalAmount.Amount(), o.TotalAmount.Currency())
 	}
 	if o.DiscountAmount.IsPositive() {
-		page.DiscountText = "-" + formatStorefrontMoney(o.DiscountAmount.Amount(), o.DiscountAmount.Currency())
+		page.DiscountText = "-" + formatStorefrontMoney(money, o.DiscountAmount.Amount(), o.DiscountAmount.Currency())
 	}
 	if o.ShippingAmount.IsPositive() {
-		page.ShippingText = formatStorefrontMoney(o.ShippingAmount.Amount(), o.ShippingAmount.Currency())
+		page.ShippingText = formatStorefrontMoney(money, o.ShippingAmount.Amount(), o.ShippingAmount.Currency())
 	}
 	if o.FeeAmount.IsPositive() {
-		page.FeesText = formatStorefrontMoney(o.FeeAmount.Amount(), o.FeeAmount.Currency())
+		page.FeesText = formatStorefrontMoney(money, o.FeeAmount.Amount(), o.FeeAmount.Currency())
 	}
 
 	if h.returns != nil {

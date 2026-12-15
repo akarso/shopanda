@@ -5,11 +5,12 @@ import (
 
 	"github.com/akarso/shopanda/internal/application/composition"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/search"
 )
 
 func TestStorefrontCards_UnindexedOmitsPriceLine(t *testing.T) {
-	cards := storefrontCards([]*catalog.Product{{
+	cards := storefrontCards(locale.New(""), []*catalog.Product{{
 		ID:          "p-missing",
 		Name:        "Loose",
 		Slug:        "loose",
@@ -25,7 +26,7 @@ func TestStorefrontCards_UnindexedOmitsPriceLine(t *testing.T) {
 }
 
 func TestStorefrontCards_IndexedPriceIsTheLine(t *testing.T) {
-	cards := storefrontCards([]*catalog.Product{{
+	cards := storefrontCards(locale.New(""), []*catalog.Product{{
 		ID:          "p1",
 		Name:        "Mouse",
 		Slug:        "mouse",
@@ -37,7 +38,7 @@ func TestStorefrontCards_IndexedPriceIsTheLine(t *testing.T) {
 		t.Fatalf("len=%d", len(cards))
 	}
 	card := cards[0]
-	if card.PriceText != "PLN 49.99" || card.InStock || !card.StockKnown || card.Availability != "Out of stock" {
+	if card.PriceText != "PLN\u00a049.99" || card.InStock || !card.StockKnown || card.Availability != "Out of stock" {
 		t.Fatalf("indexed card: %+v", card)
 	}
 }
@@ -46,7 +47,7 @@ func TestStorefrontCards_IndexedPriceIsTheLine(t *testing.T) {
 // offer step found no price row in that currency.
 func TestStorefrontCards_NoPriceInCurrencyOmitsPriceLine(t *testing.T) {
 	amount := int64(4999)
-	cards := storefrontCards([]*catalog.Product{
+	cards := storefrontCards(locale.New(""), []*catalog.Product{
 		{ID: "p-eur", Name: "Euro only", Slug: "euro-only"},
 		{ID: "p-pln", Name: "Zloty", Slug: "zloty"},
 		{ID: "p-unknown", Name: "No offer entry", Slug: "no-offer"},
@@ -64,10 +65,10 @@ func TestStorefrontCards_NoPriceInCurrencyOmitsPriceLine(t *testing.T) {
 	if cards[0].PriceText != "" || !cards[0].StockKnown || !cards[0].InStock {
 		t.Fatalf("no PLN row: card = %+v, want no price line and stock kept", cards[0])
 	}
-	if cards[1].PriceText != "PLN 49.99" {
+	if cards[1].PriceText != "PLN\u00a049.99" {
 		t.Fatalf("PLN row: card = %+v", cards[1])
 	}
-	if cards[2].PriceText != "PLN 7.00" {
+	if cards[2].PriceText != "PLN\u00a07.00" {
 		t.Fatalf("product missing from offers keeps the index line: %+v", cards[2])
 	}
 }

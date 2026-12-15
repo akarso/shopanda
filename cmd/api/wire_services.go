@@ -578,17 +578,6 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	).WithWarn(func(msg string, fields map[string]interface{}) {
 		log.Warn(msg, fields)
 	})
-	defaultStoreID := func(ctx context.Context) (string, error) {
-		st, err := repos.storeRepo.FindDefault(ctx)
-		if err != nil {
-			return "", err
-		}
-		if st == nil {
-			return "", nil
-		}
-		return st.ID, nil
-	}
-
 	// Media storage (resolve + bind so BoundMediaStorage matches this instance).
 	mediaStorage, err := resolveAndBindMediaStorage(pluginApp, cfg)
 	if err != nil {
@@ -1253,7 +1242,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithLog(log)
 	invoiceSvc := invoiceapp.NewService(repos.orderRepo, repos.invoiceRepo, invoicePDFRenderer, mediaStorage, bus, log).
 		WithSellerLoader(storeIdentitySvc).
-		WithDefaultStoreLookup(defaultStoreID)
+		WithDefaultStoreLookup(repos.storeRepo.FindDefault)
 	// Seal seller_snapshot + store PDF on order.paid; invoice.created → email attachment.
 	bus.OnAsync(order.EventOrderPaid, invoiceSvc.HandleOrderPaid)
 

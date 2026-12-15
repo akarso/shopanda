@@ -4,9 +4,10 @@
 | --- | --- | --- |
 | [PR-2200](PR-2200.md) | done | Phase plan: shopper-facing internationalization in four tracks, open questions Q1–Q5 |
 | [PR-2201](PR-2201.md) | done | Locale formatter; order and invoice emails show money in major units (bug) |
-| PR-2202 | planned | Storefront and invoice PDF money by format locale; drop unused `currency.display_format` |
+| [PR-2202](PR-2202.md) | done | Storefront and invoice PDF money by format locale; drop unused `currency.display_format` |
 | PR-2203 | planned | Dates in a locale pattern (storefront, emails, invoice) |
 | PR-2204 | planned | Admin money uses the currency's decimals (JPY, KWD) |
+| PR-2205 | planned | Machine price strings (JSON-LD, Omnibus, filters) use the currency's decimals |
 | PR-2210 | planned | Regional settings per store: format locale, time zone, weight unit, first day of week |
 | PR-2211 | planned | Shopper-facing dates in the store time zone |
 | PR-2212 | planned | Calendar boundaries in the shop time zone (dashboard, OSS, promotion start/end, scheduler) |

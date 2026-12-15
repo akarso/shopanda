@@ -7,6 +7,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/composition"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/inventory"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/search"
 )
 
@@ -35,7 +36,7 @@ func TestStorefrontCards_ZeroStockLabels(t *testing.T) {
 	}
 	indexed := []search.Product{{ID: "bo"}, {ID: "zero"}, {ID: "out"}, {ID: "in", InStock: true}}
 	offers := map[string]composition.PublicOffer{"bo": {Backorder: true}}
-	cards := storefrontCards(products, indexed, "PLN", nil, offers)
+	cards := storefrontCards(locale.New(""), products, indexed, "PLN", nil, offers)
 	h := &StorefrontHandler{}
 	h.WithZeroStockDisplay(fixedZeroStockDisplays{"zero": inventory.ZeroStockShowZero, "in": inventory.ZeroStockShowZero})
 	cards = h.withZeroStockLabels(context.Background(), cards)

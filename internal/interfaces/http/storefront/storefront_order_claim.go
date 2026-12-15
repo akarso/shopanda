@@ -268,8 +268,9 @@ func (h *StorefrontHandler) AccountOrdersClaim() http.HandlerFunc {
 			return
 		}
 		rows := make([]StorefrontAccountOrderRow, 0, len(orders))
+		money := storefrontMoney(r.Context())
 		for i := range orders {
-			row := storefrontAccountOrderRow(&orders[i])
+			row := storefrontAccountOrderRow(money, &orders[i])
 			row.URL = "" // guests have no order detail page until the order is linked
 			rows = append(rows, row)
 		}

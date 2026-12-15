@@ -87,7 +87,7 @@ func TestStorefrontListing_ProductCard(t *testing.T) {
 		`class="product-card"`,
 		`href="/products/wireless-mouse"`,
 		"Wireless Mouse",
-		"PLN 49.99",
+		"49,99\u00a0zł", // PR-2202: pl/PL store format
 		`product-card__badge--in`,
 		"In stock",
 		`product-card__badge--out`,

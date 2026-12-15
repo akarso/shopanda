@@ -434,8 +434,8 @@ func TestConfigAdmin_Get_FieldScopesIncluded(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if envelope.Data.FieldScopes["currency.display_format"] != "store" {
-		t.Fatalf("currency.display_format scope = %q, want %q", envelope.Data.FieldScopes["currency.display_format"], "store")
+	if _, ok := envelope.Data.FieldScopes["currency.display_format"]; ok {
+		t.Fatal("currency.display_format was removed (PR-2202)")
 	}
 	if envelope.Data.FieldScopes["default_currency"] != "store" {
 		t.Fatalf("default_currency scope = %q, want %q", envelope.Data.FieldScopes["default_currency"], "store")
@@ -448,7 +448,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 
 	// Write global value first.
 	globalRec := httptest.NewRecorder()
-	globalReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"currency.display_format":"{currency} {amount}"}}`))
+	globalReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{currency} {amount}"}}`))
 	globalReq.Header.Set("Content-Type", "application/json")
 	h.Update().ServeHTTP(globalRec, globalReq)
 	if globalRec.Code != http.StatusOK {
@@ -457,7 +457,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 
 	// Write store override with explicit scoped context.
 	scopedRec := httptest.NewRecorder()
-	scopedReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"currency.display_format":"{amount} {currency}"}}`))
+	scopedReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{amount} {currency}"}}`))
 	scopedReq.Header.Set("Content-Type", "application/json")
 	scopedReq = withAdminStoreScope(scopedReq, "store-eu")
 	h.Update().ServeHTTP(scopedRec, scopedReq)
@@ -467,7 +467,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 
 	// Scoped read gets override.
 	scopedGetRec := httptest.NewRecorder()
-	scopedGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=currency", nil)
+	scopedGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=tax", nil)
 	scopedGetReq = withAdminStoreScope(scopedGetReq, "store-eu")
 	h.Get().ServeHTTP(scopedGetRec, scopedGetReq)
 	if scopedGetRec.Code != http.StatusOK {
@@ -481,13 +481,13 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 	if err := json.Unmarshal(scopedGetRec.Body.Bytes(), &scopedEnv); err != nil {
 		t.Fatalf("unmarshal scoped get: %v", err)
 	}
-	if scopedEnv.Data.Entries["currency.display_format"] != "{amount} {currency}" {
-		t.Fatalf("scoped currency.display_format = %v, want {amount} {currency}", scopedEnv.Data.Entries["currency.display_format"])
+	if scopedEnv.Data.Entries["tax.default_class"] != "{amount} {currency}" {
+		t.Fatalf("scoped tax.default_class = %v, want {amount} {currency}", scopedEnv.Data.Entries["tax.default_class"])
 	}
 
 	// Global read keeps global value.
 	globalGetRec := httptest.NewRecorder()
-	globalGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=currency", nil)
+	globalGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=tax", nil)
 	h.Get().ServeHTTP(globalGetRec, globalGetReq)
 	if globalGetRec.Code != http.StatusOK {
 		t.Fatalf("global get status = %d, want %d; body: %s", globalGetRec.Code, http.StatusOK, globalGetRec.Body.String())
@@ -500,8 +500,8 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 	if err := json.Unmarshal(globalGetRec.Body.Bytes(), &globalEnv); err != nil {
 		t.Fatalf("unmarshal global get: %v", err)
 	}
-	if globalEnv.Data.Entries["currency.display_format"] != "{currency} {amount}" {
-		t.Fatalf("global currency.display_format = %v, want {currency} {amount}", globalEnv.Data.Entries["currency.display_format"])
+	if globalEnv.Data.Entries["tax.default_class"] != "{currency} {amount}" {
+		t.Fatalf("global tax.default_class = %v, want {currency} {amount}", globalEnv.Data.Entries["tax.default_class"])
 	}
 }
 
@@ -510,7 +510,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
 
 	globalRec := httptest.NewRecorder()
-	globalReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"currency.display_format":"{currency} {amount}"}}`))
+	globalReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{currency} {amount}"}}`))
 	globalReq.Header.Set("Content-Type", "application/json")
 	h.Update().ServeHTTP(globalRec, globalReq)
 	if globalRec.Code != http.StatusOK {
@@ -518,7 +518,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	}
 
 	euRec := httptest.NewRecorder()
-	euReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"currency.display_format":"{amount} EUR"}}`))
+	euReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{amount} EUR"}}`))
 	euReq.Header.Set("Content-Type", "application/json")
 	euReq = withAdminStoreScope(euReq, "store-eu")
 	h.Update().ServeHTTP(euRec, euReq)
@@ -527,7 +527,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	}
 
 	usRec := httptest.NewRecorder()
-	usReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"currency.display_format":"USD {amount}"}}`))
+	usReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"USD {amount}"}}`))
 	usReq.Header.Set("Content-Type", "application/json")
 	usReq = withAdminStoreScope(usReq, "store-us")
 	h.Update().ServeHTTP(usRec, usReq)
@@ -536,7 +536,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	}
 
 	conflictGetRec := httptest.NewRecorder()
-	conflictGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=currency&store_id=store-eu", nil)
+	conflictGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=tax&store_id=store-eu", nil)
 	conflictGetReq = withAdminStoreScope(conflictGetReq, "store-us")
 	h.Get().ServeHTTP(conflictGetRec, conflictGetReq)
 	if conflictGetRec.Code != http.StatusOK {
@@ -557,8 +557,8 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	if conflictEnv.Data.Scope.StoreID != "store-us" {
 		t.Fatalf("resolved store scope = %q, want %q", conflictEnv.Data.Scope.StoreID, "store-us")
 	}
-	if conflictEnv.Data.Entries["currency.display_format"] != "USD {amount}" {
-		t.Fatalf("currency.display_format = %v, want USD {amount}", conflictEnv.Data.Entries["currency.display_format"])
+	if conflictEnv.Data.Entries["tax.default_class"] != "USD {amount}" {
+		t.Fatalf("tax.default_class = %v, want USD {amount}", conflictEnv.Data.Entries["tax.default_class"])
 	}
 }
 
@@ -603,7 +603,7 @@ func TestConfigAdmin_Update_ScopeIncludesLanguageAndCurrency(t *testing.T) {
 	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"currency.display_format":"{amount} {currency}"}}`))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{amount} {currency}"}}`))
 	req.Header.Set("Content-Type", "application/json")
 	req = withAdminScope(req, "store-eu", "en", "EUR")
 	h.Update().ServeHTTP(rec, req)
@@ -640,7 +640,7 @@ func TestConfigAdmin_Update_UsesQueryStoreScopeWhenContextStoreIsEmpty(t *testin
 	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config?store_id=store-eu", strings.NewReader(`{"entries":{"currency.display_format":"{amount} EUR"}}`))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config?store_id=store-eu", strings.NewReader(`{"entries":{"tax.default_class":"{amount} EUR"}}`))
 	req.Header.Set("Content-Type", "application/json")
 	req = withAdminScope(req, "", "en", "EUR")
 	h.Update().ServeHTTP(rec, req)
@@ -648,8 +648,8 @@ func TestConfigAdmin_Update_UsesQueryStoreScopeWhenContextStoreIsEmpty(t *testin
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
-	if repo.entries["store::store-eu::currency.display_format"] != "{amount} EUR" {
-		t.Fatalf("scoped entry = %v, want %v", repo.entries["store::store-eu::currency.display_format"], "{amount} EUR")
+	if repo.entries["store::store-eu::tax.default_class"] != "{amount} EUR" {
+		t.Fatalf("scoped entry = %v, want %v", repo.entries["store::store-eu::tax.default_class"], "{amount} EUR")
 	}
 
 	var envelope struct {
