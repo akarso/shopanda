@@ -891,7 +891,15 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 		if err != nil {
 			return nil, false, orderLinesValidation(fmt.Sprintf("item %s tax: %v", ci.VariantID, err))
 		}
+		included, err := pricingLineTaxIncluded(pi)
+		if err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s tax: %v", ci.VariantID, err))
+		}
+		oi.TaxIncluded = included
 		if err := oi.SetTax(tax); err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s: %v", ci.VariantID, err))
+		}
+		if _, err := oi.LineTotal(); err != nil {
 			return nil, false, orderLinesValidation(fmt.Sprintf("item %s: %v", ci.VariantID, err))
 		}
 		oi.Restockable = orderLineRestockable(product.Type)
@@ -979,11 +987,23 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 	if !sum.Equal(expected) {
 		return nil, false, orderLinesValidation(fmt.Sprintf("exploded total for variant %s does not match cart line total", ci.VariantID))
 	}
+	included, err := pricingLineTaxIncluded(pi)
+	if err != nil {
+		return nil, false, orderLinesValidation(fmt.Sprintf("exploded tax %s: %v", ci.VariantID, err))
+	}
+	for i := range merged {
+		merged[i].TaxIncluded = included
+	}
 	if err := splitExplodedDiscount(merged, pi); err != nil {
 		return nil, false, orderLinesValidation(fmt.Sprintf("exploded discount %s: %v", ci.VariantID, err))
 	}
 	if err := splitExplodedTax(merged, pi); err != nil {
 		return nil, false, orderLinesValidation(fmt.Sprintf("exploded tax %s: %v", ci.VariantID, err))
+	}
+	for i := range merged {
+		if _, err := merged[i].LineTotal(); err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s: %v", merged[i].VariantID, err))
+		}
 	}
 	return merged, true, nil
 }
@@ -1009,6 +1029,24 @@ func pricingLineTax(pi pricing.PricingItem) (shared.Money, error) {
 		}
 	}
 	return total, nil
+}
+
+// pricingLineTaxIncluded reports whether the line's VAT is inside its shelf
+// price (PR-1913b): every tax adjustment on the line is Included. A line
+// with no tax is not included. A line mixing included and added tax cannot
+// be stored as one order line and is refused.
+func pricingLineTaxIncluded(pi pricing.PricingItem) (bool, error) {
+	seen, included := false, false
+	for _, adj := range pi.Adjustments {
+		if adj.Type != pricing.AdjustmentTax {
+			continue
+		}
+		if seen && adj.Included != included {
+			return false, fmt.Errorf("line mixes included and added tax")
+		}
+		seen, included = true, adj.Included
+	}
+	return included, nil
 }
 
 // splitExplodedTax spreads the parent line's VAT over the component lines
@@ -1159,6 +1197,9 @@ func mergeOrderItems(groups [][]order.Item) ([]order.Item, error) {
 			if i, ok := index[item.VariantID]; ok {
 				if !merged[i].UnitPrice.Equal(item.UnitPrice) {
 					return nil, orderLinesValidation(fmt.Sprintf("variant %s has conflicting unit prices", item.VariantID))
+				}
+				if merged[i].TaxIncluded != item.TaxIncluded {
+					return nil, orderLinesValidation(fmt.Sprintf("variant %s has conflicting tax-included flags", item.VariantID))
 				}
 				if merged[i].Restockable != item.Restockable {
 					return nil, orderLinesValidation(fmt.Sprintf("variant %s has conflicting restockable flags", item.VariantID))

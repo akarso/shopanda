@@ -116,9 +116,11 @@
 | [PR-1962c](PR-1962c.md) | planned | Product documents (PDF manuals) on the product page |
 | [PR-1983b](PR-1983b.md) | planned | "In stock only" filter on the storefront and in the admin product list |
 | [PR-1982b](PR-1982b.md) | planned | "Don't track stock" for a product |
-| [PR-1913b](PR-1913b.md) | planned | "Prices include tax" applies; on by default for new stores |
+| [PR-1913b](PR-1913b.md) | done | Orders, invoices, refunds and OSS handle tax already inside the price |
 | [PR-1913c](PR-1913c.md) | done | Tax class select with rate hints, used by pricing; tax rules moved to Settings → Tax |
 | [PR-1913e](PR-1913e.md) | planned | Product tax class field (form, import / export, batch) |
+| [PR-1913f](PR-1913f.md) | planned | Shipping rates and method limits follow the tax mode |
+| [PR-1913g](PR-1913g.md) | planned | "Prices include tax" applies; on by default for new stores |
 | [PR-1913d](PR-1913d.md) | planned | Storefront tax display: gross or net, rate (default on), amount, other price |
 | [PR-1906b](PR-1906b.md) | planned | Admin hints that name another screen link to it |
 | [PR-1906c](PR-1906c.md) | planned | Cache clear: pick tags, prefixes and keys from what exists |
