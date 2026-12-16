@@ -17,6 +17,7 @@ type serveRepos struct {
 	priceCurrencyRepo              *postgres.PriceCurrencyRepo
 	priceGridRepo                  *postgres.PriceGridRepo
 	customerRepo                   *postgres.CustomerRepo
+	customerBatchRepo              *postgres.CustomerBatchRepo
 	resetTokenRepo                 *postgres.ResetTokenRepo
 	reservationRepo                *postgres.ReservationRepo
 	stockRepo                      *postgres.StockRepo
@@ -115,6 +116,10 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	repos.customerRepo, err = postgres.NewCustomerRepo(conn)
 	if err != nil {
 		return nil, wrapRepoOpen("customerRepo", err)
+	}
+	repos.customerBatchRepo, err = postgres.NewCustomerBatchRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("customerBatchRepo", err)
 	}
 	repos.resetTokenRepo, err = postgres.NewResetTokenRepo(conn)
 	if err != nil {

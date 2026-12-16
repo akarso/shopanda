@@ -2919,6 +2919,120 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/v1/admin/customers:
+    get:
+      operationId: adminListCustomers
+      tags: ["Admin: Customers"]
+      summary: Customer grid page (admin, PR-1997b)
+      description: >-
+        One page of customer accounts (every role). Requires customers.read.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: name
+          in: query
+          required: false
+          description: Keeps customers whose full name contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: email
+          in: query
+          required: false
+          description: Keeps customers whose email contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: sort
+          in: query
+          required: false
+          description: >-
+            Column to sort by; a leading - sorts descending. Default
+            -created_at (newest first). Ties are broken by id in the same
+            direction. email_verified_at ascending lists unverified customers
+            first; descending lists them last.
+          schema:
+            type: string
+            enum: [created_at, -created_at, status, -status, email_verified_at, -email_verified_at]
+      responses:
+        "200":
+          description: >-
+            `data.customers[]` has id, email, first_name, last_name, role,
+            status, email_verified_at (when verified), created_at and
+            updated_at. `data.total` counts the customers the filters match.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: A bad offset, limit or sort, or a filter over 100 characters.
+  /api/v1/admin/customers/batch:
+    post:
+      operationId: adminChangeCustomersBatch
+      tags: ["Admin: Customers"]
+      summary: Change status and email verification on many customers (admin, PR-1997b)
+      description: >-
+        Applies the given changes to every listed customer in one
+        transaction, all or nothing. Disabling ends the customers' sessions
+        at once (as revoke-sessions does). email_verified true sets the
+        verification date where it is empty and keeps an existing one; false
+        clears it. No email is sent. Customers already in the target state
+        are left as they are and counted as unchanged. Admin-role accounts
+        are refused (they are managed under Admin users). One audit entry
+        (`customer.batch_update`). Requires customers.write.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer_ids, changes]
+              additionalProperties: false
+              properties:
+                customer_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+                changes:
+                  type: object
+                  additionalProperties: false
+                  minProperties: 1
+                  properties:
+                    status:
+                      type: string
+                      enum: [active, disabled]
+                    email_verified:
+                      type: boolean
+      responses:
+        "200":
+          description: >-
+            Applied. `data.changed` and `data.unchanged` are counts;
+            `data.changed_customer_ids` the customers that changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Missing customers.write.
+        "422":
+          description: >-
+            Nothing was changed. No change was chosen, the status is unknown,
+            the list is empty or over 500, or one or more customers were
+            refused: `error.details.rows[]` lists {customer_id, message} for
+            each (bad id, listed twice, customer not found, admin-role
+            account).
+
   /api/v1/admin/back-in-stock:
     get:
       operationId: adminListBackInStockSignups

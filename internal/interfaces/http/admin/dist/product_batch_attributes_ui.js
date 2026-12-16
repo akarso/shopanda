@@ -1,4 +1,5 @@
 // product_batch_attributes_ui.js — Product list "Update attributes" (PR-1985).
+// The Change rows come from batch_change_form.js (PR-1997b).
 // Select products in the list, tick "Change" next to each attribute to write,
 // and every selected product gets those values. Unticked attributes stay as
 // they are. The first row sets the product tax class (PR-1913j) when the
@@ -13,26 +14,9 @@
             .replace(/"/g, "&quot;");
     }
 
-    function valueControlHTML(attr, label) {
-        var name = 'data-batch-value="' + esc(attr.code) + '" aria-label="' + label + ' value"';
-        if (attr.type === "number") {
-            return '<input type="number" step="any" ' + name + ' disabled>';
-        }
-        if (attr.type === "boolean") {
-            return '<select ' + name + ' disabled><option value="true">Yes</option><option value="false">No</option></select>';
-        }
-        if (attr.type === "select") {
-            var html = '<select ' + name + ' disabled>';
-            if (!attr.required) {
-                html += '<option value="">(empty)</option>';
-            }
-            var opts = attr.options || [];
-            for (var i = 0; i < opts.length; i++) {
-                html += '<option value="' + esc(opts[i]) + '">' + esc(opts[i]) + '</option>';
-            }
-            return html + '</select>';
-        }
-        return '<input type="text" ' + name + ' disabled>';
+    // shared is the Change-row form (batch_change_form.js).
+    function shared() {
+        return root.ShopandaBatchChangeForm;
     }
 
     var TAX_CLASS_NAMES = { standard: "Standard", reduced: "Reduced", zero: "Zero", digital: "Digital" };
@@ -68,15 +52,7 @@
             if (taxClasses.length) {
                 html += taxClassRowHTML(taxClasses);
             }
-            for (var i = 0; i < attrs.length; i++) {
-                var a = attrs[i];
-                var label = esc(a.label || a.code);
-                html += '<tr>' +
-                    '<td><label><input type="checkbox" data-batch-change="' + esc(a.code) + '" aria-label="Change ' + label + '"> Change</label></td>' +
-                    '<td>' + label + (a.required ? ' (required)' : '') + '</td>' +
-                    '<td>' + valueControlHTML(a, label) + '</td>' +
-                    '</tr>';
-            }
+            html += shared().rowsHTML(attrs);
             html += '</tbody></table>';
         }
         html += '<p><button type="submit"' + (rows ? '' : ' disabled') + '>Apply to selected</button> ' +
@@ -116,38 +92,8 @@
     }
 
     function collectAttributes(attrs, entries) {
-        var out = {};
-        var count = 0;
-        attrs = attrs || [];
-        entries = entries || {};
-        for (var i = 0; i < attrs.length; i++) {
-            var a = attrs[i];
-            var e = entries[a.code];
-            if (!e || !e.change) {
-                continue;
-            }
-            var raw = e.value == null ? "" : String(e.value);
-            var v;
-            if (a.type === "number") {
-                if (raw.trim() === "") {
-                    v = null;
-                } else {
-                    v = Number(raw);
-                    if (!isFinite(v)) {
-                        return { ok: false, error: (a.label || a.code) + " must be a number." };
-                    }
-                }
-            } else if (a.type === "boolean") {
-                v = raw === "true";
-            } else if (a.type === "select") {
-                v = raw === "" ? null : raw;
-            } else {
-                v = raw;
-            }
-            out[a.code] = v;
-            count++;
-        }
-        return { ok: true, attributes: out, count: count };
+        var built = shared().collect(attrs, entries);
+        return built.ok ? { ok: true, attributes: built.values, count: built.count } : built;
     }
 
     function readTaxEntry(form) {
@@ -159,23 +105,8 @@
         };
     }
 
-    function readEntries(form, attrs) {
-        var entries = {};
-        attrs = attrs || [];
-        for (var i = 0; i < attrs.length; i++) {
-            var code = attrs[i].code;
-            var change = form.querySelector('[data-batch-change="' + cssEscape(code) + '"]');
-            var value = form.querySelector('[data-batch-value="' + cssEscape(code) + '"]');
-            entries[code] = {
-                change: !!(change && change.checked),
-                value: value ? value.value : ""
-            };
-        }
-        return entries;
-    }
-
-    function cssEscape(s) {
-        return String(s).replace(/["\\]/g, "\\$&");
+    function readEntries(formEl, attrs) {
+        return shared().readEntries(formEl, attrs);
     }
 
     function selectedIDs(gridBox) {
@@ -295,16 +226,7 @@
                     }
                 });
             }
-            var changes = form.querySelectorAll("[data-batch-change]");
-            for (var i = 0; i < changes.length; i++) {
-                changes[i].addEventListener("change", function () {
-                    var code = this.getAttribute("data-batch-change");
-                    var value = form.querySelector('[data-batch-value="' + cssEscape(code) + '"]');
-                    if (value) {
-                        value.disabled = !this.checked;
-                    }
-                });
-            }
+            shared().bindToggles(form);
             form.querySelector("[data-batch-cancel]").addEventListener("click", function () {
                 panel.innerHTML = "";
             });
