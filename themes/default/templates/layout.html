@@ -27,7 +27,7 @@
     {{ template "_header.html" . }}
 
     {{ if .Layout.ClaimNotice }}
-    <p class="site-shell muted-note" role="status">{{ .Layout.ClaimNotice }}</p>
+    <p class="site-shell status-message" data-kind="warning" role="status">{{ .Layout.ClaimNotice }}</p>
     {{ end }}
 
     {{slot_container "layout.main"}}

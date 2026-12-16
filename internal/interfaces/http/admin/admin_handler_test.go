@@ -247,7 +247,7 @@ func TestAdminHandler_StaticCSS(t *testing.T) {
 	if !strings.Contains(body, "--surface:") || !strings.Contains(body, "--pico-primary-background: var(--accent)") {
 		t.Fatalf("expected admin tokens mapped onto Pico variables")
 	}
-	if !strings.Contains(body, "--shadow-popover:") || !strings.Contains(body, "--danger-soft: #f2e2e2") || !strings.Contains(body, "--overlay:") || !strings.Contains(body, "--surface-wash: #ededee") {
+	if !strings.Contains(body, "--shadow-popover:") || !strings.Contains(body, "--danger-soft: #f8e1e1") || !strings.Contains(body, "--overlay:") || !strings.Contains(body, "--surface-wash: #ededee") {
 		t.Fatalf("expected recorded shadow, soft, and overlay tokens")
 	}
 	root := body[:strings.Index(body, `:root:not([data-theme="dark"])`)]

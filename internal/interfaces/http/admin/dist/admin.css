@@ -51,11 +51,11 @@
     /* Solid delete buttons (PR-1906): white text, AA on both. */
     --danger-button: #9f2d2d;
     --danger-button-hover: #842424;
-    --warning: #8a5a00;
+    --warning: #a14a00;
     --success: #1d6b3a;
-    --danger-soft: #f2e2e2;
-    --warning-soft: #ece5d6;
-    --success-soft: #dbe7df;
+    --danger-soft: #f8e1e1;
+    --warning-soft: #fdebd8;
+    --success-soft: #dcefe2;
     --accent-soft: #e2ecf0;
     --surface-wash: #ededee;
     --border-subtle: #d5dbe1;
@@ -137,11 +137,11 @@
     --danger: #ffb4b0;
     --danger-button: #c0392b;
     --danger-button-hover: #a32a24;
-    --warning: #f0c27a;
+    --warning: #ffb26b;
     --success: #8fd4a8;
-    --danger-soft: #433b43;
-    --warning-soft: #413e39;
-    --success-soft: #2f4142;
+    --danger-soft: #3d1f1f;
+    --warning-soft: #3a2614;
+    --success-soft: #16301f;
     --accent-soft: #2c3c4a;
     --surface-wash: #262d37;
     --border-subtle: #2a3340;
@@ -1557,30 +1557,28 @@ form[data-add-category-form] label:has(:required)::before,
     margin: 0;
 }
 
+/* Messages (PR-1907): green = info / success, orange = warning,
+   red = error. Strong colour for text and a 2px border, soft background. */
 .admin-alert {
     margin: 0 0 var(--space-3);
     padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--border);
-    border-left: 4px solid var(--link);
+    border: 2px solid var(--success);
     border-radius: var(--radius-surface);
-    background: var(--accent-soft);
-    color: var(--text);
+    background: var(--success-soft);
+    color: var(--success);
     font-size: var(--font-size-sm);
 }
 
-.admin-alert-success {
-    border-left-color: var(--success);
-    background: var(--success-soft);
-}
-
 .admin-alert-warning {
-    border-left-color: var(--warning);
+    border-color: var(--warning);
     background: var(--warning-soft);
+    color: var(--warning);
 }
 
 .admin-alert-danger {
-    border-left-color: var(--danger);
+    border-color: var(--danger);
     background: var(--danger-soft);
+    color: var(--danger);
 }
 
 .admin-toasts {
@@ -1602,10 +1600,9 @@ form[data-add-category-form] label:has(:required)::before,
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
     pointer-events: auto;
-    background: var(--surface-raised);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-left: 4px solid var(--link);
+    background: var(--success-soft);
+    color: var(--success);
+    border: 2px solid var(--success);
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-popover);
 }
@@ -1615,16 +1612,16 @@ form[data-add-category-form] label:has(:required)::before,
     font-size: var(--font-size-sm);
 }
 
-.admin-toast-success {
-    border-left-color: var(--success);
-}
-
 .admin-toast-warning {
-    border-left-color: var(--warning);
+    border-color: var(--warning);
+    background: var(--warning-soft);
+    color: var(--warning);
 }
 
 .admin-toast-danger {
-    border-left-color: var(--danger);
+    border-color: var(--danger);
+    background: var(--danger-soft);
+    color: var(--danger);
 }
 
 .admin-toast-close {
@@ -1633,7 +1630,7 @@ form[data-add-category-form] label:has(:required)::before,
     padding: 0;
     background: transparent;
     border: 0;
-    color: var(--text-muted);
+    color: inherit;
     font-size: var(--font-size-sm);
 }
 

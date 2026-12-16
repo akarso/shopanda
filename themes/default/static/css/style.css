@@ -34,11 +34,11 @@
     --accent-soft: #efeae3;
     --focus-ring: #1a1814;
     --danger: #9f2d2d;
-    --warning: #8a5a00;
+    --warning: #a14a00;
     --success: #1d6b3a;
-    --danger-soft: #f2e2e2;
-    --warning-soft: #ece5d6;
-    --success-soft: #dbe7df;
+    --danger-soft: #f8e1e1;
+    --warning-soft: #fdebd8;
+    --success-soft: #dcefe2;
     color-scheme: light;
 
     --bg: var(--surface);
@@ -72,11 +72,11 @@
         --accent-soft: #2c2823;
         --focus-ring: #f7f4ef;
         --danger: #ffb4b0;
-        --warning: #f0c27a;
+        --warning: #ffb26b;
         --success: #8fd4a8;
-        --danger-soft: #4a3a36;
-        --warning-soft: #473c2c;
-        --success-soft: #364034;
+        --danger-soft: #3d1f1f;
+        --warning-soft: #3a2614;
+        --success-soft: #16301f;
         --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.4);
         color-scheme: dark;
     }
@@ -95,11 +95,11 @@
     --accent-soft: #2c2823;
     --focus-ring: #f7f4ef;
     --danger: #ffb4b0;
-    --warning: #f0c27a;
+    --warning: #ffb26b;
     --success: #8fd4a8;
-    --danger-soft: #4a3a36;
-    --warning-soft: #473c2c;
-    --success-soft: #364034;
+    --danger-soft: #3d1f1f;
+    --warning-soft: #3a2614;
+    --success-soft: #16301f;
     --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.4);
     color-scheme: dark;
 }
@@ -1515,7 +1515,7 @@ input {
     padding: 0.9rem 1rem;
     border-radius: var(--radius-md);
     background: var(--success-soft);
-    border: 1px solid var(--success);
+    border: 2px solid var(--success);
     color: var(--success);
 }
 
@@ -1772,7 +1772,7 @@ input {
     border-radius: var(--radius-md);
     background: var(--success-soft);
     color: var(--success);
-    border: 1px solid var(--success);
+    border: 2px solid var(--success);
 }
 
 .checkout-form__error {
@@ -1781,7 +1781,37 @@ input {
     border-radius: var(--radius-md);
     background: var(--danger-soft);
     color: var(--danger);
-    border: 1px solid var(--danger);
+    border: 2px solid var(--danger);
+}
+
+/* Messages (PR-1907): green = info / success, orange = warning,
+   red = error; strong text and a 2px border on the soft background.
+   .status-message is a line scripts fill in: empty, it takes no space;
+   data-kind (success, info, warning, error) says what it is. */
+.status-message:empty {
+    display: none;
+}
+
+.status-message[data-kind] {
+    display: block;
+    margin: 0;
+    padding: 0.6rem 0.9rem;
+    border-radius: var(--radius-md);
+    border: 2px solid var(--success);
+    background: var(--success-soft);
+    color: var(--success);
+}
+
+.status-message[data-kind="warning"] {
+    border-color: var(--warning);
+    background: var(--warning-soft);
+    color: var(--warning);
+}
+
+.status-message[data-kind="error"] {
+    border-color: var(--danger);
+    background: var(--danger-soft);
+    color: var(--danger);
 }
 
 .checkout-fieldset {

@@ -63,7 +63,7 @@
                 <textarea name="body" rows="4" required></textarea>
             </label>
             <button type="submit">{{ t "Submit review" }}</button>
-            <p class="muted-note" data-review-status role="status"></p>
+            <p class="status-message" data-review-status role="status"></p>
         </form>
         <script src="{{ static_url "js/pdp-reviews.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
         {{ else }}
