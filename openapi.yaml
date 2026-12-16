@@ -3898,6 +3898,64 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/admin/returns:
+    get:
+      operationId: adminListReturns
+      tags: ["Admin: Orders"]
+      summary: List returns (admin)
+      description: >-
+        Requires `orders.read`. Filters combine with AND; `%` and `_` in
+        `order` and `customer` match literally. The audit entry
+        (`return.list`) records whether a customer was searched, never the
+        searched text.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: order
+          in: query
+          description: Part of the order id, ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: customer
+          in: query
+          description: >-
+            Part of the order's contact email or the account's email,
+            ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [requested, approved, received, refunded, rejected, cancelled]
+        - name: sort
+          in: query
+          description: -created_at (default, newest first) or created_at (oldest first); ties by id in the same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at]
+      responses:
+        "200":
+          description: >-
+            `data.returns` — each return as in the return detail, plus
+            customer_email (the account's email, else the order's contact
+            email). `data.total` counts the returns the filters match;
+            `data.offset`, `data.limit`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
   # ── Admin: Media ───────────────────────────────────────
   /api/v1/admin/media:
     get:

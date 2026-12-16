@@ -397,8 +397,9 @@ On the order detail page, the **Invoices** panel lists issued invoices for that 
 ### Returns (RMA)
 
 1. Open **Sales → Returns** at `/admin/sales/returns`.
-2. Open a return to review line items and status.
-3. Approve, reject, or mark received/refunded according to your workflow.
+2. Narrow the list (PR-1918d2): **Order** finds part of the order number, **Customer email** part of the order's contact email or the account's email (both as you type, from two characters), and **Status** keeps one return status. Click **Date** to show the oldest first; newest come first by default. The pager below the table shows how many returns match; choose 20, 50 or 100 per page. Filters, sort and page stay in the address; the customer search does not.
+3. Open a return to review line items and status.
+4. Approve, reject, or mark received/refunded according to your workflow.
 
 A return refunds what the customer paid for the returned units, not the shelf price: the line's net amount (after discounts) shared by units, rounded to the cent. When the last units of a line come back, the refund is exactly what is left, so returning every unit refunds the full line net. The return shows this refund amount when it is requested.
 

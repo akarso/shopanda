@@ -158,7 +158,7 @@
 
     function rowHTML(o, view) {
         var href = "/admin/orders/" + encodeURIComponent(o.id || "");
-            return "<tr>" +
+        return "<tr>" +
             '<td title="' + esc(o.id) + '"><a href="' + href + '" data-link><code class="admin-ref">' + esc(shortRef(o.id)) + "</code></a></td>" +
             customerHTML(o) +
             '<td class="num">' + esc(view.formatMoney(Number(o.grand_total) || 0, o.currency)) + "</td>" +

@@ -19,6 +19,10 @@ type returnItemResp struct {
 	Currency        string `json:"currency"`
 }
 
+// ReturnResponse is the JSON shape of a return, for handlers that add
+// fields to it.
+type ReturnResponse = returnResp
+
 type returnResp struct {
 	ID         string           `json:"id"`
 	OrderID    string           `json:"order_id"`
