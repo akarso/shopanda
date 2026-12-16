@@ -139,8 +139,12 @@ type OrderResponse struct {
 	GrandTotal         int64             `json:"grand_total"`
 	StoreCreditApplied int64             `json:"store_credit_applied"`
 	PayableAmount      int64             `json:"payable_amount"`
-	CreatedAt          string            `json:"created_at"`
-	UpdatedAt          string            `json:"updated_at"`
+	// TaxIncluded (PR-1913g): the lines were priced with VAT inside
+	// unit_price and discount_amount. The amounts above keep their meaning
+	// (total_amount is still the goods net).
+	TaxIncluded bool   `json:"tax_included"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
 }
 
 func ToOrderResponse(ctx context.Context, extensions extensionapp.ValueAPI, o *order.Order) (OrderResponse, error) {
@@ -202,6 +206,7 @@ func ToOrderResponseWithFieldErrors(ctx context.Context, extensions extensionapp
 		GrandTotal:         grand.Amount(),
 		StoreCreditApplied: o.StoreCreditApplied.Amount(),
 		PayableAmount:      payable.Amount(),
+		TaxIncluded:        o.TaxIncluded(),
 		CreatedAt:          o.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:          o.UpdatedAt.UTC().Format(time.RFC3339),
 	}, nil

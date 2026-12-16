@@ -52,7 +52,7 @@ func (h *StorefrontHandler) storefrontOrderLineItems(ctx context.Context, o *ord
 	variantIDs := make([]string, len(orderItems))
 	for i, item := range orderItems {
 		variantIDs[i] = item.VariantID
-		lineTotal, err := item.LineTotal()
+		lineTotal, err := item.DisplayLineTotal()
 		if err != nil {
 			return nil, err
 		}

@@ -458,7 +458,9 @@
             '<small class="admin-form-hint">Standard: most goods. Reduced: goods your country taxes at a lower rate, such as books or food. ' +
             "Zero: goods taxed at 0% or exempt. Digital: electronic services and downloads.</small>" +
             '<label><input type="checkbox" name="tax_included"' + (o.included ? " checked" : "") + disabled + "> Prices include tax" +
-            (badges.included || "") + "</label>";
+            (badges.included || "") + "</label>" +
+            '<small class="admin-form-hint">On: the prices you enter (products and shipping) already contain VAT; checkout shows the VAT part inside the total. ' +
+            "Off: VAT is added on top at checkout. Orders already placed keep their amounts.</small>";
         if (o.canWrite) {
             html += '<div class="admin-form-actions"><button type="submit">Save tax rules</button></div>';
         }

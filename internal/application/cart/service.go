@@ -42,7 +42,7 @@ const mergeRestoreAttempts = 3
 
 // Service orchestrates cart use cases.
 type Service struct {
-	taxClassConfig    tax.ConfigGetter
+	taxConfig         tax.ConfigGetter
 	carts             domainCart.CartRepository
 	prices            pricing.PriceRepository
 	promotions        promotion.PromotionRepository
@@ -157,14 +157,15 @@ func (s *Service) WithDownloadableFiles(files catalogapp.DownloadableFileCounter
 	return s
 }
 
-// WithTaxClassConfig reads the store's default tax class (Settings → Tax,
-// PR-1913c) for lines whose type has no more specific class. Nil keeps
-// standard.
-func (s *Service) WithTaxClassConfig(cfg tax.ConfigGetter) *Service {
+// WithTaxConfig reads the store's tax rules (Settings → Tax): the default
+// tax class for lines whose type has no more specific class (PR-1913c) and
+// "Prices include tax" for the pricing tax mode (PR-1913g). Nil keeps
+// standard and exclusive.
+func (s *Service) WithTaxConfig(cfg tax.ConfigGetter) *Service {
 	if s == nil {
 		return nil
 	}
-	s.taxClassConfig = cfg
+	s.taxConfig = cfg
 	return s
 }
 
@@ -1532,7 +1533,11 @@ func (s *Service) recalculate(ctx context.Context, c *domainCart.Cart) error {
 		}
 		if _, ok := pctx.Meta["tax_country"]; ok {
 			if _, ok := pctx.Meta["tax_mode"]; !ok {
-				pctx.Meta["tax_mode"] = string(tax.ModeExclusive)
+				included, err := tax.PricesIncludeTax(ctx, s.taxConfig, st.ID)
+				if err != nil {
+					return fmt.Errorf("cart service: %w", err)
+				}
+				pctx.Meta["tax_mode"] = string(tax.ModeFor(included))
 			}
 		}
 	}
@@ -1650,7 +1655,7 @@ func (s *Service) ResolvePricingTaxClasses(ctx context.Context, c *domainCart.Ca
 		}
 		lines = append(lines, line)
 	}
-	defaultClass, err := appPricing.StoreDefaultTaxClass(ctx, s.taxClassConfig)
+	defaultClass, err := appPricing.StoreDefaultTaxClass(ctx, s.taxConfig)
 	if err != nil {
 		return fmt.Errorf("cart service: %w", err)
 	}

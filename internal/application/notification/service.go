@@ -545,20 +545,14 @@ func (s *Service) HandleOrderPaid(ctx context.Context, evt event.Event) error {
 	money := st.formatter(displayLang)
 	tmplItems := s.orderConfirmedItems(ctx, o, displayLang, money)
 
-	// Total is goods net + shipping + fees + tax (the invoice total); Paid is
-	// what was charged after store credit (PR-1913, PR-1927). Subtotal is the goods total
-	// before discounts and Discount what the lines took off (PR-1917).
-	subtotal, err := o.Subtotal()
+	// Total is the order total before store credit (the invoice total); Paid
+	// is what was charged after store credit (PR-1913, PR-1927). Subtotal is
+	// the goods before discounts and Discount what the lines took off
+	// (PR-1917). PR-1913g: a tax-inclusive order shows the shelf amounts and
+	// TaxIncluded, with Tax the VAT inside Total.
+	summary, err := o.DisplaySummary()
 	if err != nil {
-		return fmt.Errorf("notification: order %s subtotal: %w", data.OrderID, err)
-	}
-	discount, err := subtotal.Sub(o.TotalAmount)
-	if err != nil {
-		return fmt.Errorf("notification: order %s discount: %w", data.OrderID, err)
-	}
-	grand, err := o.GrandTotal()
-	if err != nil {
-		return fmt.Errorf("notification: order %s total: %w", data.OrderID, err)
+		return fmt.Errorf("notification: order %s summary: %w", data.OrderID, err)
 	}
 	paid, err := o.PayableAmount()
 	if err != nil {
@@ -569,16 +563,17 @@ func (s *Service) HandleOrderPaid(ctx context.Context, evt event.Event) error {
 		"FirstName":   recipient.FirstName,
 		"Guest":       recipient.Guest,
 		"Items":       tmplItems,
-		"Subtotal":    money.Money(subtotal),
-		"Discount":    money.Money(discount),
-		"HasDiscount": discount.IsPositive(),
-		"Shipping":    money.Money(o.ShippingAmount),
-		"HasShipping": o.ShippingAmount.IsPositive(),
-		"Fees":        money.Money(o.FeeAmount),
-		"HasFees":     o.FeeAmount.IsPositive(),
-		"Tax":         money.Money(o.TaxAmount),
+		"Subtotal":    money.Money(summary.Subtotal),
+		"Discount":    money.Money(summary.Discount),
+		"HasDiscount": summary.Discount.IsPositive(),
+		"Shipping":    money.Money(summary.Shipping),
+		"HasShipping": summary.Shipping.IsPositive(),
+		"Fees":        money.Money(summary.Fees),
+		"HasFees":     summary.Fees.IsPositive(),
+		"Tax":         money.Money(summary.Tax),
+		"TaxIncluded": summary.TaxIncluded,
 		"StoreCredit": money.Money(o.StoreCreditApplied),
-		"Total":       money.Money(grand),
+		"Total":       money.Money(summary.Total),
 		"Paid":        money.Money(paid),
 	}
 	if paras := s.manualPaymentParagraphs(ctx, data.OrderID, storeID); len(paras) > 0 {
