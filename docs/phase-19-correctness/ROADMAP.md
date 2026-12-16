@@ -221,11 +221,12 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1948](prs/PR-1948.md) | Select attribute options are one comma-separated input, with no labels or store languages | planned |
 | [PR-1957](prs/PR-1957.md) | Extension field enum options are one comma-separated input, with no labels or store languages | planned |
 | [PR-1958](prs/PR-1958.md) | The admin product list shows the product ID but not the SKU | planned |
-| [PR-1972b](prs/PR-1972b.md) | An unsaved Bulk Prices or Inventory edit cannot be undone and looks saved | planned |
+| [PR-1972b](prs/PR-1972b.md) | Bulk Prices shows 50 rows without paging, saves row by row, and an unsaved edit cannot be undone | planned |
+| [PR-1972c](prs/PR-1972c.md) | Inventory has the same 50-row, row-by-row, no-undo screen | planned |
 
 PR-1938, PR-1946, PR-1954–PR-1956, PR-1994 and PR-1995 were found while closing Tracks D–F; they take free numbers in the range of the track they came from.
 
-PR-1905–PR-1908, PR-1918, PR-1947, PR-1948, PR-1957, PR-1958 and PR-1972b are the 2026-12-16 batch of pain points. Track G's own range is used up, so they take free Phase 19 numbers; with those gone too, PR-1972b takes a suffix on PR-1972 (same screen).
+PR-1905–PR-1908, PR-1918, PR-1947, PR-1948, PR-1957, PR-1958, PR-1972b and PR-1972c are the 2026-12-16 batch of pain points. Track G's own range is used up, so they take free Phase 19 numbers; with those gone too, PR-1972b and PR-1972c take suffixes on PR-1972 (same screens).
 
 ## Order
 
@@ -234,7 +235,7 @@ PR-1905–PR-1908, PR-1918, PR-1947, PR-1948, PR-1957, PR-1958 and PR-1972b are 
 3. Track D (done) and Track E (B and C are done); PR-1940 is a small crash fix and can go any time.
 4. Track F (D4 decided in PR-1959).
 5. Track G when a batch of pain points is ready to fix. Recording a row does not start the code.
-6. Tracks A–F are done; Track G has the 2026-12-16 batch planned. Suggested order: PR-1906 and PR-1907 (shared styles) first, then PR-1905, PR-1908, PR-1958 and PR-1972b, then PR-1918 → PR-1947, and PR-1948 → PR-1957. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/ROADMAP.md`, PR-2100).
+6. Tracks A–F are done; Track G has the 2026-12-16 batch planned. Suggested order: PR-1906 and PR-1907 (shared styles) first, then PR-1905, PR-1908 and PR-1958, then PR-1918 → PR-1947 and PR-1972b → PR-1972c (same grid module), and PR-1948 → PR-1957. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/ROADMAP.md`, PR-2100).
 
 ## Outside the audit
 

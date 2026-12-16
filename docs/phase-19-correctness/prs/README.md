@@ -106,6 +106,7 @@
 | [PR-1948](PR-1948.md) | planned | Select attribute options as rows: value, label, store-language labels |
 | [PR-1957](PR-1957.md) | planned | Extension field enum options as rows: value, label, store-language labels (after PR-1948) |
 | [PR-1958](PR-1958.md) | planned | SKU column instead of ID in the admin product list |
-| [PR-1972b](PR-1972b.md) | planned | Undo and mark unsaved edits on Bulk Prices and Inventory |
+| [PR-1972b](PR-1972b.md) | planned | Bulk Prices: paged grid, filters, undo, one Save |
+| [PR-1972c](PR-1972c.md) | planned | Inventory: paged grid, filters, undo, one Save |
 
 Tracks D–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts. Track G specs are written when the observation is recorded.
