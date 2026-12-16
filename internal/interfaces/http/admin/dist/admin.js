@@ -16205,7 +16205,6 @@
 
     // --- Search reindex (PR-1038) ---
 
-    var REINDEX_HISTORY_PAGE_SIZE = 20;
     // reindexPollDelayMS is fixed, not backoff — a run's total_count is
     // usually small enough (single-digit thousands) that a run finishes
     // within seconds to low minutes; unlike categoryIndexRetryBaseDelay's
@@ -16246,9 +16245,7 @@
             '<div id="reindex-trigger-msg"></div>' +
             '<div id="reindex-progress"></div>' +
             '<h3>Run history</h3>' +
-            '<div id="reindex-history-msg"></div>' +
-            '<div id="reindex-history"></div>' +
-            '<div id="reindex-history-more"></div>';
+            '<div id="reindex-history"></div>';
 
         var form = document.getElementById("reindex-trigger-form");
         var scopeSelect = document.getElementById("reindex-scope-select");
@@ -16256,10 +16253,7 @@
         var sinceField = document.getElementById("reindex-since-field");
         var triggerMsg = document.getElementById("reindex-trigger-msg");
         var progressBox = document.getElementById("reindex-progress");
-        var historyMsg = document.getElementById("reindex-history-msg");
         var historyBox = document.getElementById("reindex-history");
-        var historyMoreBox = document.getElementById("reindex-history-more");
-        var allRuns = [];
         var ownPath = "/admin/operations/search";
         // myGeneration pins this call's own render to searchReindexGeneration
         // at the moment it ran. pollRun checks both this and location.pathname
@@ -16284,43 +16278,29 @@
         scopeSelect.addEventListener("change", updateFieldVisibility);
         updateFieldVisibility();
 
-        function loadHistory() {
-            allRuns = [];
-            historyMoreBox.innerHTML = "";
-            historyMsg.innerHTML = "";
-            historyBox.innerHTML = "<p>Loading…</p>";
-            api("/admin/search/reindex?offset=0&limit=" + REINDEX_HISTORY_PAGE_SIZE).then(function (body) {
-                if (body && body.error) {
-                    historyBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load run history.")) + "</p>";
-                    return;
-                }
-                var runList = body && body.data && body.data.runs;
-                if (!Array.isArray(runList)) {
-                    historyBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load run history.")) + "</p>";
-                    return;
-                }
-                allRuns = runList;
-                renderReindexHistoryTable(historyBox, allRuns);
-                renderReindexHistoryMoreControl(historyMoreBox, runList.length, loadMoreHistory);
-            }).catch(function (err) {
-                historyBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load run history.")) + "</p>";
+        // The run history grid (PR-1918g2: run id search, scope and
+        // status, sort, a total); the view stays in the address while this
+        // screen is open.
+        var runsGrid = { reload: function () {} };
+        if (typeof ShopandaReindexRunsGrid === "undefined") {
+            historyBox.innerHTML = '<p role="alert">Failed to load run history.</p>';
+        } else {
+            runsGrid = ShopandaReindexRunsGrid.mount({
+                host: historyBox,
+                api: api,
+                query: new URLSearchParams(location.search),
+                onState: function (qs) {
+                    if (stopPolling()) {
+                        return;
+                    }
+                    routedURL = location.pathname + qs;
+                    history.replaceState(null, "", routedURL);
+                },
+                formatDate: formatJobTimestamp
             });
         }
-
-        function loadMoreHistory() {
-            historyMoreBox.innerHTML = "<p>Loading…</p>";
-            api("/admin/search/reindex?offset=" + allRuns.length + "&limit=" + REINDEX_HISTORY_PAGE_SIZE).then(function (body) {
-                var runList = body && body.data && body.data.runs;
-                if (!Array.isArray(runList)) {
-                    historyMoreBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load more runs.")) + "</p>";
-                    return;
-                }
-                allRuns = allRuns.concat(runList);
-                renderReindexHistoryTable(historyBox, allRuns);
-                renderReindexHistoryMoreControl(historyMoreBox, runList.length, loadMoreHistory);
-            }).catch(function (err) {
-                historyMoreBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load more runs.")) + "</p>";
-            });
+        function loadHistory() {
+            runsGrid.reload();
         }
 
         function renderProgress(run) {
@@ -16414,43 +16394,6 @@
                 });
             });
         });
-
-        loadHistory();
-    }
-
-    // renderReindexHistoryMoreControl shows a "Load more" button only when
-    // the most recently fetched page came back full — a short page means
-    // there's nothing further to fetch.
-    function renderReindexHistoryMoreControl(moreBox, lastPageLength, loadMore) {
-        if (lastPageLength < REINDEX_HISTORY_PAGE_SIZE) {
-            moreBox.innerHTML = "";
-            return;
-        }
-        moreBox.innerHTML = '<button type="button" id="reindex-history-load-more">Load more</button>';
-        document.getElementById("reindex-history-load-more").addEventListener("click", loadMore);
-    }
-
-    function renderReindexHistoryTable(container, runList) {
-        var html = "<table class='admin-table admin-table-list'><thead><tr>" +
-            "<th>ID</th><th>Scope</th><th>Status</th><th>Progress</th><th>Started</th><th>Finished</th>" +
-            "</tr></thead><tbody>";
-        if (runList.length === 0) {
-            html += emptyStateCell(6, "No reindex runs yet.");
-        } else {
-            for (var i = 0; i < runList.length; i++) {
-                var run = runList[i];
-                html += "<tr>" +
-                    "<td>" + esc(run.id || "") + "</td>" +
-                    "<td>" + esc(run.scope || "") + "</td>" +
-                    "<td>" + statusBadge(run.status || "") + "</td>" +
-                    "<td>" + esc(String(run.processed_count != null ? run.processed_count : 0)) + " / " + esc(String(run.total_count != null ? run.total_count : 0)) + "</td>" +
-                    "<td>" + esc(formatJobTimestamp(run.started_at)) + "</td>" +
-                    "<td>" + esc(formatJobTimestamp(run.finished_at)) + "</td>" +
-                    "</tr>";
-            }
-        }
-        html += "</tbody></table>";
-        container.innerHTML = html;
     }
 
     function formatCacheCount(n) {
