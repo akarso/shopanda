@@ -109,5 +109,6 @@
 | [PR-1972b](PR-1972b.md) | planned | Bulk Prices: paged grid, filters, undo, one Save |
 | [PR-1972c](PR-1972c.md) | planned | Inventory: paged grid, filters, undo, one Save |
 | [PR-1997b](PR-1997b.md) | planned | Customers: paging, name/email search, sorting, batch status and verification |
+| [PR-1918b](PR-1918b.md) | planned | Grid standard for every admin list (paging, search, sort, batch where it fits), in slices c–g |
 
 Tracks D–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts. Track G specs are written when the observation is recorded.
