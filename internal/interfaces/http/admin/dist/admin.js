@@ -6573,74 +6573,50 @@
     }
 
     // --- Back-in-stock sign-ups (PR-2114) ---
-    var BACK_IN_STOCK_PAGE_SIZE = 20;
-
+    // renderBackInStockPage mounts the back-in-stock grid (PR-2114,
+    // PR-1918c2): email, customer and product search, status, sort, paging,
+    // ticks across pages, export (all or selected) and batch unsubscribe.
     function renderBackInStockPage(container) {
-        var bis = ShopandaBackInStockAdminUI;
-        var state = { offset: 0, filters: { status: "", email: "" } };
         container.innerHTML = pageHeader('Back-in-stock sign-ups') +
-            '<p class="admin-form-hint">Shoppers who asked to be emailed when a product is back. Filter by a whole email address to answer a data access request; Export CSV includes every matching sign-up.</p>' +
-            '<div id="bis-filters"></div><div id="bis-msg" aria-live="polite"></div><div id="bis-grid"></div><div id="bis-pager"></div>';
-        var filtersBox = document.getElementById("bis-filters");
-        var msgBox = document.getElementById("bis-msg");
-        var gridBox = document.getElementById("bis-grid");
-        var pagerBox = document.getElementById("bis-pager");
-        filtersBox.innerHTML = bis.filtersHTML(state.filters);
-        var form = filtersBox.querySelector("[data-bis-filters]");
-        form.addEventListener("submit", function (e) {
-            e.preventDefault();
-            state.filters = { status: form.elements.status.value, email: form.elements.email.value };
-            state.offset = 0;
-            load();
-        });
-        filtersBox.querySelector("[data-bis-export]").addEventListener("click", function () {
-            msgBox.innerHTML = "";
-            downloadBackInStockExport(bis.exportURL({ status: form.elements.status.value, email: form.elements.email.value }), msgBox);
-        });
-
-        function load() {
-            gridBox.innerHTML = '<p>Loading…</p>';
-            pagerBox.innerHTML = "";
-            api(bis.listURL(state.filters, state.offset, BACK_IN_STOCK_PAGE_SIZE)).then(function (body) {
-                if (body && body.error && body.error.code === "forbidden") {
-                    gridBox.innerHTML = '<p role="alert">Your account does not have customer access.</p>';
-                    return;
-                }
-                var rows = body && body.data && body.data.signups;
-                if (!Array.isArray(rows)) {
-                    gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load sign-ups.')) + '</p>';
-                    return;
-                }
-                var page = bis.pageSlice(rows, BACK_IN_STOCK_PAGE_SIZE);
-                if (page.rows.length === 0 && state.offset > 0) {
-                    state.offset = Math.max(0, state.offset - BACK_IN_STOCK_PAGE_SIZE);
-                    load();
-                    return;
-                }
-                gridBox.innerHTML = bis.rowsHTML(page.rows, formatDateTime);
-                pagerBox.innerHTML = bis.pagerHTML(state.offset, BACK_IN_STOCK_PAGE_SIZE, page.rows.length, page.hasNext);
-                var buttons = pagerBox.querySelectorAll("[data-bis-page]");
-                for (var i = 0; i < buttons.length; i++) {
-                    buttons[i].addEventListener("click", function () {
-                        var step = this.getAttribute("data-bis-page") === "next" ? BACK_IN_STOCK_PAGE_SIZE : -BACK_IN_STOCK_PAGE_SIZE;
-                        state.offset = Math.max(0, state.offset + step);
-                        load();
-                    });
-                }
-            }).catch(function (err) {
-                gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load sign-ups.')) + '</p>';
-            });
+            '<p class="admin-form-hint">Shoppers who asked to be emailed when a product is back. Search by part of an email address to answer a data access request; Export CSV includes every matching sign-up, Export selected only the ticked ones.</p>' +
+            '<div id="bis-grid"></div>';
+        var host = document.getElementById("bis-grid");
+        if (typeof ShopandaBackInStockAdminUI === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load sign-ups.</p>';
+            return;
         }
-        load();
+        ShopandaBackInStockAdminUI.mount({
+            host: host,
+            api: api,
+            download: downloadBackInStockExport,
+            canWrite: userHasPermission("customers.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry. The email and customer filters stay out.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDateTime,
+            confirm: confirmAdmin
+        });
     }
 
-    function downloadBackInStockExport(path, msgBox) {
-        fetch(API_BASE + path, { headers: buildHeaders({}) }).then(function (res) {
+    // downloadBackInStockExport fetches a CSV export (GET with filters, or
+    // POST with options.body for a selection) and saves it. It rejects with
+    // an Error whose message is the server's.
+    function downloadBackInStockExport(path, options) {
+        var init = { headers: buildHeaders({ "Content-Type": "application/json" }) };
+        if (options && options.method) {
+            init.method = options.method;
+            init.body = options.body;
+        }
+        return fetch(API_BASE + path, init).then(function (res) {
             if (res.status === 401) {
                 clearToken();
                 setLoginMessage('Your session expired. Sign in again to continue.');
                 navigateTo('/admin');
-                return Promise.reject(new Error('unauthorized'));
+                return null;
             }
             if (!res.ok) {
                 return res.json().then(function (body) {
@@ -6649,16 +6625,14 @@
             }
             return res.blob();
         }).then(function (blob) {
+            if (!blob) {
+                return;
+            }
             var link = document.createElement('a');
             link.href = URL.createObjectURL(blob);
             link.download = 'back-in-stock-signups.csv';
             link.click();
             URL.revokeObjectURL(link.href);
-        }).catch(function (err) {
-            if (err && err.message === 'unauthorized') {
-                return;
-            }
-            msgBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Export failed.')) + '</p>';
         });
     }
 

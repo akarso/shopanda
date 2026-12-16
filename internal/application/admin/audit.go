@@ -133,6 +133,8 @@ const (
 	// Back-in-stock sign-ups (PR-2114)
 	AuditBackInStockRead   AuditAction = "back_in_stock.read"
 	AuditBackInStockExport AuditAction = "back_in_stock.export"
+	// AuditBackInStockUnsubscribe is one batch unsubscribe (PR-1918c2).
+	AuditBackInStockUnsubscribe AuditAction = "back_in_stock.unsubscribe"
 
 	// Attribute operations
 	AuditAttributeRead   AuditAction = "attribute.read"
