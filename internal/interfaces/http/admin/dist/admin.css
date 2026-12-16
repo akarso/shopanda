@@ -1292,6 +1292,20 @@ dialog.admin-confirm button:focus-visible {
     display: block;
 }
 
+/* Block notes keep a gap to what follows (PR-1906e). Inline notes in table
+   cells, the last note of a box and notes inside grid forms (the grid gap
+   spaces those) stay at 0. */
+p.settings-scope-note,
+div.settings-scope-note {
+    margin-bottom: var(--space-3);
+}
+
+p.settings-scope-note:last-child,
+div.settings-scope-note:last-child,
+:is(.settings-grid form, #product-form, .product-bundle-modes, form[data-grant-settings-form], form[data-attach-file-form], form[data-private-upload-form], form[data-add-parent-form], form[data-add-category-form], #tax-rates-save, #product-extensions-form, #store-identity-form, #store-address-role-form, #settings-legal-form) > .settings-scope-note {
+    margin-bottom: 0;
+}
+
 .settings-grid form > .admin-form-hint,
 .settings-grid form > .hint,
 #product-form > .admin-form-hint,
