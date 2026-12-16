@@ -120,5 +120,6 @@
 | [PR-1913c](PR-1913c.md) | planned | Tax class select with rate hints; product tax class; settings moved to Settings → Tax |
 | [PR-1913d](PR-1913d.md) | planned | Storefront tax display: gross or net, rate (default on), amount, other price |
 | [PR-1906b](PR-1906b.md) | planned | Admin hints that name another screen link to it |
+| [PR-1906c](PR-1906c.md) | planned | Cache clear: pick tags, prefixes and keys from what exists |
 
 Tracks D–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts. Track G specs are written when the observation is recorded.
