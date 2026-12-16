@@ -196,7 +196,7 @@ Start from the smallest file. A child theme copies only what it changes; everyth
 | Change colors, fonts, radii | `static/css/custom.css` (tokens, see [Design tokens](#design-tokens-default-theme)) | Dark values in both dark selectors |
 | Add a banner above the header | Nothing: a plugin on `layout.header` | — |
 | Change the header bar | `_header.html` | `layout.header`, the `data-scheme-toggle` button, cart fragments |
-| Change navigation or the category menu | `_nav.html` | `layout.nav`, `layout.category_nav`, the `site-nav-disclosure` details |
+| Change navigation or the category menu | `_nav.html` | `layout.nav`, `layout.category_nav`, the `site-nav-disclosure` details (on narrow screens its summary is the hamburger; keep "Menu" in it as `sr-only` text, shown when the theme has no icon sprite) |
 | Change the footer | `_footer.html` | `layout.footer` |
 | Change the home hero | `home.html` (hero section) | `home.hero` |
 | Change the home category tiles | `_home_categories.html` | `home.categories`, `id="home-categories-label"` |
