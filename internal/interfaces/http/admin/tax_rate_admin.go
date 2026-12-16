@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -18,8 +19,26 @@ const maxTaxRateBodyBytes int64 = 1 << 16
 
 // TaxRateAdminHandler serves Settings → Tax (settings.read / settings.write).
 type TaxRateAdminHandler struct {
-	svc     *taxapp.Service
-	auditor *adminapp.Auditor
+	svc        *taxapp.Service
+	auditor    *adminapp.Auditor
+	afterWrite func(ctx context.Context) error
+}
+
+// WithAfterWrite runs fn after a rate is saved or deleted, to purge cached
+// storefront pages that show the rate (PR-1913h). An error from fn is
+// returned to the client; the rate stays saved.
+func (h *TaxRateAdminHandler) WithAfterWrite(fn func(ctx context.Context) error) *TaxRateAdminHandler {
+	if h != nil {
+		h.afterWrite = fn
+	}
+	return h
+}
+
+func (h *TaxRateAdminHandler) runAfterWrite(ctx context.Context) error {
+	if h.afterWrite == nil {
+		return nil
+	}
+	return h.afterWrite(context.WithoutCancel(ctx))
 }
 
 // NewTaxRateAdminHandler creates a handler with a default auditor.
@@ -137,12 +156,18 @@ func (h *TaxRateAdminHandler) Save() http.HandlerFunc {
 			httpshared.JSONError(w, err)
 			return
 		}
-		h.audit(r, adminapp.AuditTaxRateSave, row.ID, map[string]interface{}{
+		details := map[string]interface{}{
 			"country":  row.Country,
 			"class":    row.Class,
 			"store_id": row.StoreID,
 			"rate":     row.Rate,
-		}, nil)
+		}
+		if err := h.runAfterWrite(r.Context()); err != nil {
+			h.audit(r, adminapp.AuditTaxRateSave, row.ID, details, err)
+			httpshared.JSONError(w, err)
+			return
+		}
+		h.audit(r, adminapp.AuditTaxRateSave, row.ID, details, nil)
 		httpshared.JSON(w, http.StatusOK, taxRateToDTO(row))
 	}
 }
@@ -153,6 +178,11 @@ func (h *TaxRateAdminHandler) Delete() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rateID := strings.TrimSpace(r.PathValue("id"))
 		if err := h.svc.Delete(r.Context(), rateID); err != nil {
+			h.audit(r, adminapp.AuditTaxRateDelete, rateID, nil, err)
+			httpshared.JSONError(w, err)
+			return
+		}
+		if err := h.runAfterWrite(r.Context()); err != nil {
 			h.audit(r, adminapp.AuditTaxRateDelete, rateID, nil, err)
 			httpshared.JSONError(w, err)
 			return

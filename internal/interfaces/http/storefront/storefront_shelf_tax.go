@@ -17,6 +17,7 @@ import (
 // shelfTaxResolver finds a product's VAT for the storefront (PR-1913d).
 type shelfTaxResolver interface {
 	ForProduct(ctx context.Context, p *catalog.Product, storeID, country string) (pricingApp.ShelfTax, error)
+	ForProducts(ctx context.Context, products []*catalog.Product, storeID, country string) (map[string]pricingApp.ShelfTax, error)
 }
 
 // WithShelfTax shows product page prices gross with a VAT note (PR-1913d).
@@ -209,4 +210,53 @@ func productSingleGross(form *StorefrontCartFormData, ctx *composition.ProductCo
 		cur = ctx.Currency
 	}
 	return *offer.Amount, cur, true
+}
+
+// withCardShelfTax shows product cards (listing, search, recommendations)
+// like the product page (PR-1913h): the price and Omnibus amount gross for a
+// store whose entered prices exclude VAT, and "incl. 23% VAT" when "Show
+// tax rate" is on. Net price and VAT amount stay on the product page. One
+// settings read and one rate read per tax class per call. Errors are logged
+// and the cards keep their entered prices.
+func (h *StorefrontHandler) withCardShelfTax(ctx context.Context, cards []StorefrontProductCard, products []*catalog.Product) []StorefrontProductCard {
+	if h == nil || h.shelfTax == nil || len(cards) == 0 {
+		return cards
+	}
+	st := store.FromContext(ctx)
+	if st == nil {
+		return cards
+	}
+	cacheapp.AddPageTags(ctx, cacheapp.TaxDisplayTag())
+	shelves, err := h.shelfTax.ForProducts(ctx, products, st.ID, st.Country)
+	if err != nil {
+		if h.log != nil {
+			h.log.Error("storefront.shelf_tax_failed", err, map[string]interface{}{"cards": len(cards)})
+		}
+		return cards
+	}
+	money := storefrontLocale(ctx)
+	for i := range cards {
+		card := &cards[i]
+		shelf, ok := shelves[card.productID]
+		if !ok || shelf.RateBps <= 0 || card.PriceText == "" {
+			continue
+		}
+		if !shelf.Included {
+			if g, ok := shelfGross(card.priceAmount, card.priceCurrency, shelf); ok {
+				card.priceAmount = g
+				card.PriceText = formatStorefrontMoney(money, g, card.priceCurrency)
+			}
+			if card.OmnibusLowest30d != "" {
+				card.OmnibusLowest30d = grossMajor(card.OmnibusLowest30d, card.OmnibusCurrency, func(amount int64, currency string) int64 {
+					g, _ := shelfGross(amount, currency, shelf)
+					return g
+				})
+				card.OmnibusText = omnibusText(money, card.OmnibusLowest30d, card.OmnibusCurrency)
+			}
+		}
+		if shelf.Display.TaxRate {
+			card.TaxRateText = h.T(ctx, "incl. {rate}% VAT", "rate", money.Percent(shelf.RateBps))
+		}
+	}
+	return cards
 }
