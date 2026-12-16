@@ -8140,7 +8140,7 @@
                         msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Save failed.') + '</p>';
                         return;
                     }
-                    navigate('/admin/marketing/coupons');
+                    navigateTo('/admin/marketing/coupons');
                 }).catch(function (err) {
                     msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Save failed.')) + '</p>';
                 });
@@ -8159,7 +8159,7 @@
                                     msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete coupon.') + '</p>';
                                     return;
                                 }
-                                navigate('/admin/marketing/coupons');
+                                navigateTo('/admin/marketing/coupons');
                             }).catch(function (err) {
                                 msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete coupon.')) + '</p>';
                             });
@@ -8399,7 +8399,7 @@
                         msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Save failed.') + '</p>';
                         return;
                     }
-                    navigate('/admin/catalog/attributes');
+                    navigateTo('/admin/catalog/attributes');
                 }).catch(function (err) {
                     msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Save failed.')) + '</p>';
                 });
@@ -8418,7 +8418,7 @@
                                     msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete attribute.') + '</p>';
                                     return;
                                 }
-                                navigate('/admin/catalog/attributes');
+                                navigateTo('/admin/catalog/attributes');
                             }).catch(function (err) {
                                 msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete attribute.')) + '</p>';
                             });
@@ -8524,7 +8524,7 @@
                         msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Save failed.') + '</p>';
                         return;
                     }
-                    navigate('/admin/catalog/attributes');
+                    navigateTo('/admin/catalog/attributes');
                 }).catch(function (err) {
                     msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Save failed.')) + '</p>';
                 });
@@ -8543,7 +8543,7 @@
                                     msg.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to delete attribute group.') + '</p>';
                                     return;
                                 }
-                                navigate('/admin/catalog/attributes');
+                                navigateTo('/admin/catalog/attributes');
                             }).catch(function (err) {
                                 msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to delete attribute group.')) + '</p>';
                             });
