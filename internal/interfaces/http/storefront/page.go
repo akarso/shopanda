@@ -68,6 +68,9 @@ func (h *PageHandler) Get() http.HandlerFunc {
 			}
 		}
 
+		// Stored and translated content may predate the allow-list (or come in
+		// through the translation endpoint), so clean it on the way out too.
+		resp.Content = cms.CleanHTML(resp.Content)
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
 			"page": resp,
 		})
