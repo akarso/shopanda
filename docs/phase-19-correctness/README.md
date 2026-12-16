@@ -10,7 +10,7 @@ This phase fixes them. It does not add merchant features.
 
 ## Status
 
-**Track G open.** Tracks A–F fix every audit finding except F39 and F40 (deferred). Track G's first batch (pain points, PR-1966–1999) is done; the 2026-12-16 batch (PR-1905–1908, PR-1918, PR-1947, PR-1948, PR-1957, PR-1958: admin controls, message colours, product grid picker, select and enum options, SKU in the product list) is planned. PR-1960–1965, PR-1973 and PR-1989 are done and are not audit findings. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/`, PR-2100).
+**Track G open.** Tracks A–F fix every audit finding except F39 and F40 (deferred). Track G's first batch (pain points, PR-1966–1999) is done; the 2026-12-16 batch (PR-1905–1908, PR-1918, PR-1947, PR-1948, PR-1957, PR-1958, PR-1972b: admin controls, message colours, product grid picker, select and enum options, SKU in the product list, undo for unsaved price edits) is planned. PR-1960–1965, PR-1973 and PR-1989 are done and are not audit findings. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/`, PR-2100).
 
 ## Relationship
 
