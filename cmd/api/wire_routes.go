@@ -193,6 +193,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("PUT /api/v1/admin/products/{id}/variants/{variantId}/price", requireProductsWrite(rt.productPriceAdmin.Update()))
 	router.Handle("GET /api/v1/admin/stores/{id}/price-currency", requireProductsRead(rt.priceCurrencyAdmin.Mix()))
 	router.Handle("POST /api/v1/admin/stores/{id}/price-currency/relabel", requireProductsWrite(rt.priceCurrencyAdmin.Relabel()))
+	router.Handle("GET /api/v1/admin/prices", requireProductsRead(rt.priceGridAdmin.List()))
+	router.Handle("PUT /api/v1/admin/prices/batch", requireProductsWrite(rt.priceGridAdmin.SaveBatch()))
 	router.Handle("GET /api/v1/admin/products/{id}/bundle-components", requireProductsRead(rt.productCompositionAdmin.ListBundleComponents()))
 	router.Handle("POST /api/v1/admin/products/{id}/bundle-components", requireProductsWrite(rt.productCompositionAdmin.AddBundleComponent()))
 	router.Handle("DELETE /api/v1/admin/products/{id}/bundle-components/{componentId}", requireProductsWrite(rt.productCompositionAdmin.RemoveBundleComponent()))

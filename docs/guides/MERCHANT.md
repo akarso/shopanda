@@ -50,7 +50,7 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Catalog | Categories | `/admin/catalog/categories` | Tree + product assignment (PR-631) |
 | Sales | Assignments | `/admin/sales/assignments` | Card/ticket unit assignment lookup + assign/revoke (PR-1073) |
 | Catalog | Attributes | `/admin/catalog/attributes` | Attribute groups + product fields |
-| Catalog | Bulk Prices | `/admin/catalog/prices` | Grid price edits (PR-630) |
+| Catalog | Bulk Prices | `/admin/catalog/prices` | Paged price grid with one Save (PR-630, PR-1972b) |
 | Catalog | Reviews | `/admin/catalog/reviews` | Moderation (PR-640) |
 | Customers | Customers | `/admin/customers` | Profile + store credit panel |
 | Customers | Groups | `/admin/customers/groups` | **B2B license required** (PR-610) |
@@ -144,7 +144,13 @@ Use variants for sellable options such as size, pack size, or material when each
 
 ### Set prices
 
-**In admin:** open **Catalog → Bulk Prices** at `/admin/catalog/prices` to search variants and edit prices in a grid for the active store scope.
+**In admin:** open **Catalog → Bulk Prices** at `/admin/catalog/prices` to edit prices in a grid for the active store and currency (PR-1972b):
+
+- Type in the **SKU** or **Product** filter above the grid to narrow the list (it updates as you type; Product also matches the variant name). Use **Previous**, **Next** and **Per page** (20, 50 or 100) to page.
+- Prices are whole numbers in the smallest currency unit (for example 1999 = 19.99). The Scope column says whether the row has a store override, the global price, or no price yet (with the global fallback when there is one).
+- Change any prices on the page. A changed price is highlighted and marked **Unsaved**; **↺** or Escape puts back the price that was loaded. Leaving a price empty, or typing 0 over a non-zero price, also puts it back (a 0 stays on a row that had 0 or no price).
+- The bar under the grid counts the unsaved changes. **Save changes** saves them all at once; if one price cannot be saved (for example a grouped product, which has no price of its own), nothing is saved and that row shows why. **Discard** drops the changes.
+- With unsaved changes, changing page, page size or filter asks you to save or discard first (or stay). Leaving the screen or switching the store also asks.
 
 **Bulk CSV (optional):** operators with shell access can still use CLI export/import for large migrations:
 

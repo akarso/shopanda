@@ -1663,6 +1663,115 @@ paths:
         "404":
           description: Provider not handled on this route (stripe)
 
+  # ── Admin: Prices ──────────────────────────────────────
+  /api/v1/admin/prices:
+    get:
+      operationId: adminListPriceGrid
+      tags: ["Admin: Products"]
+      summary: Bulk Prices grid page (admin, PR-1972b)
+      description: >-
+        One page of variants, ordered by SKU, with each row's price in the
+        admin scope (store and currency from the scope switcher; no store =
+        the global price). Requires products.read and a currency context.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: sku
+          in: query
+          required: false
+          description: Keeps variants whose SKU contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: product
+          in: query
+          required: false
+          description: Keeps variants whose product or variant name contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "200":
+          description: >-
+            `data.rows[]` has variant_id, product_id, sku, product_name,
+            variant_name, `price` ({amount} or null: the scope's own row),
+            `price_scope` (global, store or unset) and `global_fallback`
+            ({amount} or null: the global price, only for a store row without
+            its own price). `data.total` counts the variants the filters match.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: No currency context, a bad offset or limit, or a filter over 100 characters.
+  /api/v1/admin/prices/batch:
+    put:
+      operationId: adminSavePriceBatch
+      tags: ["Admin: Products"]
+      summary: Save many prices at once (admin, PR-1972b)
+      description: >-
+        Writes the given amounts (minor units) for the admin scope in one
+        transaction, all or nothing, with a price history entry per row. The
+        body names the store and currency the grid was loaded for; they must
+        match the request scope. Grouped products and dynamic-priced bundles
+        are refused, as on the single price save. One audit entry
+        (`price.batch_update`); one price.upserted event per saved row.
+        Requires products.write.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store_id, currency, prices]
+              additionalProperties: false
+              properties:
+                store_id:
+                  type: string
+                  description: The scope's store, or "" for the global price.
+                currency:
+                  type: string
+                  example: PLN
+                prices:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [variant_id, amount]
+                    properties:
+                      variant_id:
+                        type: string
+                        format: uuid
+                      amount:
+                        type: integer
+                        format: int64
+                        minimum: 0
+      responses:
+        "200":
+          description: Saved. `data.saved` is the row count, `data.variant_ids` the rows written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Missing products.write.
+        "422":
+          description: >-
+            Nothing was saved. The scope changed since the grid was loaded, the
+            batch is empty or over 100 rows, or one or more rows were refused:
+            `error.details.rows[]` lists {variant_id, message} for each (bad id,
+            listed twice, negative amount, unknown variant, grouped product,
+            dynamic-priced bundle).
+
   # ── Admin: Products ────────────────────────────────────
   /api/v1/admin/products:
     get:
