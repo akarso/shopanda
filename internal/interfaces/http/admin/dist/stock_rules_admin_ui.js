@@ -9,6 +9,20 @@
             .replace(/"/g, "&quot;");
     }
 
+    // screenLink is the sidebar link from admin_screen_link.js (PR-1906b), or
+    // fallback text when that module is not loaded (Node tests).
+    function screenLink(path, fallback, opts) {
+        var link = root.ShopandaAdminScreenLink;
+        if (link) {
+            try {
+                return link.html(path, opts);
+            } catch (err) {
+                // unknown path: plain text below
+            }
+        }
+        return esc(fallback + (opts && opts.suffix ? opts.suffix : ""));
+    }
+
     function optionsHTML(choices, selected) {
         return choices.map(function (c) {
             return '<option value="' + esc(c[0]) + '"' + (c[0] === selected ? " selected" : "") + ">" + esc(c[1]) + "</option>";
@@ -61,7 +75,7 @@
             '<label>Products with no stock<select name="zero_stock_display">' + optionsHTML(SHOP_ZERO_STOCK_CHOICES, zeroStockValue(settings.zero_stock_display)) + "</select></label>" +
             '<small class="admin-form-hint">Hide keeps the product out of listings, search and product blocks; its own page still opens and says “Out of stock”. Products that allow backorders are never hidden. With Meilisearch search, run a search reindex after changing this.</small>' +
             '<label><input type="checkbox" name="back_in_stock" value="1"' + (settings.back_in_stock === true ? " checked" : "") + "> Back-in-stock alerts</label>" +
-            '<small class="admin-form-hint">A product with no stock shows a “Notify me” form. Guests confirm their address by email first. Each shopper gets one email when the product is back, then the alert ends. The email text is under Content → Email templates (“Back in stock”).</small>' +
+            '<small class="admin-form-hint">A product with no stock shows a “Notify me” form. Guests confirm their address by email first. Each shopper gets one email when the product is back, then the alert ends. The email text is under ' + screenLink("/admin/content/email-templates", "Content → Email Templates", { subpath: "/back_in_stock", suffix: " (“Back in stock”)" }) + '.</small>' +
             '<button type="submit">Save</button>';
     }
 

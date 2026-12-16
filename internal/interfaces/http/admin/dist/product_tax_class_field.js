@@ -18,6 +18,20 @@
             .replace(/"/g, "&quot;");
     }
 
+    // screenLink is the sidebar link from admin_screen_link.js (PR-1906b), or
+    // fallback text when that module is not loaded (Node tests).
+    function screenLink(path, fallback, opts) {
+        var link = root.ShopandaAdminScreenLink;
+        if (link) {
+            try {
+                return link.html(path, opts);
+            } catch (err) {
+                // unknown path: plain text below
+            }
+        }
+        return esc(fallback + (opts && opts.suffix ? opts.suffix : ""));
+    }
+
     function taxUI() {
         if (root.ShopandaTaxRatesAdminUI) {
             return root.ShopandaTaxRatesAdminUI;
@@ -66,7 +80,7 @@
             html += '<option value="' + esc(current) + '" selected>' + esc(current) + " (unknown)</option>";
         }
         html += "</select></label>" +
-            '<small class="admin-form-hint">Shop default: the default class from Settings → Tax; downloadable products use Digital ' +
+            '<small class="admin-form-hint">Shop default: the default class from ' + screenLink("/admin/settings/tax", "Settings → Tax") + '; downloadable products use Digital ' +
             "and bundles follow their components. Choose a class here for goods taxed differently, such as books or food (Reduced).</small>";
         return html;
     }
