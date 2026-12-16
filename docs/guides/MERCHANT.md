@@ -290,8 +290,16 @@ If you are not the server operator, hand the CSV files to whoever manages the Sh
 ### Review incoming orders
 
 1. Open `/admin/orders`.
-2. Use the status filter to narrow the list.
-3. Open an order to review details.
+2. Narrow the list (PR-1918d):
+   - **Order** finds part of the order number (the id shown in the first column).
+   - **Customer** finds part of the contact email, the account's email or the customer's name.
+   - Both search as you type, from two characters.
+   - **Status** and **Payment** keep orders in one order status or with one payment status (pending, completed, failed, refunded).
+3. Click **Total**, **Status** or **Date** to sort; click again to reverse. Newest orders come first by default.
+4. Page through with the pager below the table; the range shows how many orders match. Choose 20, 50 or 100 per page.
+5. Open an order to review details.
+
+The Customer column shows the account's name and email, or **Guest** with the contact email. The Payment column shows the payment's own status; a dash means the order has no payment yet. The Total is the amount the customer pays, with shipping, fees and tax. Filters, sort and page stay in the address, so you can bookmark or share a view; the customer search does not, so a searched email does not stay in the browser history.
 
 The order detail page shows:
 

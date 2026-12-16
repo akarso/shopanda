@@ -26,6 +26,7 @@ type OrderAdminHandler struct {
 	validator  admin.OrderValidator
 	bus        *event.Bus
 	shipments  *shippingapp.StatusService
+	grid       order.GridReader
 }
 
 // NewOrderAdminHandler creates an OrderAdminHandler.
@@ -94,6 +95,11 @@ func (h *OrderAdminHandler) List() http.HandlerFunc {
 		// Validate pagination to prevent resource exhaustion.
 		if err := h.validator.ValidatePagination(offset, limit); err != nil {
 			httpshared.JSONError(w, err)
+			return
+		}
+
+		if h.grid != nil {
+			h.listGrid(w, r, offset, limit)
 			return
 		}
 

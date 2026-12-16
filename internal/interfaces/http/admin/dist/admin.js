@@ -3671,20 +3671,6 @@
         return out;
     }
 
-    function normalizeOrders(orders) {
-        if (!Array.isArray(orders)) {
-            return [];
-        }
-        var out = [];
-        for (var i = 0; i < orders.length; i++) {
-            var order = normalizeOrder(orders[i]);
-            if (order) {
-                out.push(order);
-            }
-        }
-        return out;
-    }
-
     function normalizeCustomers(customers) {
         if (!Array.isArray(customers)) {
             return [];
@@ -5931,67 +5917,29 @@
         });
     }
 
+    // renderOrdersGrid mounts the Orders grid (PR-1918d): order and
+    // customer search, status and payment selects, sort and paging on the
+    // server. The view (except the customer search) lives in the query
+    // string.
     function renderOrdersGrid(container) {
-        container.innerHTML =
-            pageHeader('Orders') +
-            '<div class="admin-toolbar"><label>Status<select id="orders-status-filter">' +
-            '<option value="">All</option>' +
-            '<option value="pending">pending</option>' +
-            '<option value="confirmed">confirmed</option>' +
-            '<option value="paid">paid</option>' +
-            '<option value="cancelled">cancelled</option>' +
-            '<option value="failed">failed</option>' +
-            '</select></label></div>' +
-            '<div id="orders-grid"></div>';
-
-        var grid = document.getElementById("orders-grid");
-        var filter = document.getElementById("orders-status-filter");
-        var allOrders = [];
-
-        function renderRows() {
-            var selected = filter.value;
-            var orders = allOrders;
-            if (selected) {
-                var filtered = [];
-                for (var i = 0; i < allOrders.length; i++) {
-                    if (allOrders[i].status === selected) {
-                        filtered.push(allOrders[i]);
-                    }
-                }
-                orders = filtered;
-            }
-
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th scope="col">ID</th><th scope="col">Customer</th><th scope="col">Total</th><th scope="col">Status</th><th scope="col">Payment</th><th scope="col">Date</th><th scope="col">Action</th>' +
-                '</tr></thead><tbody>';
-
-            if (orders.length === 0) {
-                html += emptyStateCell(7, "No orders found.");
-            } else {
-                for (var j = 0; j < orders.length; j++) {
-                    var o = orders[j];
-                    html += '<tr>' +
-                        refCell(o.id, "/admin/orders/" + encodeURIComponent(o.id)) +
-                        customerCell(o.customer_id) +
-                        '<td class="num">' + formatMoney(orderGrandTotal(o), o.currency) + '</td>' +
-                        '<td>' + statusBadge(o.status) + '</td>' +
-                        '<td>' + statusBadge(derivePaymentStatus(o.status)) + '</td>' +
-                        '<td>' + esc(formatDate(o.created_at)) + '</td>' +
-                        '<td><a href="/admin/orders/' + esc(o.id) + '" data-link>View</a></td>' +
-                        '</tr>';
-                }
-            }
-            html += '</tbody></table>';
-            grid.innerHTML = html;
+        container.innerHTML = pageHeader('Orders') + '<div id="orders-grid"></div>';
+        var host = document.getElementById("orders-grid");
+        if (typeof ShopandaOrdersGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load orders.</p>';
+            return;
         }
-
-        filter.addEventListener("change", renderRows);
-
-        api("/admin/orders?offset=0&limit=50").then(function (body) {
-            allOrders = normalizeOrders(body && body.data && body.data.orders ? body.data.orders : []);
-            renderRows();
-        }).catch(function () {
-            grid.innerHTML = '<p role="alert">Failed to load orders.</p>';
+        ShopandaOrdersGrid.mount({
+            host: host,
+            api: api,
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry. The customer search stays out.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatMoney: formatMoney,
+            formatDate: formatDate
         });
     }
 
@@ -15996,19 +15944,6 @@
         }
 
         loadShipment();
-    }
-
-    function derivePaymentStatus(orderStatus) {
-        if (orderStatus === "paid") {
-            return "paid";
-        }
-        if (orderStatus === "failed") {
-            return "failed";
-        }
-        if (orderStatus === "cancelled") {
-            return "cancelled";
-        }
-        return "pending";
     }
 
     function adminAlertHTML(message, tone) {
