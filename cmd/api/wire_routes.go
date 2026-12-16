@@ -356,6 +356,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("PUT /api/v1/admin/menus/{id}", requireContentWrite(rt.menuAdmin.Update()))
 	router.Handle("GET /api/v1/admin/content-blocks", requireContentRead(rt.contentBlockAdmin.List()))
 	router.Handle("POST /api/v1/admin/content-blocks", requireContentWrite(rt.contentBlockAdmin.Create()))
+	router.Handle("POST /api/v1/admin/content-blocks/batch", requireContentWrite(rt.contentBlockAdmin.Batch()))
 	router.Handle("GET /api/v1/admin/content-blocks/{id}", requireContentRead(rt.contentBlockAdmin.Get()))
 	router.Handle("PUT /api/v1/admin/content-blocks/{id}", requireContentWrite(rt.contentBlockAdmin.Update()))
 	router.Handle("DELETE /api/v1/admin/content-blocks/{id}", requireContentWrite(rt.contentBlockAdmin.Delete()))

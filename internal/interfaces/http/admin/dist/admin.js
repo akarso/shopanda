@@ -4396,48 +4396,34 @@
         });
     }
 
+    // renderBlocksGrid mounts the Content Blocks grid (PR-1918f2): title
+    // search, type, status, sort and paging on the server, with batch
+    // activate and deactivate for content.write. The view lives in the
+    // query string.
     function renderBlocksGrid(container) {
-        container.innerHTML = "<h2>Content Blocks</h2><div id=\"blocks-grid\"></div>";
-
-        var grid = document.getElementById("blocks-grid");
-        api("/admin/content-blocks?offset=0&limit=50").then(function (body) {
-            if (body && body.error && body.error.code === "forbidden") {
-                grid.innerHTML = "<p role=\"alert\">Your account does not have content blocks access.</p>";
-                return;
-            }
-            if (body && body.error) {
-                grid.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(body, "Failed to load content blocks.")) + "</p>";
-                return;
-            }
-
-            var blocks = normalizeContentBlocks(body && body.data);
-            var html = "<div style=\"margin-bottom:1rem\">" +
-                "<a class=\"button\" href=\"/admin/content/blocks/new\" data-link id=\"new-block-btn\">New Block</a> " +
-                "<a class=\"button\" href=\"/admin/content/home-blocks\" data-link id=\"home-block-placements-btn\">Home page blocks</a>" +
-                "</div>";
-            html += "<table class='admin-table admin-table-list'><thead><tr>" +
-                "<th>Title</th><th>Type</th><th>Status</th><th>Updated</th>" +
-                "</tr></thead><tbody>";
-
-            if (blocks.length === 0) {
-                html += emptyStateCell(4, "No content blocks found.");
-            } else {
-                for (var i = 0; i < blocks.length; i++) {
-                    var block = blocks[i];
-                    var editHref = "/admin/content/blocks/" + encodeURIComponent(block.id || "");
-                    html += "<tr>" +
-                        "<td><a href=\"" + editHref + "\" data-link>" + esc(block.title || block.id || "") + "</a></td>" +
-                        "<td>" + esc(formatBlockTypeLabel(block.block_type)) + "</td>" +
-                        "<td>" + statusBadge(block.is_active ? "active" : "inactive") + "</td>" +
-                        "<td>" + esc(formatDate(block.updated_at)) + "</td>" +
-                        "</tr>";
-                }
-            }
-
-            html += "</tbody></table>";
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to load content blocks.")) + "</p>";
+        container.innerHTML = "<h2>Content Blocks</h2>" +
+            "<div style=\"margin-bottom:1rem\">" +
+            "<a class=\"button\" href=\"/admin/content/blocks/new\" data-link id=\"new-block-btn\">New Block</a> " +
+            "<a class=\"button\" href=\"/admin/content/home-blocks\" data-link id=\"home-block-placements-btn\">Home page blocks</a>" +
+            "</div><div id=\"blocks-grid\"></div>";
+        var host = document.getElementById("blocks-grid");
+        if (typeof ShopandaContentBlocksGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load content blocks.</p>';
+            return;
+        }
+        ShopandaContentBlocksGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("content.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDate,
+            confirm: confirmAdmin
         });
     }
 
@@ -4617,7 +4603,9 @@
 
         Promise.all([
             api(contentBlockTargetPath(targetType, targetKey)),
-            api("/admin/content-blocks?offset=0&limit=200")
+            // The list answers {blocks, total} (PR-1918f2); 100 is the most
+            // one request returns.
+            api("/admin/content-blocks?offset=0&limit=100&sort=title")
         ]).then(function (results) {
             var targetBody = results[0];
             var blocksBody = results[1];
@@ -4637,7 +4625,7 @@
             }
 
             var targetPayload = normalizeBlockTargetPayload(targetBody && targetBody.data);
-            var allBlocks = normalizeContentBlocks(blocksBody && blocksBody.data);
+            var allBlocks = normalizeContentBlocks(blocksBody && blocksBody.data && blocksBody.data.blocks);
             var assignedBlocks = (targetPayload.blocks || []).slice();
 
             function blockByID(id) {
