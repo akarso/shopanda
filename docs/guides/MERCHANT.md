@@ -528,7 +528,13 @@ Each product can follow the shop or turn alerts off in **Stock rules → Back-in
 
 The emails use the name, logo and address of the store where the shopper signed up, and the language of the page they signed up on (else that store's language). The email text is editable under **Content → Email templates → Back in stock**, per store and language. If an edited text drops the unsubscribe link, the shop adds one at the bottom. One address can sign up five times an hour at most.
 
-**Customers → Back in stock** lists every sign-up, newest first: when, the address (with a link to the account if the shopper was signed in), the product, and the last step (pending, confirmed, notified or unsubscribed, with its date). Filter by status or by a whole email address — for example to answer a shopper who asks what data you hold. **Export CSV** downloads every sign-up that matches the filters, including the consent text the shopper accepted. You need customer access (`customers.read`) to open the page; each view and export is recorded in the audit log without the searched address.
+**Customers → Back in stock** lists every sign-up, newest first: when, the address (with the account's name and a link if the shopper was signed in), the product, and the last step (pending, confirmed, notified or unsubscribed, with its date). PR-1918c2:
+
+- Type at least two letters in **Email** (any part of the address), **Customer** (the account's name) or **Product or SKU** to narrow the list; it updates as you type. Pick a **Status**. Click **Signed up** to show the oldest first; click again for the newest. Page with the pager under the list (20, 50 or 100 per page). The address bar keeps the status, product, sort and page (not the email or customer search), so Back and reload return to the same view.
+- **Export CSV** downloads every sign-up that matches the filters, including the consent text the shopper accepted — for example to answer a shopper who asks what data you hold. Tick sign-ups (ticks stay while you page and filter; the header box ticks the page) and click **Export selected** for just those.
+- With customer write access (`customers.write`), **Unsubscribe selected** cancels the ticked sign-ups (up to 500 at once), the same as the shopper's unsubscribe link; it asks first. Only pending or confirmed sign-ups can be unsubscribed: if a ticked one was already notified or unsubscribed, nothing is changed and the message names it.
+
+You need customer access (`customers.read`) to open the page; each view, export and unsubscribe is recorded in the audit log without the searched address or name.
 
 ### Shipping and compliance
 

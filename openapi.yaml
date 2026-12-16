@@ -3169,11 +3169,12 @@ paths:
     get:
       operationId: adminListBackInStockSignups
       tags: ["Admin: Customers"]
-      summary: List back-in-stock sign-ups
+      summary: List back-in-stock sign-ups (PR-2114, PR-1918c2)
       description: >-
-        Newest first, with the product name and slug. Requires `customers.read`.
-        Audited as `back_in_stock.read`; the audit entry records only whether an
-        email filter was used, never the address.
+        One page of sign-ups with the product name and slug and the linked
+        account's name. Requires `customers.read`. Audited as
+        `back_in_stock.read`; the entry records only whether an email or
+        customer filter was used, never the searched text.
       security:
         - bearerAuth: []
       parameters:
@@ -3186,18 +3187,40 @@ paths:
             enum: [pending, confirmed, notified, unsubscribed]
         - name: email
           in: query
-          description: Whole address, matched without regard to case.
+          description: Keeps sign-ups whose address contains this text (case-insensitive, at most 254 characters).
           schema:
             type: string
             maxLength: 254
+        - name: customer
+          in: query
+          description: Keeps sign-ups whose linked account's full name contains this text (case-insensitive, at most 100 characters). Guest sign-ups never match.
+          schema:
+            type: string
+            maxLength: 100
+        - name: product
+          in: query
+          description: Keeps sign-ups whose product name or one of its SKUs contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
         - name: product_id
           in: query
           schema:
             type: string
             format: uuid
+        - name: sort
+          in: query
+          description: -created_at (default, newest first) or created_at (oldest first); ties by id in the same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at]
       responses:
         "200":
-          description: "`data.signups` — id, product_id, product_name, product_slug, email, customer_id, status, consent_text, created_at, confirmed_at, notified_at, unsubscribed_at"
+          description: >-
+            `data.signups` — id, product_id, product_name, product_slug,
+            email, customer_id, customer_name, status, consent_text,
+            created_at, confirmed_at, notified_at, unsubscribed_at.
+            `data.total` counts the sign-ups the filters match.
           content:
             application/json:
               schema:
@@ -3228,15 +3251,33 @@ paths:
             enum: [pending, confirmed, notified, unsubscribed]
         - name: email
           in: query
-          description: Whole address, matched without regard to case.
+          description: Keeps sign-ups whose address contains this text (case-insensitive, at most 254 characters).
           schema:
             type: string
             maxLength: 254
+        - name: customer
+          in: query
+          description: Keeps sign-ups whose linked account's full name contains this text (case-insensitive, at most 100 characters). Guest sign-ups never match.
+          schema:
+            type: string
+            maxLength: 100
+        - name: product
+          in: query
+          description: Keeps sign-ups whose product name or one of its SKUs contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
         - name: product_id
           in: query
           schema:
             type: string
             format: uuid
+        - name: sort
+          in: query
+          description: -created_at (default, newest first) or created_at (oldest first); ties by id in the same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at]
       responses:
         "200":
           description: CSV with a header row
@@ -3250,6 +3291,94 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "422":
           $ref: "#/components/responses/Validation"
+    post:
+      operationId: adminExportSelectedBackInStockSignups
+      tags: ["Admin: Customers"]
+      summary: Export selected back-in-stock sign-ups as CSV (PR-1918c2)
+      description: >-
+        The listed sign-ups (unknown ids are skipped), as
+        `back-in-stock-signups.csv`, newest first. Requires `customers.read`.
+        Audited as `back_in_stock.export` with the selection size and the
+        row count.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signup_ids]
+              additionalProperties: false
+              properties:
+                signup_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        "200":
+          description: CSV with a header row
+          content:
+            text/csv:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          description: An empty list, over 500, or a bad or repeated id (named in the message).
+
+  /api/v1/admin/back-in-stock/unsubscribe:
+    post:
+      operationId: adminUnsubscribeBackInStockSignups
+      tags: ["Admin: Customers"]
+      summary: Unsubscribe many back-in-stock sign-ups (PR-1918c2)
+      description: >-
+        Unsubscribes every listed sign-up in one transaction, all or
+        nothing: the same change as the shopper's unsubscribe link (status
+        unsubscribed, unsubscribed_at set). Only pending or confirmed
+        sign-ups can be unsubscribed. One audit entry
+        (`back_in_stock.unsubscribe`) with the ids and no addresses.
+        Requires `customers.write`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signup_ids]
+              additionalProperties: false
+              properties:
+                signup_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        "200":
+          description: Applied. `data.unsubscribed` is the count; `data.signup_ids` the sign-ups unsubscribed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Missing customers.write.
+        "422":
+          description: >-
+            Nothing was changed. The list is empty or over 500, or one or
+            more sign-ups were refused: `error.details.rows[]` lists
+            {signup_id, message} for each (bad id, listed twice, not found,
+            notified or already unsubscribed).
 
   /api/v1/admin/download-grants:
     get:
