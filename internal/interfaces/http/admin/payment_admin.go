@@ -20,6 +20,7 @@ import (
 type PaymentAdminHandler struct {
 	payments payment.PaymentRepository
 	auditor  *admin.Auditor
+	grid     payment.GridReader
 	staff    paymentStaffSettler
 }
 
@@ -93,6 +94,10 @@ func (h *PaymentAdminHandler) List() http.HandlerFunc {
 
 		if orderID := strings.TrimSpace(r.URL.Query().Get("order_id")); orderID != "" {
 			h.listByOrder(w, r, orderID)
+			return
+		}
+		if h.grid != nil {
+			h.listGrid(w, r, offset, limit)
 			return
 		}
 

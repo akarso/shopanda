@@ -6887,62 +6887,30 @@
         load();
     }
 
+    // renderTransactionsGrid mounts the Transactions grid (PR-1918d3):
+    // order, provider ref and method search, a status select, date and
+    // amount sort and paging on the server. The view lives in the query
+    // string.
     function renderTransactionsGrid(container) {
-        container.innerHTML =
-            '<h2>Transactions</h2>' +
-            '<div class="admin-toolbar"><label>Status Filter<select id="payments-status-filter">' +
-            '<option value="">All</option>' +
-            '<option value="pending">pending</option>' +
-            '<option value="completed">completed</option>' +
-            '<option value="refunded">refunded</option>' +
-            '<option value="failed">failed</option>' +
-            '</select></label></div>' +
-            '<div id="payments-grid"></div>';
-
-        var grid = document.getElementById('payments-grid');
-        var filter = document.getElementById('payments-status-filter');
-
-        function loadRows() {
-            var query = '/admin/payments?offset=0&limit=50';
-            if (filter.value) {
-                query += '&status=' + encodeURIComponent(filter.value);
-            }
-            grid.innerHTML = '<p>Loading…</p>';
-            api(query).then(function (body) {
-                if (body && body.error && body.error.code === 'forbidden') {
-                    grid.innerHTML = '<p role="alert">Your account does not have orders access.</p>';
-                    return;
-                }
-                var payments = normalizePayments(body && body.data && body.data.payments ? body.data.payments : []);
-                var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                    '<th>ID</th><th>Order</th><th>Method</th><th>Status</th><th>Amount</th><th>Provider ref</th><th>Date</th><th>Action</th>' +
-                    '</tr></thead><tbody>';
-                if (payments.length === 0) {
-                    html += emptyStateCell(8, "No transactions found.");
-                } else {
-                    for (var i = 0; i < payments.length; i++) {
-                        var pay = payments[i];
-                        html += '<tr>' +
-                            '<td>' + esc(pay.id || '') + '</td>' +
-                            '<td><a href="/admin/orders/' + esc(pay.order_id || '') + '" data-link>' + esc(pay.order_id || '') + '</a></td>' +
-                            '<td>' + esc(pay.method || '') + '</td>' +
-                            '<td>' + statusBadge(pay.status || '') + '</td>' +
-                            '<td class="num">' + formatMoney(Number(pay.amount || 0), pay.currency) + '</td>' +
-                            '<td>' + esc(pay.provider_ref || '—') + '</td>' +
-                            '<td>' + esc(formatDate(pay.created_at)) + '</td>' +
-                            '<td><a href="/admin/orders/' + esc(pay.order_id || '') + '" data-link>View order</a></td>' +
-                            '</tr>';
-                    }
-                }
-                html += '</tbody></table>';
-                grid.innerHTML = html;
-            }).catch(function () {
-                grid.innerHTML = '<p role="alert">Failed to load transactions.</p>';
-            });
+        container.innerHTML = pageHeader('Transactions') + '<div id="payments-grid"></div>';
+        var host = document.getElementById("payments-grid");
+        if (typeof ShopandaTransactionsGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load transactions.</p>';
+            return;
         }
-
-        filter.addEventListener('change', loadRows);
-        loadRows();
+        ShopandaTransactionsGrid.mount({
+            host: host,
+            api: api,
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatMoney: formatMoney,
+            formatDate: formatDate
+        });
     }
 
     function renderPromotionsGrid(container) {

@@ -1396,6 +1396,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	ossExporter := exporter.NewOssExporter(repos.orderRepo, repos.configRepo)
 	ossReportAdmin := admin.NewOssReportHandler(ossExporter).WithRegionalConfig(repos.configRepo)
 	paymentAdmin := admin.NewPaymentAdminHandler(repos.paymentRepo, sharedAuditor).
+		WithGrid(repos.paymentRepo).
 		WithStaffSettle(paymentsettle.NewStaff(repos.paymentRepo, repos.orderRepo, paymentSettle))
 
 	shippingRates := storefront.NewShippingRatesHandler(methodAvailability).

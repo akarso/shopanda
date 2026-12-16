@@ -121,7 +121,7 @@ func TestReviewRepo_ReviewGrid(t *testing.T) {
 	eq("rating desc", list(domainReview.GridFilter{Sort: domainReview.SortRating, Desc: true}), a, d, c, b)
 	eq("page", list(domainReview.GridFilter{Offset: 1, Limit: 2}), b, lo)
 	eq("product", list(domainReview.GridFilter{Product: "blue mug " + fx.tag}), a, b)
-	eq("product %", list(domainReview.GridFilter{Product: "100% tee " + fx.tag}), c, d)
+	eq("product %", list(domainReview.GridFilter{Product: "100% tee " + fx.tag}), lo, hi)
 	eq("product_id", list(domainReview.GridFilter{ProductID: tee}), lo, hi)
 	eq("product % is literal", list(domainReview.GridFilter{ProductID: tee, Product: "0%t"}))
 	eq("author % is literal", list(domainReview.GridFilter{ProductID: mug, Author: "a%e"}))

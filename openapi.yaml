@@ -3956,6 +3956,76 @@ paths:
         "422":
           $ref: "#/components/responses/Validation"
 
+  /api/v1/admin/payments:
+    get:
+      operationId: adminListPayments
+      tags: ["Admin: Orders"]
+      summary: List payments (admin transactions)
+      description: >-
+        Requires `orders.read`. With `order_id`, returns that order's
+        payment (zero or one row) and ignores the other parameters.
+        Otherwise filters combine with AND; `%` and `_` in the text filters
+        match literally.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: order_id
+          in: query
+          description: The order whose payment to return.
+          schema:
+            type: string
+        - name: order
+          in: query
+          description: Part of the order id, ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: provider_ref
+          in: query
+          description: Part of the provider reference, ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: method
+          in: query
+          description: Part of the payment method code, ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, completed, failed, refunded]
+        - name: sort
+          in: query
+          description: >-
+            created_at or amount (minor units, currencies not converted);
+            prefix - for descending. Default -created_at (newest first).
+            Ties by created_at, then id, in the same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at, amount, -amount]
+      responses:
+        "200":
+          description: >-
+            `data.payments` — id, order_id, method, status, amount,
+            currency, provider_ref, settle_by_hand, created_at, updated_at.
+            `data.total` counts the payments the filters match (not sent
+            with `order_id`); `data.offset`, `data.limit`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
   # ── Admin: Media ───────────────────────────────────────
   /api/v1/admin/media:
     get:
