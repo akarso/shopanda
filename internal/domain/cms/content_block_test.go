@@ -27,6 +27,24 @@ func TestNewContentBlockRichTextValidation(t *testing.T) {
 	}
 }
 
+func TestNewContentBlockRichTextCleansBody(t *testing.T) {
+	block, err := cms.NewContentBlock("block-1", "Copy", cms.BlockTypeRichText, map[string]interface{}{
+		"body": `<p onclick="x">Hi</p><script>alert(1)</script>`,
+	})
+	if err != nil {
+		t.Fatalf("NewContentBlock: %v", err)
+	}
+	if got := block.Config()["body"]; got != "<p>Hi</p>" {
+		t.Fatalf("body = %q, want cleaned", got)
+	}
+	_, err = cms.NewContentBlock("block-1", "Copy", cms.BlockTypeRichText, map[string]interface{}{
+		"body": `<script>alert(1)</script>`,
+	})
+	if err == nil {
+		t.Fatal("expected a body with nothing allowed to count as empty")
+	}
+}
+
 func TestValidLayoutTarget(t *testing.T) {
 	if !cms.ValidLayoutTarget("home") {
 		t.Fatal("expected home layout target")

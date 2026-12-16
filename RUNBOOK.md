@@ -35,6 +35,14 @@ pg_isready -h <host> -p <port>                                    # or: psql "$D
 
 **Fix:** either `chown -R <user> <path>` (or create it owned by that user), or set `SHOPANDA_MEDIA_LOCAL_BASE_PATH` to an absolute directory outside the web root owned by the service user. Restart. S3 storage is not checked at startup.
 
+### CMS page or block lost formatting, a form or an embed (PR-1960b)
+
+**Symptom:** after the update a CMS page or a rich-text block shows its text but not some of its markup: inline colours or layout (`style`), an embedded video or map (`iframe`), a form, an inline SVG, or a link whose address was not http, https, mailto, tel or relative. Saving the page in the admin returns the content without them.
+
+**Check:** page content and rich-text block bodies are rebuilt from an allow-list, on save and when served (storefront pages and `GET /api/v1/pages/{slug}`). Kept: headings, paragraphs, line breaks, rules, bold / italic / underline / strike, sub / sup, small, mark, quotes, lists (ul, ol, dl), links (`href` http, https, mailto, tel or relative; `title`; `target="_blank"` gets `rel="noopener noreferrer"`), images (`src` / `srcset` https or relative, `alt`, `width`, `height`, `sizes`, `loading`), figure and caption, code and pre, tables (`colspan`, `rowspan`, `scope`), div and span, and `class` on all of these. Heading `id`s get the prefix `content-`. Everything else is removed, including `style`, event handlers, scripts, forms, iframes, objects, SVG and MathML, comments. Content nested deeper than 512 elements is removed entirely.
+
+**Fix:** use classes from the theme instead of inline styles, and link to embedded content instead of embedding it. Pages are not rewritten in the database by the update; a page's stored HTML changes the next time it is saved.
+
 ### Product CSV image is not in the media library (PR-2131)
 
 **Symptom:** `import:products` reports `line N: image_url "…": image URL is not a public image in the media library` (or the same for `gallery_images`) and skips that product. `line N: image_url and gallery_images need the media library (media storage is not available to this import)` comes with the log `import.products.media_storage_unavailable`.
