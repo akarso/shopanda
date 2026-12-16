@@ -110,7 +110,7 @@
 | [PR-1972c](PR-1972c.md) | planned | Inventory: paged grid, SKU and name search, sort on every column, undo, one Save |
 | [PR-1997b](PR-1997b.md) | planned | Customers: paging, name/email search, sorting, batch status and verification |
 | [PR-1918b](PR-1918b.md) | planned | Grid standard for every admin list (paging, search, sort, batch where it fits), in slices c–h |
-| [PR-1960b](PR-1960b.md) | planned | Allow-list filter for CMS HTML (hotfix to main) |
+| [PR-1960b](PR-1960b.md) | done | Allow-list filter for CMS HTML (hotfix to main) |
 | [PR-1960c](PR-1960c.md) | planned | Squire rich text editor for pages and blocks |
 | [PR-1962b](PR-1962b.md) | planned | SVG in the media library, sanitised on upload |
 | [PR-1962c](PR-1962c.md) | planned | Product documents (PDF manuals) on the product page |

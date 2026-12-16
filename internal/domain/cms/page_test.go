@@ -31,6 +31,20 @@ func TestNewPage_Valid(t *testing.T) {
 	}
 }
 
+func TestPage_ContentIsCleaned(t *testing.T) {
+	p, err := cms.NewPage("p1", "about", "About", `<p style="color:red">Hi</p><iframe src="https://x.example"></iframe>`)
+	if err != nil {
+		t.Fatalf("NewPage: %v", err)
+	}
+	if p.Content() != "<p>Hi</p>" {
+		t.Fatalf("NewPage content = %q", p.Content())
+	}
+	p.SetContent(`<a href="javascript:alert(1)">x</a>`)
+	if p.Content() != "<a>x</a>" {
+		t.Fatalf("SetContent content = %q", p.Content())
+	}
+}
+
 func TestNewPage_EmptyID(t *testing.T) {
 	_, err := cms.NewPage("", "slug", "Title", "")
 	if err == nil {
