@@ -76,6 +76,15 @@ type productImageUsage interface {
 // productImagesListed is how many products the in-use error names.
 const productImagesListed = 10
 
+// assetUses lists where an asset is a store logo or favicon or a hero block
+// image (PR-1918f3). *postgres.MediaUsageRepo implements it.
+type assetUses interface {
+	ListAssetUses(ctx context.Context, assetID, url string, limit int) ([]domainMedia.AssetUse, error)
+}
+
+// assetUsesListed is how many uses the in-use error names.
+const assetUsesListed = 10
+
 // TxStarter begins the transaction that wraps grant purge + live count +
 // asset row delete (PR-1075). *sql.DB satisfies it.
 type TxStarter interface {
@@ -98,6 +107,7 @@ type Service struct {
 	assetAttachments assetAttachmentCounter
 	assetGrants      assetGrantCounter
 	productImages    productImageUsage
+	assetUses        assetUses
 	txStarter        TxStarter
 	bus              *event.Bus
 	log              logger.Logger
@@ -169,6 +179,14 @@ func (s *Service) WithAssetGrants(c assetGrantCounter) *Service {
 // Nil fails closed — Delete refuses, like the attachment counter.
 func (s *Service) WithProductImages(p productImageUsage) *Service {
 	s.productImages = p
+	return s
+}
+
+// WithAssetUses wires the store logo / favicon and hero block check of
+// Delete (PR-1918f3). Nil fails closed — Delete refuses, like the product
+// image check.
+func (s *Service) WithAssetUses(u assetUses) *Service {
+	s.assetUses = u
 	return s
 }
 
@@ -450,17 +468,7 @@ func (s *Service) Delete(ctx context.Context, assetID string) error {
 		return apperror.NotFound("asset not found")
 	}
 
-	if s.assetAttachments == nil {
-		return apperror.Internal("media: asset attachment counter is not configured")
-	}
-	n, err := s.assetAttachments.CountByAssetID(ctx, asset.ID)
-	if err != nil {
-		return fmt.Errorf("media: count asset attachments: %w", err)
-	}
-	if n > 0 {
-		return apperror.Validation("asset is still attached to a downloadable product")
-	}
-	if err := s.checkProductImages(ctx, asset); err != nil {
+	if err := s.checkInUse(ctx, asset); err != nil {
 		return err
 	}
 	if s.assetGrants == nil {
@@ -516,6 +524,26 @@ func (s *Service) Delete(ctx context.Context, assetID string) error {
 	return nil
 }
 
+// checkInUse refuses an asset that a downloadable product, a product image,
+// a store logo or favicon, or a hero block uses (live download grants are
+// counted by Delete inside its transaction).
+func (s *Service) checkInUse(ctx context.Context, asset *domainMedia.Asset) error {
+	if s.assetAttachments == nil {
+		return apperror.Internal("media: asset attachment counter is not configured")
+	}
+	n, err := s.assetAttachments.CountByAssetID(ctx, asset.ID)
+	if err != nil {
+		return fmt.Errorf("media: count asset attachments: %w", err)
+	}
+	if n > 0 {
+		return apperror.Validation("asset is still attached to a downloadable product")
+	}
+	if err := s.checkProductImages(ctx, asset); err != nil {
+		return err
+	}
+	return s.checkAssetUses(ctx, asset)
+}
+
 // checkProductImages refuses to delete an asset that products still show as
 // featured or gallery image, naming up to productImagesListed of them. A
 // product saved with the asset after this check keeps a broken image (no
@@ -544,6 +572,44 @@ func (s *Service) checkProductImages(ctx context.Context, asset *domainMedia.Ass
 		list += " and more"
 	}
 	return apperror.Conflict("media file is used as a product image: " + list + "; remove it from those products first")
+}
+
+// useLabels names each kind of use in the in-use error.
+var useLabels = map[domainMedia.AssetUseKind]string{
+	domainMedia.UseStoreLogo:    "store logo",
+	domainMedia.UseStoreFavicon: "store favicon",
+	domainMedia.UseHeroBlock:    "hero block",
+}
+
+// checkAssetUses refuses to delete an asset that a store shows as its logo
+// or favicon, or a hero block shows as its image, naming up to
+// assetUsesListed of them. Without it the logo would silently go (the
+// site identity row keeps ON DELETE SET NULL) and the hero would lose its
+// image.
+func (s *Service) checkAssetUses(ctx context.Context, asset *domainMedia.Asset) error {
+	if s.assetUses == nil {
+		return apperror.Internal("media: asset use check is not configured")
+	}
+	uses, err := s.assetUses.ListAssetUses(ctx, asset.ID, s.storage.URL(asset.Path), assetUsesListed+1)
+	if err != nil {
+		return fmt.Errorf("media: list asset uses: %w", err)
+	}
+	if len(uses) == 0 {
+		return nil
+	}
+	more := len(uses) > assetUsesListed
+	if more {
+		uses = uses[:assetUsesListed]
+	}
+	names := make([]string, len(uses))
+	for i, u := range uses {
+		names[i] = fmt.Sprintf("%s (%s)", useLabels[u.Kind], u.Name)
+	}
+	list := strings.Join(names, ", ")
+	if more {
+		list += " and more"
+	}
+	return apperror.Conflict("media file is in use: " + list + "; choose another file there first")
 }
 
 // deleteAssetRowPurgingGrants removes expired/revoked grant rows then the

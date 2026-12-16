@@ -625,6 +625,7 @@ func TestDelete_ZeroAttachmentsAllows(t *testing.T) {
 	svc := NewService(storage, repo, bus, mockLogger{}).
 		WithAssetAttachments(mockAssetAttachments{count: 0}).
 		WithProductImages(&fakeProductImages{}).
+		WithAssetUses(&fakeAssetUses{}).
 		WithAssetGrants(mockAssetGrants{count: 0})
 
 	if err := svc.Delete(context.Background(), "asset-1"); err != nil {
@@ -657,6 +658,7 @@ func TestDelete_DeletesAssetRowBeforeBlob(t *testing.T) {
 	svc := NewService(storage, repo, bus, mockLogger{}).
 		WithAssetAttachments(mockAssetAttachments{count: 0}).
 		WithProductImages(&fakeProductImages{}).
+		WithAssetUses(&fakeAssetUses{}).
 		WithAssetGrants(mockAssetGrants{count: 0})
 
 	if err := svc.Delete(context.Background(), "asset-1"); err != nil {
@@ -679,6 +681,7 @@ func TestDelete_LiveGrantRejects_PreservesExpiredRows(t *testing.T) {
 	svc := NewService(storage, repo, bus, mockLogger{}).
 		WithAssetAttachments(mockAssetAttachments{count: 0}).
 		WithProductImages(&fakeProductImages{}).
+		WithAssetUses(&fakeAssetUses{}).
 		WithAssetGrants(grants)
 
 	err = svc.Delete(context.Background(), "asset-1")
@@ -705,6 +708,7 @@ func TestDelete_LiveGrantInTx_RollsBackPurge(t *testing.T) {
 	svc := NewService(storage, repo, bus, mockLogger{}).
 		WithAssetAttachments(mockAssetAttachments{count: 0}).
 		WithProductImages(&fakeProductImages{}).
+		WithAssetUses(&fakeAssetUses{}).
 		WithAssetGrants(grants).
 		WithTxStarter(mediaFakeTxDB())
 
@@ -741,6 +745,7 @@ func TestDelete_BlobFailureAfterRowDelete_PublishesEventReturnsNil(t *testing.T)
 	svc := NewService(storage, repo, bus, log).
 		WithAssetAttachments(mockAssetAttachments{count: 0}).
 		WithProductImages(&fakeProductImages{}).
+		WithAssetUses(&fakeAssetUses{}).
 		WithAssetGrants(mockAssetGrants{count: 0})
 
 	if err := svc.Delete(context.Background(), "asset-1"); err != nil {

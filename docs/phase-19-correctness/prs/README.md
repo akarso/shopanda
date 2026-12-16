@@ -121,6 +121,7 @@
 | [PR-1918e3](PR-1918e3.md) | done | Vouchers: code and buyer email search, status, redemptions left and issued sort, total; order page voucher panel fixed |
 | [PR-1918f](PR-1918f.md) | done | Pages: title and slug search, status, title and updated sort, total, batch publish and unpublish |
 | [PR-1918f2](PR-1918f2.md) | done | Content blocks: title search, type and status, title and updated sort, total, batch activate and deactivate |
+| [PR-1918f3](PR-1918f3.md) | done | Media library: file name search, type, name, size and uploaded sort, total, batch delete of unused files; logo, favicon and hero files refused |
 | [PR-1960b](PR-1960b.md) | done | Allow-list filter for CMS HTML (hotfix to main) |
 | [PR-1960c](PR-1960c.md) | planned | Squire rich text editor for pages and blocks |
 | [PR-1962b](PR-1962b.md) | planned | SVG in the media library, sanitised on upload |

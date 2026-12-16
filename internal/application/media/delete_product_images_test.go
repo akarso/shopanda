@@ -41,7 +41,8 @@ func deleteSvc(t *testing.T, images productImageUsage) (*Service, *mockStorage, 
 	repo := &mockAssetRepo{findByID: map[string]*domainMedia.Asset{"asset-1": &asset}}
 	svc := NewService(storage, repo, event.NewBus(mockLogger{}), mockLogger{}).
 		WithAssetAttachments(mockAssetAttachments{}).
-		WithAssetGrants(mockAssetGrants{})
+		WithAssetGrants(mockAssetGrants{}).
+		WithAssetUses(&fakeAssetUses{})
 	if images != nil {
 		svc = svc.WithProductImages(images)
 	}

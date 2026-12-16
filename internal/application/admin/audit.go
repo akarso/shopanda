@@ -103,6 +103,7 @@ const (
 	// Media operations
 	AuditMediaUpload AuditAction = "media.upload"
 	AuditMediaDelete AuditAction = "media.delete"
+	AuditMediaBatch  AuditAction = "media.batch"
 
 	AuditStatsRead           AuditAction = "stats.read"
 	AuditCustomerDelete      AuditAction = "customer.delete"

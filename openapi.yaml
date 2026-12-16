@@ -4309,7 +4309,10 @@ paths:
       summary: List media files, newest first
       description: >-
         `q` matches part of the file name, ignoring case (`%` and `_` match
-        literally). Requires `media.read`.
+        literally). `type` keeps images (`image/*`, the favicon included),
+        PDFs or ZIP files. `sort` is `created_at`, `filename` or `size`, with
+        `-` for descending; the default is the newest first, and ties go by
+        id in the same direction. Requires `media.read`.
       security:
         - bearerAuth: []
       parameters:
@@ -4320,9 +4323,19 @@ paths:
           schema:
             type: string
             maxLength: 100
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [image, pdf, zip]
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [created_at, -created_at, filename, -filename, size, -size]
       responses:
         "200":
-          description: "`data.assets`"
+          description: "`data.assets`, `data.total` (the files the filter matches), `data.offset` and `data.limit`."
           content:
             application/json:
               schema:
@@ -4331,6 +4344,96 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/media/batch:
+    post:
+      operationId: adminBatchMedia
+      tags: ["Admin: Media"]
+      summary: Delete many unused media files
+      description: >-
+        Requires `media.write`. 1..100 file ids, each listed once. Every
+        file is checked first, as a single delete checks it. When any is
+        missing or in use (a downloadable product, a featured or gallery
+        image, a store logo or favicon, a hero block image, a live download
+        grant), nothing is deleted: 422, and `error.details.rows` names each
+        one (`asset_id`, `message`). Then the files are deleted one by one.
+        A file that fails there (it came into use in between) does not stop
+        the others: 409, with `error.details.rows` and
+        `error.details.deleted_asset_ids`. Images inside page and block HTML
+        are not checked. One audit entry (`media.batch`).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [asset_ids, action]
+              additionalProperties: false
+              properties:
+                asset_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: string
+                    maxLength: 64
+                action:
+                  type: string
+                  enum: [delete]
+      responses:
+        "200":
+          description: "`data.deleted` (the number of files) and `data.asset_ids`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/media/{assetId}:
+    delete:
+      operationId: adminDeleteMedia
+      tags: ["Admin: Media"]
+      summary: Delete a media file
+      description: >-
+        Requires `media.write`. Refused while a downloadable product, a
+        featured or gallery image, a store logo or favicon, a hero block
+        image (by file id or URL) or a live download grant uses the file; the
+        message names up to 10 uses. Images inside page and block HTML are
+        not checked.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: assetId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "`data.deleted` and `data.asset_id`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Validation"
 

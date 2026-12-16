@@ -61,6 +61,7 @@ type serveRepos struct {
 	storeRepo                      *postgres.StoreRepo
 	storeIdentityRepo              *postgres.StoreIdentityRepo
 	siteIdentityRepo               *postgres.SiteIdentityRepo
+	mediaUsageRepo                 *postgres.MediaUsageRepo // PR-1918f3
 	emailTemplateRepo              *postgres.EmailTemplateRepo
 	translationRepo                *postgres.TranslationRepo
 	contentTranslationRepo         *postgres.ContentTranslationRepo
@@ -338,6 +339,11 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	repos.siteIdentityRepo, err = postgres.NewSiteIdentityRepo(conn)
 	if err != nil {
 		return nil, wrapRepoOpen("siteIdentityRepo", err)
+	}
+
+	repos.mediaUsageRepo, err = postgres.NewMediaUsageRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("mediaUsageRepo", err)
 	}
 
 	repos.emailTemplateRepo, err = postgres.NewEmailTemplateRepo(conn)
