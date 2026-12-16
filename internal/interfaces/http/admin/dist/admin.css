@@ -2357,3 +2357,45 @@ button.password-toggle[aria-pressed="true"] {
     width: auto;
     margin: 0;
 }
+
+/* Bulk Prices grid (PR-1972b): a changed price is marked until saved; the
+   save bar stays in view while there are unsaved changes. */
+.bulk-price-input {
+    width: 7rem;
+    margin: 0;
+}
+
+.bulk-price-input.is-dirty {
+    border-color: var(--warning);
+    background: var(--warning-soft);
+}
+
+.bulk-price-input.is-invalid {
+    border-color: var(--danger);
+}
+
+.bulk-price-error {
+    display: block;
+    color: var(--danger);
+}
+
+.bulk-price-savebar {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface);
+    border-top: 2px solid var(--warning);
+}
+
+.bulk-price-savebar:empty {
+    display: none;
+}
+
+.bulk-price-savebar button {
+    width: auto;
+    margin: 0;
+}

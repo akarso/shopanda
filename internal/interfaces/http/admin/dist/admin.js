@@ -5228,35 +5228,48 @@
         }
 
         storeSelect.addEventListener("change", function () {
-            adminScope.store_id = storeSelect.value;
-            var store = findStoreByID(adminScopeStores, adminScope.store_id);
-            if (store && store.language) {
-                adminScope.language = store.language;
-            }
-            if (store && store.currency) {
-                adminScope.currency = store.currency;
-            }
-            saveAdminScope();
-            renderContextSwitcher();
-            handleRoute();
+            withLeave(function () {
+                adminScope.store_id = storeSelect.value;
+                var store = findStoreByID(adminScopeStores, adminScope.store_id);
+                if (store && store.language) {
+                    adminScope.language = store.language;
+                }
+                if (store && store.currency) {
+                    adminScope.currency = store.currency;
+                }
+                saveAdminScope();
+                renderContextSwitcher();
+                handleRoute();
+            }, function () {
+                storeSelect.value = adminScope.store_id || "";
+            });
         });
 
-        languageSelect.addEventListener("change", function () {
-            adminScope.language = languageSelect.value;
-            saveAdminScope();
-            syncScopeSummary();
-            if (headerContextChangeRequiresRemount(location.pathname)) {
-                handleRoute();
+        // Language and currency remount only some screens; only those ask.
+        function remountScope(select, key) {
+            function apply() {
+                adminScope[key] = select.value;
+                saveAdminScope();
+                syncScopeSummary();
+                if (headerContextChangeRequiresRemount(location.pathname)) {
+                    handleRoute();
+                }
             }
+            if (!headerContextChangeRequiresRemount(location.pathname)) {
+                apply();
+                return;
+            }
+            withLeave(apply, function () {
+                select.value = adminScope[key] || "";
+            });
+        }
+
+        languageSelect.addEventListener("change", function () {
+            remountScope(languageSelect, "language");
         });
 
         currencySelect.addEventListener("change", function () {
-            adminScope.currency = currencySelect.value;
-            saveAdminScope();
-            syncScopeSummary();
-            if (headerContextChangeRequiresRemount(location.pathname)) {
-                handleRoute();
-            }
+            remountScope(currencySelect, "currency");
         });
     }
 
@@ -5296,9 +5309,48 @@
     var cancelHashScroll = null;
 
     function navigateTo(path) {
-        history.pushState(null, "", path);
-        handleRoute();
+        withLeave(function () {
+            history.pushState(null, "", path);
+            handleRoute();
+        });
     }
+
+    // Leave guard (PR-1972b): a screen with unsaved edits sets
+    // content._leaveGuard to a function that returns true while edits are
+    // pending. Navigation, back/forward, a scope switch that remounts the
+    // screen, and closing the tab ask before dropping them.
+    var LEAVE_MESSAGE = "You have unsaved changes on this page. Leave without saving them?";
+
+    function hasPendingEdits() {
+        var content = document.getElementById("admin-content");
+        return !!(content && typeof content._leaveGuard === "function" && content._leaveGuard());
+    }
+
+    // withLeave runs go at once when no edits are pending (so navigation
+    // timing is unchanged). Otherwise it asks in the admin dialog: Leave
+    // drops the guard and runs go; Stay runs stay (to undo a URL or select
+    // that already changed).
+    function withLeave(go, stay) {
+        if (!hasPendingEdits()) {
+            go();
+            return;
+        }
+        confirmAdmin(LEAVE_MESSAGE, { confirmLabel: "Leave without saving", cancelLabel: "Stay", danger: true }).then(function (leave) {
+            if (leave) {
+                var content = document.getElementById("admin-content");
+                if (content) {
+                    content._leaveGuard = null;
+                }
+                go();
+            } else if (stay) {
+                stay();
+            }
+        });
+    }
+
+    // routedURL is the address the current screen was rendered for, so a
+    // cancelled back/forward can put it back.
+    var routedURL = "";
 
     // ROUTE_REDIRECTS: old screens and where they went. Domains, Languages
     // and Currencies were copies of the Stores list (PR-1971b).
@@ -5336,6 +5388,8 @@
         updateUserInfo();
 
         var content = document.getElementById("admin-content");
+        content._leaveGuard = null;
+        routedURL = location.pathname + location.search + location.hash;
         if (content && typeof content._themesPageCleanup === "function") {
             content._themesPageCleanup();
             content._themesPageCleanup = null;
@@ -8675,46 +8729,9 @@
         loadInventory();
     }
 
-    function renderBulkPriceScopeBadge(scope) {
-        if (scope === "store") {
-            return '<span class="settings-scope-badge settings-scope-badge-store">Store override</span>';
-        }
-        if (scope === "global") {
-            return '<span class="settings-scope-badge settings-scope-badge-global">Global</span>';
-        }
-        return '<span class="settings-scope-badge settings-scope-badge-draft">Unset</span>';
-    }
-
-    function applyBulkPriceRowData(row, priceData) {
-        var input = row.querySelector('[data-field="price"]');
-        var scopeCell = row.querySelector(".bulk-price-scope");
-        if (!input || !scopeCell) {
-            return;
-        }
-        var data = priceData || {};
-        if (data.price && data.price.amount != null) {
-            input.value = String(data.price.amount);
-            input.placeholder = "";
-            scopeCell.innerHTML = renderBulkPriceScopeBadge(data.price_scope || (data.price.store_id ? "store" : "global"));
-        } else if (data.global_fallback && data.global_fallback.amount != null) {
-            input.value = "";
-            input.placeholder = String(data.global_fallback.amount);
-            scopeCell.innerHTML = renderBulkPriceScopeBadge("unset") +
-                ' <span class="settings-scope-note">Global fallback ' + esc(String(data.global_fallback.amount)) + "</span>";
-        } else {
-            input.value = "";
-            input.placeholder = "";
-            scopeCell.innerHTML = renderBulkPriceScopeBadge(data.price_scope || "unset");
-        }
-    }
-
-    function loadBulkPriceForRow(row, productID, variantID) {
-        return api("/admin/products/" + encodeURIComponent(productID) + "/variants/" + encodeURIComponent(variantID) + "/price")
-            .then(function (body) {
-                applyBulkPriceRowData(row, body && body.data);
-            });
-    }
-
+    // renderBulkPricesGrid mounts the Bulk Prices grid (PR-1972b): one read
+    // per page, server-side filters and paging, one Save for all changes.
+    // The page's leave guard asks before navigation drops unsaved changes.
     function renderBulkPricesGrid(container) {
         if (!userHasPermission("products.read")) {
             container.innerHTML = '<h2>Bulk Prices</h2><p role="alert">Your account does not have products access.</p>';
@@ -8736,140 +8753,23 @@
         container.innerHTML =
             "<h2>Bulk Prices" + (currency ? scopeBadge : "") + "</h2>" +
             (currency
-                ? ('<p class="settings-scope-note">' + scopeNote + " Change store or currency in the header switcher to edit another scope.</p>")
+                ? ('<p class="settings-scope-note">' + scopeNote + " Change store or currency in the header switcher to edit another scope. Edit any prices on the page, then click Save changes once; Escape or ↺ undoes a row.</p>")
                 : ('<p role="alert" class="settings-scope-note">Select a currency context in the header switcher to view and edit prices.</p>')) +
-            '<form id="bulk-price-search-form" style="margin-bottom:1rem">' +
-            '<label>Search SKU or product <input name="search" placeholder="SKU or product name"></label> ' +
-            '<button type="submit">Search</button>' +
-            "</form>" +
-            '<div id="bulk-price-grid"></div>' +
-            '<div id="bulk-price-msg"></div>';
+            '<div id="bulk-price-grid"></div>';
 
-        if (!currency) {
+        if (!currency || typeof ShopandaBulkPricesGrid === "undefined") {
             return;
         }
-
-        var grid = document.getElementById("bulk-price-grid");
-        var searchForm = document.getElementById("bulk-price-search-form");
-        var msg = document.getElementById("bulk-price-msg");
-        var currentSearch = "";
-        var canWrite = userHasPermission("products.write");
-
-        function loadBulkPrices() {
-            msg.innerHTML = "";
-            grid.innerHTML = "<p>Loading prices…</p>";
-            var url = "/admin/inventory?offset=0&limit=50";
-            if (currentSearch) {
-                url += "&search=" + encodeURIComponent(currentSearch);
-            }
-            api(url).then(function (body) {
-                if (body && body.error && body.error.code === "forbidden") {
-                    grid.innerHTML = '<p role="alert">Your account does not have products access.</p>';
-                    return;
-                }
-                var items = body && body.data && body.data.items;
-                if (!Array.isArray(items)) {
-                    grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load bulk prices.")) + "</p>";
-                    return;
-                }
-
-                var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                    "<th scope=\"col\">SKU</th><th scope=\"col\">Product</th><th scope=\"col\">Variant</th>" +
-                    "<th scope=\"col\">Price in " + esc(currency) + ", smallest unit (" + esc(minorUnitsExample(currency)) + ")</th><th scope=\"col\">Scope</th>";
-                if (canWrite) {
-                    html += '<th scope="col">Save</th>';
-                }
-                html += "</tr></thead><tbody>";
-                if (items.length === 0) {
-                    html += '<tr><td colspan="' + (canWrite ? "6" : "5") + '">No variants found.</td></tr>';
-                } else {
-                    for (var i = 0; i < items.length; i++) {
-                        var item = items[i];
-                        html += '<tr data-variant-id="' + esc(item.variant_id || "") + '" data-product-id="' + esc(item.product_id || "") + '">' +
-                            "<td>" + esc(item.sku || "") + "</td>" +
-                            "<td>" + esc(item.product_name || "") + "</td>" +
-                            "<td>" + esc(item.variant_name || "") + "</td>" +
-                            '<td><input data-field="price" type="number" step="1" min="0" aria-label="Price for ' + esc(item.sku || item.variant_id || "variant") + '" style="width:7rem"' +
-                            (canWrite ? "" : " disabled") + "></td>" +
-                            '<td class="bulk-price-scope"><span class="settings-scope-note">Loading…</span></td>';
-                        if (canWrite) {
-                            html += '<td><button type="button" class="bulk-price-save-btn">Save</button></td>';
-                        }
-                        html += "</tr>";
-                    }
-                }
-                html += "</tbody></table>";
-                grid.innerHTML = html;
-
-                var rows = grid.querySelectorAll("tr[data-variant-id]");
-                var pending = rows.length;
-                var loadErrors = 0;
-                if (pending === 0) {
-                    return;
-                }
-                function priceLoadDone() {
-                    pending -= 1;
-                    if (pending === 0 && loadErrors > 0) {
-                        msg.innerHTML = '<p role="alert">Failed to load one or more variant prices.</p>';
-                    }
-                }
-                for (var j = 0; j < rows.length; j++) {
-                    (function (row) {
-                        var productID = row.getAttribute("data-product-id");
-                        var variantID = row.getAttribute("data-variant-id");
-                        loadBulkPriceForRow(row, productID, variantID).catch(function () {
-                            loadErrors += 1;
-                            var scopeCell = row.querySelector(".bulk-price-scope");
-                            if (scopeCell) {
-                                scopeCell.innerHTML = renderBulkPriceScopeBadge("unset");
-                            }
-                        }).then(priceLoadDone);
-                    })(rows[j]);
-                }
-
-                if (canWrite) {
-                    var saveButtons = grid.querySelectorAll(".bulk-price-save-btn");
-                    for (var k = 0; k < saveButtons.length; k++) {
-                        saveButtons[k].addEventListener("click", function (e) {
-                            var row = e.target.closest("tr");
-                            if (!row) {
-                                return;
-                            }
-                            var productID = row.getAttribute("data-product-id");
-                            var variantID = row.getAttribute("data-variant-id");
-                            var input = row.querySelector('[data-field="price"]');
-                            if (!productID || !variantID || !input || input.value === "") {
-                                msg.innerHTML = '<p role="alert">Enter the price as a whole number in the smallest currency unit (' + esc(minorUnitsExample(adminScope.currency)) + ').</p>';
-                                return;
-                            }
-                            api("/admin/products/" + encodeURIComponent(productID) + "/variants/" + encodeURIComponent(variantID) + "/price", {
-                                method: "PUT",
-                                body: JSON.stringify({ amount: Number(input.value) })
-                            }).then(function (resp) {
-                                if (resp && resp.error) {
-                                    msg.innerHTML = '<p role="alert">' + esc(resp.error.message || "Save price failed") + "</p>";
-                                    return;
-                                }
-                                applyBulkPriceRowData(row, resp && resp.data);
-                                msg.innerHTML = "<p>Price saved.</p>";
-                            }).catch(function (err) {
-                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Save price failed")) + "</p>";
-                            });
-                        });
-                    }
-                }
-            }).catch(function (err) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load bulk prices.")) + "</p>";
-            });
-        }
-
-        searchForm.addEventListener("submit", function (e) {
-            e.preventDefault();
-            currentSearch = searchForm.elements.search.value.trim();
-            loadBulkPrices();
+        var grid = ShopandaBulkPricesGrid.mount({
+            host: document.getElementById("bulk-price-grid"),
+            api: api,
+            scope: { store_id: storeID, currency: currency },
+            canWrite: userHasPermission("products.write"),
+            minorExample: minorUnitsExample(currency)
         });
-
-        loadBulkPrices();
+        container._leaveGuard = function () {
+            return grid.changeCount() > 0;
+        };
     }
 
     function adminQueryParam(name) {
@@ -17436,7 +17336,19 @@
             logoutBtn.addEventListener("click", handleLogout);
         }
 
-        window.addEventListener("popstate", handleRoute);
+        window.addEventListener("popstate", function () {
+            // The address has already changed; Stay puts it back.
+            withLeave(handleRoute, function () {
+                history.pushState(null, "", routedURL);
+            });
+        });
+        window.addEventListener("beforeunload", function (e) {
+            if (hasPendingEdits()) {
+                e.preventDefault();
+                e.returnValue = LEAVE_MESSAGE;
+                return LEAVE_MESSAGE;
+            }
+        });
         loadCurrentUser().then(function () {
             return loadContextSwitcherData();
         }).then(function () {

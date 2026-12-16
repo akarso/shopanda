@@ -100,7 +100,10 @@ function installPickerDOM() {
             const closing = html.charAt(match.index + 1) === "/";
             if (closing) {
                 if (stack.length > 1) {
-                    stack.pop();
+                    const done = stack.pop();
+                    // Keep the element's inner markup readable (children are
+                    // already parsed, so this does not re-parse).
+                    done._html = html.slice(done._start, match.index);
                 }
                 continue;
             }
@@ -114,6 +117,7 @@ function installPickerDOM() {
             el.parentNode = parent.tagName ? parent : null;
             const selfClose = tag === "input" || /\/\s*$/.test(match[2] || "");
             if (!selfClose) {
+                el._start = re.lastIndex;
                 stack.push(el);
             }
         }

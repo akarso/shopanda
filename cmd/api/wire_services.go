@@ -187,6 +187,7 @@ type serveRuntime struct {
 	productTranslationAdmin        *admin.ProductTranslationAdminHandler
 	productPriceAdmin              *admin.ProductPriceAdminHandler
 	priceCurrencyAdmin             *admin.PriceCurrencyAdminHandler
+	priceGridAdmin                 *admin.PriceGridAdminHandler
 	variantHandler                 *storefront.VariantHandler
 	cartHandler                    *storefront.CartHandler
 	orderHandler                   *storefront.OrderHandler
@@ -1272,6 +1273,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	productPriceAdmin.WithHistory(repos.priceHistoryRepo) // catalog price change → price_history (same as CSV import)
 	priceCurrencyAdmin := admin.NewPriceCurrencyAdminHandler(repos.storeRepo, repos.priceCurrencyRepo, sharedAuditor)
 	priceCurrencyAdmin.SetBus(bus) // PR-1972: moved rows → search index / cache update
+	// PR-1972b: Bulk Prices grid (one read per page, one batch save).
+	priceGridAdmin := admin.NewPriceGridAdminHandler(repos.priceGridRepo, adminApp.NewPriceBatch(repos.priceGridRepo), sharedAuditor, bus)
 	variantHandler := storefront.NewVariantHandler(repos.productRepo, repos.variantRepo, bus).
 		WithVisibilityFacts(visibilityFacts).
 		WithOffers(catalogOffers)
@@ -1699,6 +1702,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		productTranslationAdmin:        productTranslationAdmin,
 		productPriceAdmin:              productPriceAdmin,
 		priceCurrencyAdmin:             priceCurrencyAdmin,
+		priceGridAdmin:                 priceGridAdmin,
 		variantHandler:                 variantHandler,
 		cartHandler:                    cartHandler,
 		orderHandler:                   orderHandler,

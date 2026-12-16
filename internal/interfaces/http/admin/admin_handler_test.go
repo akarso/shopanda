@@ -893,17 +893,10 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 		"renderBulkPricesGrid",
 		"/admin/catalog/prices",
 		"bulk-price-grid",
-		"bulk-price-save-btn",
-		"bulk-price-scope",
-		"renderBulkPriceScopeBadge",
-		"applyBulkPriceRowData",
-		"loadBulkPriceForRow",
-		"Store override",
-		"Global fallback",
+		"ShopandaBulkPricesGrid.mount(",
+		"container._leaveGuard = function",
 		"Select a currency context in the header switcher to view and edit prices.",
 		"Your account does not have products access.",
-		"Failed to load bulk prices.",
-		"Save price failed",
 	}
 	for _, expected := range expectedBulkPricesWiring {
 		if !strings.Contains(normalizedBody, expected) {
