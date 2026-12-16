@@ -60,7 +60,7 @@
             html += "<tr><td>" + escText(row.country) + "</td><td>" + escText(row.class) +
                 "</td><td>" + escText(store) + "</td><td>" + escText(row.rate) + "</td>";
             if (canWrite && row.id) {
-                html += '<td><button type="button" data-tax-rate-delete="' + escAttr(row.id) + '">Remove</button></td>';
+                html += '<td><button type="button" class="admin-button-danger" data-tax-rate-delete="' + escAttr(row.id) + '">Remove</button></td>';
             } else if (canWrite) {
                 html += "<td></td>";
             }

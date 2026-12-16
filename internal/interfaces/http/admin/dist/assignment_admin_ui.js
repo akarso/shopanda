@@ -75,7 +75,7 @@
                     '<td>' + esc(r.child_order_status || "") + ' / ' + esc(r.child_payment_status || "") + '</td>' +
                     '<td>' + esc(r.parent_order_status || "") + ' / ' + esc(r.parent_payment_status || "") + '</td>';
                 if (opts.canWrite && (r.status === "assigned" || r.status === "unassigned")) {
-                    html += '<td><button type="button" data-revoke-id="' + esc(r.id || "") + '">Revoke</button></td>';
+                    html += '<td><button type="button" class="admin-button-danger" data-revoke-id="' + esc(r.id || "") + '">Revoke</button></td>';
                 } else if (opts.canWrite) {
                     html += '<td></td>';
                 }

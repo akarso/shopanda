@@ -21,7 +21,7 @@
         var actions = "";
         if (canWrite) {
             actions =
-                '<button type="button" data-revoke-grant="' + esc(row.id || "") + '">Revoke</button> ' +
+                '<button type="button" class="admin-button-danger" data-revoke-grant="' + esc(row.id || "") + '">Revoke</button> ' +
                 '<button type="button" data-reissue-grant="' + esc(row.id || "") + '">Re-issue</button>';
         }
         return '<tr data-grant-id="' + esc(row.id || "") + '">' +

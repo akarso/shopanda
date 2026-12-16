@@ -123,7 +123,7 @@
         }
         var buttons = '<button type="button" class="secondary" data-action="save" data-index="' + index + '">Save</button>';
         if (m.override) {
-            buttons += ' <button type="button" class="secondary outline" data-action="reset" data-index="' + index + '">Reset</button>';
+            buttons += ' <button type="button" class="admin-button-danger" data-action="reset" data-index="' + index + '">Reset</button>';
         }
         return "<tr>" + cells +
             "<td>" + fields + '<div class="wording-actions">' + buttons +

@@ -739,7 +739,7 @@
                 ' <span class="settings-scope-note">position ' + esc(String(node.position == null ? 0 : node.position)) + '</span>' +
                 orderingControls +
                 ' <a href="/admin/categories/' + encodeURIComponent(String(node.id || '')) + '" data-link>Edit</a>' +
-                ' <button type="button" aria-label="Delete category ' + categoryLabel + '" data-category-delete="' + esc(String(node.id || '')) + '" data-category-name="' + esc(String(node.name || node.slug || node.id || '')) + '">Delete</button>' +
+                ' <button type="button" class="admin-button-danger" aria-label="Delete category ' + categoryLabel + '" data-category-delete="' + esc(String(node.id || '')) + '" data-category-name="' + esc(String(node.name || node.slug || node.id || '')) + '">Delete</button>' +
                 reindexControl +
                 '</div>' +
                 renderCategoryTreeNodes(children, flat) +
@@ -1149,7 +1149,7 @@
                     '<td>' + esc(assigned.name || '') + '</td>' +
                     '<td>' + esc(assigned.slug || '') + '</td>' +
                     '<td>' + esc(assigned.status || '') + '</td>' +
-                    '<td><button type="button" aria-label="Remove product ' + productLabel + '" data-category-product-remove="' + esc(String(assigned.id || '')) + '">Remove</button></td>' +
+                    '<td><button type="button" class="admin-button-danger" aria-label="Remove product ' + productLabel + '" data-category-product-remove="' + esc(String(assigned.id || '')) + '">Remove</button></td>' +
                     '</tr>';
             }
         }
@@ -1272,7 +1272,7 @@
             '<label>Meta (JSON)<textarea name="meta">' + esc(formatCategoryMeta(category && category.meta ? category.meta : {})) + '</textarea></label>' +
             '<button type="submit">' + (category ? 'Save Category' : 'Create Category') + '</button>';
         if (category) {
-            html += ' <button type="button" id="delete-category-btn" class="contrast">Delete Category</button>';
+            html += ' <button type="button" id="delete-category-btn" class="admin-button-danger">Delete Category</button>';
         }
         return html;
     }
@@ -4657,7 +4657,7 @@
         html += "<div id=\"block-config-fields\"></div>" +
             "<label><input type=\"checkbox\" name=\"is_active\"" + (isActive ? " checked" : "") + "> Active</label>" +
             "<div style=\"margin-top:1rem\"><button type=\"submit\">Save</button>" +
-            (isCreate ? "" : " <button type=\"button\" id=\"delete-block-btn\" class=\"danger\">Delete</button>") +
+            (isCreate ? "" : " <button type=\"button\" id=\"delete-block-btn\" class=\"admin-button-danger\">Delete</button>") +
             "</div>";
         return html;
     }
@@ -6291,7 +6291,7 @@
                 '<label>Name<input name="name" value="' + esc(group ? (group.name || "") : "") + '" required></label>' +
                 '<label>Description<textarea name="description" rows="3">' + esc(group ? (group.description || "") : "") + "</textarea></label>" +
                 '<div style="margin-top:1rem"><button type="submit">Save</button>' +
-                (isCreate ? "" : ' <button type="button" id="delete-customer-group-btn" class="danger">Delete</button>') +
+                (isCreate ? "" : ' <button type="button" id="delete-customer-group-btn" class="admin-button-danger">Delete</button>') +
                 "</div>";
 
             form.onsubmit = function (e) {
@@ -6466,7 +6466,7 @@
                             html += "<tr>" +
                                 '<td><a href="/admin/customers/' + esc(member.customer.id || "") + '" data-link>' + esc(memberName || member.customer.email || member.customer.id || "") + "</a></td>" +
                                 "<td>" + esc(member.customer.email || "") + "</td>" +
-                                '<td><button type="button" class="customer-group-remove-member-btn" data-customer-id="' + esc(member.customer.id || "") + '">Remove</button></td>' +
+                                '<td><button type="button" class="customer-group-remove-member-btn admin-button-danger" data-customer-id="' + esc(member.customer.id || "") + '">Remove</button></td>' +
                                 "</tr>";
                         }
                         html += "</tbody></table>";
@@ -6584,7 +6584,7 @@
                     '<form id="customer-group-panel-form">' +
                     '<label>Assign group<select name="group_id">' + groupOptions + "</select></label>" +
                     '<div style="margin-top:0.75rem"><button type="submit">Save group</button>' +
-                    (currentGroup ? ' <button type="button" id="customer-group-panel-remove-btn">Remove from group</button>' : "") +
+                    (currentGroup ? ' <button type="button" id="customer-group-panel-remove-btn" class="admin-button-danger">Remove from group</button>' : "") +
                     "</div></form>";
 
                 var form = document.getElementById("customer-group-panel-form");
@@ -7740,7 +7740,7 @@
             '<label><input type="checkbox" name="active"' + (isActive ? ' checked' : '') + '> Active</label>' +
             '<label><input type="checkbox" name="coupon_bound"' + (couponBound ? ' checked' : '') + '> Requires coupon code</label>' +
             '<div style="margin-top:1rem"><button type="submit">Save</button>' +
-            (promotion ? ' <button type="button" id="delete-promotion-btn" class="danger">Delete</button>' : '') +
+            (promotion ? ' <button type="button" id="delete-promotion-btn" class="admin-button-danger">Delete</button>' : '') +
             '</div>';
     }
 
@@ -8157,7 +8157,7 @@
             '<p class="hint">0 means unlimited redemptions.</p>' +
             '<label><input type="checkbox" name="active"' + (isActive ? ' checked' : '') + '> Active</label>' +
             '<div style="margin-top:1rem"><button type="submit">Save</button>' +
-            (coupon ? ' <button type="button" id="delete-coupon-btn" class="danger">Delete</button>' : '') +
+            (coupon ? ' <button type="button" id="delete-coupon-btn" class="admin-button-danger">Delete</button>' : '') +
             '</div>';
     }
 
@@ -8399,7 +8399,7 @@
             '<label><input type="checkbox" name="use_in_promo_rules"' + (usePromo ? ' checked' : '') + '> Use in promotion rules</label>' +
             '</fieldset>' +
             '<div style="margin-top:1rem"><button type="submit">Save</button>' +
-            (attribute ? ' <button type="button" id="delete-attribute-btn" class="danger">Delete</button>' : '') +
+            (attribute ? ' <button type="button" id="delete-attribute-btn" class="admin-button-danger">Delete</button>' : '') +
             '</div>';
     }
 
@@ -8546,7 +8546,7 @@
             html += '</fieldset>' +
                 renderAttributeGroupHiddenField(group) +
                 '<div style="margin-top:1rem"><button type="submit">Save</button>' +
-                (group ? ' <button type="button" id="delete-attribute-group-btn" class="danger">Delete</button>' : '') +
+                (group ? ' <button type="button" id="delete-attribute-group-btn" class="admin-button-danger">Delete</button>' : '') +
                 '</div>';
             form.innerHTML = html;
 
@@ -9628,7 +9628,7 @@
             "<label>Enum options (comma-separated)<input name=\"options\" value=\"" + esc(options) + "\"></label>" +
             "<label><input type=\"checkbox\" name=\"required\"" + (required ? " checked" : "") + "> Required</label>" +
             "<div style=\"margin-top:1rem\"><button type=\"submit\">Save</button>" +
-            (field && userHasPermission("extensions.write") ? " <button type=\"button\" id=\"delete-extension-field-btn\" class=\"danger\">Delete</button>" : "") +
+            (field && userHasPermission("extensions.write") ? " <button type=\"button\" id=\"delete-extension-field-btn\" class=\"admin-button-danger\">Delete</button>" : "") +
             "</div>";
         return html;
     }
@@ -9910,7 +9910,7 @@
             '<label>Body<textarea name="content" rows="12">' + esc(page ? (page.content || '') : '') + '</textarea></label>' +
             '<label><input type="checkbox" name="is_active"' + (isActive ? ' checked' : '') + '> Active</label>' +
             '<div style="margin-top:1rem"><button type="submit">Save</button>' +
-            (page ? ' <button type="button" id="delete-page-btn" class="danger">Delete</button>' : '') +
+            (page ? ' <button type="button" id="delete-page-btn" class="admin-button-danger">Delete</button>' : '') +
             '</div>';
     }
 
@@ -10705,7 +10705,7 @@
                     '<td>' +
                     '<button type="button" class="shipping-zone-edit-btn" data-zone-id="' + esc(zone.id || '') + '">Edit</button> ' +
                     '<button type="button" class="shipping-zone-rates-btn" data-zone-id="' + esc(zone.id || '') + '">Rates</button> ' +
-                    '<button type="button" class="shipping-zone-delete-btn danger" data-zone-id="' + esc(zone.id || '') + '">Delete</button>' +
+                    '<button type="button" class="shipping-zone-delete-btn admin-button-danger" data-zone-id="' + esc(zone.id || '') + '">Delete</button>' +
                     '</td></tr>';
             }
         }
@@ -10885,7 +10885,7 @@
                         '<td>' + esc(ShopandaProductWeightField.formatWeightNumber(rate.min_weight, unit) || '0') + '</td>' +
                         '<td>' + (Number(rate.max_weight) > 0 ? esc(ShopandaProductWeightField.formatWeightNumber(rate.max_weight, unit)) : 'no limit') + '</td>' +
                         '<td>' + esc(formatMoney(Number(rate.price || 0), rate.currency || 'EUR')) + '</td>' +
-                        '<td><button type="button" class="shipping-rate-delete-btn danger" data-rate-id="' + esc(rate.id || '') + '">Delete</button></td>' +
+                        '<td><button type="button" class="shipping-rate-delete-btn admin-button-danger" data-rate-id="' + esc(rate.id || '') + '">Delete</button></td>' +
                         '</tr>';
                 }
             }
@@ -13417,7 +13417,7 @@
                 html += '<tr>' +
                     '<td>' + esc(label) + ' <code>' + esc(row.type) + '</code></td>' +
                     '<td>' + esc(row.value) + '</td>' +
-                    '<td><button type="button" data-tax-delete="' + storeInfoEscAttr(row.type) + '">Delete</button></td>' +
+                    '<td><button type="button" class="admin-button-danger" data-tax-delete="' + storeInfoEscAttr(row.type) + '">Delete</button></td>' +
                     '</tr>';
             }
         }
@@ -14453,7 +14453,7 @@
             html += "<label><input type=\"checkbox\" name=\"rotate_secret\"> Rotate signing secret</label>";
         }
         html += "<div style=\"margin-top:1rem\"><button type=\"submit\">Save</button>" +
-            (endpoint ? " <button type=\"button\" id=\"delete-webhook-btn\" class=\"danger\">Delete</button>" : "") +
+            (endpoint ? " <button type=\"button\" id=\"delete-webhook-btn\" class=\"admin-button-danger\">Delete</button>" : "") +
             "</div>";
         return html;
     }
@@ -15425,7 +15425,7 @@
                 '<button type="button" class="secondary media-preview-btn">Preview</button>' +
                 '<button type="button" class="secondary media-copy-btn">Copy URL</button>' +
                 (onSelect ? '<button type="button" class="media-select-btn">Select</button>' : '') +
-                '<button type="button" class="contrast media-delete-btn">Delete</button>' +
+                '<button type="button" class="admin-button-danger media-delete-btn">Delete</button>' +
                 '</div>' +
                 '</div>' +
                 '</article>';
