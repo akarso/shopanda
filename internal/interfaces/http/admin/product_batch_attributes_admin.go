@@ -47,6 +47,9 @@ type batchAttributeDTO struct {
 type batchAttributesRequest struct {
 	ProductIDs []string               `json:"product_ids"`
 	Attributes map[string]interface{} `json:"attributes"`
+	// TaxClass: omitted or null leaves each product's class; "" sets the
+	// shop default (PR-1913j).
+	TaxClass *string `json:"tax_class"`
 }
 
 // Attributes handles GET /api/v1/admin/products/batch-attributes.
@@ -69,14 +72,15 @@ func (h *ProductBatchAttributesHandler) Attributes() http.HandlerFunc {
 		}
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
 			"attributes":   out,
+			"tax_classes":  catalog.ProductTaxClasses,
 			"max_products": admin.MaxBatchAttributeProducts,
 		})
 	}
 }
 
 // Apply handles POST /api/v1/admin/products/batch-attributes. Body:
-// {"product_ids": [...], "attributes": {code: value}}. Only the attributes in
-// the body are written. One audit entry per request; one product.updated
+// {"product_ids": [...], "attributes": {code: value}, "tax_class": "reduced"}.
+// Only the attributes in the body are written; tax_class is optional. One audit entry per request; one product.updated
 // event per product after the write.
 func (h *ProductBatchAttributesHandler) Apply() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -84,19 +88,19 @@ func (h *ProductBatchAttributesHandler) Apply() http.HandlerFunc {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBatchAttributesBodyBytes))
 		if err := dec.Decode(&req); err != nil {
 			err = apperror.Validation("invalid request body")
-			h.audit(r, 0, nil, nil, err)
+			h.audit(r, 0, nil, req, err)
 			httpshared.JSONError(w, err)
 			return
 		}
-		ids, err := h.batch.Apply(r.Context(), req.ProductIDs, req.Attributes)
+		ids, err := h.batch.Apply(r.Context(), req.ProductIDs, req.Attributes, req.TaxClass)
 		if err != nil {
 			// Rejected ids are not logged one by one: the list may be
 			// over the cap or malformed.
-			h.audit(r, len(req.ProductIDs), nil, req.Attributes, err)
+			h.audit(r, len(req.ProductIDs), nil, req, err)
 			httpshared.JSONError(w, err)
 			return
 		}
-		h.audit(r, len(ids), ids, req.Attributes, nil)
+		h.audit(r, len(ids), ids, req, nil)
 		h.publishUpdated(r, ids)
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
 			"updated":     len(ids),
@@ -117,9 +121,9 @@ func (h *ProductBatchAttributesHandler) publishUpdated(r *http.Request, ids []st
 	}
 }
 
-func (h *ProductBatchAttributesHandler) audit(r *http.Request, count int, ids []string, values map[string]interface{}, err error) {
-	codes := make([]string, 0, len(values))
-	for code := range values {
+func (h *ProductBatchAttributesHandler) audit(r *http.Request, count int, ids []string, req batchAttributesRequest, err error) {
+	codes := make([]string, 0, len(req.Attributes))
+	for code := range req.Attributes {
 		codes = append(codes, code)
 	}
 	sort.Strings(codes)
@@ -129,6 +133,9 @@ func (h *ProductBatchAttributesHandler) audit(r *http.Request, count int, ids []
 	}, fullAdminScopeDetailsFromRequest(r))
 	if ids != nil {
 		details["product_ids"] = ids
+	}
+	if req.TaxClass != nil {
+		details["tax_class"] = *req.TaxClass
 	}
 	entry := admin.AuditEntry{
 		AdminID:      adminIDFromRequest(r),

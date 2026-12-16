@@ -1,7 +1,9 @@
 // product_batch_attributes_ui.js — Product list "Update attributes" (PR-1985).
 // Select products in the list, tick "Change" next to each attribute to write,
 // and every selected product gets those values. Unticked attributes stay as
-// they are. Loaded before admin.js; also CommonJS-exported for Node tests.
+// they are. The first row sets the product tax class (PR-1913j) when the
+// server lists tax_classes. Loaded before admin.js; also CommonJS-exported
+// for Node tests.
 (function (root) {
     function esc(s) {
         return String(s == null ? "" : s)
@@ -33,17 +35,39 @@
         return '<input type="text" ' + name + ' disabled>';
     }
 
+    var TAX_CLASS_NAMES = { standard: "Standard", reduced: "Reduced", zero: "Zero", digital: "Digital" };
+
+    // taxClassRowHTML is the "Tax class" row: "Shop default" plus the classes.
+    function taxClassRowHTML(taxClasses) {
+        var html = '<tr>' +
+            '<td><label><input type="checkbox" data-batch-tax-change aria-label="Change Tax class"> Change</label></td>' +
+            '<td>Tax class</td>' +
+            '<td><select data-batch-tax-value aria-label="Tax class value" disabled>' +
+            '<option value="">Shop default</option>';
+        for (var i = 0; i < taxClasses.length; i++) {
+            var cls = String(taxClasses[i]);
+            html += '<option value="' + esc(cls) + '">' + esc(TAX_CLASS_NAMES[cls] || cls) + '</option>';
+        }
+        return html + '</select></td></tr>';
+    }
+
     // formHTML renders one row per attribute: a "Change" checkbox and the
-    // value control (disabled until Change is ticked).
-    function formHTML(attrs, selectedCount) {
+    // value control (disabled until Change is ticked). taxClasses (optional)
+    // adds the "Tax class" row first.
+    function formHTML(attrs, selectedCount, taxClasses) {
         attrs = attrs || [];
+        taxClasses = taxClasses || [];
+        var rows = attrs.length + (taxClasses.length ? 1 : 0);
         var html = '<form data-batch-attributes-form>' +
             '<h3>Update attributes on ' + esc(String(selectedCount)) + ' selected product' + (selectedCount === 1 ? '' : 's') + '</h3>' +
             '<p>Tick "Change" next to each attribute to write. Other attributes stay as they are on each product.</p>';
-        if (!attrs.length) {
+        if (!rows) {
             html += '<p>No attributes defined yet.</p>';
         } else {
             html += '<table class="admin-table"><thead><tr><th scope="col">Change</th><th scope="col">Attribute</th><th scope="col">Value</th></tr></thead><tbody>';
+            if (taxClasses.length) {
+                html += taxClassRowHTML(taxClasses);
+            }
             for (var i = 0; i < attrs.length; i++) {
                 var a = attrs[i];
                 var label = esc(a.label || a.code);
@@ -55,7 +79,7 @@
             }
             html += '</tbody></table>';
         }
-        html += '<p><button type="submit"' + (attrs.length ? '' : ' disabled') + '>Apply to selected</button> ' +
+        html += '<p><button type="submit"' + (rows ? '' : ' disabled') + '>Apply to selected</button> ' +
             '<button type="button" data-batch-cancel>Cancel</button></p>' +
             '</form>';
         return html;
@@ -66,6 +90,32 @@
     // select means "no value" (null); the server rejects that for required
     // attributes.
     function buildAttributes(attrs, entries) {
+        var built = collectAttributes(attrs, entries);
+        if (built.ok && built.count === 0) {
+            return { ok: false, error: "Tick \"Change\" next to at least one attribute." };
+        }
+        return built.ok ? { ok: true, attributes: built.attributes } : built;
+    }
+
+    // buildRequest is buildAttributes plus the tax class entry
+    // ({change, value}); tax_class is sent only when its Change is ticked.
+    function buildRequest(attrs, entries, taxEntry) {
+        var built = collectAttributes(attrs, entries);
+        if (!built.ok) {
+            return built;
+        }
+        var taxChange = !!(taxEntry && taxEntry.change);
+        if (built.count === 0 && !taxChange) {
+            return { ok: false, error: "Tick \"Change\" next to at least one attribute or the tax class." };
+        }
+        var body = { attributes: built.attributes };
+        if (taxChange) {
+            body.tax_class = taxEntry.value == null ? "" : String(taxEntry.value);
+        }
+        return { ok: true, body: body };
+    }
+
+    function collectAttributes(attrs, entries) {
         var out = {};
         var count = 0;
         attrs = attrs || [];
@@ -97,10 +147,16 @@
             out[a.code] = v;
             count++;
         }
-        if (count === 0) {
-            return { ok: false, error: "Tick \"Change\" next to at least one attribute." };
-        }
-        return { ok: true, attributes: out };
+        return { ok: true, attributes: out, count: count };
+    }
+
+    function readTaxEntry(form) {
+        var change = form.querySelector("[data-batch-tax-change]");
+        var value = form.querySelector("[data-batch-tax-value]");
+        return {
+            change: !!(change && change.checked),
+            value: value ? value.value : ""
+        };
     }
 
     function readEntries(form, attrs) {
@@ -221,15 +277,24 @@
                     panel.innerHTML = '<p role="alert">Select at most ' + esc(String(data.max_products)) + ' products at once.</p>';
                     return;
                 }
-                showForm(data.attributes, ids);
+                showForm(data.attributes, ids, Array.isArray(data.tax_classes) ? data.tax_classes : []);
             }).catch(function (err) {
                 panel.innerHTML = '<p role="alert">' + esc(opts.errorMessage(err, "Failed to load attributes.")) + '</p>';
             });
         });
 
-        function showForm(attrs, ids) {
-            panel.innerHTML = formHTML(attrs, ids.length);
+        function showForm(attrs, ids, taxClasses) {
+            panel.innerHTML = formHTML(attrs, ids.length, taxClasses);
             var form = panel.querySelector("[data-batch-attributes-form]");
+            var taxChange = form.querySelector("[data-batch-tax-change]");
+            if (taxChange && taxChange.addEventListener) {
+                taxChange.addEventListener("change", function () {
+                    var value = form.querySelector("[data-batch-tax-value]");
+                    if (value) {
+                        value.disabled = !this.checked;
+                    }
+                });
+            }
             var changes = form.querySelectorAll("[data-batch-change]");
             for (var i = 0; i < changes.length; i++) {
                 changes[i].addEventListener("change", function () {
@@ -245,7 +310,7 @@
             });
             form.addEventListener("submit", function (e) {
                 e.preventDefault();
-                var built = buildAttributes(attrs, readEntries(form, attrs));
+                var built = buildRequest(attrs, readEntries(form, attrs), readTaxEntry(form));
                 if (!built.ok) {
                     setMessage(built.error, true);
                     return;
@@ -254,7 +319,7 @@
                 submit.disabled = true;
                 opts.api("/admin/products/batch-attributes", {
                     method: "POST",
-                    body: JSON.stringify({ product_ids: ids, attributes: built.attributes })
+                    body: JSON.stringify(Object.assign({ product_ids: ids }, built.body))
                 }).then(function (body) {
                     if (!body || !body.data || body.error) {
                         submit.disabled = false;
@@ -287,7 +352,9 @@
     var api = {
         formHTML: formHTML,
         buildAttributes: buildAttributes,
+        buildRequest: buildRequest,
         readEntries: readEntries,
+        readTaxEntry: readTaxEntry,
         selectedIDs: selectedIDs,
         toolbarHTML: toolbarHTML,
         mount: mount

@@ -3,6 +3,7 @@ package admin_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,16 +27,18 @@ func (batchAttrDefs) ListAttributes(_ context.Context, _ string) ([]catalog.Attr
 }
 
 type batchAttrWriter struct {
-	mu     sync.Mutex
-	ids    []string
-	values map[string]interface{}
+	mu       sync.Mutex
+	ids      []string
+	values   map[string]interface{}
+	taxClass *string
 }
 
-func (w *batchAttrWriter) SetAttributes(_ context.Context, ids []string, values map[string]interface{}) error {
+func (w *batchAttrWriter) SetBatch(_ context.Context, ids []string, change catalog.ProductBatchChange) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.ids = ids
-	w.values = values
+	w.values = change.Attributes
+	w.taxClass = change.TaxClass
 	return nil
 }
 
@@ -155,5 +158,45 @@ func TestProductBatchAttributes_Attributes_ListsDefinitions(t *testing.T) {
 	}
 	if resp.Data.MaxProducts != adminapp.MaxBatchAttributeProducts {
 		t.Fatalf("max_products = %d", resp.Data.MaxProducts)
+	}
+}
+
+// PR-1913j: the batch sets the tax class on its own; GET lists the classes;
+// an unknown class is refused before anything is written.
+func TestProductBatchAttributes_TaxClass(t *testing.T) {
+	writer := &batchAttrWriter{}
+	sink := &auditSink{}
+	h := admin.NewProductBatchAttributesHandler(adminapp.NewProductAttributeBatch(batchAttrDefs{}, writer), categoryBus(), adminapp.NewAuditor(sink))
+
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/v1/admin/products/batch-attributes", strings.NewReader(body))
+		req = withAdminFullScope(req, "admin-1", "store-eu", "en", "USD")
+		rec := httptest.NewRecorder()
+		newBatchAttrRouter(h).ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := post(`{"product_ids":["` + batchHTTPID1 + `"],"tax_class":"Reduced"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	if writer.taxClass == nil || *writer.taxClass != "reduced" || len(writer.values) != 0 {
+		t.Fatalf("writer got class=%v values=%v", writer.taxClass, writer.values)
+	}
+	if got := fmt.Sprint(sink.Last(t).context); !strings.Contains(got, "tax_class:Reduced") {
+		t.Errorf("audit context %s has no tax_class", got)
+	}
+
+	writer.taxClass = nil
+	rec = post(`{"product_ids":["` + batchHTTPID1 + `"],"tax_class":"luxury"}`)
+	if rec.Code != http.StatusUnprocessableEntity || writer.taxClass != nil {
+		t.Fatalf("unknown class: status = %d, writer class %v; body %s", rec.Code, writer.taxClass, rec.Body.String())
+	}
+
+	req := httptest.NewRequest("GET", "/api/v1/admin/products/batch-attributes", nil)
+	get := httptest.NewRecorder()
+	newBatchAttrRouter(h).ServeHTTP(get, req)
+	if !strings.Contains(get.Body.String(), `"tax_classes":["standard","reduced","zero","digital"]`) {
+		t.Fatalf("GET body: %s", get.Body.String())
 	}
 }
