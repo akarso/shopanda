@@ -176,6 +176,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1968](prs/PR-1968.md) | Password fields have no control to show the typed password | done |
 | [PR-1969](prs/PR-1969.md) | No CLI to create, disable, or change an admin account | done |
 | [PR-1969b](prs/PR-1969b.md) | CLI commands from a shell fail, `help` included, when settings are only in the service env file | done |
+| [PR-1969c](prs/PR-1969c.md) | A mistyped CLI command buries its one-line error under JSON log lines | done |
 | [PR-1970](prs/PR-1970.md) | The Stores screen cannot add a store | done |
 | [PR-1971](prs/PR-1971.md) | The Stores screen cannot edit a store | done |
 | [PR-1972](prs/PR-1972.md) | Price rows in the wrong currency cannot be fixed from the admin | done |

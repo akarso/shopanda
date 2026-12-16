@@ -61,6 +61,7 @@
 | [PR-1968](PR-1968.md) | done | Show the typed password on password fields |
 | [PR-1969](PR-1969.md) | done | CLI to create, disable, and change an admin password |
 | [PR-1969b](PR-1969b.md) | done | CLI help without config; `SHOPANDA_ENV_FILE` for the service env file |
+| [PR-1969c](PR-1969c.md) | done | CLI runs log to stderr; no boot or plugin lookup lines; admin usage errors not audited |
 | [PR-1970](PR-1970.md) | done | Stores screen cannot add a store |
 | [PR-1971](PR-1971.md) | done | Stores screen cannot edit a store |
 | [PR-1972](PR-1972.md) | done | Wrong price currency cannot be fixed from the admin |
