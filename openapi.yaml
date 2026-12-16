@@ -3812,14 +3812,58 @@ paths:
       operationId: adminListOrders
       tags: ["Admin: Orders"]
       summary: List all orders (admin)
+      description: >-
+        Requires `orders.read`. Filters combine with AND; `%` and `_` in
+        `order` and `customer` match literally. The audit entry records
+        whether a customer was searched, never the searched text.
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Limit"
+        - name: order
+          in: query
+          description: Part of the order id, ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: customer
+          in: query
+          description: >-
+            Part of the order's contact email, the account's email or the
+            account's full name, ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, confirmed, paid, cancelled, failed]
+        - name: payment_status
+          in: query
+          description: Orders whose payment has this status (orders without a payment never match).
+          schema:
+            type: string
+            enum: [pending, completed, failed, refunded]
+        - name: sort
+          in: query
+          description: >-
+            created_at, total (grand total in minor units, currencies not
+            converted) or status; prefix - for descending. Default
+            -created_at (newest first). Ties by created_at, then id, in the
+            same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at, total, -total, status, -status]
       responses:
         "200":
-          description: OK
+          description: >-
+            `data.orders` — each order as in the order detail, plus
+            customer_name and customer_email (the linked account; empty for
+            guests) and payment_status (empty when the order has no
+            payment). `data.total` counts the orders the filters match;
+            `data.offset`, `data.limit`.
           content:
             application/json:
               schema:
@@ -3828,6 +3872,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
 
   /api/v1/admin/orders/{orderId}:
     get:
