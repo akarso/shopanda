@@ -536,13 +536,19 @@ func TestDefaultTheme_LinkedParentCartScriptChoices(t *testing.T) {
 		UnitEmpty    map[string]bool `json:"unitEmpty"`
 		UnitSet      map[string]bool `json:"unitSet"`
 		FailedOption string          `json:"failedOption"`
-		EmptyBudget  struct {
+		FailedNote   struct {
+			Text string  `json:"text"`
+			Kind *string `json:"kind"`
+		} `json:"failedNote"`
+		EmptyBudget struct {
 			Calls int    `json:"calls"`
 			Note  string `json:"note"`
+			Kind  string `json:"kind"`
 		} `json:"emptyBudget"`
 		LaterFailure struct {
 			Kept  bool   `json:"kept"`
 			Note  string `json:"note"`
+			Kind  string `json:"kind"`
 			Calls int    `json:"calls"`
 		} `json:"laterFailure"`
 	}
@@ -560,6 +566,16 @@ func TestDefaultTheme_LinkedParentCartScriptChoices(t *testing.T) {
 	}
 	if got.FailedOption != "u-1" {
 		t.Fatalf("failed add left the select without the owned card: %q", got.FailedOption)
+	}
+	// PR-1907: a cleared status line drops its kind, so it takes no space.
+	if got.FailedNote.Text != "" || got.FailedNote.Kind != nil {
+		t.Fatalf("loaded list note = %+v, want empty text and no kind", got.FailedNote)
+	}
+	if got.EmptyBudget.Kind != "warning" {
+		t.Fatalf("no-cards note kind = %q, want warning", got.EmptyBudget.Kind)
+	}
+	if got.LaterFailure.Kind != "error" {
+		t.Fatalf("later page failure kind = %q, want error", got.LaterFailure.Kind)
 	}
 	if got.EmptyBudget.Calls != 5 || !strings.Contains(got.EmptyBudget.Note, "No owned cards are available") {
 		t.Fatalf("empty budget = %+v, want 5 pages and the no-cards note", got.EmptyBudget)
@@ -1019,7 +1035,7 @@ function runEmptyBudget() {
   };
   eval(script);
   return drain(40).then(function () {
-    return { calls: calls, note: box.status.textContent };
+    return { calls: calls, note: box.status.textContent, kind: box.status.getAttribute("data-kind") };
   });
 }
 function runLaterPageFailure() {
@@ -1049,7 +1065,7 @@ function runLaterPageFailure() {
     for (const opt of box.select.options) {
       if (opt.value === "u-2") kept = true;
     }
-    return { kept: kept, note: box.status.textContent, calls: calls };
+    return { kept: kept, note: box.status.textContent, kind: box.status.getAttribute("data-kind"), calls: calls };
   });
 }
 Promise.resolve().then(function () {
@@ -1073,6 +1089,7 @@ Promise.resolve().then(function () {
           unitEmpty: unitEmpty,
           unitSet: unitSet,
           failedOption: failedOption,
+          failedNote: { text: second.status.textContent, kind: second.status.getAttribute("data-kind") },
           emptyBudget: emptyBudget,
           laterFailure: laterFailure,
         }));

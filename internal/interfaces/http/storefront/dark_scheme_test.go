@@ -32,7 +32,7 @@ func TestStorefrontDarkScheme_TokensBootAndToggle(t *testing.T) {
 		"--accent: #f7f4ef;",
 		"--accent-contrast: #1a1814;",
 		"--danger: #ffb4b0;",
-		"--warning: #f0c27a;",
+		"--warning: #ffb26b;",
 		"--success: #8fd4a8;",
 		"color-scheme: dark;",
 		"color-scheme: light;",

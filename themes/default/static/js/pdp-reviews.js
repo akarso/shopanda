@@ -6,6 +6,13 @@
     function t(msgid, values) {
         return typeof ShopandaI18n !== "undefined" ? ShopandaI18n.t(msgid, values) : msgid;
     }
+    // showStatus fills the status line and says what kind of message it is
+    // (PR-1907: success is green, error is red).
+    function showStatus(status, kind, text) {
+        if (!status) { return; }
+        status.textContent = text;
+        status.setAttribute("data-kind", kind);
+    }
     var form = document.querySelector("[data-review-form]");
     if (!form) { return; }
     form.addEventListener("submit", function (event) {
@@ -33,15 +40,15 @@
             if (!res) { return; }
             if (res.ok) {
                 form.reset();
-                if (status) { status.textContent = t("Submitted. It appears here after it is approved."); }
+                showStatus(status, "success", t("Submitted. It appears here after it is approved."));
                 return;
             }
             return res.json().then(function (body) {
                 var message = body && body.error && body.error.message;
-                if (status) { status.textContent = message || t("The review could not be submitted."); }
+                showStatus(status, "error", message || t("The review could not be submitted."));
             });
         }).catch(function () {
-            if (status) { status.textContent = t("The review could not be submitted."); }
+            showStatus(status, "error", t("The review could not be submitted."));
         });
     });
 })();

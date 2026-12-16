@@ -232,3 +232,38 @@ test("settings errors stay inline and success toasts dismiss", async () => {
     }
     assert.equal(kids.length, ui.MAX_TOASTS);
 });
+
+test("alerts and toasts carry their kind; unknown kinds are info (green)", () => {
+    const ui = load();
+    const kids = [];
+    global.document = {
+        getElementById(id) { return id === "admin-toasts" ? { appendChild(el) { kids.push(el); return el; }, children: kids } : null; },
+        createElement() {
+            return {
+                className: "",
+                attrs: {},
+                children: [],
+                setAttribute(n, v) { this.attrs[n] = v; },
+                appendChild(child) { this.children.push(child); return child; },
+                addEventListener() {}
+            };
+        }
+    };
+    global.window = { setTimeout() { return 1; } };
+    const cases = [
+        ["success", "success", "status"],
+        ["warning", "warning", "alert"],
+        ["danger", "danger", "alert"],
+        [undefined, "info", "status"],
+        ["bogus", "info", "status"]
+    ];
+    for (const [tone, kind, role] of cases) {
+        const html = ui.adminAlertHTML("Hi", tone);
+        assert.ok(html.includes('class="admin-alert admin-alert-' + kind + '"'), html);
+        assert.ok(html.includes('role="' + role + '"'), html);
+        ui.showAdminToast("Hi", tone);
+        const toast = kids[kids.length - 1];
+        assert.equal(toast.className, "admin-toast admin-toast-" + kind);
+        assert.equal(toast.attrs.role, "status");
+    }
+});

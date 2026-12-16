@@ -206,7 +206,7 @@ Start from the smallest file. A child theme copies only what it changes; everyth
 | Rebuild a listing page | `product_list.html`, `category.html` | `.listing-layout` inside `main#content`, `data-listing-summary` on the result count, the `listing-filters.js` tag; the `.listing-filters`, `.listing-toolbar`, `.pagination`, `.category-subnav` classes on the controls that update in place |
 | Change pagination or breadcrumbs | `_pagination.html`, `_breadcrumbs.html` | `aria-current` on the current item |
 | Change price and stock on the product page | `_product_offer.html` | `.product-detail-card__price` for Omnibus tests and plugins |
-| Change the add-to-cart form | `_product_buy_form.html` | `data-assignment-*`, `#product-cart-status`, the `pdp-assignment.js` tag |
+| Change the add-to-cart form | `_product_buy_form.html` | `data-assignment-*`, `#product-cart-status` (a `status-message`, see [Messages](#messages)), the `pdp-assignment.js` tag |
 | Show product details as tabs | `_product_details.html` | `pdp.details`, section heading ids, the `pdp-reviews.js` tag |
 | Rebuild the whole product page | `product.html` | `pdp.gallery`, `pdp.info`, `pdp.actions`, `pdp.details`, `layout.yaml` block names |
 | Move or restyle similar products | `product.html` (`.SimilarProducts`, a list of product cards; empty when the shop switch is off or nothing qualifies) | `#similar-products-title`, `.product-recommendations` |
@@ -443,7 +443,7 @@ The default theme’s colors, type, spacing, and radii are CSS custom properties
 | `--accent` / `--accent-contrast` | `#1a1814` / `#ffffff` | Primary button fill and its label |
 | `--accent-soft` | `#efeae3` | Image placeholders, category tiles |
 | `--focus-ring` | `#1a1814` | `:focus-visible` outline |
-| `--danger`, `--warning`, `--success` (+ `-soft`) | `#9f2d2d`, `#8a5a00`, `#1d6b3a` | Status text and badge fills |
+| `--danger`, `--warning`, `--success` (+ `-soft`) | `#9f2d2d`, `#a14a00`, `#1d6b3a` (soft `#f8e1e1`, `#fdebd8`, `#dcefe2`) | Messages, status text and badge fills; each strong colour passes 4.5:1 on its soft fill and on the surfaces |
 | `--font-display` / `--font-sans` | Newsreader / system UI | Headings, prices / body and controls |
 | `--font-size-xs` … `--font-size-2xl` | 0.75–2.25rem | Type scale |
 | `--space-1` … `--space-8` | 4–64px | Spacing scale |
@@ -460,6 +460,18 @@ The default theme’s colors, type, spacing, and radii are CSS custom properties
 ```
 
 **Legacy aliases (deprecated).** `--bg`, `--panel`, `--panel-strong`, `--muted`, `--accent-deep`, `--shadow`, `--radius-lg`, `--radius-md`, and `--radius-sm` still resolve to the tokens above so older child themes keep working. `--radius-sm` is the pill radius, not a control radius. Use the semantic names in new themes; the aliases are scheduled for removal in a later phase.
+
+### Messages
+
+A message says what it is by colour, and its text says it too: green for information and success, orange for a warning, red for an error. Each has a 2px border in the strong colour on the soft fill.
+
+| Class | Kind |
+| --- | --- |
+| `account-notice`, `checkout-form__success` | Success (server-rendered) |
+| `checkout-form__error` | Error (server-rendered) |
+| `status-message` + `data-kind="success"`, `"info"`, `"warning"` or `"error"` | A line a script fills in |
+
+A `status-message` with no text takes no space. Scripts set `data-kind` when they write the text and remove it when they clear it: `pdp-reviews.js` (review form), `pdp-assignment.js` (owned-card list), the add-to-cart form's htmx handlers (`#product-cart-status`). The layout's claim notice is a warning. A child theme that overrides one of these templates should keep the class, so its messages keep their colour. The default theme's pairs are tested in light and in both dark blocks. A child theme that overrides these tokens should keep 4.5:1 (nothing checks its colours).
 
 ### Page scripts and `static_url`
 
