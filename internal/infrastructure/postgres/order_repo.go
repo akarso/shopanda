@@ -534,8 +534,8 @@ func (r *OrderRepo) saveOn(ctx context.Context, exec orderExecer, o *order.Order
 		return nil
 	}
 	const insertItem = `INSERT INTO order_items (order_id, variant_id, sku, name, quantity, unit_price, currency, restockable,
-		voucher_codes_per_unit, voucher_max_redemptions, created_at, discount_amount, tax_amount, backordered_qty)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`
+		voucher_codes_per_unit, voucher_max_redemptions, created_at, discount_amount, tax_amount, backordered_qty, tax_included)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`
 	stmt, err := exec.PrepareContext(ctx, insertItem)
 	if err != nil {
 		return fmt.Errorf("order_repo: prepare item insert: %w", err)
@@ -547,7 +547,7 @@ func (r *OrderRepo) saveOn(ctx context.Context, exec orderExecer, o *order.Order
 			o.ID, item.VariantID, item.SKU, item.Name, item.Quantity,
 			item.UnitPrice.Amount(), item.UnitPrice.Currency(), item.Restockable,
 			nullIntPtr(item.VoucherCodesPerUnit), nullIntPtr(item.VoucherMaxRedemptions),
-			item.CreatedAt, item.Discount().Amount(), item.Tax().Amount(), item.BackorderedQty,
+			item.CreatedAt, item.Discount().Amount(), item.Tax().Amount(), item.BackorderedQty, item.TaxIncluded,
 		)
 		if err != nil {
 			return fmt.Errorf("order_repo: insert item %q: %w", item.VariantID, err)
@@ -697,7 +697,7 @@ func (r *OrderRepo) LinkToCustomerByContactEmail(ctx context.Context, contactEma
 // loadItems fetches all items for a single order, ordered by created_at.
 func (r *OrderRepo) loadItems(ctx context.Context, orderID string) ([]order.Item, error) {
 	const q = `SELECT variant_id, sku, name, quantity, unit_price, currency, restockable,
-		voucher_codes_per_unit, voucher_max_redemptions, created_at, discount_amount, tax_amount, backordered_qty
+		voucher_codes_per_unit, voucher_max_redemptions, created_at, discount_amount, tax_amount, backordered_qty, tax_included
 		FROM order_items WHERE order_id = $1
 		ORDER BY created_at`
 	rows, err := r.db.QueryContext(ctx, q, orderID)
@@ -711,7 +711,7 @@ func (r *OrderRepo) loadItems(ctx context.Context, orderID string) ([]order.Item
 // loadItemsBatch fetches items for multiple orders in a single query.
 func (r *OrderRepo) loadItemsBatch(ctx context.Context, orderIDs []string) (map[string][]order.Item, error) {
 	const q = `SELECT order_id, variant_id, sku, name, quantity, unit_price, currency, restockable,
-		voucher_codes_per_unit, voucher_max_redemptions, created_at, discount_amount, tax_amount, backordered_qty
+		voucher_codes_per_unit, voucher_max_redemptions, created_at, discount_amount, tax_amount, backordered_qty, tax_included
 		FROM order_items WHERE order_id = ANY($1)
 		ORDER BY order_id, created_at`
 	rows, err := r.db.QueryContext(ctx, q, orderIDs)
@@ -731,8 +731,9 @@ func (r *OrderRepo) loadItemsBatch(ctx context.Context, orderIDs []string) (map[
 		var createdAt time.Time
 		var discountAmount, taxAmount int64
 		var backorderedQty int
+		var taxIncluded bool
 		if err := rows.Scan(&orderID, &variantID, &sku, &name, &quantity, &priceAmount, &priceCurrency, &restockable,
-			&codesPerUnit, &maxRedemptions, &createdAt, &discountAmount, &taxAmount, &backorderedQty); err != nil {
+			&codesPerUnit, &maxRedemptions, &createdAt, &discountAmount, &taxAmount, &backorderedQty, &taxIncluded); err != nil {
 			return nil, fmt.Errorf("order_repo: scan batch item: %w", err)
 		}
 		unitPrice, err := shared.NewMoney(priceAmount, priceCurrency)
@@ -757,6 +758,7 @@ func (r *OrderRepo) loadItemsBatch(ctx context.Context, orderIDs []string) (map[
 			TaxAmount:      tax,
 			Restockable:    restockable,
 			BackorderedQty: backorderedQty,
+			TaxIncluded:    taxIncluded,
 			CreatedAt:      createdAt,
 		}
 		if codesPerUnit.Valid {
@@ -788,8 +790,9 @@ func (r *OrderRepo) scanItems(rows *sql.Rows) ([]order.Item, error) {
 		var createdAt time.Time
 		var discountAmount, taxAmount int64
 		var backorderedQty int
+		var taxIncluded bool
 		if err := rows.Scan(&variantID, &sku, &name, &quantity, &priceAmount, &priceCurrency, &restockable,
-			&codesPerUnit, &maxRedemptions, &createdAt, &discountAmount, &taxAmount, &backorderedQty); err != nil {
+			&codesPerUnit, &maxRedemptions, &createdAt, &discountAmount, &taxAmount, &backorderedQty, &taxIncluded); err != nil {
 			return nil, fmt.Errorf("order_repo: scan item: %w", err)
 		}
 		unitPrice, err := shared.NewMoney(priceAmount, priceCurrency)
@@ -814,6 +817,7 @@ func (r *OrderRepo) scanItems(rows *sql.Rows) ([]order.Item, error) {
 			TaxAmount:      tax,
 			Restockable:    restockable,
 			BackorderedQty: backorderedQty,
+			TaxIncluded:    taxIncluded,
 			CreatedAt:      createdAt,
 		}
 		if codesPerUnit.Valid {

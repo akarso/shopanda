@@ -498,3 +498,35 @@ func TestRenderer_Render_LabelsInInvoiceLanguage(t *testing.T) {
 		}
 	}
 }
+
+// PR-1913b: an invoice with tax-inclusive lines says the unit prices
+// include VAT; an exclusive invoice does not.
+func TestRenderer_Render_IncludedTaxNote(t *testing.T) {
+	const note = "Unit prices and discounts include VAT."
+	r := invoicepdf.NewRenderer()
+	item, err := invoice.NewItem("v-1", "SKU-001", "Book", 1, shared.MustNewMoney(12300, "EUR"))
+	if err != nil {
+		t.Fatalf("NewItem: %v", err)
+	}
+	if err := item.SetIncludedTax(shared.MustNewMoney(2300, "EUR")); err != nil {
+		t.Fatalf("SetIncludedTax: %v", err)
+	}
+	inv, err := invoice.NewInvoice("inv-1", "ord-1", "cust-1", "EUR", []invoice.Item{item}, shared.MustNewMoney(2300, "EUR"))
+	if err != nil {
+		t.Fatalf("NewInvoice: %v", err)
+	}
+	pdf, err := r.Render(inv, invoice.SellerBlock{})
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if text := extractUTF16PDFStrings(t, pdf); !strings.Contains(text, note) {
+		t.Fatalf("inclusive invoice missing %q", note)
+	}
+	plain, err := r.Render(testInvoice(t), invoice.SellerBlock{})
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if text := extractUTF16PDFStrings(t, plain); strings.Contains(text, note) {
+		t.Fatalf("exclusive invoice must not carry %q", note)
+	}
+}
