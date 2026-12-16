@@ -65,3 +65,67 @@ test("scopeSummary joins the parts that are set", () => {
     assert.equal(nav.scopeSummary("", "pl", ""), "pl");
     assert.equal(nav.scopeSummary("", "", ""), "Scope");
 });
+
+// PR-1906f: exactly one sidebar entry is current.
+function sidebarHrefs() {
+    const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "dist", "index.html"), "utf8");
+    const nav = html.slice(html.indexOf('<nav aria-label="Admin">'), html.indexOf("</nav>"));
+    return Array.from(nav.matchAll(/<a href="(\/admin[^"#]*)" data-link/g), (m) => m[1]);
+}
+
+test("currentNavHref picks the longest matching sidebar path", () => {
+    const nav = load();
+    const hrefs = sidebarHrefs();
+    const cases = {
+        "/admin/store/currencies": "/admin/store/currencies",
+        "/admin/store": "/admin/store",
+        "/admin/store/abc-123/edit": "/admin/store",
+        "/admin/customers/groups": "/admin/customers/groups",
+        "/admin/customers/groups/new": "/admin/customers/groups",
+        "/admin/customers/back-in-stock": "/admin/customers/back-in-stock",
+        "/admin/customers/42": "/admin/customers",
+        "/admin/integrations/webhooks": "/admin/integrations",
+        "/admin/products/123": "/admin/products",
+        "/admin/products/new": "/admin/products",
+        "/admin/settings/tax": "/admin/settings/tax",
+        "/admin/settings": "/admin/settings",
+        "/admin/settings/store-information": "/admin/settings/store-information",
+        "/admin/catalog/categories-old": "",
+        "/admin/productsx": "",
+        "/admin": ""
+    };
+    for (const [path, want] of Object.entries(cases)) {
+        assert.equal(nav.currentNavHref(hrefs, path), want, path);
+    }
+});
+
+test("every sidebar link is the only current entry on its own page", () => {
+    const nav = load();
+    const hrefs = sidebarHrefs();
+    assert.ok(hrefs.length > 40, "scan found " + hrefs.length + " links");
+    for (const href of hrefs) {
+        assert.equal(nav.currentNavHref(hrefs, href), href, href + " marks itself");
+        assert.equal(nav.currentNavHref(hrefs, href + "/detail"), href, href + "/detail");
+    }
+});
+
+test("markCurrent sets aria-current on one link only", () => {
+    const attrs = (href) => {
+        const a = { attrs: { href } };
+        a.getAttribute = (k) => a.attrs[k];
+        a.setAttribute = (k, v) => { a.attrs[k] = v; };
+        a.removeAttribute = (k) => { delete a.attrs[k]; };
+        return a;
+    };
+    const links = ["/admin/store", "/admin/store/currencies", "/admin/customers"].map(attrs);
+    links[2].setAttribute("aria-current", "page");
+    const prev = globalThis.document;
+    globalThis.document = { querySelectorAll: () => links };
+    try {
+        const nav = load();
+        assert.equal(nav.markCurrent("/admin/store/currencies"), "/admin/store/currencies");
+    } finally {
+        globalThis.document = prev;
+    }
+    assert.deepEqual(links.map((a) => a.attrs["aria-current"] || ""), ["", "page", ""]);
+});

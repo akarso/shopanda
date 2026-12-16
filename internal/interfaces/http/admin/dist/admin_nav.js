@@ -146,6 +146,40 @@
         });
     }
 
+    // currentNavHref picks the one sidebar link for path (PR-1906f): of the
+    // hrefs that equal path or are a prefix of it at a "/" boundary, the
+    // longest. "/admin/store/currencies" → Currencies, not Stores too;
+    // "/admin/products/123" → Products. "" when none matches.
+    function currentNavHref(hrefs, path) {
+        var best = "";
+        path = String(path || "");
+        for (var i = 0; i < hrefs.length; i++) {
+            var href = String(hrefs[i] || "");
+            if (!href || href.charAt(0) !== "/" || href.length <= best.length) {
+                continue;
+            }
+            if (path === href || (path.indexOf(href) === 0 && path.charAt(href.length) === "/")) {
+                best = href;
+            }
+        }
+        return best;
+    }
+
+    // markCurrent sets aria-current="page" on the sidebar link for path and
+    // removes it from every other one.
+    function markCurrent(path) {
+        var links = Array.prototype.slice.call(root.document.querySelectorAll(".admin-sidebar nav a[href]"));
+        var current = currentNavHref(links.map(function (a) { return a.getAttribute("href"); }), path);
+        links.forEach(function (a) {
+            if (current && a.getAttribute("href") === current) {
+                a.setAttribute("aria-current", "page");
+            } else {
+                a.removeAttribute("aria-current");
+            }
+        });
+        return current;
+    }
+
     // syncGroups opens the stored groups plus the current page's group.
     // admin.js calls it after it marks the current link.
     function syncGroups() {
@@ -262,6 +296,8 @@
         toggleGroup: toggleGroup,
         parseStoredGroups: parseStoredGroups,
         scopeSummary: scopeSummary,
+        currentNavHref: currentNavHref,
+        markCurrent: markCurrent,
         syncGroups: syncGroups,
         setScopeSummary: setScopeSummary,
         setScopeOpen: setScopeOpen,

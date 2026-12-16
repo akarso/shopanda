@@ -128,14 +128,6 @@ test("slow earlier tax list GET does not paint after a newer refresh start", fun
     assert.equal(ui.shouldPaintTaxPanel(secondRefresh), true);
 });
 
-test("sidebarLinkIsActive exact-matches /admin/settings", function () {
-    assert.equal(ui.sidebarLinkIsActive("/admin/settings", "/admin/settings"), true);
-    assert.equal(ui.sidebarLinkIsActive("/admin/settings", "/admin/settings/store-information"), false);
-    assert.equal(ui.sidebarLinkIsActive("/admin/settings/store-information", "/admin/settings/store-information"), true);
-    assert.equal(ui.sidebarLinkIsActive("/admin/settings/store-information", "/admin/settings/store-information/extra"), true);
-    assert.equal(ui.sidebarLinkIsActive("/admin", "/admin/settings"), false);
-});
-
 test("headerContextChangeRequiresRemount skips Store Information and Addresses", function () {
     assert.equal(ui.headerContextChangeRequiresRemount("/admin/settings/store-information"), false);
     assert.equal(ui.headerContextChangeRequiresRemount("/admin/settings/store-addresses"), false);
@@ -258,7 +250,6 @@ test("admin.js wires Store Information route and omits address/logo config keys 
     assert.match(adminSrc, /headerContextChangeRequiresRemount/);
     assert.match(adminSrc, /applyIdentityValues/);
     assert.match(adminSrc, /applyGeneralStoreValues/);
-    assert.match(adminSrc, /sidebarLinkIsActive/);
     // refreshTaxIdentifiersPanel must claim the gate before the list GET and await type-list paint.
     assert.match(adminSrc, /var panelTicket = storeInfoTaxPanelGate\.start\(\);\s*\n\s*return api\('\/admin\/tax-identifiers'\)/);
     assert.match(adminSrc, /panelTicket: panelTicket/);
