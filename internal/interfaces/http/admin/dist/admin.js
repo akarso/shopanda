@@ -11046,23 +11046,21 @@
             '<div id="shipping-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
             '<section><h3>Shipping methods</h3><div id="shipping-methods-msg"></div><div id="shipping-methods-panel"></div></section>' +
-            '<section><h3>Tax Rules</h3><div id="settings-tax-msg"></div><form id="settings-tax-form"></form></section>' +
+            '<section><h3>Tax rules</h3><p>Default tax class and whether prices include tax are set on ' +
+            '<a href="/admin/settings/tax" data-link>Settings → Tax</a>, next to the tax rates.</p></section>' +
             '<section><h3>EU Price Indication (Omnibus)</h3><div id="settings-legal-msg"></div><form id="settings-legal-form"></form></section>' +
             '<section><h3>Shipping Zones</h3><div id="shipping-zones-msg"></div><div id="shipping-zones-panel"></div></section>' +
             '</div>';
 
         Promise.all([
             api('/admin/stores'),
-            api('/admin/config?group=tax'),
             api('/admin/config?group=legal')
         ]).then(function (results) {
             var stores = normalizeStores(results[0] && results[0].data && results[0].data.stores ? results[0].data.stores : []);
-            var taxPayload = settingsPayloadFromResult(results[1]);
-            var legalPayload = settingsPayloadFromResult(results[2]);
-            var activeScope = resolveSettingsScope([taxPayload, legalPayload]);
+            var legalPayload = settingsPayloadFromResult(results[1]);
+            var activeScope = resolveSettingsScope([legalPayload]);
 
             renderSettingsScopeBanner(stores, activeScope, 'shipping-scope-banner');
-            renderTaxSettingsForm(container, taxPayload.entries, taxPayload.fieldScopes, activeScope.storeID);
             renderLegalSettingsForm(container, legalPayload.entries, legalPayload.fieldScopes, activeScope.storeID);
             loadCheckoutMethodsPanel('shipping', 'shipping-methods-panel', 'shipping-methods-msg', activeScope, 'No shipping methods.');
             loadShippingZonesPanel();
@@ -12612,6 +12610,7 @@
             }
             var notes = taxRatesUI.noticesHTML ? taxRatesUI.noticesHTML(notices) : "";
             host.innerHTML = notes + taxRatesUI.tableHTML(shownRates, canWrite);
+            paintRules();
         }
         function showTaxOutcome(outcome) {
             if (!outcome) {
@@ -12683,6 +12682,76 @@
                 });
             });
         }
+        var rulesState = null;
+        // paintRules renders the Tax rules form (PR-1913c). The class hints use
+        // the rates on screen and the active store's country (default store
+        // when no store is chosen). A repaint keeps an unsaved selection.
+        function paintRules() {
+            var form = document.getElementById("tax-rules-form");
+            if (!form || !rulesState || !taxRatesUI || !taxRatesUI.rulesFormHTML) {
+                return;
+            }
+            var values = {
+                defaultClass: valueOf(rulesState.entries, "tax.default_class", "standard"),
+                included: truthy(valueOf(rulesState.entries, "tax.included", false))
+            };
+            if (form.elements.default_class) {
+                values.defaultClass = form.elements.default_class.value;
+                values.included = !!form.elements.tax_included.checked;
+            }
+            form.innerHTML = taxRatesUI.rulesFormHTML({
+                defaultClass: values.defaultClass,
+                included: values.included,
+                rates: shownRates,
+                country: rulesState.country,
+                storeID: rulesState.storeID,
+                canWrite: canWrite,
+                scopeNote: renderFormScopeNote(rulesState.fieldScopes, ["tax.default_class", "tax.included"], rulesState.storeID),
+                badges: {
+                    "class": renderFieldScopeBadge(rulesState.fieldScopes, "tax.default_class"),
+                    included: renderFieldScopeBadge(rulesState.fieldScopes, "tax.included")
+                }
+            });
+        }
+        function loadRules(stores) {
+            return api("/admin/config?group=tax").then(function (result) {
+                if (result && result.error) {
+                    setSettingsMessage("tax-rules-msg", extractErrorMessage(result, "Failed to load tax rules."), true);
+                    return;
+                }
+                var payload = settingsPayloadFromResult(result);
+                var scope = resolveSettingsScope([payload]);
+                var list = normalizeStores(stores);
+                var store = null;
+                for (var i = 0; i < list.length; i++) {
+                    if ((scope.storeID && list[i].id === scope.storeID) || (!scope.storeID && list[i].is_default)) {
+                        store = list[i];
+                    }
+                }
+                rulesState = {
+                    entries: payload.entries,
+                    fieldScopes: payload.fieldScopes,
+                    storeID: scope.storeID,
+                    country: store && store.country ? store.country : ""
+                };
+                paintRules();
+            }).catch(function (err) {
+                setSettingsMessage("tax-rules-msg", extractErrorMessage(err, "Failed to load tax rules."), true);
+            });
+        }
+        var rulesForm = document.getElementById("tax-rules-form");
+        if (rulesForm) {
+            rulesForm.addEventListener("submit", function (event) {
+                event.preventDefault();
+                if (!canWrite || !taxRatesUI || !taxRatesUI.rulesSaveEntries) {
+                    return;
+                }
+                saveSettingsEntries("tax-rules-msg", taxRatesUI.rulesSaveEntries({
+                    default_class: rulesForm.elements.default_class.value,
+                    tax_included: !!rulesForm.elements.tax_included.checked
+                }));
+            });
+        }
         var taxLoadInFlight = false;
         function runTaxWrite(kind, request, onSuccess, fallback) {
             setTaxWriteLock(true);
@@ -12734,6 +12803,9 @@
                     ratesHydrated = false;
                     setTaxMessage(extractErrorMessage(response, loaded.message), true);
                     paintForm(stores, storesReady);
+                    if (!rulesState) {
+                        loadRules(stores);
+                    }
                     return;
                 }
                 if (loaded.clearMessage) {
@@ -12742,6 +12814,9 @@
                 paintRates(loaded.rates, loaded.notices);
                 ratesHydrated = true;
                 paintForm(stores, storesReady);
+                if (!rulesState) {
+                    loadRules(stores);
+                }
             }).catch(function (err) {
                 ratesHydrated = false;
                 setTaxMessage(extractErrorMessage(err, "Failed to load tax rates."), true);
@@ -15005,22 +15080,6 @@
                 'locale.time_zone': zone,
                 'locale.weight_unit': form.elements.weight_unit.value,
                 'locale.first_day_of_week': form.elements.first_day_of_week.value
-            });
-        });
-    }
-
-    function renderTaxSettingsForm(container, settings, fieldScopes, activeStoreID) {
-        var form = document.getElementById('settings-tax-form');
-        form.innerHTML = '' +
-            renderFormScopeNote(fieldScopes, ['tax.default_class', 'tax.included'], activeStoreID) +
-            '<label>Default Tax Class' + renderFieldScopeBadge(fieldScopes, 'tax.default_class') + '<input name="default_class" value="' + esc(valueOf(settings, 'tax.default_class', 'standard')) + '"></label>' +
-            '<label><input type="checkbox" name="tax_included" ' + (truthy(valueOf(settings, 'tax.included', false)) ? 'checked' : '') + '> Prices Include Tax' + renderFieldScopeBadge(fieldScopes, 'tax.included') + '</label>' +
-            '<div class="admin-form-actions"><button type="submit">Save Tax Settings</button></div>';
-        form.addEventListener('submit', function (e) {
-            e.preventDefault();
-            saveSettingsEntries('settings-tax-msg', {
-                'tax.default_class': form.elements.default_class.value,
-                'tax.included': !!form.elements.tax_included.checked
             });
         });
     }

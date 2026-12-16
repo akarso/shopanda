@@ -190,3 +190,39 @@ func TestCatalogTaxClassCode_BridgesTaxDomainConstants(t *testing.T) {
 		t.Errorf("BundleTaxClass(downloadable) = %q, %v", digital, err)
 	}
 }
+
+func TestEnsureTaxClassesWithDefault_ReplacesStandardOnly(t *testing.T) {
+	meta := map[string]interface{}{"tax_classes": map[string]string{"v-override": tax.TaxClassStandard}}
+	err := appPricing.EnsureTaxClassesWithDefault(meta, []appPricing.LineTaxClass{
+		{VariantID: "v-simple", ProductType: catalog.TypeSimple},
+		{VariantID: "v-downloadable", ProductType: catalog.TypeDownloadable},
+		{VariantID: "v-kit", ProductType: catalog.TypeBundle, RequiredComponentTypes: []catalog.Type{catalog.TypeDownloadable}},
+		{VariantID: "v-mixed", ProductType: catalog.TypeBundle, RequiredComponentTypes: []catalog.Type{catalog.TypeSimple}},
+		{VariantID: "v-override", ProductType: catalog.TypeSimple},
+	}, tax.TaxClassReduced)
+	if err != nil {
+		t.Fatalf("EnsureTaxClassesWithDefault: %v", err)
+	}
+	classes := meta["tax_classes"].(map[string]string)
+	want := map[string]string{
+		"v-simple":       tax.TaxClassReduced,
+		"v-downloadable": tax.TaxClassDigital,
+		"v-kit":          tax.TaxClassDigital,
+		"v-mixed":        tax.TaxClassReduced,
+		"v-override":     tax.TaxClassStandard, // explicit override kept
+	}
+	for vid, w := range want {
+		if classes[vid] != w {
+			t.Errorf("%s = %q, want %q", vid, classes[vid], w)
+		}
+	}
+}
+
+func TestEnsureTaxClassesWithDefault_UnknownDefaultIsRefused(t *testing.T) {
+	err := appPricing.EnsureTaxClassesWithDefault(map[string]interface{}{}, []appPricing.LineTaxClass{
+		{VariantID: "v", ProductType: catalog.TypeSimple},
+	}, "luxury")
+	if err == nil {
+		t.Fatal("expected an unknown default class to be refused")
+	}
+}

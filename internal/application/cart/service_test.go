@@ -1170,6 +1170,56 @@ func TestService_AddItem_SetsTaxClassesByProductType(t *testing.T) {
 	}
 }
 
+type cartTaxClassConfig map[string]interface{}
+
+func (m cartTaxClassConfig) Get(_ context.Context, key string) (interface{}, error) {
+	return m[key], nil
+}
+
+// PR-1913c: cart pricing uses the store's default tax class for standard lines.
+func TestService_AddItem_UsesStoreDefaultTaxClass(t *testing.T) {
+	carts := newStubCartRepo()
+	prices := newStubPriceRepo()
+	prices.set("v-simple", "EUR", 1000)
+	prices.set("v-downloadable", "EUR", 1000)
+	vr := mapVariantRepo{variants: map[string]*catalog.Variant{
+		"v-simple":       {ID: "v-simple", ProductID: "prod-simple"},
+		"v-downloadable": {ID: "v-downloadable", ProductID: "prod-downloadable"},
+	}}
+	pr := mapProductRepo{products: map[string]*catalog.Product{
+		"prod-simple":       {ID: "prod-simple", Status: catalog.StatusActive, Type: catalog.TypeSimple},
+		"prod-downloadable": {ID: "prod-downloadable", Status: catalog.StatusActive, Type: catalog.TypeDownloadable},
+	}}
+	saw := map[string]string{}
+	pipeline := pricing.NewPipeline(
+		appPricing.NewBasePriceStepLegacy(prices),
+		probeStep{name: "assert-tax-classes", fn: func(_ context.Context, pctx *pricing.PricingContext) error {
+			classes, _ := pctx.Meta["tax_classes"].(map[string]string)
+			for k, v := range classes {
+				saw[k] = v
+			}
+			return nil
+		}},
+		pricing.NewFinalizeStep(),
+	)
+	svc := cartApp.NewService(carts, prices, nil, nil, vr, pr, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock(), pipeline, testLogger(), testBus(), nil, nil).
+		WithDownloadableFiles(stubDownloadableFileCount{n: 1}).
+		WithTaxClassConfig(cartTaxClassConfig{"tax.default_class": "reduced"})
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "store-1", Country: "PL"})
+	c, err := svc.CreateCart(ctx, "cust-1", "EUR")
+	if err != nil {
+		t.Fatalf("CreateCart: %v", err)
+	}
+	for _, vid := range []string{"v-simple", "v-downloadable"} {
+		if _, err := svc.AddItem(ctx, c.ID, "cust-1", vid, 1, cartApp.AddItemOptions{}); err != nil {
+			t.Fatalf("AddItem(%s): %v", vid, err)
+		}
+	}
+	if saw["v-simple"] != "reduced" || saw["v-downloadable"] != "digital" {
+		t.Fatalf("tax_classes = %v, want simple=reduced, downloadable=digital", saw)
+	}
+}
+
 func TestService_AddItem_DownloadableBundleUsesDigitalTaxClass(t *testing.T) {
 	carts := newStubCartRepo()
 	prices := newStubPriceRepo()

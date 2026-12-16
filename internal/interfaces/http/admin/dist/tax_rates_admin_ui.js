@@ -21,6 +21,8 @@
 
     function pageHTML() {
         return '<h2>Tax</h2>' +
+            '<section class="tax-rules"><h3>Tax rules</h3><div id="tax-rules-msg"></div><form id="tax-rules-form"></form></section>' +
+            '<h3>Tax rates</h3>' +
             '<p>Rates are whole basis points. Class <code>zero</code> is exactly 0. Other classes are 1 to 10000 (100%). ' +
             'A non-zero <code>standard</code> save creates a missing <code>digital</code> row and does not change a digital rate that is already stored, including 0. ' +
             'A digital rate of 0 still blocks digital checkout. The list flags that, and a standard rate with no digital row. ' +
@@ -381,6 +383,96 @@
         });
     }
 
+    // --- Tax rules: default class and "Prices include tax" (PR-1913c) ---
+
+    var KNOWN_CLASSES = ["standard", "reduced", "zero", "digital"];
+    var CLASS_NAMES = { standard: "Standard", reduced: "Reduced", zero: "Zero", digital: "Digital" };
+
+    // formatRatePercent turns basis points into a percentage: 2300 → "23%".
+    function formatRatePercent(bps) {
+        var n = Number(bps) || 0;
+        var whole = Math.floor(n / 100);
+        var rest = n % 100;
+        if (rest === 0) {
+            return whole + "%";
+        }
+        return whole + "." + (rest < 10 ? "0" + rest : String(rest)).replace(/0$/, "") + "%";
+    }
+
+    // rateFor returns the rate row that applies to a store: its own row for
+    // the country and class, else the global one, else null.
+    function rateFor(rates, country, cls, storeID) {
+        var rows = Array.isArray(rates) ? rates : [];
+        var c = String(country || "").toUpperCase();
+        var global = null;
+        for (var i = 0; i < rows.length; i++) {
+            var row = rows[i] || {};
+            if (String(row.country || "").toUpperCase() !== c || row.class !== cls) {
+                continue;
+            }
+            if (storeID && row.store_id === storeID) {
+                return row;
+            }
+            if (!row.store_id) {
+                global = row;
+            }
+        }
+        return global;
+    }
+
+    function classOptionLabel(cls, rates, country, storeID) {
+        var name = CLASS_NAMES[cls] || cls;
+        var c = String(country || "").toUpperCase();
+        if (!c) {
+            return name;
+        }
+        var row = rateFor(rates, c, cls, storeID);
+        if (!row) {
+            return name + " — no rate for " + c + " yet";
+        }
+        return name + " — " + formatRatePercent(row.rate) + " in " + c;
+    }
+
+    // rulesFormHTML renders the Tax rules form. o: defaultClass, included,
+    // rates, country (store country for the hints), storeID, canWrite,
+    // scopeNote (trusted HTML from admin.js), badges {class, included}.
+    function rulesFormHTML(o) {
+        o = o || {};
+        var current = String(o.defaultClass || "").trim().toLowerCase();
+        if (KNOWN_CLASSES.indexOf(current) < 0) {
+            current = "standard";
+        }
+        var badges = o.badges || {};
+        var disabled = o.canWrite ? "" : " disabled";
+        var html = (o.scopeNote || "") +
+            '<p class="settings-scope-note">A tax class is a kind of goods, not a percentage. The percentage comes from the ' +
+            '<a href="#tax-rates-table">rates below</a>, for the shipping country and the class. Products use the default class; ' +
+            "downloadable products use Digital.</p>" +
+            '<label>Default tax class' + (badges["class"] || "") + '<select name="default_class"' + disabled + ">";
+        for (var i = 0; i < KNOWN_CLASSES.length; i++) {
+            var cls = KNOWN_CLASSES[i];
+            html += '<option value="' + cls + '"' + (cls === current ? " selected" : "") + ">" +
+                escText(classOptionLabel(cls, o.rates, o.country, o.storeID)) + "</option>";
+        }
+        html += "</select></label>" +
+            '<small class="admin-form-hint">Standard: most goods. Reduced: goods your country taxes at a lower rate, such as books or food. ' +
+            "Zero: goods taxed at 0% or exempt. Digital: electronic services and downloads.</small>" +
+            '<label><input type="checkbox" name="tax_included"' + (o.included ? " checked" : "") + disabled + "> Prices include tax" +
+            (badges.included || "") + "</label>";
+        if (o.canWrite) {
+            html += '<div class="admin-form-actions"><button type="submit">Save tax rules</button></div>';
+        }
+        return html;
+    }
+
+    function rulesSaveEntries(values) {
+        values = values || {};
+        return {
+            "tax.default_class": String(values.default_class || "").trim().toLowerCase(),
+            "tax.included": !!values.tax_included
+        };
+    }
+
     var api = {
         escText: escText,
         escAttr: escAttr,
@@ -399,7 +491,12 @@
         afterDelete: afterDelete,
         afterLoad: afterLoad,
         pageUpdateFailure: pageUpdateFailure,
-        refreshAfterWrite: refreshAfterWrite
+        refreshAfterWrite: refreshAfterWrite,
+        formatRatePercent: formatRatePercent,
+        rateFor: rateFor,
+        classOptionLabel: classOptionLabel,
+        rulesFormHTML: rulesFormHTML,
+        rulesSaveEntries: rulesSaveEntries
     };
 
     if (typeof module !== "undefined" && module.exports) {

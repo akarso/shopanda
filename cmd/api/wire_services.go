@@ -1030,7 +1030,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithVisibilityFacts(visibilityFacts, visibilityOpts).
 		WithAssignmentFlow(assignmentFlow).
 		WithDownloadableFiles(repos.downloadableFileRepo).
-		WithBackorders(stockRules)
+		WithBackorders(stockRules).
+		WithTaxClassConfig(repos.configRepo)
 	if err := pluginApp.BindCartPort(pluginsdk.NewCartPort(cartService)); err != nil {
 		return nil, err
 	}
@@ -1042,7 +1043,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithVisibilityFacts(visibilityFacts, visibilityOpts).
 		WithAssignmentFlow(assignmentFlow).
 		WithDownloadableFiles(repos.downloadableFileRepo).
-		WithBackorders(stockRules)
+		WithBackorders(stockRules).
+		WithTaxClassConfig(repos.configRepo)
 	recalculatePricingStep := checkoutApp.NewRecalculatePricingStep(pricingPipeline)
 	// PR-1913: price shipping + VAT before create_order so the order charges it.
 	quoteShippingStep := checkoutApp.NewQuoteShippingStep(methodAvailability)

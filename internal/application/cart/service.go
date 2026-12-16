@@ -42,6 +42,7 @@ const mergeRestoreAttempts = 3
 
 // Service orchestrates cart use cases.
 type Service struct {
+	taxClassConfig    tax.ConfigGetter
 	carts             domainCart.CartRepository
 	prices            pricing.PriceRepository
 	promotions        promotion.PromotionRepository
@@ -153,6 +154,17 @@ func (s *Service) WithDownloadableFiles(files catalogapp.DownloadableFileCounter
 		return nil
 	}
 	s.downloadableFiles = files
+	return s
+}
+
+// WithTaxClassConfig reads the store's default tax class (Settings → Tax,
+// PR-1913c) for lines whose type has no more specific class. Nil keeps
+// standard.
+func (s *Service) WithTaxClassConfig(cfg tax.ConfigGetter) *Service {
+	if s == nil {
+		return nil
+	}
+	s.taxClassConfig = cfg
 	return s
 }
 
@@ -1638,7 +1650,11 @@ func (s *Service) ResolvePricingTaxClasses(ctx context.Context, c *domainCart.Ca
 		}
 		lines = append(lines, line)
 	}
-	return appPricing.EnsureTaxClasses(meta, lines)
+	defaultClass, err := appPricing.StoreDefaultTaxClass(ctx, s.taxClassConfig)
+	if err != nil {
+		return fmt.Errorf("cart service: %w", err)
+	}
+	return appPricing.EnsureTaxClassesWithDefault(meta, lines, defaultClass)
 }
 
 func resultingLineQty(c *domainCart.Cart, variantID string, add int) (int, error) {
