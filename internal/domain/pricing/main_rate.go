@@ -3,6 +3,7 @@ package pricing
 import (
 	"fmt"
 	"math"
+	"sort"
 
 	"github.com/akarso/shopanda/internal/domain/shared"
 )
@@ -105,4 +106,68 @@ func derivedRateBps(taxAmount, net int64) int {
 		return 0
 	}
 	return int(math.Round(float64(taxAmount) * 10000 / float64(net)))
+}
+
+// RateTax is the VAT at one rate in a priced cart (PR-1913i).
+type RateTax struct {
+	RateBps int
+	Amount  shared.Money
+}
+
+// TaxByRate sums a priced cart's VAT per rate, highest rate first: line tax
+// at the line's rate (LineTaxRateBps), cart-level tax (shipping, fees) at
+// the rate its calculator reported, else under rate 0. Rates with no VAT are
+// left out.
+func TaxByRate(pctx *PricingContext) ([]RateTax, error) {
+	if pctx == nil {
+		return nil, nil
+	}
+	sums := map[int]shared.Money{}
+	add := func(bps int, amount shared.Money) error {
+		cur, ok := sums[bps]
+		if !ok {
+			sums[bps] = amount
+			return nil
+		}
+		next, err := cur.AddChecked(amount)
+		if err != nil {
+			return fmt.Errorf("pricing: tax by rate: %w", err)
+		}
+		sums[bps] = next
+		return nil
+	}
+	for _, item := range pctx.Items {
+		bps, err := LineTaxRateBps(item)
+		if err != nil {
+			return nil, err
+		}
+		for _, adj := range item.Adjustments {
+			if adj.Type == AdjustmentTax {
+				if err := add(bps, adj.Amount); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	for _, adj := range pctx.Adjustments {
+		if adj.Type != AdjustmentTax {
+			continue
+		}
+		bps, _, err := adjustmentRateBps(adj)
+		if err != nil {
+			return nil, err
+		}
+		if err := add(bps, adj.Amount); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]RateTax, 0, len(sums))
+	for bps, amount := range sums {
+		if amount.IsZero() {
+			continue
+		}
+		out = append(out, RateTax{RateBps: bps, Amount: amount})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].RateBps > out[j].RateBps })
+	return out, nil
 }

@@ -55,6 +55,7 @@
             <span>{{ t "Subtotal" }}</span>
             <strong>{{ .Summary.SubtotalText }}</strong>
         </div>
+        {{ template "_summary_tax.html" .Summary }}
         <div class="cart-summary__actions">
             <a class="chip" href="/products">{{ t "Continue shopping" }}</a>
             <a class="button-link" href="/checkout/address">{{ t "Checkout" }}</a>

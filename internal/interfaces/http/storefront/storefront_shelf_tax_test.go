@@ -246,3 +246,7 @@ func TestStorefrontListing_ShelfTaxCards(t *testing.T) {
 		t.Fatalf("not wired: tags %v\n%s", tags, body)
 	}
 }
+
+func (s shelfTaxStub) Settings(context.Context, string) (pricingApp.ShelfTax, error) {
+	return s.shelf, s.err
+}

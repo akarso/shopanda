@@ -10,6 +10,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/order"
+	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/store"
@@ -86,6 +87,13 @@ func (s *Service) WithPricingPreview(pricing *RecalculatePricingStep, taxClasses
 type PricingPreview struct {
 	DiscountedSubtotal shared.Money
 	GrandTotal         shared.Money
+	// Tax display (PR-1913i): whether entered prices include VAT (the tax
+	// mode priced with), each line's rate by variant, the VAT per rate and
+	// the discounts. Zero values when the preview had no tax country.
+	TaxIncluded    bool
+	LineRates      map[string]int
+	TaxByRate      []pricing.RateTax
+	DiscountsTotal shared.Money
 }
 
 func (s *Service) PreviewCheckoutSubtotal(ctx context.Context, c *cart.Cart, country string) (*shared.Money, error) {
@@ -134,7 +142,22 @@ func (s *Service) PreviewCheckoutPricing(ctx context.Context, c *cart.Cart, coun
 	if err != nil {
 		return nil, err
 	}
-	return &PricingPreview{DiscountedSubtotal: subtotal, GrandTotal: priced.GrandTotal}, nil
+	out := &PricingPreview{DiscountedSubtotal: subtotal, GrandTotal: priced.GrandTotal, DiscountsTotal: priced.DiscountsTotal}
+	if mode, ok := preview.GetMeta("tax_mode"); ok {
+		out.TaxIncluded = mode == string(tax.ModeInclusive)
+	}
+	out.LineRates = make(map[string]int, len(priced.Items))
+	for _, item := range priced.Items {
+		bps, err := pricing.LineTaxRateBps(item)
+		if err != nil {
+			return nil, err
+		}
+		out.LineRates[item.VariantID] = bps
+	}
+	if out.TaxByRate, err = pricing.TaxByRate(priced); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // setPricingScope sets the tax country, the tax mode from the store's

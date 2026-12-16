@@ -79,3 +79,7 @@ func TestWithCardShelfTax_RateOffAndFallbacks(t *testing.T) {
 		t.Fatalf("no store: %+v", c)
 	}
 }
+
+func (s cardShelfStub) Settings(context.Context, string) (pricingApp.ShelfTax, error) {
+	return pricingApp.ShelfTax{}, s.err
+}
