@@ -80,6 +80,13 @@ func (r *ShelfTaxResolver) ForProducts(ctx context.Context, products []*catalog.
 	return out, nil
 }
 
+// Settings is the store's tax settings without a rate: whether entered
+// prices include VAT and the display switches (cart summary, PR-1913i).
+func (r *ShelfTaxResolver) Settings(ctx context.Context, storeID string) (ShelfTax, error) {
+	out, _, err := r.settings(ctx, storeID)
+	return out, err
+}
+
 // settings reads the store's tax settings: included, display switches and
 // the default class. A nil resolver gives the defaults.
 func (r *ShelfTaxResolver) settings(ctx context.Context, storeID string) (ShelfTax, string, error) {

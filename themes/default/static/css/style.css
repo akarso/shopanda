@@ -1874,6 +1874,17 @@ input {
     gap: 0.75rem;
 }
 
+/* Net / VAT rows under the subtotal (PR-1913i). */
+.summary-tax {
+    color: var(--muted);
+    font-size: var(--font-size-sm);
+}
+
+.summary-tax--total {
+    color: var(--text);
+    font-size: inherit;
+}
+
 .checkout-summary-panel__items span,
 .checkout-summary-panel__address span {
     color: var(--muted);

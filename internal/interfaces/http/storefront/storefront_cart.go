@@ -134,7 +134,8 @@ type StorefrontCartItem struct {
 	// Backorder is set when the line is above stock on hand and the rest
 	// is sold on backorder (PR-1982).
 	Backorder bool
-	productID string // cross-sell lookup (PR-1980)
+	productID string       // cross-sell lookup (PR-1980)
+	unitPrice shared.Money // entered unit price, for the gross display (PR-1913i)
 }
 
 type StorefrontCartExtensionDisplay struct {
@@ -146,7 +147,23 @@ type StorefrontCartSummary struct {
 	ItemCount     int
 	TotalQuantity int
 	SubtotalText  string
-	subtotal      shared.Money
+	// Tax breakdown (PR-1913i), set when a Settings → Tax display switch is
+	// on: products' Net, VAT per rate and their gross total, with the
+	// discount when one applies. Shipping is not included.
+	ShowTaxBreakdown bool
+	DiscountText     string
+	NetText          string
+	TaxRows          []StorefrontTaxRow
+	TotalText        string
+	// subtotal stays the entered amount: shipping limits use it.
+	subtotal shared.Money
+	cart     *cart.Cart
+}
+
+// StorefrontTaxRow is one VAT line of the cart summary ("VAT 23%").
+type StorefrontTaxRow struct {
+	Label      string
+	AmountText string
 }
 
 type StorefrontCartPageData struct {
@@ -403,6 +420,8 @@ func (h *StorefrontHandler) buildCartPageResponse(w http.ResponseWriter, r *http
 		return StorefrontCartPageData{}, err
 	}
 	page.ClaimNotice = layout.ClaimNotice
+	// Cart page, mini cart and cart updates: store country (PR-1913i).
+	h.withCartTax(r, page.Items, &page.Summary, "")
 	return page, nil
 }
 
@@ -440,6 +459,7 @@ func (h *StorefrontHandler) buildCartPageData(r *http.Request, layout Storefront
 		TotalQuantity: currentCart.TotalQuantity(),
 		SubtotalText:  formatStorefrontMoney(money, subtotal.Amount(), subtotal.Currency()),
 		subtotal:      subtotal,
+		cart:          currentCart,
 	}
 	return page, nil
 }
@@ -452,6 +472,7 @@ func (h *StorefrontHandler) storefrontCartItem(r *http.Request, cartID string, i
 		Quantity:      item.Quantity,
 		UnitPriceText: formatStorefrontMoney(money, item.UnitPrice.Amount(), item.UnitPrice.Currency()),
 		LineTotalText: formatStorefrontMoney(money, lineTotal.Amount(), lineTotal.Currency()),
+		unitPrice:     item.UnitPrice,
 	}
 	if h.extensions != nil {
 		extensions, err := cartItemExtensions(r.Context(), h.extensions, cartID, item.VariantID)

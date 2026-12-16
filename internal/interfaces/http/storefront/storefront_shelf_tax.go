@@ -18,6 +18,7 @@ import (
 type shelfTaxResolver interface {
 	ForProduct(ctx context.Context, p *catalog.Product, storeID, country string) (pricingApp.ShelfTax, error)
 	ForProducts(ctx context.Context, products []*catalog.Product, storeID, country string) (map[string]pricingApp.ShelfTax, error)
+	Settings(ctx context.Context, storeID string) (pricingApp.ShelfTax, error)
 }
 
 // WithShelfTax shows product page prices gross with a VAT note (PR-1913d).

@@ -612,7 +612,8 @@ Run on the server as the deploy user (same config and database as `serve`). The 
 
 - The product page price is gross: for a store with "Prices include tax" off it is the entered price plus the store country's rate for the product's class. Checkout taxes by the shipping country, so a shopper abroad can see one price on the product page and pay another.
 - **No note, entered price shown:** the store has no rate for its own country and the product's class (Settings → Tax), or the rate read failed: look for `storefront.shelf_tax_failed` with `product_id`. The page still renders.
-- **Cart price differs from the product page and cards** for a store with "Prices include tax" off: expected until PR-1913i. Cards follow the product page from PR-1913h; a card with the entered price and no note means the rate read failed (`storefront.shelf_tax_failed` with `cards`).
+- **Cart or checkout lines show the entered price and no Net / VAT rows:** the pricing preview or the tax settings read failed (`storefront.cart_tax_failed` with `error` and `country`), or the store has no country. Checkout itself is not affected. A card with the entered price and no note means the card rate read failed (`storefront.shelf_tax_failed` with `cards`).
+- **Cart VAT differs from the product page note:** the cart and the address step use the store country, later checkout steps the shipping country.
 - **Price filter does not match the card prices** for a store with "Prices include tax" off: filters and sorting use the entered (net) prices.
 
 ## Digital-goods tax class (PR-1076)

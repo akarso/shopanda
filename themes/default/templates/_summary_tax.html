@@ -1,0 +1,8 @@
+{{/* Net / VAT per rate / products total under the subtotal (PR-1913i).
+     "." is the cart Summary; shown when a Settings → Tax display switch is on. */}}
+{{ if .ShowTaxBreakdown }}
+{{ if .DiscountText }}<div class="checkout-summary-panel__totals summary-tax"><span>{{ t "Discount" }}</span><strong>{{ .DiscountText }}</strong></div>{{ end }}
+<div class="checkout-summary-panel__totals summary-tax"><span>{{ t "Net" }}</span><strong>{{ .NetText }}</strong></div>
+{{ range .TaxRows }}<div class="checkout-summary-panel__totals summary-tax"><span>{{ .Label }}</span><strong>{{ .AmountText }}</strong></div>
+{{ end }}<div class="checkout-summary-panel__totals summary-tax summary-tax--total"><span>{{ t "Products total" }}</span><strong>{{ .TotalText }}</strong></div>
+{{ end }}
