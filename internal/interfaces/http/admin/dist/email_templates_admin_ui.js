@@ -156,7 +156,7 @@
             writeActions =
                 '<div style="margin-top:1rem" id="email-template-write-actions">' +
                 '<button type="submit" id="email-template-save">Save</button> ' +
-                '<button type="button" id="email-template-revert" class="danger">Revert to default</button>' +
+                '<button type="button" id="email-template-revert" class="admin-button-danger">Revert to default</button>' +
                 "</div>";
         } else if (opts.templateWritable && !opts.hasContentWrite) {
             writeActions = '<p class="admin-form-hint" id="email-template-readonly-perm">Your role can view templates but not save, revert, or test-send.</p>';

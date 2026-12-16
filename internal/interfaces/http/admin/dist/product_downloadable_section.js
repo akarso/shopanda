@@ -37,7 +37,7 @@
             '<td><code>' + esc(row.asset_id || "") + '</code></td>' +
             '<td>' +
             '<button type="button" data-replace-file="' + esc(row.asset_id || "") + '">Replace</button> ' +
-            '<button type="button" data-remove-file="' + esc(row.asset_id || "") + '">Remove</button>' +
+            '<button type="button" class="admin-button-danger" data-remove-file="' + esc(row.asset_id || "") + '">Remove</button>' +
             '</td>' +
             '</tr>';
     }
@@ -74,7 +74,7 @@
             '<label>Expiry days <input name="expiry_days" type="number" min="1" max="3650" value="' + esc(expiry) + '" placeholder="global default"></label> ' +
             '<label>Download limit <input name="download_limit" type="number" min="1" max="10000" value="' + esc(limit) + '" placeholder="global default"></label> ' +
             '<div class="admin-form-actions"><button type="submit">Save overrides</button>' +
-            '<button type="button" class="secondary" data-clear-grant-settings>Clear overrides</button></div>' +
+            '<button type="button" class="admin-button-danger" data-clear-grant-settings>Clear overrides</button></div>' +
             '</form>';
     }
 

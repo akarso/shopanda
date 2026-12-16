@@ -48,6 +48,9 @@
     --link-hover: #095172;
     --focus-ring: #0b5f86;
     --danger: #9f2d2d;
+    /* Solid delete buttons (PR-1906): white text, AA on both. */
+    --danger-button: #9f2d2d;
+    --danger-button-hover: #842424;
     --warning: #8a5a00;
     --success: #1d6b3a;
     --danger-soft: #f2e2e2;
@@ -132,6 +135,8 @@
     --link-hover: #a9d0e6;
     --focus-ring: #7eb6d6;
     --danger: #ffb4b0;
+    --danger-button: #c0392b;
+    --danger-button-hover: #a32a24;
     --warning: #f0c27a;
     --success: #8fd4a8;
     --danger-soft: #433b43;
@@ -1383,16 +1388,19 @@ form[data-add-category-form],
     width: auto;
 }
 
-.admin-button-danger {
-    background: transparent;
-    border-color: var(--danger);
-    color: var(--danger);
+/* Every button that deletes, removes or revokes saved data (PR-1906). */
+.admin-button-danger,
+.admin-button-danger:is(.secondary, .outline, .contrast) {
+    background: var(--danger-button);
+    border-color: var(--danger-button);
+    color: #ffffff;
 }
 
-.admin-button-danger:hover {
-    background: var(--danger-soft);
-    border-color: var(--danger);
-    color: var(--danger);
+.admin-button-danger:hover,
+.admin-button-danger:active {
+    background: var(--danger-button-hover);
+    border-color: var(--danger-button-hover);
+    color: #ffffff;
 }
 
 .admin-button-danger:focus-visible {

@@ -41,7 +41,7 @@
             '<td>' + esc(row.name || row.parent_product_id || "") + '</td>' +
             '<td>' + esc(row.slug || "") + '</td>' +
             '<td>' + esc(row.type || "") + '</td>' +
-            '<td><button type="button" data-remove-parent="' + esc(row.parent_product_id || "") + '">Remove</button></td>' +
+            '<td><button type="button" class="admin-button-danger" data-remove-parent="' + esc(row.parent_product_id || "") + '">Remove</button></td>' +
             '</tr>';
     }
 
@@ -50,7 +50,7 @@
         return '<tr data-category-id="' + esc(row.category_id || "") + '">' +
             '<td>' + esc(row.name || row.category_id || "") + '</td>' +
             '<td>' + esc(row.slug || "") + '</td>' +
-            '<td><button type="button" data-remove-category="' + esc(row.category_id || "") + '">Remove</button></td>' +
+            '<td><button type="button" class="admin-button-danger" data-remove-category="' + esc(row.category_id || "") + '">Remove</button></td>' +
             '</tr>';
     }
 
