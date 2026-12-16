@@ -30,6 +30,7 @@ type VoucherAdminHandler struct {
 	pdf      domain.PDFRenderer
 	auditor  *adminapp.Auditor
 	now      func() time.Time
+	grid     domain.GridReader
 }
 
 // NewVoucherAdminHandler creates a VoucherAdminHandler. pdf may be nil
@@ -144,6 +145,10 @@ func (h *VoucherAdminHandler) audit(r *http.Request, action adminapp.AuditAction
 // List handles GET /api/v1/admin/vouchers.
 func (h *VoucherAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if h.grid != nil && r.URL.Query().Get("order_id") == "" && r.URL.Query().Get("customer_id") == "" {
+			h.listGrid(w, r)
+			return
+		}
 		f := domain.ListFilter{
 			OrderID:    strings.TrimSpace(r.URL.Query().Get("order_id")),
 			CustomerID: strings.TrimSpace(r.URL.Query().Get("customer_id")),

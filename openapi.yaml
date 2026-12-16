@@ -46,7 +46,7 @@ tags:
   - name: "Admin: Orders"
     description: Order management (admin)
   - name: "Admin: Promotions"
-    description: Promotion and coupon lists and batch changes (admin)
+    description: Promotion, coupon and voucher lists and batch changes (admin)
   - name: "Admin: Media"
     description: Media uploads (admin)
   - name: "Admin: Pages"
@@ -4218,6 +4218,76 @@ paths:
       responses:
         "200":
           description: "`data.changed` (the number of ids) and `data.coupon_ids` (canonical)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/vouchers:
+    get:
+      operationId: adminListVouchers
+      tags: ["Admin: Promotions"]
+      summary: List issued vouchers (admin)
+      description: >-
+        Requires `vouchers.read`. With `order_id` or `customer_id` this is
+        the register list (exact match, `code` exact, no total). Otherwise
+        the filters combine with AND, text matches ignore case, and `%` and
+        `_` match literally.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: code
+          in: query
+          description: >-
+            Part of the code; dashes, spaces and case are ignored, so a whole
+            code finds its voucher. At most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: email
+          in: query
+          description: >-
+            Part of the order's contact email or the linked customer's email;
+            at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [issued, partially_redeemed, redeemed, void]
+        - name: sort
+          in: query
+          description: >-
+            issued_at or balance (redemptions left, 0 when void; ties by
+            issued_at); prefix - for descending. Default -issued_at. Ties by
+            id in the same direction.
+          schema:
+            type: string
+            enum: [issued_at, -issued_at, balance, -balance]
+        - name: order_id
+          in: query
+          schema:
+            type: string
+        - name: customer_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: >-
+            `data.vouchers` — each voucher with `email` (the customer's,
+            else the order's contact email). `data.total` counts the
+            vouchers the filters match; `data.offset`, `data.limit`.
           content:
             application/json:
               schema:

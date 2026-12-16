@@ -1264,7 +1264,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	voucherAdmin := admin.NewVoucherAdminHandler(voucherService, sharedAuditor).
 		WithPDFRenderer(voucherPDFRenderer).
 		WithIssuer(voucherIssuer).
-		WithEmailResender(notifSvc)
+		WithEmailResender(notifSvc).
+		WithGrid(repos.voucherRepo)
 	voucherSettingsAdmin := admin.NewVoucherSettingsAdminHandler(voucherService, repos.productRepo, sharedAuditor)
 	productTranslationAdmin := admin.NewProductTranslationAdminHandler(repos.productRepo, repos.contentTranslationRepo, sharedAuditor, log)
 	productPriceAdmin := admin.NewProductPriceAdminHandler(repos.productRepo, repos.variantRepo, repos.priceRepo, sharedAuditor, log)

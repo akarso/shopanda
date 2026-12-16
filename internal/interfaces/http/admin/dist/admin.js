@@ -15084,7 +15084,9 @@
                     body.innerHTML = "<p role=\"alert\">" + esc((res.error && res.error.message) || "Failed to load vouchers") + "</p>";
                     return;
                 }
-                var rows = (res && res.vouchers) || [];
+                // The list is under data (PR-1918e3: it was read from the top
+                // level, so the panel was always empty).
+                var rows = (res && res.data && res.data.vouchers) || [];
                 body.innerHTML = ui ? ui.vouchersTableHTML(rows, canWrite, { list: false }) : "";
                 bindVoucherActions(mountEl, load);
             });
@@ -15093,53 +15095,35 @@
         if (msg) { msg.innerHTML = ""; }
     }
 
+    // renderVouchersGrid mounts the Vouchers grid (PR-1918e3): code and
+    // buyer email search, status, sort and paging on the server, with the
+    // register's row actions. Status, sort and page live in the query
+    // string; the code and email filters do not.
     function renderVouchersGrid(container) {
         if (!userHasPermission("vouchers.read")) {
             container.innerHTML = "<h1>Vouchers</h1><p>Your account does not have voucher access.</p>";
             return;
         }
-        var ui = voucherUI();
-        var canWrite = userHasPermission("vouchers.write");
-        container.innerHTML =
-            '<h1>Vouchers</h1>' +
-            '<form id="voucher-lookup-form" style="margin-bottom:1rem">' +
-            '<label>Lookup code <input name="code" placeholder="XXXX-XXXX-XXXX" required></label> ' +
-            '<button type="submit">Lookup</button></form>' +
-            '<div id="voucher-lookup-result"></div>' +
-            '<div id="voucher-grid-msg"></div>' +
-            '<div id="voucher-grid-body">Loading…</div>';
-        function loadList() {
-            api("/admin/vouchers?limit=50").then(function (res) {
-                var body = document.getElementById("voucher-grid-body");
-                if (!body) { return; }
-                if (res && res.error) {
-                    body.innerHTML = "<p role=\"alert\">" + esc((res.error && res.error.message) || "Failed") + "</p>";
-                    return;
-                }
-                body.innerHTML = ui ? ui.vouchersTableHTML((res && res.vouchers) || [], canWrite) : "";
-                bindVoucherActions(container, loadList);
-            });
+        container.innerHTML = '<h1>Vouchers</h1><div id="vouchers-grid"></div>';
+        var host = document.getElementById("vouchers-grid");
+        if (typeof ShopandaVouchersGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load vouchers.</p>';
+            return;
         }
-        loadList();
-        var form = document.getElementById("voucher-lookup-form");
-        if (form) {
-            form.addEventListener("submit", function (e) {
-                e.preventDefault();
-                var code = form.elements.code.value;
-                api("/admin/vouchers/lookup?code=" + encodeURIComponent(code)).then(function (res) {
-                    var box = document.getElementById("voucher-lookup-result");
-                    if (!box) { return; }
-                    if (res && res.error) {
-                        box.innerHTML = "<p role=\"alert\">" + esc((res.error && res.error.message) || "Not found") + "</p>";
-                        return;
-                    }
-                    box.innerHTML = ui ? ui.vouchersTableHTML([res], canWrite) : "";
-                    bindVoucherActions(box, function () {
-                        form.dispatchEvent(new Event("submit", { cancelable: true }));
-                    });
-                });
-            });
-        }
+        ShopandaVouchersGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("vouchers.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDate,
+            bindActions: bindVoucherActions
+        });
     }
 
     function refreshVouchersNavVisibility() {
