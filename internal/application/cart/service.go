@@ -1637,7 +1637,7 @@ func (s *Service) ResolvePricingTaxClasses(ctx context.Context, c *domainCart.Ca
 		if p == nil {
 			return apperror.NotFound(fmt.Sprintf("product for variant %q not found", item.VariantID))
 		}
-		line := appPricing.LineTaxClass{VariantID: item.VariantID, ProductType: p.Type}
+		line := appPricing.LineTaxClass{VariantID: item.VariantID, ProductType: p.Type, ProductTaxClass: p.TaxClass}
 		if p.Type == catalog.TypeBundle {
 			types, ok := bundleTypes[p.ID]
 			if !ok {

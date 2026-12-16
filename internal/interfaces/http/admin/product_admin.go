@@ -879,6 +879,7 @@ type createProductRequest struct {
 	VisibilityModes      *visibilityModesRequest `json:"visibility_modes"`
 	HasWeight            *bool                   `json:"has_weight"` // omitted: default for the type
 	Weight               httpshared.WeightField  `json:"weight"`     // kg: number, "1,25" or null
+	TaxClass             *string                 `json:"tax_class"`  // "" or omitted: shop default (PR-1913e)
 	Attributes           map[string]interface{}  `json:"attributes"`
 }
 
@@ -896,6 +897,7 @@ type updateProductRequest struct {
 	VisibilityModes      *visibilityModesRequest `json:"visibility_modes"`
 	HasWeight            *bool                   `json:"has_weight"` // omitted: unchanged
 	Weight               httpshared.WeightField  `json:"weight"`     // kg; omitted: unchanged, null/"": clear
+	TaxClass             *string                 `json:"tax_class"`  // omitted: unchanged; "": shop default (PR-1913e)
 	Attributes           map[string]interface{}  `json:"attributes"`
 }
 
@@ -995,6 +997,7 @@ func (h *ProductAdminHandler) Create() http.HandlerFunc {
 			product.Attributes = req.Attributes
 		}
 		applyCreateProductWeight(&product, req)
+		applyProductTaxClass(&product, req.TaxClass)
 		if err := h.rejectDynamicOwnPrices(r.Context(), &product); err != nil {
 			h.auditor.LogAction(r.Context(), admin.AuditEntry{
 				AdminID:      adminID,
@@ -1209,6 +1212,7 @@ func applyProductVisibilityAndAttributes(product *catalog.Product, req updatePro
 		product.Attributes = req.Attributes
 	}
 	applyUpdateProductWeight(product, req)
+	applyProductTaxClass(product, req.TaxClass)
 	return before, after, changed, nil
 }
 
@@ -1232,6 +1236,21 @@ func applyUpdateProductWeight(product *catalog.Product, req updateProductRequest
 	if req.Weight.Set {
 		product.WeightGrams = req.Weight.Grams
 	}
+}
+
+// applyProductTaxClass sets the product's own tax class when the request
+// sends one (PR-1913e), lower-cased. An unknown class is kept as sent so
+// product.Validate refuses it with a 422.
+func applyProductTaxClass(product *catalog.Product, raw *string) {
+	if raw == nil {
+		return
+	}
+	class, err := catalog.NormalizeProductTaxClass(*raw)
+	if err != nil {
+		product.TaxClass = *raw
+		return
+	}
+	product.TaxClass = class
 }
 
 // productBodyErrorMessage keeps the weight message readable.

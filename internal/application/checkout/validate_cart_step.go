@@ -337,6 +337,7 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 		line := appPricing.LineTaxClass{VariantID: item.VariantID}
 		if p := productsByID[v.ProductID]; p != nil {
 			line.ProductType = p.Type
+			line.ProductTaxClass = p.TaxClass
 			if p.Type == catalog.TypeBundle {
 				rows, ok := bundleRows[p.ID]
 				if !ok {
