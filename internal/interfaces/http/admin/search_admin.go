@@ -34,6 +34,7 @@ const singleItemIndexTimeout = 5 * time.Second
 type SearchAdminHandler struct {
 	reindex    *searchApp.ReindexService
 	runs       domainsearch.RunStore
+	runGrid    domainsearch.RunGridReader // PR-1918g2; nil = the plain list
 	products   domainsearch.ProductSource
 	categories domainsearch.CategorySource
 	engine     domainsearch.SearchEngine
@@ -373,6 +374,10 @@ func (h *SearchAdminHandler) List() http.HandlerFunc {
 			return
 		}
 
+		if h.runGrid != nil {
+			h.listGrid(w, r, offset, limit)
+			return
+		}
 		runs, err := h.runs.List(r.Context(), limit, offset)
 		if err != nil {
 			h.audit(r.Context(), r, adminapp.AuditSearchReindexList, "", nil, err)

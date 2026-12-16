@@ -5668,13 +5668,46 @@ paths:
       tags: ["Admin: Search"]
       summary: List reindex runs (admin)
       description: >-
-        PR-1038's run-history read model — paginated, most recently
-        started first, unfiltered by scope/status.
+        PR-1038's run-history read model, a grid since PR-1918g2: paged
+        (default 20, at most 100), most recently started first, with a
+        total. `id` keeps runs whose id contains it (case ignored; a whole
+        UUID is an exact match), `scope` and `status` keep one value, and
+        `sort` orders by `started_at`, `finished_at` or `status` (prefix
+        `-` for descending; ties by id in the same direction). A run still
+        processing has no `finished_at` and sorts last ascending, first
+        descending. Stored scopes are only `all` and `products`; what was
+        asked for is in `scope_params.requested_scope`.
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Limit"
+        - name: id
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 36
+            pattern: "^[0-9a-fA-F-]*$"
+          description: Part of the run id.
+        - name: scope
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, products]
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [processing, completed, failed]
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [started_at, -started_at, finished_at, -finished_at, status, -status]
       responses:
         "200":
           description: OK
@@ -5694,11 +5727,20 @@ paths:
                       error_count: 0
                       started_at: "2026-01-01T00:00:00Z"
                       finished_at: "2026-01-01T00:02:00Z"
+                  total: 1
+                  offset: 0
+                  limit: 20
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "422":
+          description: Bad id, scope, status or sort.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
 
   /api/v1/admin/search/reindex/{runID}:
     get:
