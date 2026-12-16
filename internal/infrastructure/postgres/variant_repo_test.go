@@ -360,3 +360,54 @@ func TestVariantRepo_ListByProductIDs_RespectsLimitPerProduct(t *testing.T) {
 		t.Fatalf("variants = %d, want 2 (server-side limit)", len(got[p.ID]))
 	}
 }
+
+// PR-1958: the list's SKU summary is one query: the first SKUs in variant
+// order and the full count, per product; products without variants are absent.
+func TestVariantRepo_ListSKUsByProductIDs(t *testing.T) {
+	db := testDB(t)
+	ensureVariantsTable(t, db)
+	repo, err := postgres.NewVariantRepo(db)
+	if err != nil {
+		t.Fatalf("NewVariantRepo: %v", err)
+	}
+	ctx := context.Background()
+
+	many := createTestProduct(t, db)
+	one := createTestProduct(t, db)
+	none := createTestProduct(t, db)
+	tag := id.New()[:8]
+	var manySKUs []string
+	for i := 0; i < 4; i++ {
+		sku := fmt.Sprintf("SUM-%s-%d", tag, i)
+		manySKUs = append(manySKUs, sku)
+		v := mustNewVariant(t, many.ID, sku)
+		if err := repo.Create(ctx, &v); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+	}
+	v := mustNewVariant(t, one.ID, "SUM-"+tag+"-ONE")
+	if err := repo.Create(ctx, &v); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	got, err := repo.ListSKUsByProductIDs(ctx, []string{many.ID, one.ID, none.ID}, 2)
+	if err != nil {
+		t.Fatalf("ListSKUsByProductIDs: %v", err)
+	}
+	if e := got[many.ID]; e.Count != 4 || len(e.SKUs) != 2 || e.SKUs[0] != manySKUs[0] || e.SKUs[1] != manySKUs[1] {
+		t.Fatalf("many = %+v, want the first 2 of %v and count 4", e, manySKUs)
+	}
+	if e := got[one.ID]; e.Count != 1 || len(e.SKUs) != 1 || e.SKUs[0] != "SUM-"+tag+"-ONE" {
+		t.Fatalf("one = %+v", e)
+	}
+	if _, ok := got[none.ID]; ok {
+		t.Fatalf("product without variants must be absent: %+v", got[none.ID])
+	}
+
+	if got, err := repo.ListSKUsByProductIDs(ctx, nil, 5); err != nil || got != nil {
+		t.Fatalf("empty ids = %v, %v; want nil, nil", got, err)
+	}
+	if _, err := repo.ListSKUsByProductIDs(ctx, []string{one.ID}, 0); err == nil {
+		t.Fatal("limit 0 must be refused")
+	}
+}

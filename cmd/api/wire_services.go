@@ -1244,6 +1244,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithGrantSettings(repos.downloadableGrantSettingsRepo).
 		WithVariantPrices(repos.variantRepo, repos.priceRepo).
 		WithVariantStock(repos.stockRepo).
+		WithVariantSKUs(repos.variantRepo).
 		WithTxStarter(conn)
 	productBatchAttributesAdmin := admin.NewProductBatchAttributesHandler(
 		adminApp.NewProductAttributeBatch(attributeStore, repos.productRepo), bus, sharedAuditor)

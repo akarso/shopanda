@@ -82,3 +82,17 @@ test("index.html loads the module before admin.js", () => {
     assert.ok(modPos > 0, "product_list_paging.js script tag missing");
     assert.ok(modPos < adminPos, "product_list_paging.js must load before admin.js");
 });
+
+test("SKU cell: one, several, none and not loaded (PR-1958)", () => {
+    const href = "/admin/products/p1";
+    assert.equal(paging.skuCellHTML(["MUG-1"], 1, href),
+        '<td><a href="/admin/products/p1" data-link><code class="admin-ref">MUG-1</code></a></td>');
+    assert.equal(paging.skuCellHTML(["SH-S", "SH-M"], 2, href),
+        '<td title="SH-S, SH-M"><a href="/admin/products/p1" data-link><code class="admin-ref">SH-S</code></a> <span class="admin-muted">+1 more</span></td>');
+    const capped = paging.skuCellHTML(["A", "B", "C", "D", "E"], 7, href);
+    assert.ok(capped.includes('title="A, B, C, D, E, …"'), capped);
+    assert.ok(capped.includes("+6 more"), capped);
+    assert.equal(paging.skuCellHTML([], 0, href), '<td class="admin-muted">—</td>');
+    assert.equal(paging.skuCellHTML(undefined, undefined, href), "<td></td>");
+    assert.ok(paging.skuCellHTML(['<b>"x"</b>'], 1, href).includes("&lt;b&gt;&quot;x&quot;&lt;/b&gt;"));
+});

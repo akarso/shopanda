@@ -1696,7 +1696,11 @@ paths:
             maxLength: 100
       responses:
         "200":
-          description: OK
+          description: >-
+            OK. Each item is the product plus `skus` (the first 5 variant SKUs,
+            in variant order; empty when the product has no variants) and
+            `variant_count` (all its variants), read in one batch for the page
+            (PR-1958). Both are omitted when the SKU read is unavailable.
           content:
             application/json:
               schema:
@@ -1713,6 +1717,8 @@ paths:
                       Attributes: {}
                       CreatedAt: "2026-01-01T00:00:00Z"
                       UpdatedAt: "2026-01-01T00:00:00Z"
+                      skus: ["WID-S", "WID-M"]
+                      variant_count: 2
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"

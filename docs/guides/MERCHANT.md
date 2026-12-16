@@ -96,6 +96,8 @@ Use the **Store / Language / Currency** switcher in the admin header when a scre
 
 ## Manage Products
 
+**Product list:** `/admin/products` shows SKU, Name, Slug, Type, Status, Created and Updated. The SKU cell shows the first variant's SKU, linked to the product; a product with more variants shows "+N more" (hover for the first SKUs), one without variants "—". (PR-1958).
+
 ### Create a product
 
 1. Open `/admin/products`.

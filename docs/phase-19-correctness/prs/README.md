@@ -105,7 +105,7 @@
 | [PR-1947](PR-1947.md) | planned | Bundle, grouped and linked pickers use the grid (split from PR-1918) |
 | [PR-1948](PR-1948.md) | planned | Select attribute options as rows: value, label, store-language labels |
 | [PR-1957](PR-1957.md) | planned | Extension field enum options as rows: value, label, store-language labels (after PR-1948) |
-| [PR-1958](PR-1958.md) | planned | SKU column instead of ID in the admin product list |
+| [PR-1958](PR-1958.md) | done | SKU column instead of ID in the admin product list |
 | [PR-1972b](PR-1972b.md) | planned | Bulk Prices: paged grid, filters, undo, one Save |
 | [PR-1972c](PR-1972c.md) | planned | Inventory: paged grid, SKU and name search, sort on every column, undo, one Save |
 | [PR-1997b](PR-1997b.md) | planned | Customers: paging, name/email search, sorting, batch status and verification |
