@@ -169,6 +169,8 @@ const (
 	AuditReviewRead    AuditAction = "review.read"
 	AuditReviewApprove AuditAction = "review.approve"
 	AuditReviewReject  AuditAction = "review.reject"
+	// AuditReviewBatchModerate is one batch approve or reject (PR-1918c).
+	AuditReviewBatchModerate AuditAction = "review.batch_moderate"
 
 	AuditAdminUserList          AuditAction = "admin_user.list"
 	AuditAdminUserRead          AuditAction = "admin_user.read"

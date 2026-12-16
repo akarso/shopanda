@@ -287,6 +287,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("POST /api/v1/admin/returns/{returnId}/refund", requireOrdersWrite(rt.returnAdmin.Refund()))
 	router.Handle("GET /api/v1/admin/reviews", requireProductsRead(rt.reviewAdmin.List()))
 	router.Handle("GET /api/v1/admin/reviews/{reviewId}", requireProductsRead(rt.reviewAdmin.Get()))
+	router.Handle("POST /api/v1/admin/reviews/batch", requireProductsWrite(rt.reviewAdmin.Batch()))
 	router.Handle("POST /api/v1/admin/reviews/{reviewId}/approve", requireProductsWrite(rt.reviewAdmin.Approve()))
 	router.Handle("POST /api/v1/admin/reviews/{reviewId}/reject", requireProductsWrite(rt.reviewAdmin.Reject()))
 	router.Handle("GET /api/v1/admin/reports/epr", requireProductsRead(rt.eprReportAdmin.Export()))

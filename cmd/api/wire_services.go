@@ -1388,7 +1388,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithVisibilityGate(repos.productRepo, visibilityFacts)
 	reviewAccount := storefront.NewReviewAccountHandler(reviewService).
 		WithVisibilityGate(repos.productRepo, visibilityFacts)
-	reviewAdmin := admin.NewReviewAdminHandler(reviewService, sharedAuditor)
+	reviewAdmin := admin.NewReviewAdminHandler(reviewService, sharedAuditor).
+		WithGrid(repos.reviewRepo, adminApp.NewReviewModeration(repos.reviewModerationRepo))
 	eprExporter := exporter.NewEprExporter(repos.productRepo, repos.variantRepo, repos.configRepo)
 	eprReportAdmin := admin.NewEprReportHandler(eprExporter)
 	ossExporter := exporter.NewOssExporter(repos.orderRepo, repos.configRepo)
