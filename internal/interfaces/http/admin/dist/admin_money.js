@@ -43,8 +43,16 @@
         return digits === 0 ? "1" : (1 / Math.pow(10, digits)).toFixed(digits);
     }
 
+    // minorUnitsExample shows by example how to type a price kept in the
+    // currency's smallest unit (PR-1906d): "1999 = $19.99", "1999 = ¥1,999".
+    // Without a currency: "1999 = 19.99".
+    function minorUnitsExample(currency, locale) {
+        return "1999 = " + formatMoney(1999, currency, locale);
+    }
+
     var api = {
         currencyDigits: currencyDigits,
+        minorUnitsExample: minorUnitsExample,
         formatMoney: formatMoney,
         toMinorUnits: toMinorUnits,
         moneyStep: moneyStep

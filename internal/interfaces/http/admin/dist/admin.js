@@ -3498,7 +3498,7 @@
         var priceScopeBadge = storeID
             ? renderProductFieldScopeBadge('store')
             : renderProductFieldScopeBadge('global');
-        var priceHeader = currency ? ('Price (minor units, ' + esc(currency) + ')' + priceScopeBadge) : ('Price' + priceScopeBadge);
+        var priceHeader = currency ? ('Price in ' + esc(currency) + ', smallest unit (' + esc(minorUnitsExample(currency)) + ')' + priceScopeBadge) : ('Price' + priceScopeBadge);
         var colCount = 5 + (hasExtensions ? 1 : 0);
         var html = '<table class="admin-table"><thead><tr><th scope="col">SKU</th><th scope="col">Name</th><th scope="col">Weight</th><th scope="col">' + priceHeader + '</th><th scope="col">Action</th>';
         if (hasExtensions) {
@@ -3752,7 +3752,7 @@
                 var msg = document.getElementById("variant-msg");
                 if (!input || input.value === "") {
                     if (msg) {
-                        msg.innerHTML = '<p role="alert">Enter a price amount in minor units.</p>';
+                        msg.innerHTML = '<p role="alert">Enter the price as a whole number in the smallest currency unit (' + esc(minorUnitsExample(adminScope.currency)) + ').</p>';
                     }
                     return;
                 }
@@ -5759,6 +5759,15 @@
         }
     }
 
+    // minorUnitsExample is ShopandaAdminMoney.minorUnitsExample with a
+    // fallback (PR-1906d): how to type a price in the smallest currency unit.
+    function minorUnitsExample(currency) {
+        if (typeof ShopandaAdminMoney !== "undefined" && ShopandaAdminMoney.minorUnitsExample) {
+            return ShopandaAdminMoney.minorUnitsExample(currency);
+        }
+        return "1999 = 19.99";
+    }
+
     function userHasPermission(permission) {
         if (!currentUser || !currentUser.role) {
             return false;
@@ -6828,8 +6837,7 @@
         var usersGrid = document.getElementById('users-roles-users-grid');
         var rolesGrid = document.getElementById('users-roles-roles-grid');
         var roleDefs = adminRoleDefinitions();
-        var rolesHtml = '<p class="settings-scope-note">Role capabilities reflect the current core RBAC model.</p>' +
-            '<table class="admin-table"><thead><tr><th>Role</th><th>Permissions</th></tr></thead><tbody>';
+        var rolesHtml = '<table class="admin-table"><thead><tr><th>Role</th><th>Permissions</th></tr></thead><tbody>';
 
         for (var i = 0; i < roleDefs.length; i++) {
             var roleDef = roleDefs[i];
@@ -7242,7 +7250,7 @@
             return '';
         }
         if (promo.action_type === 'fixed') {
-            return esc(String(promo.action_amount || 0)) + ' minor units' + (promo.currency ? ' ' + esc(promo.currency) : ' (no currency: not applied)');
+            return promo.currency ? esc(formatMoney(promo.action_amount || 0, promo.currency)) : esc(String(promo.action_amount || 0)) + ' (no currency: not applied)';
         }
         if (promo.action_type === 'tiered') {
             var tiers = promo.action_tiers || [];
@@ -7742,7 +7750,7 @@
             '<label>Percentage<input name="action_percentage" type="number" min="1" max="100" value="' + esc(promotion ? String(promotion.action_percentage || 10) : '10') + '"></label>' +
             '</div>' +
             '<div id="promotion-fixed-wrap">' +
-            '<label>Fixed amount (minor units)<input name="action_amount" type="number" min="0" value="' + esc(promotion ? String(promotion.action_amount || 0) : '0') + '"></label>' +
+            '<label>Fixed amount, smallest currency unit (1999 = 19.99)<input name="action_amount" type="number" min="0" value="' + esc(promotion ? String(promotion.action_amount || 0) : '0') + '"></label>' +
             '</div>' +
             '<div id="promotion-tiered-wrap">' +
             '<p class="hint">Tiers must have strictly increasing minimum quantities.</p>' +
@@ -8940,7 +8948,7 @@
 
                 var html = '<table class="admin-table admin-table-list"><thead><tr>' +
                     "<th scope=\"col\">SKU</th><th scope=\"col\">Product</th><th scope=\"col\">Variant</th>" +
-                    "<th scope=\"col\">Price (" + esc(currency) + ", minor units)</th><th scope=\"col\">Scope</th>";
+                    "<th scope=\"col\">Price in " + esc(currency) + ", smallest unit (" + esc(minorUnitsExample(currency)) + ")</th><th scope=\"col\">Scope</th>";
                 if (canWrite) {
                     html += '<th scope="col">Save</th>';
                 }
@@ -9004,7 +9012,7 @@
                             var variantID = row.getAttribute("data-variant-id");
                             var input = row.querySelector('[data-field="price"]');
                             if (!productID || !variantID || !input || input.value === "") {
-                                msg.innerHTML = '<p role="alert">Enter a price amount in minor units.</p>';
+                                msg.innerHTML = '<p role="alert">Enter the price as a whole number in the smallest currency unit (' + esc(minorUnitsExample(adminScope.currency)) + ').</p>';
                                 return;
                             }
                             api("/admin/products/" + encodeURIComponent(productID) + "/variants/" + encodeURIComponent(variantID) + "/price", {
@@ -10921,7 +10929,7 @@
                 '<form id="shipping-rate-create-form">' +
                 '<label>Min weight (' + unit + ')<input name="min_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
                 '<label>Max weight (' + unit + ', 0 = unlimited)<input name="max_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
-                '<label>Price (minor units)<input name="price" type="number" min="0" required></label>' +
+                '<label>Price, smallest currency unit (1999 = 19.99)<input name="price" type="number" min="0" required></label>' +
                 '<label>Currency<input name="currency" value="EUR"></label>' +
                 '<div style="margin-top:0.75rem"><button type="submit">Add rate</button></div>' +
                 '</form>';
@@ -13925,7 +13933,7 @@
         var byRole = storeAddressesUI.indexByRole(addresses);
         var roles = storeAddressesUI.addressRoles();
 
-        var html = '<p class="settings-scope-note">Four Magento-like address roles. Invoice falls back to general; returns fall back to shipping origin, then general.</p>';
+        var html = '<p class="settings-scope-note">Your shop has four addresses: general, shipping origin, returns and invoice. If you leave one empty, invoices use the general address, and returns use the shipping origin, then the general address.</p>';
         html += '<div class="settings-grid">';
         for (var r = 0; r < roles.length; r++) {
             var meta = roles[r];
@@ -17551,7 +17559,7 @@
                 '<label>Mode <select name="mode" id="cache-clear-mode">' + modeOptionsHtml + "</select></label> " +
                 '<span id="cache-clear-value-field" class="cache-clear-value-field"><label>Value <input type="text" name="value" id="cache-clear-value" autocomplete="off"></label></span>' +
                 '<div id="cache-clear-all-confirm" class="cache-confirm-all" hidden>' +
-                '<p id="cache-clear-all-help">This flushes the entire L2 store and this API process\'s L1. Other replicas keep their L1 until TTL. Type <strong>CLEAR ALL</strong> to enable the button — a single click is not enough.</p>' +
+                '<p id="cache-clear-all-help">This empties the shared cache and this server\'s memory cache. Shop pages load more slowly until they are stored again. Other servers keep their memory cache until its entries expire. Type <strong>CLEAR ALL</strong> to enable the button — a single click is not enough.</p>' +
                 '<label>Confirmation <input type="text" name="confirm" id="cache-clear-confirm" autocomplete="off" placeholder="CLEAR ALL" aria-describedby="cache-clear-all-help"></label>' +
                 "</div> " +
                 '<button type="submit" id="cache-clear-submit">Clear</button>' +
@@ -17561,12 +17569,12 @@
 
         container.innerHTML =
             "<h2>Cache</h2>" +
-            '<p class="settings-scope-note">L2 occupancy is not a live hit rate. Postgres may mark the count approximate. A full flush clears L1 only in this API process; other replicas keep their L1 until invalidation or TTL. The CLI cannot clear this process\'s L1. This screen follows compiled role defaults, not database grants or revokes of cache permissions.</p>' +
+            '<p class="settings-scope-note">The numbers show what is stored, not how often it is used. With the database as shared cache the entry count can be an estimate. Clearing everything empties the memory cache of this server only; other servers keep theirs until its entries expire, and the command line cannot empty it. Who may clear the cache follows the built-in roles.</p>' +
             '<div id="cache-stats-msg"></div>' +
             '<div id="cache-stats-cards" class="stats-cards"><p>Loading…</p></div>' +
-            "<h3>L1 stores (this process)</h3>" +
+            "<h3>This server's memory cache (L1)</h3>" +
             '<div id="cache-l1"></div>' +
-            "<h3>Full-page cache (this process)</h3>" +
+            "<h3>Stored pages (full-page cache, this server)</h3>" +
             '<p class="settings-scope-note">Hit rate is hits/(hits+misses); bypasses are separate. Backend Get errors are <code>shopanda_fpc_backend_get_errors_total</code> (and this process&rsquo;s <code>backend_get_errors</code>), not a request outcome. <code>pages_stored</code> tracks keys this process stored with their expiry (hard TTL refill of the same key does not inflate it). Counters are lifetime for this API process only. Tag-invalidation totals here exclude purges that ran on a worker process — scrape <code>shopanda_fpc_purge_total</code> on both serve and worker for the full picture. Prefer Prometheus for historical rates.</p>' +
             '<div id="cache-fpc"></div>' +
             '<p><button type="button" id="cache-stats-refresh">Refresh stats</button></p>' +
@@ -17590,18 +17598,18 @@
             var l2 = (snap && snap.l2) || {};
             var approx = l2.approximate ? " " + statusBadge("approximate") : "";
             statsCards.innerHTML =
-                '<article class="stat-card"><header>L2 backend</header><p>' + esc(l2.backend || "—") + "</p></article>" +
-                '<article class="stat-card"><header>L2 keys</header><p>' + esc(formatCacheCount(l2.keys)) + approx + "</p></article>" +
-                '<article class="stat-card"><header>L2 tag rows</header><p>' + esc(formatCacheCount(l2.tag_rows)) + "</p></article>" +
-                '<article class="stat-card"><header>L2 memory</header><p>' + esc(formatCacheBytes(l2.memory_used_bytes)) + "</p></article>";
+                '<article class="stat-card"><header>Shared cache (L2)</header><p>' + esc(l2.backend || "—") + "</p></article>" +
+                '<article class="stat-card"><header>Shared cache entries</header><p>' + esc(formatCacheCount(l2.keys)) + approx + "</p></article>" +
+                '<article class="stat-card"><header>Shared cache tags</header><p>' + esc(formatCacheCount(l2.tag_rows)) + "</p></article>" +
+                '<article class="stat-card"><header>Shared cache memory</header><p>' + esc(formatCacheBytes(l2.memory_used_bytes)) + "</p></article>";
 
             var l1 = cacheUI.normalizeL1(snap && snap.l1);
             if (l1 == null) {
-                l1Box.innerHTML = '<p role="alert">Failed to load L1 stats.</p>';
+                l1Box.innerHTML = '<p role="alert">Failed to load the memory cache statistics.</p>';
             } else {
                 var html = "<table class='admin-table'><thead><tr><th>Name</th><th>Entries</th><th>Hits</th><th>Misses</th></tr></thead><tbody>";
                 if (l1.length === 0) {
-                    html += emptyStateCell(4, "No L1 stores registered in this process.");
+                    html += emptyStateCell(4, "This server has no memory cache.");
                 } else {
                     for (var i = 0; i < l1.length; i++) {
                         var row = l1[i];
@@ -17619,7 +17627,7 @@
 
             var fpc = snap && snap.fpc;
             if (!fpc) {
-                fpcBox.innerHTML = "<p>Full-page cache metrics are not wired in this process (FPC disabled or observer not attached).</p>";
+                fpcBox.innerHTML = "<p>No stored-page statistics on this server: the full-page cache is off here.</p>";
                 return;
             }
             var purges = fpc.purges || {};
@@ -17633,7 +17641,7 @@
                 "<table class='admin-table'><thead><tr><th>Route</th><th>Hits</th><th>Misses</th><th>Bypasses</th><th>Hit rate</th></tr></thead><tbody>";
             var routes = Array.isArray(fpc.routes) ? fpc.routes : [];
             if (routes.length === 0) {
-                fpcHtml += emptyStateCell(5, "No FPC requests recorded yet in this process.");
+                fpcHtml += emptyStateCell(5, "No page requests recorded on this server yet.");
             } else {
                 for (var ri = 0; ri < routes.length; ri++) {
                     var rr = routes[ri] || {};

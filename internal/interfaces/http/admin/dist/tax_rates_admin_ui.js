@@ -23,7 +23,7 @@
         return '<h2>Tax</h2>' +
             '<section class="tax-rules"><h3>Tax rules</h3><div id="tax-rules-msg"></div><form id="tax-rules-form"></form></section>' +
             '<h3>Tax rates</h3>' +
-            '<p>Rates are whole basis points. Class <code>zero</code> is exactly 0. Other classes are 1 to 10000 (100%). ' +
+            '<p>Rates are in hundredths of a percent: 2300 is 23%, 550 is 5.5%. Class <code>zero</code> is exactly 0. Other classes are 1 to 10000 (100%). ' +
             'A non-zero <code>standard</code> save creates a missing <code>digital</code> row and does not change a digital rate that is already stored, including 0. ' +
             'A digital rate of 0 still blocks digital checkout. The list flags that, and a standard rate with no digital row. ' +
             'Store is a known store, or global. Remove deletes that one row. Removing standard does not remove digital.</p>' +
@@ -49,7 +49,7 @@
         if (rows.length === 0) {
             return "<p>No tax rates stored yet.</p>";
         }
-        var html = "<table class='admin-table admin-table-list'><thead><tr><th>Country</th><th>Class</th><th>Store</th><th>Rate (bps)</th>";
+        var html = "<table class='admin-table admin-table-list'><thead><tr><th>Country</th><th>Class</th><th>Store</th><th>Rate (2300 = 23%)</th>";
         if (canWrite) {
             html += "<th></th>";
         }
@@ -119,7 +119,7 @@
             '<option value="zero">zero</option>' +
             '</select></label> ' +
             '<label>Store <select name="store_id">' + options + "</select></label> " +
-            '<label>Rate (bps) <input name="rate" inputmode="numeric" required></label> ' +
+            '<label>Rate (2300 = 23%) <input name="rate" inputmode="numeric" required></label> ' +
             '<div class="admin-form-actions"><button type="submit">Save rate</button></div>' +
             "</form>";
     }
@@ -130,11 +130,11 @@
             return { error: "Rate is required." };
         }
         if (!/^-?\d+$/.test(raw)) {
-            return { error: "Rate must be a whole number of basis points." };
+            return { error: "Rate must be a whole number: 2300 for 23%." };
         }
         var rate = Number(raw);
         if (!Number.isSafeInteger(rate)) {
-            return { error: "Rate must be a whole number of basis points." };
+            return { error: "Rate must be a whole number: 2300 for 23%." };
         }
         if (rate < 0) {
             return { error: "Rate must not be negative." };
@@ -147,7 +147,7 @@
         } else if (rate === 0) {
             return { error: "A rate of 0 is allowed only for class zero. Remove the row to clear a rate." };
         } else if (rate > MAX_BPS) {
-            return { error: "Rate must be at most 10000 basis points." };
+            return { error: "Rate must be at most 10000 (100%)." };
         }
         return {
             body: {

@@ -527,7 +527,7 @@
         html += "</select> " + valueControls(def, node, ctx, def.label + " value");
         if (def.operand === "money") {
             html += ' <input type="text" data-field="currency" maxlength="3" size="4" placeholder="EUR" aria-label="' + esc(def.label) +
-                ' currency" value="' + esc(node.currency || "") + '"> <span class="hint">minor units</span>';
+                ' currency" value="' + esc(node.currency || "") + '"> <span class="hint">smallest currency unit (1999 = 19.99)</span>';
         }
         return html + ' <button type="button" class="secondary" data-act="remove" aria-label="Remove ' + esc(def.label) + '">Remove</button></li>';
     }

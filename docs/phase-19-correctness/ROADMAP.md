@@ -242,7 +242,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1913i](prs/PR-1913i.md) | Cart and checkout show net lines and no VAT breakdown | done |
 | [PR-1906b](prs/PR-1906b.md) | Admin hints name other screens ("via Catalog → Attributes") without linking to them | done |
 | [PR-1906c](prs/PR-1906c.md) | Cache clear by tag, prefix or key takes free text with no way to see what exists | planned |
-| [PR-1906d](prs/PR-1906d.md) | Admin text speaks to developers ("Magento-like address roles", "core RBAC", "L1 / L2", "minor units") | planned |
+| [PR-1906d](prs/PR-1906d.md) | Admin text speaks to developers ("Magento-like address roles", "core RBAC", "L1 / L2", "minor units") | done |
 | [PR-1918i](prs/PR-1918i.md) | The audit log does not say what it is for, hides error messages and details, and has no filters or paging | planned |
 | [PR-1906e](prs/PR-1906e.md) | Scope notes have no bottom margin; Extension Fields does not say what it is for | planned |
 | [PR-1971b](prs/PR-1971b.md) | Five screens edit the same store record; Settings does not say what it configures or for which scope | planned |
@@ -259,7 +259,7 @@ PR-1905–PR-1908, PR-1918, PR-1947, PR-1948, PR-1957, PR-1958, PR-1972b, PR-197
 3. Track D (done) and Track E (B and C are done); PR-1940 is a small crash fix and can go any time.
 4. Track F (D4 decided in PR-1959).
 5. Track G when a batch of pain points is ready to fix. Recording a row does not start the code.
-6. Tracks A–F are done; Track G has the 2026-12-16 batch planned. Suggested order: PR-1960b (done, hotfix to main), PR-1913c (done), PR-1913b (done), PR-1913f (done), PR-1913g (done), PR-1913d (done), PR-1913h (done), PR-1913i (done), PR-1913e (done), PR-1913j (done), PR-1906 (done), PR-1906b (done), then PR-1906d, PR-1906e, PR-1906f and PR-1907 (shared admin conventions), then PR-1905, PR-1908, PR-1958 and PR-1971b, then PR-1918 → PR-1947, PR-1972b → PR-1972c and PR-1997b (same grid module; PR-1997b reuses PR-1985's batch form), then the PR-1918b slices (h first) and PR-1918i, PR-1906c, PR-1962b → PR-1962c, PR-1982b → PR-1983b, PR-1948 → PR-1957, and PR-1960c. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/ROADMAP.md`, PR-2100).
+6. Tracks A–F are done; Track G has the 2026-12-16 batch planned. Suggested order: PR-1960b (done, hotfix to main), PR-1913c (done), PR-1913b (done), PR-1913f (done), PR-1913g (done), PR-1913d (done), PR-1913h (done), PR-1913i (done), PR-1913e (done), PR-1913j (done), PR-1906 (done), PR-1906b (done), PR-1906d (done), then PR-1906e, PR-1906f and PR-1907 (shared admin conventions), then PR-1905, PR-1908, PR-1958 and PR-1971b, then PR-1918 → PR-1947, PR-1972b → PR-1972c and PR-1997b (same grid module; PR-1997b reuses PR-1985's batch form), then the PR-1918b slices (h first) and PR-1918i, PR-1906c, PR-1962b → PR-1962c, PR-1982b → PR-1983b, PR-1948 → PR-1957, and PR-1960c. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/ROADMAP.md`, PR-2100).
 
 ## Outside the audit
 
