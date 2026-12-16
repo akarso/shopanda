@@ -668,7 +668,7 @@ To start a store from an existing one, click **Copy** on its row and type a new 
 
 ## Integrations
 
-Open **Integrations** at `/admin/integrations` for a summary of email, media, and plugin configuration. Follow the **Webhooks** link to manage outbound webhook endpoints at `/admin/integrations/webhooks`. Use **Inbound Idempotency** at `/admin/integrations/idempotency` to inspect ERP callback dedupe keys and preview stored replay responses (PR-864).
+Open **Integrations** at `/admin/integrations` for a summary of email, media, and plugin configuration. Follow the **Webhooks** link to manage outbound webhook endpoints at `/admin/integrations/webhooks`. Use **Inbound Idempotency** at `/admin/integrations/idempotency` to inspect ERP callback dedupe keys and preview stored replay responses (PR-864). The list shows 20 records a page (50 or 100 with **Per page**), newest first. Type at least two characters in **Key** to keep the records whose key contains them (case ignored), and click **Created** to show the oldest first. The list has no total, so the pager shows **First**, **Previous** and **Next**. The filter and page stay in the address, so a reload or a shared link opens the same view. Click a key to open the record.
 
 Outbound webhook URLs must be public **https** destinations. Private, loopback, and link-local addresses (including cloud metadata) are blocked — see [RUNBOOK.md](../../RUNBOOK.md#outbound-webhooks-ssrf).
 
