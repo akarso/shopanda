@@ -374,6 +374,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/coupons", requireProductsRead(rt.couponAdmin.List()))
 	router.Handle("GET /api/v1/admin/coupons/{id}", requireProductsRead(rt.couponAdmin.Get()))
 	router.Handle("POST /api/v1/admin/coupons", requireProductsWrite(rt.couponAdmin.Create()))
+	router.Handle("POST /api/v1/admin/coupons/batch", requireProductsWrite(rt.couponAdmin.Batch()))
 	router.Handle("PUT /api/v1/admin/coupons/{id}", requireProductsWrite(rt.couponAdmin.Update()))
 	router.Handle("DELETE /api/v1/admin/coupons/{id}", requireProductsWrite(rt.couponAdmin.Delete()))
 	router.Handle("GET /api/v1/admin/promotions", requireProductsRead(rt.promotionAdmin.List()))
