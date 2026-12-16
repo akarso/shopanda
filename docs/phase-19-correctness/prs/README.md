@@ -125,7 +125,7 @@
 | [PR-1913d](PR-1913d.md) | done | Product page price always gross, with tax rate (default on), net price and VAT on request |
 | [PR-1913h](PR-1913h.md) | done | Listing and search cards: gross price and tax rate note |
 | [PR-1913i](PR-1913i.md) | done | Cart and checkout: gross lines and a Net / VAT / products total summary |
-| [PR-1906b](PR-1906b.md) | planned | Admin hints that name another screen link to it |
+| [PR-1906b](PR-1906b.md) | done | Admin hints that name another screen link to it |
 | [PR-1906c](PR-1906c.md) | planned | Cache clear: pick tags, prefixes and keys from what exists |
 | [PR-1906d](PR-1906d.md) | planned | Admin wording for merchants, not developers |
 | [PR-1918i](PR-1918i.md) | planned | Audit log: purpose, filters, sort, paging, error and details per entry |

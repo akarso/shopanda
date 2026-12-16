@@ -2885,7 +2885,7 @@
         var filtered = filterCategoryTreeForSearch(categoriesTree, searchTerm);
         if (!filtered.length) {
             if (!Array.isArray(categoriesTree) || categoriesTree.length === 0) {
-                return '<p class="settings-scope-note">No categories exist yet. Create categories under Catalog → Categories.</p>';
+                return '<p class="settings-scope-note">No categories exist yet. Create categories under ' + adminScreenLink('/admin/catalog/categories') + '.</p>';
             }
             return '<p class="settings-scope-note">No categories match this filter.</p>';
         }
@@ -5463,6 +5463,9 @@
         return true;
     }
 
+    // cancelHashScroll stops a pending scroll to a #section of the last route.
+    var cancelHashScroll = null;
+
     function navigateTo(path) {
         history.pushState(null, "", path);
         handleRoute();
@@ -5498,6 +5501,13 @@
         }
         content.innerHTML = "";
         route.render(content);
+        if (cancelHashScroll) {
+            cancelHashScroll();
+            cancelHashScroll = null;
+        }
+        if (location.hash && typeof ShopandaAdminScreenLink !== "undefined") {
+            cancelHashScroll = ShopandaAdminScreenLink.scrollToHash(document, location.hash);
+        }
     }
 
     function updateSidebar(currentPath) {
@@ -5730,6 +5740,23 @@
                 ]
             }
         ];
+    }
+
+    // adminScreenLink renders a hint's reference to another admin screen
+    // (PR-1906b): the sidebar label, linked when the user can open it.
+    // opts as ShopandaAdminScreenLink.html (suffix, fragment, subpath).
+    function adminScreenLink(path, opts) {
+        if (typeof ShopandaAdminScreenLink === "undefined") {
+            return esc(path);
+        }
+        try {
+            return ShopandaAdminScreenLink.html(path, opts);
+        } catch (err) {
+            if (window.console && console.error) {
+                console.error(err);
+            }
+            return esc(path);
+        }
     }
 
     function userHasPermission(permission) {
@@ -7158,7 +7185,7 @@
 
     function renderPromotionsGrid(container) {
         container.innerHTML = pageHeader('Promotions', '<a class="button" href="/admin/marketing/promotions/new" data-link id="new-promotion-btn">New Promotion</a>') + '<div id="promotions-grid"></div>' +
-            '<p class="admin-form-hint">Date, day of the week and time of day conditions use the time zone of the cart\'s store. Set it under <a href="/admin/settings/localization" data-link>Settings → Localization</a>.</p>';
+            '<p class="admin-form-hint">Date, day of the week and time of day conditions use the time zone of the cart\'s store. Set it under ' + adminScreenLink('/admin/settings/localization') + '.</p>';
 
         var grid = document.getElementById("promotions-grid");
         api("/admin/promotions?offset=0&limit=50").then(function (body) {
@@ -7736,7 +7763,7 @@
             '</div>' +
             '<label>Start at<input name="start_at" value="' + esc(promotionLocalTime(promotion, 'start_at')) + '" placeholder="2026-01-01T00:00"></label>' +
             '<label>End at<input name="end_at" value="' + esc(promotionLocalTime(promotion, 'end_at')) + '" placeholder="2026-12-31T23:59"></label>' +
-            '<small class="admin-form-hint">Start and end are in the shop time zone' + (promotion && promotion.time_zone ? ' (' + esc(promotion.time_zone) + ')' : '') + ', set under Settings → Localization.</small>' +
+            '<small class="admin-form-hint">Start and end are in the shop time zone' + (promotion && promotion.time_zone ? ' (' + esc(promotion.time_zone) + ')' : '') + ', set under ' + adminScreenLink('/admin/settings/localization') + '.</small>' +
             '<label><input type="checkbox" name="active"' + (isActive ? ' checked' : '') + '> Active</label>' +
             '<label><input type="checkbox" name="coupon_bound"' + (couponBound ? ' checked' : '') + '> Requires coupon code</label>' +
             '<div style="margin-top:1rem"><button type="submit">Save</button>' +
@@ -7752,7 +7779,7 @@
     function renderPromotionRulesPanel() {
         return '<div id="promotion-rules-panel" hidden>' +
             '<fieldset><legend>Conditions</legend>' +
-            '<p class="hint">A product condition is true when at least one cart line matches. Use “Cart lines matching…” when several conditions must hold for the same line, or to count lines or items. Dates and times are in the time zone of the cart’s store (Settings → Localization). Product attributes are listed when marked “Use in promotion rules” (Catalog → Attributes).</p>' +
+            '<p class="hint">A product condition is true when at least one cart line matches. Use “Cart lines matching…” when several conditions must hold for the same line, or to count lines or items. Dates and times are in the time zone of the cart’s store (' + adminScreenLink('/admin/settings/localization') + '). Product attributes are listed when marked “Use in promotion rules” (' + adminScreenLink('/admin/catalog/attributes') + ').</p>' +
             '<div id="promotion-rules-conditions" class="promo-rules-editor"></div>' +
             '</fieldset>' +
             '<fieldset><legend>Lines that get the discount</legend>' +
@@ -10612,7 +10639,7 @@
             '<p class="settings-scope-note">Operational configuration has moved to <a href="/admin/operations/shipping" data-link>Shipping</a> and <a href="/admin/operations/payments" data-link>Payments</a>. Legal name, contact emails, and tax IDs are under <a href="/admin/settings/store-information" data-link>Store Information</a>. Structured addresses are under <a href="/admin/settings/store-addresses" data-link>Store Addresses</a>. Logo and favicon are under <a href="/admin/appearance/site-identity" data-link>Site Identity</a>; legacy store.logo URLs remain until a media logo is set.</p>' +
             '<div class="settings-grid">' +
             '<section><h3>Store</h3><div id="settings-store-msg"></div><form id="settings-store-form"></form></section>' +
-            '<section><h3>Email</h3><div id="settings-email-msg"></div><form id="settings-email-form"></form></section>' +
+            '<section id="settings-email"><h3>Email</h3><div id="settings-email-msg"></div><form id="settings-email-form"></form></section>' +
             '<section><h3>Media</h3><div id="settings-media-msg"></div><form id="settings-media-form"></form></section>' +
             '</div>';
 
@@ -11102,7 +11129,7 @@
             '<div class="settings-grid">' +
             '<section><h3>Shipping methods</h3><div id="shipping-methods-msg"></div><div id="shipping-methods-panel"></div></section>' +
             '<section><h3>Tax rules</h3><p>Default tax class and whether prices include tax are set on ' +
-            '<a href="/admin/settings/tax" data-link>Settings → Tax</a>, next to the tax rates.</p></section>' +
+            adminScreenLink('/admin/settings/tax') + ', next to the tax rates.</p></section>' +
             '<section><h3>EU Price Indication (Omnibus)</h3><div id="settings-legal-msg"></div><form id="settings-legal-form"></form></section>' +
             '<section><h3>Shipping Zones</h3><div id="shipping-zones-msg"></div><div id="shipping-zones-panel"></div></section>' +
             '</div>';
@@ -12062,7 +12089,7 @@
             '<small class="admin-form-hint">When disabled, the scheduled recovery job skips sending emails. Carts stay active so shoppers can return anytime.</small>' +
             '<label>Delay (hours)<input type="number" name="cart_recovery_delay_hours" min="1" max="720" step="1" value="' + esc(String(delayHours)) + '"></label>' +
             '<small class="admin-form-hint">Hours of inactivity before the first recovery email is sent (1–720).</small>' +
-            '<p class="admin-form-hint">Email template: <a href="/admin/content/email-templates/cart_recovery" data-link><strong>cart_recovery</strong></a> (“You left items in your cart”). Configure SMTP under <a href="/admin/settings" data-link>Settings → General</a>.</p>' +
+            '<p class="admin-form-hint">Email template: <a href="/admin/content/email-templates/cart_recovery" data-link><strong>cart_recovery</strong></a> (“You left items in your cart”). Configure SMTP under ' + adminScreenLink('/admin/settings', { suffix: ' → Email', fragment: 'settings-email' }) + '.</p>' +
             '<button type="submit">Save</button>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -12118,7 +12145,7 @@
             '<label><input type="checkbox" name="similar_products_enabled" ' + (similar ? 'checked' : '') + '> Show similar products on the product page</label>' +
             '<small class="admin-form-hint">Up to 8 products from the same category, the ones sharing the most attribute values first. Hidden and not purchasable products are left out.</small>' +
             '<label><input type="checkbox" name="upsell_enabled" ' + (upsell ? 'checked' : '') + '> Show upsells on the product page</label>' +
-            '<small class="admin-form-hint">The products picked under Related products → Upsells on each product form, in that order.</small>' +
+            '<small class="admin-form-hint">The products picked under Related products → Upsells on each product form (' + adminScreenLink('/admin/products') + '), in that order.</small>' +
             '<label><input type="checkbox" name="cross_sell_enabled" ' + (crossSell ? 'checked' : '') + '> Show cross-sells in the cart</label>' +
             '<small class="admin-form-hint">The cross-sells of the products in the cart, without products already in it.</small>' +
             '<button type="submit">Save</button>';
@@ -13222,7 +13249,7 @@
             return;
         }
         form.innerHTML = '' +
-            '<p class="settings-scope-note">Company legal name and contact emails shown on invoices, imprint, and the storefront. SMTP From stays under Settings → General → Email.</p>' +
+            '<p class="settings-scope-note">Company legal name and contact emails shown on invoices, imprint, and the storefront. SMTP From stays under ' + adminScreenLink('/admin/settings', { suffix: ' → Email', fragment: 'settings-email' }) + '.</p>' +
             '<label>Legal name<input name="legal_name" maxlength="255"></label>' +
             '<label>Phone<input name="phone" maxlength="64"></label>' +
             '<label>Hours<textarea name="hours" maxlength="255" rows="3"></textarea></label>' +
@@ -14665,8 +14692,7 @@
                 '</section>' +
                 '<section>' +
                 '<h3>Operational Providers</h3>' +
-                '<p>Shipping and payment provider configuration is managed under Operations.</p>' +
-                '<p><a href="/admin/operations/shipping" data-link>Shipping</a> and <a href="/admin/operations/payments" data-link>Payments</a></p>' +
+                '<p>Shipping and payment provider configuration is managed under ' + adminScreenLink('/admin/operations/shipping') + ' and ' + adminScreenLink('/admin/operations/payments') + '.</p>' +
                 '</section>' +
                 pluginSectionHTML +
                 '</div>';
@@ -15239,14 +15265,14 @@
             '<label><input type="checkbox" name="omnibus_enabled" ' + (truthy(valueOf(settings, 'legal.omnibus_enabled', true)) ? 'checked' : '') + '> Show lowest price in last 30 days on discounted products (EU Omnibus)' + renderFieldScopeBadge(fieldScopes, 'legal.omnibus_enabled') + '</label>' +
             '<small class="admin-form-hint">When enabled, product and listing pages show the lowest prior price when the current price is reduced.</small>' +
             '<label><input type="checkbox" name="weee_enabled" ' + (truthy(valueOf(settings, 'legal.weee_enabled', false)) ? 'checked' : '') + '> Show WEEE recycling disclosure on product pages' + renderFieldScopeBadge(fieldScopes, 'legal.weee_enabled') + '</label>' +
-            '<small class="admin-form-hint">Enable for electronics sellers. Configure per-product WEEE fields via Catalog → Attributes and the product form.</small>' +
+            '<small class="admin-form-hint">Enable for electronics sellers. Configure per-product WEEE fields via ' + adminScreenLink('/admin/catalog/attributes') + ' and the product form.</small>' +
             '<label>Default producer registration number' + renderFieldScopeBadge(fieldScopes, 'legal.weee_producer_registration') + '<input name="weee_producer_registration" value="' + esc(valueOf(settings, 'legal.weee_producer_registration', '')) + '" placeholder="e.g. PL-WEEE-12345"></label>' +
             '<small class="admin-form-hint">Used on the storefront footer and as a fallback when a product has no producer registration attribute.</small>' +
             '<label><input type="checkbox" name="epr_enabled" ' + (truthy(valueOf(settings, 'legal.epr_enabled', false)) ? 'checked' : '') + '> Track EPR packaging metadata' + renderFieldScopeBadge(fieldScopes, 'legal.epr_enabled') + '</label>' +
-            '<small class="admin-form-hint">Enable for merchants reporting packaging placed on market. Configure fields via Catalog → Attributes and export below.</small>' +
+            '<small class="admin-form-hint">Enable for merchants reporting packaging placed on market. Configure fields via ' + adminScreenLink('/admin/catalog/attributes') + ' and export below.</small>' +
             '<label>Default EPR scheme registration ID' + renderFieldScopeBadge(fieldScopes, 'legal.epr_scheme_registration_id') + '<input name="epr_scheme_registration_id" value="' + esc(valueOf(settings, 'legal.epr_scheme_registration_id', '')) + '" placeholder="e.g. DE-LUCID-12345"></label>' +
             '<label><input type="checkbox" name="gpsr_enabled" ' + (truthy(valueOf(settings, 'legal.gpsr_enabled', false)) ? 'checked' : '') + '> Show GPSR product safety disclosure on product pages' + renderFieldScopeBadge(fieldScopes, 'legal.gpsr_enabled') + '</label>' +
-            '<small class="admin-form-hint">Enable for EU product safety (GPSR). Configure per-product fields via Catalog → Attributes and the product form.</small>' +
+            '<small class="admin-form-hint">Enable for EU product safety (GPSR). Configure per-product fields via ' + adminScreenLink('/admin/catalog/attributes') + ' and the product form.</small>' +
             '<label>Default manufacturer name' + renderFieldScopeBadge(fieldScopes, 'legal.gpsr_manufacturer_name') + '<input name="gpsr_manufacturer_name" value="' + esc(valueOf(settings, 'legal.gpsr_manufacturer_name', '')) + '" placeholder="e.g. Demo Apparel GmbH"></label>' +
             '<label>Default manufacturer EU contact' + renderFieldScopeBadge(fieldScopes, 'legal.gpsr_manufacturer_contact') + '<input name="gpsr_manufacturer_contact" value="' + esc(valueOf(settings, 'legal.gpsr_manufacturer_contact', '')) + '" placeholder="e.g. safety@merchant.example"></label>' +
             '<label><input type="checkbox" name="oss_enabled" ' + (truthy(valueOf(settings, 'legal.oss_enabled', false)) ? 'checked' : '') + '> Enable OSS/IOSS tax export helpers' + renderFieldScopeBadge(fieldScopes, 'legal.oss_enabled') + '</label>' +
@@ -17745,6 +17771,10 @@
         bindAdminThemeToggle();
         bindContextSwitcher();
         bindNavDrawer();
+
+        if (typeof ShopandaAdminScreenLink !== "undefined") {
+            ShopandaAdminScreenLink.configure({ can: userHasPermission });
+        }
 
         // Intercept sidebar link clicks for client-side navigation.
         document.addEventListener("click", function (e) {

@@ -14,7 +14,7 @@ If you are responsible for installing or hosting the application itself, handle 
    - password: the value you set in `SHOPANDA_SEED_ADMIN_PASSWORD` before running `app setup` or `app seed`, if you chose to seed the default admin user
 3. After login, Shopanda opens the dashboard.
 
-Buttons that delete, remove or revoke something already saved are white on red, and most ask for confirmation first (PR-1906). A Remove inside a form you are still editing (menu items, promotion tiers, gallery images, related products) is a normal button: nothing changes until you save the form.
+Hints that send you to another screen ("set under Settings → Localization") are links to it, unless your account cannot open that screen (PR-1906b). Buttons that delete, remove or revoke something already saved are white on red, and most ask for confirmation first (PR-1906). A Remove inside a form you are still editing (menu items, promotion tiers, gallery images, related products) is a normal button: nothing changes until you save the form.
 
 If login fails, confirm that:
 
