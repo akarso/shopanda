@@ -1541,6 +1541,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithTxStarter(conn).
 		WithLogger(log)
 	inventoryAdmin.SetBus(bus) // PR-1036: stock adjustment → search index update
+	// PR-1972c: paged Inventory grid and its batch save.
+	inventoryAdmin.WithGrid(repos.stockRepo, adminApp.NewStockBatch(repos.inventoryBatchRepo))
 	storeAdmin := admin.NewStoreAdminHandlerWithAuditor(repos.storeRepo, bus, sharedAuditor)
 	storeAdmin.SetCopier(repos.storeRepo) // PR-1986: copy a store's settings
 	storeIdentityAdmin := admin.NewStoreIdentityAdminHandlerWithAuditor(storeIdentitySvc, sharedAuditor)

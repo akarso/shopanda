@@ -403,6 +403,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/extensions/ports", requireExtensionsRead(rt.extensionPortAdmin.ListPorts()))
 	router.Handle("GET /api/v1/admin/inventory", requireProductsRead(rt.inventoryAdmin.List()))
 	router.Handle("PUT /api/v1/admin/inventory/{variantId}", requireProductsWrite(rt.inventoryAdmin.Adjust()))
+	router.Handle("PUT /api/v1/admin/inventory/batch", requireProductsWrite(rt.inventoryAdmin.SaveBatch()))
 	// PR-1982: shop and product stock rules (backorders).
 	router.Handle("GET /api/v1/admin/stock-settings", requireSettingsRead(rt.stockSettingsAdmin.GetShop()))
 	router.Handle("PUT /api/v1/admin/stock-settings", requireSettingsWrite(rt.stockSettingsAdmin.UpdateShop()))

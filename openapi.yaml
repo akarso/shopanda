@@ -1663,6 +1663,143 @@ paths:
         "404":
           description: Provider not handled on this route (stripe)
 
+  # ── Admin: Inventory ───────────────────────────────────
+  /api/v1/admin/inventory:
+    get:
+      operationId: adminListInventoryGrid
+      tags: ["Admin: Products"]
+      summary: Inventory grid page (admin, PR-1972c)
+      description: >-
+        One page of variants with their stock. On hand is every unit not yet
+        sold (stock plus units held by open checkouts and unpaid orders),
+        reserved the held units, available what customers can buy. Requires
+        products.read.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: search
+          in: query
+          required: false
+          description: Keeps variants whose SKU, product or variant name contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: sku
+          in: query
+          required: false
+          description: Keeps variants whose SKU contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: product
+          in: query
+          required: false
+          description: Keeps variants whose product or variant name contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: status
+          in: query
+          required: false
+          description: >-
+            Keeps one status: backorder (available below 0), out (0), low
+            (above 0 and below the low stock threshold) or in_stock.
+          schema:
+            type: string
+            enum: [in_stock, low, out, backorder]
+        - name: sort
+          in: query
+          required: false
+          description: >-
+            Column to sort by; a leading - sorts descending. Default sku. Ties
+            are broken by variant id in the same direction. status sorts by
+            urgency: backorder, out, low, in stock.
+          schema:
+            type: string
+            enum: [sku, -sku, product, -product, variant, -variant, on_hand, -on_hand, reserved, -reserved, available, -available, status, -status]
+      responses:
+        "200":
+          description: >-
+            `data.items[]` has variant_id, product_id, sku, product_name,
+            variant_name, quantity (on hand), reserved, available, low_stock,
+            status (in_stock, low, out or backorder) and updated_at.
+            `data.total` counts the variants the filters match;
+            `data.low_stock_threshold` is the low stock threshold.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: A bad offset, limit, status or sort, or a filter over 100 characters.
+  /api/v1/admin/inventory/batch:
+    put:
+      operationId: adminSaveInventoryBatch
+      tags: ["Admin: Products"]
+      summary: Set many on-hand numbers at once (admin, PR-1972c)
+      description: >-
+        Sets each row's on hand in one transaction, all or nothing. Each row
+        also names the on hand the page showed; a row whose on hand changed
+        since (an order was paid, another admin saved) is refused, so a stale
+        page never overwrites sales. Held units are subtracted as in the
+        single adjust. Dynamic-stock bundles are refused. One audit entry
+        (`stock.batch_update`); one inventory.stock.updated event per saved
+        row. Requires products.write.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              additionalProperties: false
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [variant_id, on_hand, expected_on_hand]
+                    properties:
+                      variant_id:
+                        type: string
+                        format: uuid
+                      on_hand:
+                        type: integer
+                        minimum: 0
+                      expected_on_hand:
+                        type: integer
+                        description: The on hand the page loaded (may be negative on backorder).
+      responses:
+        "200":
+          description: Saved. `data.saved` is the row count, `data.variant_ids` the rows written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Missing products.write.
+        "409":
+          description: >-
+            Nothing was saved: one or more rows changed since the page loaded.
+            `error.details.rows[]` lists {variant_id, message,
+            current_on_hand} for them.
+        "422":
+          description: >-
+            Nothing was saved. The batch is empty or over 100 rows, a row lacks
+            on_hand or expected_on_hand, or one or more rows were refused:
+            `error.details.rows[]` lists {variant_id, message} for each (bad id,
+            listed twice, negative on hand, unknown variant, dynamic-stock
+            bundle).
+
   # ── Admin: Prices ──────────────────────────────────────
   /api/v1/admin/prices:
     get:

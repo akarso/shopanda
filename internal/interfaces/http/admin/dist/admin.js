@@ -8580,16 +8580,6 @@
         return (typeof ShopandaStockRulesAdminUI !== "undefined") ? ShopandaStockRulesAdminUI : null;
     }
 
-    // inventoryQtyCell marks a negative quantity (units owed on backorder).
-    function inventoryQtyCell(n) {
-        var ui = stockRulesUI();
-        return ui ? ui.quantityCellHTML(n) : esc(String(Number(n) || 0));
-    }
-
-    function inventoryBackorderStatus() {
-        return '<span class="badge badge-danger">backorder</span>';
-    }
-
     function renderStockSettingsPage(container) {
         var ui = stockRulesUI();
         if (!ui) {
@@ -8620,113 +8610,35 @@
         ui.mountProductSection(section, productID, api);
     }
 
+    // renderInventoryGrid mounts the Inventory grid (PR-1972c): filters,
+    // sort and paging on the server, one Save for all on-hand changes. The
+    // page's leave guard asks before navigation drops unsaved changes.
     function renderInventoryGrid(container) {
         container.innerHTML =
             '<h2>Inventory</h2>' +
-            '<form id="inventory-search-form" class="admin-toolbar">' +
-            '<label>Search SKU or product <input name="search" placeholder="SKU or product name"></label> ' +
-            '<button type="submit">Search</button>' +
-            '</form>' +
-            '<div id="inventory-grid"></div>';
+            '<p class="hint">On hand is every unit not yet sold, including reserved ones. Enter that number; the store subtracts units reserved in open checkouts and unpaid orders, and Available is what customers can buy. Edit any rows on the page, then click Save changes once; Escape or ↺ undoes a row.</p>' +
+            '<p class="hint">A negative number is units owed to customers who bought on backorder. When new stock arrives, enter the units received minus the units owed.</p>' +
+            '<div id="inventory-grid"></div>' +
+            '<p class="hint" id="inventory-threshold-hint"></p>';
 
-        var grid = document.getElementById("inventory-grid");
-        var searchForm = document.getElementById("inventory-search-form");
-        var currentSearch = "";
-
-        function loadInventory() {
-            var url = "/admin/inventory?offset=0&limit=50";
-            if (currentSearch) {
-                url += "&search=" + encodeURIComponent(currentSearch);
-            }
-            api(url).then(function (body) {
-                if (body && body.error && body.error.code === "forbidden") {
-                    grid.innerHTML = '<p role="alert">Your account does not have products access.</p>';
-                    return;
-                }
-                var items = body && body.data && body.data.items;
-                var threshold = body && body.data && body.data.low_stock_threshold;
-                if (!Array.isArray(items)) {
-                    grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load inventory.')) + '</p>';
-                    return;
-                }
-
-                var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                    '<th>SKU</th><th>Product</th><th>Variant</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Status</th><th>Adjust</th>' +
-                    '</tr></thead><tbody>';
-                if (items.length === 0) {
-                    html += emptyStateCell(8, "No variants found.");
-                } else {
-                    for (var i = 0; i < items.length; i++) {
-                        var item = items[i];
-                        var status = Number(item.available) < 0
-                            ? inventoryBackorderStatus()
-                            : item.low_stock
-                            ? statusBadge("low-stock", "low stock")
-                            : (item.available > 0 ? statusBadge("in-stock", "in stock") : statusBadge("out-of-stock", "out of stock"));
-                        html += '<tr data-variant-id="' + esc(item.variant_id || '') + '">' +
-                            '<td>' + esc(item.sku || '') + '</td>' +
-                            '<td>' + esc(item.product_name || '') + '</td>' +
-                            '<td>' + esc(item.variant_name || '') + '</td>' +
-                            '<td class="num">' + inventoryQtyCell(item.quantity) + '</td>' +
-                            '<td class="num">' + esc(String(item.reserved || 0)) + '</td>' +
-                            '<td class="num">' + inventoryQtyCell(item.available) + '</td>' +
-                            '<td>' + status + '</td>' +
-                            '<td><input type="number" min="0" class="inventory-qty-input" value="' + esc(String(item.quantity || 0)) + '" style="width:5rem"> ' +
-                            '<button type="button" class="inventory-save-btn">Save</button></td>' +
-                            '</tr>';
-                    }
-                }
-                html += '</tbody></table>';
-                html += '<p class="hint">On hand is every unit not yet sold, including reserved ones. Enter that number; the store subtracts units reserved in open checkouts and unpaid orders, and Available is what customers can buy.</p>';
-                html += '<p class="hint">A negative number is units owed to customers who bought on backorder. When new stock arrives, enter the units received minus the units owed.</p>';
-                if (typeof threshold === "number") {
-                    html += '<p class="hint">Low stock badge applies when available quantity is below ' + esc(String(threshold)) + '.</p>';
-                }
-                grid.innerHTML = html;
-
-                var saveButtons = grid.querySelectorAll(".inventory-save-btn");
-                for (var j = 0; j < saveButtons.length; j++) {
-                    saveButtons[j].addEventListener("click", function (e) {
-                        var row = e.target.closest("tr");
-                        if (!row) {
-                            return;
-                        }
-                        var variantID = row.getAttribute("data-variant-id");
-                        var input = row.querySelector(".inventory-qty-input");
-                        if (!variantID || !input) {
-                            return;
-                        }
-                        var qty = parseInt(input.value, 10);
-                        if (isNaN(qty) || qty < 0) {
-                            window.alert("Quantity must be zero or greater.");
-                            return;
-                        }
-                        api("/admin/inventory/" + encodeURIComponent(variantID), {
-                            method: "PUT",
-                            body: JSON.stringify({ quantity: qty })
-                        }).then(function (resp) {
-                            if (resp && resp.error) {
-                                window.alert(resp.error.message || "Failed to update stock.");
-                                return;
-                            }
-                            loadInventory();
-                        }).catch(function (err) {
-                            window.alert(extractErrorMessage(err, "Failed to update stock."));
-                        });
-                    });
-                }
-            }).catch(function (err) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load inventory.')) + '</p>';
-            });
+        if (typeof ShopandaInventoryGrid === "undefined") {
+            document.getElementById("inventory-grid").innerHTML = '<p role="alert">Failed to load inventory.</p>';
+            return;
         }
-
-        searchForm.addEventListener("submit", function (e) {
-            e.preventDefault();
-            currentSearch = searchForm.elements.search.value.trim();
-            loadInventory();
+        var grid = ShopandaInventoryGrid.mount({
+            host: document.getElementById("inventory-grid"),
+            api: api,
+            canWrite: userHasPermission("products.write"),
+            onThreshold: function (n) {
+                var hint = document.getElementById("inventory-threshold-hint");
+                if (hint) {
+                    hint.textContent = "Low stock applies when available quantity is below " + n + ".";
+                }
+            }
         });
-
-        loadInventory();
+        container._leaveGuard = function () {
+            return grid.changeCount() > 0;
+        };
     }
 
     // renderBulkPricesGrid mounts the Bulk Prices grid (PR-1972b): one read
