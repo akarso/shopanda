@@ -148,7 +148,7 @@
 
     // currentNavHref picks the one sidebar link for path (PR-1906f): of the
     // hrefs that equal path or are a prefix of it at a "/" boundary, the
-    // longest. "/admin/store/currencies" → Currencies, not Stores too;
+    // longest. "/admin/customers/groups" → Groups, not Customers too;
     // "/admin/products/123" → Products. "" when none matches.
     function currentNavHref(hrefs, path) {
         var best = "";

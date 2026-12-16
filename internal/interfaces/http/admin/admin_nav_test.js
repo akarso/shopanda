@@ -77,7 +77,7 @@ test("currentNavHref picks the longest matching sidebar path", () => {
     const nav = load();
     const hrefs = sidebarHrefs();
     const cases = {
-        "/admin/store/currencies": "/admin/store/currencies",
+        "/admin/settings/store-addresses/billing": "/admin/settings/store-addresses",
         "/admin/store": "/admin/store",
         "/admin/store/abc-123/edit": "/admin/store",
         "/admin/customers/groups": "/admin/customers/groups",
