@@ -10761,7 +10761,7 @@
     // PR-2239b: Storefront wording — merchant overrides of language pack
     // texts per store language, on the PR-2239 API. Helpers (filter, paging,
     // markup, request bodies) live in wording_admin_ui.js.
-    var WORDING_PAGE_SIZE = 50;
+    var WORDING_PAGE_SIZES = [20, 50, 100];
 
     function renderWordingPage(container) {
         var W = window.ShopandaWordingAdminUI;
@@ -10782,7 +10782,7 @@
         var search = document.getElementById("wording-search");
         var show = document.getElementById("wording-show");
         var grid = document.getElementById("wording-grid");
-        var state = { language: "", messages: [], pluralForms: [], page: 1, visible: [], seq: 0 };
+        var state = { language: "", messages: [], pluralForms: [], page: 1, size: 50, visible: [], seq: 0 };
 
         function fail(body, fallback) {
             if (body && body.error && body.error.code === "forbidden") {
@@ -10796,9 +10796,9 @@
             return "/admin/wording/" + encodeURIComponent(lang);
         }
 
-        function paint() {
+        function paint(focusPager) {
             var filtered = W.filterMessages(state.messages, search.value, show.value);
-            var p = W.pageSlice(filtered, state.page, WORDING_PAGE_SIZE);
+            var p = W.pageSlice(filtered, state.page, state.size);
             state.page = p.page;
             state.visible = p.items;
             var html = '<table class="admin-table admin-table-list wording-table"><thead><tr>' +
@@ -10810,11 +10810,22 @@
                 html += W.rowHTML(p.items[i], i, state.pluralForms, canWrite);
             }
             html += "</tbody></table>";
-            html += '<nav class="wording-pager" aria-label="Pages">' +
-                '<button type="button" class="secondary outline" data-action="prev"' + (p.page <= 1 ? " disabled" : "") + ">Previous</button> " +
-                "<span>Page " + p.page + " of " + p.pages + " (" + filtered.length + " texts)</span> " +
-                '<button type="button" class="secondary outline" data-action="next"' + (p.page >= p.pages ? " disabled" : "") + ">Next</button></nav>";
+            html += ShopandaAdminPager.pagerHTML({ page: p.page, size: state.size, total: filtered.length, noun: "Texts", label: "Text pages", sizes: WORDING_PAGE_SIZES });
             grid.innerHTML = html;
+            ShopandaAdminPager.bind(grid, function (page) {
+                state.page = page;
+                paint(true);
+            }, function (size) {
+                state.size = size;
+                state.page = 1;
+                paint(true);
+            });
+            if (focusPager) {
+                var current = grid.querySelector('[aria-current="page"]');
+                if (current) {
+                    current.focus();
+                }
+            }
         }
 
         function load() {
@@ -10907,10 +10918,7 @@
             }
             var action = btn.getAttribute("data-action");
             var index = parseInt(btn.getAttribute("data-index"), 10);
-            if (action === "prev" || action === "next") {
-                state.page += action === "next" ? 1 : -1;
-                paint();
-            } else if (action === "save") {
+            if (action === "save") {
                 save(index);
             } else if (action === "reset") {
                 reset(index);

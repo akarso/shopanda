@@ -2304,13 +2304,36 @@ button.password-toggle[aria-pressed="true"] {
     width: auto;
     margin: 0.25rem 0 0;
 }
-.wording-pager {
+/* Shared list pager (PR-1918h). */
+.admin-pager {
     display: flex;
-    gap: 1rem;
+    flex-wrap: wrap;
+    gap: 0.5rem;
     align-items: center;
     justify-content: center;
+    margin-top: var(--space-2);
 }
-.wording-pager button {
+.admin-pager button {
+    width: auto;
+    margin: 0;
+    padding: 0.25rem 0.6rem;
+}
+.admin-pager .admin-pager-current {
+    font-weight: 700;
+}
+.admin-pager-gap {
+    padding: 0 0.25rem;
+}
+.admin-pager-range {
+    margin-left: 0.5rem;
+}
+.admin-pager-size {
+    display: inline-flex;
+    gap: 0.25rem;
+    align-items: center;
+    margin: 0;
+}
+.admin-pager-size select {
     width: auto;
     margin: 0;
 }
