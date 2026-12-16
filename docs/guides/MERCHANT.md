@@ -413,6 +413,8 @@ When the customer paid part of the order with store credit, a return is refunded
 
 Open **Sales → Transactions** at `/admin/sales/transactions` for a read-only ledger of payment events (useful for reconciliation and support).
 
+Narrow the list (PR-1918d3) with **Order** (part of the order number), **Provider ref** (part of the payment provider's reference, for example a Stripe `pi_…` id) and **Method** (part of the method code, such as `stripe` or `manual`), all as you type from two characters, and **Status**. Click **Amount** or **Date** to sort; click again to reverse. Newest come first by default. The pager below the table shows how many transactions match; choose 20, 50 or 100 per page. The whole view stays in the address, so you can bookmark or share it.
+
 ## Customers
 
 ### Customer profiles
