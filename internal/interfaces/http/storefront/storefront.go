@@ -278,8 +278,14 @@ type StorefrontProductCard struct {
 	// OmnibusText is OmnibusLowest30d formatted for the store (PR-2202).
 	OmnibusText string
 	ShowOmnibus bool
+	// TaxRateText is "incl. 23% VAT" under the price when Settings → Tax
+	// "Show tax rate" is on (PR-1913h); empty otherwise.
+	TaxRateText string
 	image       imageAttachment
 	productID   string
+	// The shown amount in minor units, for the gross conversion (PR-1913h).
+	priceAmount   int64
+	priceCurrency string
 }
 
 type StorefrontPaginationLink struct {
@@ -1973,7 +1979,7 @@ func (h *StorefrontHandler) buildListingPageData(r *http.Request, layout Storefr
 		Query:         params.Query,
 		ResultSummary: resultSummary,
 		EmptyMessage:  emptyMessage,
-		Products:      h.withZeroStockLabels(r.Context(), h.withCardImages(r.Context(), storefrontCards(h.text(r.Context()), storefrontLocale(r.Context()), ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta)))),
+		Products:      h.withZeroStockLabels(r.Context(), h.withCardImages(r.Context(), h.withCardShelfTax(r.Context(), storefrontCards(h.text(r.Context()), storefrontLocale(r.Context()), ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta)), ctx.Products))),
 		Pagination:    storefrontPagination(r, params, result.Total),
 		SortOptions:   storefrontSortLinks(h.text(r.Context()), r, params),
 		Filters:       storefrontInteractiveFilters(h.text(r.Context()), r, params, result, allCategories, activeCategory, layeredNavAttrs, searchMode, advancedSearchAttrs, listingCurrency(r, ctx)),
@@ -2147,6 +2153,10 @@ func storefrontCards(tx storefrontText, money locale.Formatter, products []*cata
 			InStock:      hasIndexedProduct && indexedProduct.InStock,
 			productID:    product.ID,
 		})
+		if priceText != "" {
+			out[len(out)-1].priceAmount = indexedProduct.Price
+			out[len(out)-1].priceCurrency = currency
+		}
 		card := &out[len(out)-1]
 		if card.StockKnown && !card.InStock && offers[product.ID].Backorder {
 			card.Backorder = true

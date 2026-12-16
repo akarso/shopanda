@@ -57,3 +57,44 @@ func TestShelfTaxResolver_NilIsDefaults(t *testing.T) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 }
+
+// countingRates counts rate reads (PR-1913h: one per class per page).
+type countingRates struct {
+	tax.RateRepository
+	reads int
+}
+
+func (c *countingRates) FindByCountryClassAndStore(ctx context.Context, country, class, storeID string) (*tax.TaxRate, error) {
+	c.reads++
+	return c.RateRepository.FindByCountryClassAndStore(ctx, country, class, storeID)
+}
+
+func TestShelfTaxResolver_ForProducts(t *testing.T) {
+	rates := &countingRates{RateRepository: &mockRateRepo{rates: map[string]*tax.TaxRate{
+		"PL:standard:s1": {Country: "PL", Class: "standard", Rate: 2300},
+		"PL:digital:s1":  {Country: "PL", Class: "digital", Rate: 800},
+	}}}
+	products := []*catalog.Product{
+		{ID: "a", Type: catalog.TypeSimple},
+		{ID: "b", Type: catalog.TypeConfigurable},
+		nil,
+		{ID: "c", Type: catalog.TypeDownloadable},
+		{ID: "d", Type: catalog.TypeSimple},
+	}
+	got, err := pricing.NewShelfTaxResolver(rates, shelfConfig{"tax.included": false}).ForProducts(context.Background(), products, "s1", "PL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"a": 2300, "b": 2300, "c": 800, "d": 2300}
+	if len(got) != len(want) {
+		t.Fatalf("got %d products, want %d", len(got), len(want))
+	}
+	for id, bps := range want {
+		if got[id].RateBps != bps || got[id].Included {
+			t.Errorf("%s = %+v, want rate %d, excluded", id, got[id], bps)
+		}
+	}
+	if rates.reads != 2 {
+		t.Fatalf("rate reads = %d, want 2 (one per class)", rates.reads)
+	}
+}

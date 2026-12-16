@@ -12,8 +12,10 @@ import (
 	"github.com/akarso/shopanda/internal/application/composition"
 	pricingApp "github.com/akarso/shopanda/internal/application/pricing"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/search"
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/domain/tax"
+	storefront "github.com/akarso/shopanda/internal/interfaces/http/storefront"
 )
 
 // shelfTaxStub answers every product with one rate and settings.
@@ -25,6 +27,19 @@ type shelfTaxStub struct {
 
 func (s shelfTaxStub) ForProduct(context.Context, *catalog.Product, string, string) (pricingApp.ShelfTax, error) {
 	return s.shelf, s.err
+}
+
+func (s shelfTaxStub) ForProducts(_ context.Context, products []*catalog.Product, _, _ string) (map[string]pricingApp.ShelfTax, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	out := make(map[string]pricingApp.ShelfTax, len(products))
+	for _, p := range products {
+		if p != nil {
+			out[p.ID] = s.shelf
+		}
+	}
+	return out, nil
 }
 
 func shelfStub(rateBps int, included bool, display tax.DisplaySettings) shelfTaxStub {
@@ -188,5 +203,46 @@ func TestStorefrontProduct_ShelfTax_RangeRateOnly(t *testing.T) {
 	assertBuyBoxAgrees(t, body, "From €12.00 to €30.00")
 	if note := taxNote(body); !strings.Contains(note, "incl. 20% VAT") || strings.Contains(note, "net") {
 		t.Fatalf("range note = %q, want the rate only", note)
+	}
+}
+
+// PR-1913h: listing cards of a net-entry store show the gross price and
+// the rate note, and the page carries the tax display tag.
+func TestStorefrontListing_ShelfTaxCards(t *testing.T) {
+	render := func(stub shelfTaxStub) (string, []string) {
+		searchEngine := &mockSearchEngine{searchFn: func(context.Context, search.SearchQuery) (search.SearchResult, error) {
+			return search.SearchResult{Products: []search.Product{{
+				ID: "p1", Name: "Wireless Mouse", Slug: "wireless-mouse", Price: 4999, InStock: true, Status: "active", Type: "simple",
+			}}, Total: 1}, nil
+		}}
+		h := storefront.NewStorefrontHandler(loadDefaultTheme(t), &mockStorefrontRepo{}, newStorefrontCategoryMock(),
+			composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), searchEngine)
+		if stub.wired {
+			h = h.WithShelfTax(stub)
+		}
+		st := testStore(t)
+		req := httptest.NewRequest(http.MethodGet, "/products", nil)
+		ctx := cacheapp.ContextWithPageTagBag(store.WithStore(req.Context(), &st))
+		rec := httptest.NewRecorder()
+		newStorefrontRouter(h).ServeHTTP(rec, req.WithContext(ctx))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+		}
+		return rec.Body.String(), cacheapp.PageTags(ctx)
+	}
+	body, tags := render(shelfStub(2300, false, tax.DefaultDisplaySettings()))
+	if !strings.Contains(body, `<strong class="product-card__price">61,49`) || !strings.Contains(body, `<span class="product-card__tax muted-note">incl. 23% VAT</span>`) {
+		t.Fatalf("net store card:\n%s", body)
+	}
+	if !hasTag(tags, cacheapp.TaxDisplayTag()) {
+		t.Fatalf("tags %v, want %s", tags, cacheapp.TaxDisplayTag())
+	}
+	body, _ = render(shelfStub(2300, true, tax.DisplaySettings{}))
+	if !strings.Contains(body, `<strong class="product-card__price">49,99`) || strings.Contains(body, "product-card__tax") {
+		t.Fatalf("inclusive store, rate off:\n%s", body)
+	}
+	body, tags = render(shelfTaxStub{})
+	if !strings.Contains(body, `<strong class="product-card__price">49,99`) || strings.Contains(body, "product-card__tax") || hasTag(tags, cacheapp.TaxDisplayTag()) {
+		t.Fatalf("not wired: tags %v\n%s", tags, body)
 	}
 }

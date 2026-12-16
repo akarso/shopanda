@@ -80,7 +80,7 @@ func (h *StorefrontHandler) recommendationCards(ctx context.Context, products []
 		}
 	}
 	cards := offerCards(h.text(ctx), storefrontLocale(ctx), listing.Products, listing.Currency, composition.PriceIndicationsFromMeta(listing.Meta), composition.OffersFromMeta(listing.Meta))
-	return h.withCardImages(ctx, cards), nil
+	return h.withCardImages(ctx, h.withCardShelfTax(ctx, cards, listing.Products)), nil
 }
 
 // offerCards builds product cards from listing offers (price and stock per
@@ -106,6 +106,7 @@ func offerCards(tx storefrontText, money locale.Formatter, products []*catalog.P
 					cur = currency
 				}
 				card.PriceText = formatStorefrontMoney(money, *offer.Amount, cur)
+				card.priceAmount, card.priceCurrency = *offer.Amount, cur
 			}
 			card.StockKnown = true
 			card.InStock = offer.InStock

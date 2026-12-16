@@ -1473,7 +1473,10 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	})
 	notifSvc.SetSiteLogo(siteIdentitySvc)
 	siteIdentityAdmin := admin.NewSiteIdentityAdminHandlerWithAuditor(siteIdentitySvc, sharedAuditor)
-	taxRateAdmin := admin.NewTaxRateAdminHandlerWithAuditor(taxapp.NewService(repos.taxRateRepo, repos.storeRepo), sharedAuditor)
+	taxRateAdmin := admin.NewTaxRateAdminHandlerWithAuditor(taxapp.NewService(repos.taxRateRepo, repos.storeRepo), sharedAuditor).
+		WithAfterWrite(func(ctx context.Context) error {
+			return purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.TaxDisplayTag(), "tax_rate.tax_display.fpc_purged", nil)
+		})
 
 	configAdmin := admin.NewConfigAdminHandler(repos.configRepo, cfg, func(ctx context.Context, smtpCfg admin.SMTPTestConfig, to string) error {
 		mailer := smtpmail.New(smtpmail.Config{
