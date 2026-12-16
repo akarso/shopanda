@@ -763,7 +763,7 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 		"/admin/integrations/idempotency",
 		"Inbound Idempotency",
 		"View idempotency records",
-		"Failed to load idempotency records.",
+		"ShopandaIdempotencyGrid.mount(",
 		"Failed to load idempotency record.",
 		"Preview replay response",
 		"idempotency-replay-btn",

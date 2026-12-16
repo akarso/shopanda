@@ -11,7 +11,8 @@ import (
 
 var _ domainintegration.IdempotencyAdminRepository = (*IntegrationIdempotencyRepo)(nil)
 
-// List returns idempotency records ordered by newest first (without response bodies).
+// List returns idempotency records, newest first unless Ascending, without
+// response bodies. Key is a case-insensitive contains match.
 func (r *IntegrationIdempotencyRepo) List(ctx context.Context, filter domainintegration.IdempotencyListFilter) ([]domainintegration.IdempotencyAdminRecord, error) {
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("integration idempotency: repository not configured")
@@ -24,13 +25,18 @@ func (r *IntegrationIdempotencyRepo) List(ctx context.Context, filter domaininte
 	}
 
 	plugin := strings.TrimSpace(filter.PluginSlug)
-	args := []interface{}{plugin, filter.Completed, filter.Offset, filter.Limit}
-	const q = `SELECT plugin_slug, idempotency_key, method, path, request_hash, status_code, completed, created_at, expires_at
+	args := []interface{}{plugin, filter.Completed, escapeLike(filter.Key), filter.Offset, filter.Limit}
+	dir := "DESC"
+	if filter.Ascending {
+		dir = "ASC"
+	}
+	q := `SELECT plugin_slug, idempotency_key, method, path, request_hash, status_code, completed, created_at, expires_at
 		FROM integration_idempotency
 		WHERE ($1 = '' OR plugin_slug = $1)
 		  AND ($2::boolean IS NULL OR completed = $2)
-		ORDER BY created_at DESC
-		OFFSET $3 LIMIT $4`
+		  AND ($3 = '' OR idempotency_key ILIKE '%' || $3 || '%' ESCAPE '\')
+		ORDER BY created_at ` + dir + `, plugin_slug ` + dir + `, idempotency_key ` + dir + `
+		OFFSET $4 LIMIT $5`
 
 	rows, err := r.db.QueryContext(ctx, q, args...)
 	if err != nil {

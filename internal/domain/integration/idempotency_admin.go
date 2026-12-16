@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -23,8 +24,29 @@ type IdempotencyAdminRecord struct {
 type IdempotencyListFilter struct {
 	PluginSlug string
 	Completed  *bool
-	Offset     int
-	Limit      int
+	// Key keeps records whose key contains it, case ignored (PR-1918g3).
+	Key string
+	// Ascending lists oldest first; the default is newest first. Ties go
+	// by plugin and key in the same direction.
+	Ascending bool
+	Offset    int
+	Limit     int
+}
+
+// MaxIdempotencyKeyLen is the longest stored key, so the longest key
+// filter.
+const MaxIdempotencyKeyLen = 255
+
+// ParseIdempotencySort reads the list sort: created_at (oldest first) or
+// -created_at; "" is newest first.
+func ParseIdempotencySort(raw string) (ascending bool, err error) {
+	switch raw {
+	case "", "-created_at":
+		return false, nil
+	case "created_at":
+		return true, nil
+	}
+	return false, errors.New("sort must be created_at (prefix - for descending)")
 }
 
 // IdempotencyAdminRepository queries persisted inbound idempotency keys for admin inspection.

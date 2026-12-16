@@ -13507,48 +13507,22 @@
             "<div id=\"idempotency-grid\"></div>";
 
         var grid = document.getElementById("idempotency-grid");
-        api("/admin/integrations/idempotency?offset=0&limit=50").then(function (body) {
-            if (body && body.error && body.error.code === "forbidden") {
-                grid.innerHTML = "<p role=\"alert\">Your account does not have settings access.</p>";
-                return;
-            }
-            if (body && body.error) {
-                grid.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(body, "Failed to load idempotency records.")) + "</p>";
-                return;
-            }
-
-            var records = body && body.data && body.data.records;
-            if (!Array.isArray(records)) {
-                grid.innerHTML = "<p role=\"alert\">Failed to load idempotency records.</p>";
-                return;
-            }
-
-            var html = "<table class='admin-table admin-table-list'><thead><tr>" +
-                "<th>Plugin</th><th>Key</th><th>Method</th><th>Path</th><th>Status</th><th>Completed</th><th>Created</th>" +
-                "</tr></thead><tbody>";
-            if (records.length === 0) {
-                html += emptyStateCell(7, "No idempotency records yet.");
-            } else {
-                for (var i = 0; i < records.length; i++) {
-                    var record = records[i];
-                    var detailHref = "/admin/integrations/idempotency/" +
-                        encodeURIComponent(record.plugin_slug || "") + "/" +
-                        encodeURIComponent(record.idempotency_key || "");
-                    html += "<tr>" +
-                        "<td>" + esc(record.plugin_slug || "") + "</td>" +
-                        "<td><a href=\"" + detailHref + "\" data-link>" + esc(record.idempotency_key || "") + "</a></td>" +
-                        "<td>" + esc(record.method || "") + "</td>" +
-                        "<td>" + esc(record.path || "") + "</td>" +
-                        "<td>" + esc(String(record.status_code || "")) + "</td>" +
-                        "<td>" + statusBadge(record.completed ? "active" : "inactive", record.completed ? "yes" : "no") + "</td>" +
-                        "<td>" + esc(record.created_at ? String(record.created_at).substring(0, 19) : "") + "</td>" +
-                        "</tr>";
+        var screenPath = location.pathname;
+        ShopandaIdempotencyGrid.mount({
+            host: grid,
+            api: api,
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry; a late answer after leaving the screen
+                // leaves the other screen's address alone.
+                if (location.pathname !== screenPath) {
+                    return;
                 }
-            }
-            html += "</tbody></table>";
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to load idempotency records.")) + "</p>";
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatJobTimestamp
         });
     }
 

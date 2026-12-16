@@ -4984,6 +4984,84 @@ paths:
         "422":
           $ref: "#/components/responses/Validation"
 
+  # ── Admin: Integrations ────────────────────────────────
+  /api/v1/admin/integrations/idempotency:
+    get:
+      operationId: adminListIntegrationIdempotency
+      tags: ["Admin: Integrations"]
+      summary: List inbound idempotency records (admin)
+      description: >-
+        Stored responses of integration callbacks that sent an
+        `Idempotency-Key` (PR-864), without response bodies; a grid since
+        PR-1918g3. Paged (default 20, at most 100), newest first. `key`
+        keeps records whose key contains it (case ignored), and `sort`
+        orders by `created_at` (prefix `-` for descending; ties by plugin
+        and key in the same direction). The table is never pruned, so the
+        answer has `has_more` instead of a total. Needs settings read
+        access. One record (with its body) is at
+        `GET /api/v1/admin/integrations/idempotency/{plugin}/{key}`, and
+        `POST …/{plugin}/{key}/replay` returns a completed record's stored
+        response.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: key
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: Part of the idempotency key.
+        - name: plugin
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact plugin slug.
+        - name: completed
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [created_at, -created_at]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  records:
+                    - plugin_slug: integrationdemo
+                      idempotency_key: order-1001
+                      method: POST
+                      path: /api/v1/integrations/integrationdemo/orders
+                      request_hash: "9b74c9897bac770ffc029102a200c5de3c6b2f2fd38b1e9d4e5c0d6a1f2e3b4c"
+                      status_code: 201
+                      completed: true
+                      can_replay: true
+                      created_at: "2026-01-01T00:00:00Z"
+                      expires_at: "2026-01-02T00:00:00Z"
+                  offset: 0
+                  limit: 20
+                  has_more: false
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
   # ── Admin: Jobs ────────────────────────────────────────
   /api/v1/admin/jobs:
     get:
