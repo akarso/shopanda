@@ -713,6 +713,10 @@
         loadCategories();
     }
 
+    function treeIconSVG(id) {
+        return window.ShopandaTreeDrag ? window.ShopandaTreeDrag.iconSVG(id) : '&times;';
+    }
+
     function renderCategoryTreeNodes(nodes, flat) {
         if (!Array.isArray(nodes) || nodes.length === 0) {
             return '';
@@ -734,12 +738,13 @@
             html += '<li data-tree-id="' + esc(String(node.id || '')) + '">' +
                 '<div class="category-tree-row" data-tree-row>' +
                 '<span class="tree-drag-handle" data-tree-handle title="Drag to move" aria-hidden="true">&#8942;</span> ' +
+                // PR-1905: Edit first; moves are arrows and Delete is a cross.
+                '<a class="category-row-edit" href="/admin/categories/' + encodeURIComponent(String(node.id || '')) + '" data-link aria-label="Edit category ' + categoryLabel + '">Edit</a> ' +
                 '<strong>' + esc(node.name || node.slug || node.id || '') + '</strong>' +
                 ' <span class="settings-scope-note">/' + esc(node.slug || '') + '</span>' +
                 ' <span class="settings-scope-note">position ' + esc(String(node.position == null ? 0 : node.position)) + '</span>' +
                 orderingControls +
-                ' <a href="/admin/categories/' + encodeURIComponent(String(node.id || '')) + '" data-link>Edit</a>' +
-                ' <button type="button" class="admin-button-danger" aria-label="Delete category ' + categoryLabel + '" data-category-delete="' + esc(String(node.id || '')) + '" data-category-name="' + esc(String(node.name || node.slug || node.id || '')) + '">Delete</button>' +
+                ' <button type="button" class="admin-button-danger admin-icon-button" aria-label="Delete category ' + categoryLabel + '" title="Delete category ' + categoryLabel + '" data-category-delete="' + esc(String(node.id || '')) + '" data-category-name="' + esc(String(node.name || node.slug || node.id || '')) + '">' + treeIconSVG('x') + '</button>' +
                 reindexControl +
                 '</div>' +
                 renderCategoryTreeNodes(children, flat) +

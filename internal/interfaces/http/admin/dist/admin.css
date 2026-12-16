@@ -2120,6 +2120,41 @@ dialog.admin-confirm button {
     user-select: none;
 }
 
+/* Small square icon buttons (PR-1905): tree moves and the category Delete.
+   1.75rem keeps the hit area above 24px (WCAG 2.5.8). */
+.admin-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    margin: 0;
+    padding: 0.25rem;
+    line-height: 1;
+}
+
+.tree-move-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+}
+
+.tree-move-btn:hover {
+    background: var(--surface-wash);
+    border-color: var(--border);
+    color: var(--text);
+}
+
+.admin-icon-button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
+.category-row-edit {
+    font-weight: 600;
+}
+
 .tree-dragging {
     opacity: 0.5;
 }

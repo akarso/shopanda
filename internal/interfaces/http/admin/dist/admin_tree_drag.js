@@ -274,18 +274,26 @@
         }
     }
 
-    var MOVE_LABELS = { up: "Move up", down: "Move down", "in": "Move in", out: "Move out" };
     var MOVE_ARIA = { up: " up", down: " down", "in": " in, under the item above", out: " out, after its parent" };
+    // PR-1905: in points right (under the item above), out points left.
+    var MOVE_ICONS = { up: "arrow-up", down: "arrow-down", "in": "arrow-right", out: "arrow-left" };
 
-    // moveButtons renders the keyboard alternative for one row. name must
+    // moveButtons renders the keyboard alternative for one row as small
+    // arrow buttons; the words are the aria-label and the title. name must
     // already be HTML-escaped.
     function moveButtons(moves, name) {
         var html = "";
         for (var i = 0; i < moves.length; i++) {
-            html += '<button type="button" class="tree-move-btn" data-tree-move="' + moves[i] + '" aria-label="Move ' +
-                name + MOVE_ARIA[moves[i]] + '">' + MOVE_LABELS[moves[i]] + "</button>";
+            var label = "Move " + name + MOVE_ARIA[moves[i]];
+            html += '<button type="button" class="tree-move-btn admin-icon-button" data-tree-move="' + moves[i] +
+                '" aria-label="' + label + '" title="' + label + '">' + iconSVG(MOVE_ICONS[moves[i]]) + "</button>";
         }
         return html;
+    }
+
+    // iconSVG is a decorative icon from the admin sprite.
+    function iconSVG(id) {
+        return '<svg class="admin-icon" aria-hidden="true" focusable="false"><use href="/admin/icons.svg#' + id + '"></use></svg>';
     }
 
     var api = {
@@ -296,6 +304,7 @@
         changedItems: changedItems,
         flattenTree: flattenTree,
         moveButtons: moveButtons,
+        iconSVG: iconSVG,
         bindTreeDrag: bindTreeDrag
     };
 
