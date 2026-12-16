@@ -11,6 +11,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/inventory"
+	"github.com/akarso/shopanda/internal/domain/tax"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
 
@@ -31,6 +32,18 @@ type ValidateCartStep struct {
 	downloadableFiles catalogapp.DownloadableFileCounter
 	assignments       *assignmentapp.Flow
 	backorders        appinventory.BackorderPolicyReader
+	taxClassConfig    tax.ConfigGetter
+}
+
+// WithTaxClassConfig reads the store's default tax class (Settings → Tax,
+// PR-1913c) for lines whose type has no more specific class. Nil keeps
+// standard.
+func (s *ValidateCartStep) WithTaxClassConfig(cfg tax.ConfigGetter) *ValidateCartStep {
+	if s == nil {
+		return nil
+	}
+	s.taxClassConfig = cfg
+	return s
 }
 
 // WithBackorders lets checkout accept a line above stock when the product's
@@ -342,7 +355,11 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 		}
 		lines = append(lines, line)
 	}
-	if err := appPricing.EnsureTaxClasses(cctx.Meta, lines); err != nil {
+	defaultClass, err := appPricing.StoreDefaultTaxClass(ctx, s.taxClassConfig)
+	if err != nil {
+		return fmt.Errorf("validate_cart: %w", err)
+	}
+	if err := appPricing.EnsureTaxClassesWithDefault(cctx.Meta, lines, defaultClass); err != nil {
 		return err
 	}
 

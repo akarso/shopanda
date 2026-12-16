@@ -15,6 +15,7 @@ import (
 	catalogApp "github.com/akarso/shopanda/internal/application/catalog"
 	domainCfg "github.com/akarso/shopanda/internal/domain/config"
 	"github.com/akarso/shopanda/internal/domain/locale"
+	"github.com/akarso/shopanda/internal/domain/tax"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	appconfig "github.com/akarso/shopanda/internal/platform/config"
 	"github.com/akarso/shopanda/internal/platform/httpx"
@@ -610,6 +611,14 @@ func (h *ConfigAdminHandler) normalizeUpdateEntries(ctx context.Context, entries
 			normalized[key] = coerced
 			continue
 		}
+		if key == tax.DefaultClassConfigKey {
+			class, err := parseTaxDefaultClass(value)
+			if err != nil {
+				return nil, apperror.Validation(err.Error())
+			}
+			normalized[key] = class
+			continue
+		}
 		if parse, ok := regionalParsers[key]; ok {
 			v, err := parse(value)
 			if err != nil {
@@ -637,6 +646,20 @@ func (h *ConfigAdminHandler) normalizeUpdateEntries(ctx context.Context, entries
 		normalized[key] = value
 	}
 	return normalized, nil
+}
+
+// parseTaxDefaultClass accepts a known tax class (any case) or "" (a store
+// then uses the shop value; the shop then uses standard). PR-1913c.
+func parseTaxDefaultClass(value interface{}) (string, error) {
+	s, ok := value.(string)
+	if !ok {
+		return "", fmt.Errorf("%s must be a string", tax.DefaultClassConfigKey)
+	}
+	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "" || tax.IsKnownClass(s) {
+		return s, nil
+	}
+	return "", fmt.Errorf("%s must be one of %s", tax.DefaultClassConfigKey, strings.Join(tax.KnownClasses(), ", "))
 }
 
 // regionalParsers validate and normalize the regional settings. "" is

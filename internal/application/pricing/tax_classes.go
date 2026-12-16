@@ -1,9 +1,11 @@
 package pricing
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/domain/tax"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
@@ -34,6 +36,17 @@ type LineTaxClass struct {
 // codes are rejected. map[string]interface{} with string values is coerced;
 // any other type is an error.
 func EnsureTaxClasses(meta map[string]interface{}, lines []LineTaxClass) error {
+	return EnsureTaxClassesWithDefault(meta, lines, tax.TaxClassStandard)
+}
+
+// EnsureTaxClassesWithDefault is EnsureTaxClasses with the store's default
+// class (tax.DefaultClass): a line whose type gives "standard" (nothing more
+// specific applies) gets defaultClass instead. Digital lines and explicit
+// overrides are unchanged. defaultClass must be a known class.
+func EnsureTaxClassesWithDefault(meta map[string]interface{}, lines []LineTaxClass, defaultClass string) error {
+	if !tax.IsKnownClass(defaultClass) {
+		return apperror.Validation(fmt.Sprintf("tax_classes: unknown default class %q", defaultClass))
+	}
 	if meta == nil {
 		return apperror.Validation("tax_classes: meta must not be nil")
 	}
@@ -69,10 +82,23 @@ func EnsureTaxClasses(meta map[string]interface{}, lines []LineTaxClass) error {
 				"tax_classes: variant %q: %s", line.VariantID, err.Error(),
 			), err)
 		}
+		if class == tax.TaxClassStandard {
+			class = defaultClass
+		}
 		classes[line.VariantID] = class
 	}
 	meta["tax_classes"] = classes
 	return nil
+}
+
+// StoreDefaultTaxClass reads the default tax class of the request's store
+// (store.FromContext; shop-wide when there is none). Nil cfg is standard.
+func StoreDefaultTaxClass(ctx context.Context, cfg tax.ConfigGetter) (string, error) {
+	storeID := ""
+	if st := store.FromContext(ctx); st != nil {
+		storeID = st.ID
+	}
+	return tax.DefaultClass(ctx, cfg, storeID)
 }
 
 // TaxClassesFromMeta returns the coerced tax_classes map when present and
