@@ -284,6 +284,13 @@ func productListWhere(ctx context.Context, filter catalog.ListFilter) ([]string,
 	if filter.Type != "" && !filter.Type.IsValid() {
 		return nil, nil, apperror.Validation(catalog.InvalidTypeMessage(filter.Type))
 	}
+	types := make([]string, 0, len(filter.Types))
+	for _, t := range filter.Types {
+		if !t.IsValid() {
+			return nil, nil, apperror.Validation(catalog.InvalidTypeMessage(t))
+		}
+		types = append(types, string(t))
+	}
 	var where []string
 	args := make([]interface{}, 0, 8)
 	next := func(v interface{}) string {
@@ -295,6 +302,9 @@ func productListWhere(ctx context.Context, filter catalog.ListFilter) ([]string,
 	}
 	if filter.Type != "" {
 		where = append(where, "type = "+next(string(filter.Type)))
+	}
+	if len(types) > 0 {
+		where = append(where, "type = ANY("+next(types)+")")
 	}
 	if filter.WeightMissing {
 		where = append(where, productWeightMissingSQL)

@@ -29,6 +29,10 @@ type ListFilter struct {
 	// keeps products not assigned to it (PR-1918). Empty = no filter.
 	CategoryID      string
 	NotInCategoryID string
+	// Types keeps products of any listed type (the bundle and grouped
+	// pickers pass the leaf types, PR-1947). Empty = no filter; combines
+	// with Type like every other field.
+	Types []Type
 }
 
 // ProductCounter counts the products a ListFilter matches, ignoring Offset

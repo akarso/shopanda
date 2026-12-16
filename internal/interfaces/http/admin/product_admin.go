@@ -619,14 +619,24 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 			httpshared.JSONError(w, apperror.Validation(msg))
 		}
 
+		// PR-1947: type may list several types, comma-separated.
 		rawType := strings.TrimSpace(r.URL.Query().Get("type"))
 		if rawType != "" {
-			typ := catalog.Type(rawType)
-			if !typ.IsValid() {
-				refuse("type", rawType, catalog.InvalidTypeMessage(typ))
-				return
+			parts := strings.Split(rawType, ",")
+			types := make([]catalog.Type, 0, len(parts))
+			for _, part := range parts {
+				typ := catalog.Type(strings.TrimSpace(part))
+				if !typ.IsValid() {
+					refuse("type", rawType, catalog.InvalidTypeMessage(typ))
+					return
+				}
+				types = append(types, typ)
 			}
-			filter.Type = typ
+			if len(types) == 1 {
+				filter.Type = types[0]
+			} else {
+				filter.Types = types
+			}
 		}
 
 		weightMissing, ok := parseQueryFlag(r.URL.Query().Get("weight_missing"))
@@ -677,6 +687,9 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 			details["limit"] = limit
 			if filter.Type != "" {
 				details["type"] = string(filter.Type)
+			}
+			if len(filter.Types) > 0 {
+				details["type"] = rawType
 			}
 			if filter.WeightMissing {
 				details["weight_missing"] = true
