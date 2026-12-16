@@ -80,6 +80,9 @@ var configGroupKeys = map[string][]string{
 	"tax": {
 		"tax.default_class",
 		"tax.included",
+		"tax.display_net_price",
+		"tax.display_tax_amount",
+		"tax.display_tax_rate",
 	},
 	"marketing": {
 		"marketing.cart_recovery.enabled",
@@ -118,6 +121,9 @@ var configKeyScopes = map[string]string{
 	"default_currency":                 configScopeStore,
 	"tax.default_class":                configScopeStore,
 	"tax.included":                     configScopeStore,
+	"tax.display_net_price":            configScopeStore,
+	"tax.display_tax_amount":           configScopeStore,
+	"tax.display_tax_rate":             configScopeStore,
 	"legal.omnibus_enabled":            configScopeStore,
 	"legal.weee_enabled":               configScopeStore,
 	"legal.weee_producer_registration": configScopeStore,
@@ -452,7 +458,10 @@ func (h *ConfigAdminHandler) defaultValue(key string) interface{} {
 	switch key {
 	case "store.address", "store.logo", "tax.default_class":
 		return ""
-	case "tax.included":
+	case tax.PricesIncludeTaxConfigKey, tax.DisplayTaxRateConfigKey:
+		// Unset means on: prices include tax and the rate shows (PR-1913g/d).
+		return true
+	case tax.DisplayNetPriceConfigKey, tax.DisplayTaxAmountConfigKey:
 		return false
 	case "legal.omnibus_enabled":
 		return true
@@ -611,6 +620,14 @@ func (h *ConfigAdminHandler) normalizeUpdateEntries(ctx context.Context, entries
 			normalized[key] = coerced
 			continue
 		}
+		if isTaxSwitchKey(key) {
+			on, ok := value.(bool)
+			if !ok {
+				return nil, apperror.Validation(key + " must be a boolean")
+			}
+			normalized[key] = on
+			continue
+		}
 		if key == tax.DefaultClassConfigKey {
 			class, err := parseTaxDefaultClass(value)
 			if err != nil {
@@ -646,6 +663,16 @@ func (h *ConfigAdminHandler) normalizeUpdateEntries(ctx context.Context, entries
 		normalized[key] = value
 	}
 	return normalized, nil
+}
+
+// isTaxSwitchKey reports the on/off tax settings: prices include tax and
+// the product page VAT note switches (PR-1913d).
+func isTaxSwitchKey(key string) bool {
+	switch key {
+	case tax.PricesIncludeTaxConfigKey, tax.DisplayNetPriceConfigKey, tax.DisplayTaxAmountConfigKey, tax.DisplayTaxRateConfigKey:
+		return true
+	}
+	return false
 }
 
 // parseTaxDefaultClass accepts a known tax class (any case) or "" (a store

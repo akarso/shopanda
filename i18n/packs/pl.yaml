@@ -466,6 +466,7 @@ messages:
   "Update address": "Zmień adres"
   "Use as my default address": "Ustaw jako mój domyślny adres"
   "Use the link below to claim your guest order and view it in your account:": "Użyj poniższego linku, aby przypisać zamówienie złożone bez konta i zobaczyć je na swoim koncie:"
+  "VAT {amount}": "VAT {amount}"
   "Variant not found on order.": "Nie znaleziono wariantu w zamówieniu."
   "Variant not found.": "Nie znaleziono wariantu."
   "Verify Security Access": "Potwierdź dostęp do ustawień bezpieczeństwa"
@@ -520,7 +521,9 @@ messages:
   "Your order {id} has been paid and confirmed.": "Twoje zamówienie {id} zostało opłacone i potwierdzone."
   "Your vouchers": "Twoje vouchery"
   "Your vouchers for order {id}": "Twoje vouchery do zamówienia {id}"
+  "incl. {rate}% VAT": "zawiera {rate}% VAT"
   "less than 1 second": "niecałą sekundę"
+  "{amount} net": "{amount} netto"
   "{count} hour":
     one: "{count} godzinę"
     few: "{count} godziny"

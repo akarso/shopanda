@@ -464,6 +464,7 @@ messages:
   "Update address": "Update address"
   "Use as my default address": "Use as my default address"
   "Use the link below to claim your guest order and view it in your account:": "Use the link below to claim your guest order and view it in your account:"
+  "VAT {amount}": "VAT {amount}"
   "Variant not found on order.": "Variant not found on order."
   "Variant not found.": "Variant not found."
   "Verify Security Access": "Verify Security Access"
@@ -516,7 +517,9 @@ messages:
   "Your order {id} has been paid and confirmed.": "Your order {id} has been paid and confirmed."
   "Your vouchers": "Your vouchers"
   "Your vouchers for order {id}": "Your vouchers for order {id}"
+  "incl. {rate}% VAT": "incl. {rate}% VAT"
   "less than 1 second": "less than 1 second"
+  "{amount} net": "{amount} net"
   "{count} hour":
     one: "{count} hour"
     other: "{count} hours"

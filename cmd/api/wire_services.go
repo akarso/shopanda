@@ -81,6 +81,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/rbac"
 	"github.com/akarso/shopanda/internal/domain/search"
 	"github.com/akarso/shopanda/internal/domain/shipping"
+	domainTax "github.com/akarso/shopanda/internal/domain/tax"
 	"github.com/akarso/shopanda/internal/domain/translation"
 	domainvoucher "github.com/akarso/shopanda/internal/domain/voucher"
 	"github.com/akarso/shopanda/internal/infrastructure/imaging"
@@ -1489,10 +1490,18 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		})
 	}, sharedAuditor, registry.ConfigRegistry()).
 		WithAfterSave(func(ctx context.Context, keys []string) error {
+			var recommendations, taxDisplay bool
 			for _, key := range keys {
-				if catalogApp.IsRecommendationSwitchKey(key) {
-					return purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.RecommendationsTag(), "config.recommendations.fpc_purged", nil)
+				recommendations = recommendations || catalogApp.IsRecommendationSwitchKey(key)
+				taxDisplay = taxDisplay || domainTax.IsShelfSettingKey(key)
+			}
+			if recommendations {
+				if err := purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.RecommendationsTag(), "config.recommendations.fpc_purged", nil); err != nil {
+					return err
 				}
+			}
+			if taxDisplay {
+				return purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.TaxDisplayTag(), "config.tax_display.fpc_purged", nil)
 			}
 			return nil
 		})

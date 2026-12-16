@@ -218,6 +218,8 @@ Not covered by slots yet: content inside each product card (badges per card) nee
 
 **Money text.** Every `…Text` price field (`PriceText`, `TotalText`, `SubtotalText`, `CostText`, line `UnitPriceText` …) arrives formatted for the request store's language and country, with the currency's own decimals: `$1,234.50`, `1234,50 zł`, `¥1,235` (PR-2202). Print it as is. The Omnibus `price_indication` block keeps its machine values (`lowest_30d_price`, `current_price`, `currency`, as in the JSON API) and adds `lowest_30d_text` and `current_text` for display; product cards have `OmnibusText`. Filter `<input>` values stay machine format: dot, no grouping, the currency's decimals (`12.99` EUR, `1235` JPY, `1.234` KWD; PR-2205). `DateText` fields (account orders and returns) are formatted the same way, with the day taken in the store time zone (PR-2211): `12/15/2026` (en-US), `15/12/2026` (other English regions), `15.12.2026` (pl, de), ISO `2026-12-15` otherwise (PR-2203).
 
+**Tax note (PR-1913d).** The product page has `TaxDetails` with `TaxRateText` ("incl. 23% VAT"), `PriceNetText` ("100,00 zł net") and `TaxAmountText` ("VAT 23,00 zł"), formatted and translated, each empty when its Settings → Tax switch is off (a price range gets the rate only). Print them near `PriceText`; the default theme puts them in `<p class="product-detail-card__tax">` under the price. `PriceText` and the Omnibus block are already gross.
+
 ## Layout partials
 
 `layout.html` is the HTML shell. Large regions are split into **`_*.html` partials** so you can override one region without forking the whole layout.

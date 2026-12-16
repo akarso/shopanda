@@ -12693,28 +12693,38 @@
             if (!form || !rulesState || !taxRatesUI || !taxRatesUI.rulesFormHTML) {
                 return;
             }
-            var values = {
+            var switches = taxRatesUI.displaySwitches || [];
+            var keepEdits = !!form.elements.default_class;
+            var opts = {
                 defaultClass: valueOf(rulesState.entries, "tax.default_class", "standard"),
                 // PR-1913g: unset means on (prices include tax).
                 included: truthy(valueOf(rulesState.entries, "tax.included", true))
             };
-            if (form.elements.default_class) {
-                values.defaultClass = form.elements.default_class.value;
-                values.included = !!form.elements.tax_included.checked;
+            if (keepEdits) {
+                opts.defaultClass = form.elements.default_class.value;
+                opts.included = !!form.elements.tax_included.checked;
             }
-            form.innerHTML = taxRatesUI.rulesFormHTML({
-                defaultClass: values.defaultClass,
-                included: values.included,
-                rates: shownRates,
-                country: rulesState.country,
-                storeID: rulesState.storeID,
-                canWrite: canWrite,
-                scopeNote: renderFormScopeNote(rulesState.fieldScopes, ["tax.default_class", "tax.included"], rulesState.storeID),
-                badges: {
-                    "class": renderFieldScopeBadge(rulesState.fieldScopes, "tax.default_class"),
-                    included: renderFieldScopeBadge(rulesState.fieldScopes, "tax.included")
-                }
-            });
+            var scopeKeys = ["tax.default_class", "tax.included"];
+            var badges = {
+                "class": renderFieldScopeBadge(rulesState.fieldScopes, "tax.default_class"),
+                included: renderFieldScopeBadge(rulesState.fieldScopes, "tax.included")
+            };
+            // PR-1913d: product page VAT note; unset rate means on.
+            for (var si = 0; si < switches.length; si++) {
+                var sw = switches[si];
+                opts[sw[1]] = keepEdits && form.elements[sw[0]] ?
+                    !!form.elements[sw[0]].checked :
+                    truthy(valueOf(rulesState.entries, sw[2], sw[2] === "tax.display_tax_rate"));
+                scopeKeys.push(sw[2]);
+                badges[sw[0]] = renderFieldScopeBadge(rulesState.fieldScopes, sw[2]);
+            }
+            opts.rates = shownRates;
+            opts.country = rulesState.country;
+            opts.storeID = rulesState.storeID;
+            opts.canWrite = canWrite;
+            opts.scopeNote = renderFormScopeNote(rulesState.fieldScopes, scopeKeys, rulesState.storeID);
+            opts.badges = badges;
+            form.innerHTML = taxRatesUI.rulesFormHTML(opts);
         }
         function loadRules(stores) {
             return api("/admin/config?group=tax").then(function (result) {
@@ -12749,10 +12759,16 @@
                 if (!canWrite || !taxRatesUI || !taxRatesUI.rulesSaveEntries) {
                     return;
                 }
-                saveSettingsEntries("tax-rules-msg", taxRatesUI.rulesSaveEntries({
+                var values = {
                     default_class: rulesForm.elements.default_class.value,
                     tax_included: !!rulesForm.elements.tax_included.checked
-                }));
+                };
+                var switches = taxRatesUI.displaySwitches || [];
+                for (var si = 0; si < switches.length; si++) {
+                    var field = rulesForm.elements[switches[si][0]];
+                    values[switches[si][0]] = !!(field && field.checked);
+                }
+                saveSettingsEntries("tax-rules-msg", taxRatesUI.rulesSaveEntries(values));
             });
         }
         var taxLoadInFlight = false;

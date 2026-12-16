@@ -56,3 +56,10 @@ func (f Formatter) decimal(n int64, exp int) string {
 func roundDiv(n, d int64) int64 {
 	return (n + d/2) / d
 }
+
+// Percent formats a rate in basis points as a percentage number with the
+// locale's separators and no trailing zeros: 2300 → "23", 550 → "5,5"
+// (pl). The caller adds the "%" (PR-1913d).
+func (f Formatter) Percent(bps int) string {
+	return f.decimal(int64(bps), 2)
+}

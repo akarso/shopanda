@@ -927,6 +927,10 @@ Migration `123_delete_nondownloadable_grant_settings.sql` deletes an override st
 
 From this release the Settings → Tax "Prices include tax" setting (`tax.included`) decides whether checkout adds VAT on top or takes it out of the entered price, and with nothing stored it is **on**. Migration `159_pin_existing_stores_tax_exclusive.sql` stores `false` for every existing store that has no value of its own, so their prices do not change. Run `migrate` **before** this release serves traffic: a new process running before migration 159 prices existing stores tax-inclusive. Stop the previous `serve` and `worker`, run `migrate`, then start this release. After the upgrade, tell merchants whose prices are gross to tick the setting per store. Fresh installs need nothing: their first store has no stored value and prices tax-inclusive.
 
+## Product page price with VAT (PR-1913d)
+
+From this release the storefront product page always shows the price with VAT. A store with "Prices include tax" off (every store that existed before PR-1913g, unless the merchant ticked it) now shows the entered price plus VAT on the product page, in the Omnibus 30-day line and in JSON-LD, where it showed the net price before. Checkout amounts do not change. Product cards and the cart still show the entered price until PR-1913h and PR-1913i. The new switches (`tax.display_tax_rate`, on when unset; `tax.display_net_price`, `tax.display_tax_amount`) are admin settings stored in the database: no migration and no config file or env change. With full-page cache on, clear `fpc:` once after the upgrade so cached product pages pick up the new price and note; later tax settings saves purge them on their own.
+
 ## Search Index Maintenance
 
 ### Meilisearch: full reindex after upgrading past PR-1955

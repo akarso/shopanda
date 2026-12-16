@@ -16,6 +16,7 @@ import (
 	cacheApp "github.com/akarso/shopanda/internal/application/cache"
 	catalogApp "github.com/akarso/shopanda/internal/application/catalog"
 	orderApp "github.com/akarso/shopanda/internal/application/order"
+	appPricing "github.com/akarso/shopanda/internal/application/pricing"
 	storeidentity "github.com/akarso/shopanda/internal/application/storeidentity"
 	themeapp "github.com/akarso/shopanda/internal/application/theme"
 	"github.com/akarso/shopanda/internal/domain/mail"
@@ -540,6 +541,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithWordingOverrides(rt.wording).
 			WithBus(rt.bus).
 			WithLegalConfig(rt.repos.configRepo).
+			WithShelfTax(appPricing.NewShelfTaxResolver(rt.repos.taxRateRepo, rt.repos.configRepo)).
 			WithStoreIdentity(rt.storeIdentitySvc).
 			WithSiteIdentity(rt.siteIdentitySvc).
 			WithMenus(rt.repos.menuRepo, rt.menuResolver).

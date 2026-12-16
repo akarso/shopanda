@@ -417,6 +417,68 @@ func TestConfigAdmin_Update_TaxDefaultClass(t *testing.T) {
 	}
 }
 
+// PR-1913d: unset tax switches read as their defaults (prices include tax
+// and the rate shows; net price and VAT amount hidden), all store-scoped.
+func TestConfigAdmin_TaxSwitchDefaults(t *testing.T) {
+	repo := newMockConfigRepo()
+	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
+
+	rec := httptest.NewRecorder()
+	h.Get().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=tax", nil))
+	var envelope struct {
+		Data struct {
+			Entries     map[string]interface{} `json:"entries"`
+			FieldScopes map[string]string      `json:"field_scopes"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("unmarshal: %v; body: %s", err, rec.Body.String())
+	}
+	want := map[string]interface{}{
+		"tax.included":           true,
+		"tax.display_tax_rate":   true,
+		"tax.display_net_price":  false,
+		"tax.display_tax_amount": false,
+	}
+	for key, v := range want {
+		if got := envelope.Data.Entries[key]; got != v {
+			t.Errorf("default %s = %v, want %v", key, got, v)
+		}
+		if got := envelope.Data.FieldScopes[key]; got != "store" {
+			t.Errorf("scope %s = %q, want store", key, got)
+		}
+	}
+}
+
+// PR-1913d: the tax switches take booleans only.
+func TestConfigAdmin_Update_TaxSwitchesAreBoolean(t *testing.T) {
+	for _, key := range []string{"tax.included", "tax.display_net_price", "tax.display_tax_amount", "tax.display_tax_rate"} {
+		for _, tc := range []struct {
+			value  string
+			status int
+			stored interface{}
+		}{
+			{`true`, http.StatusOK, true},
+			{`false`, http.StatusOK, false},
+			{`"true"`, http.StatusUnprocessableEntity, nil},
+			{`1`, http.StatusUnprocessableEntity, nil},
+		} {
+			repo := newMockConfigRepo()
+			h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"`+key+`":`+tc.value+`}}`))
+			req.Header.Set("Content-Type", "application/json")
+			h.Update().ServeHTTP(rec, req)
+			if rec.Code != tc.status {
+				t.Fatalf("%s=%s: status = %d, want %d; body: %s", key, tc.value, rec.Code, tc.status, rec.Body.String())
+			}
+			if got := repo.entries[key]; got != tc.stored {
+				t.Fatalf("%s=%s: stored %v, want %v", key, tc.value, got, tc.stored)
+			}
+		}
+	}
+}
+
 func TestConfigAdmin_TestEmail_OK(t *testing.T) {
 	repo := newMockConfigRepo()
 	repo.entries["mail.smtp.host"] = "smtp.db.test"

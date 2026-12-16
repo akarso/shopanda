@@ -110,6 +110,7 @@ type StorefrontHandler struct {
 	layeredNavAttrs      LayeredNavAttributeLister
 	advancedSearchAttrs  AdvancedSearchAttributeLister
 	productAttrs         ProductAttributeLister
+	shelfTax             shelfTaxResolver // PR-1913d: gross price and VAT note on the PDP
 	imageRenditions      ImageRenditionLookup
 	assets               *assetsApp.Registry
 	cspEnabled           bool
@@ -249,8 +250,9 @@ type StorefrontProductPageData struct {
 	AssignmentAssignLaterOnly bool
 	AssignmentLeaves          []StorefrontAssignmentLeaf
 	Properties                []StorefrontProductProperty
-	SimilarProducts           []StorefrontProductCard // empty hides the block (PR-1979)
-	Upsells                   []StorefrontProductCard // empty hides the block (PR-1980)
+	TaxDetails                StorefrontPriceTaxDetails // PR-1913d: VAT note under the price; empty fields are hidden
+	SimilarProducts           []StorefrontProductCard   // empty hides the block (PR-1979)
+	Upsells                   []StorefrontProductCard   // empty hides the block (PR-1980)
 }
 
 // StorefrontAssignmentLeaf is one required ticket on an exploded kit page.
@@ -911,6 +913,10 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		form := h.cartFormForProduct(r, product)
 		h.applyConfigurableSellPrice(r, form, ctx)
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
+		shelf, shelfOK := h.productShelfTax(r, product)
+		if shelfOK {
+			applyShelfGross(storefrontLocale(r.Context()), form, ctx, shelf)
+		}
 		withOmnibusText(storefrontLocale(r.Context()), ctx.Blocks)
 		imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(h.text(r.Context()), storefrontLocale(r.Context()), product, form, ctx)
 		backorder := storefrontOfferBackorder(stockKnown, inStock, ctx)
@@ -952,6 +958,7 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			NeedsAssignmentStamp:      needsStamp,
 			AssignmentAssignLaterOnly: assignLaterOnly,
 			AssignmentLeaves:          assignmentLeaves,
+			TaxDetails:                h.productTaxDetails(r, form, ctx, shelf, shelfOK),
 			Properties:                withStorefrontProductWeight(h.text(r.Context()), storefrontLocale(r.Context()), storefrontProductProperties(h.text(r.Context()), product.Attributes, attrDefs), product),
 		}
 		cacheapp.AddPageTags(r.Context(), cacheapp.ProductTag(product.ID))

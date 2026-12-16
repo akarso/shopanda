@@ -1184,6 +1184,14 @@ input {
     font-variant-numeric: tabular-nums;
 }
 
+/* VAT note under the price (PR-1913d). */
+.product-detail-card__tax {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
+}
+
 .product-detail-card__meta,
 .product-detail-card__actions,
 .detail-grid {
