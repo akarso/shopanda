@@ -51,7 +51,7 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Sales | Assignments | `/admin/sales/assignments` | Card/ticket unit assignment lookup + assign/revoke (PR-1073) |
 | Catalog | Attributes | `/admin/catalog/attributes` | Attribute groups + product fields |
 | Catalog | Bulk Prices | `/admin/catalog/prices` | Paged price grid with one Save (PR-630, PR-1972b) |
-| Catalog | Reviews | `/admin/catalog/reviews` | Moderation (PR-640) |
+| Catalog | Reviews | `/admin/catalog/reviews` | Paged review grid with batch approve and reject (PR-1918c); moderation (PR-640) |
 | Customers | Customers | `/admin/customers` | Paged customer grid with batch status and verification (PR-1997b); profile + store credit panel |
 | Customers | Groups | `/admin/customers/groups` | **B2B license required** (PR-610) |
 | Marketing | Promotions | `/admin/marketing/promotions` | Guided templates, rules editor (PR-1981b) + advanced JSON (PR-642) |
@@ -228,11 +228,14 @@ app import:categories categories.csv
 
 ### Moderate product reviews
 
-1. Open **Catalog → Reviews** at `/admin/catalog/reviews`.
-2. Filter by status (pending, approved, rejected).
-3. Approve or reject pending reviews.
+Open **Catalog → Reviews** at `/admin/catalog/reviews`. The list (PR-1918c):
 
-You can also open the **Reviews** panel on a product edit page for a product-specific summary and link to the filtered moderation list.
+- The list opens on pending reviews, newest first. Pick another **Status** (or *All*) or a **Rating**. Type at least two letters in **Product** (product name) or **Author** (author name) to narrow the list; it updates as you type. With customer read access (`customers.read`) the author's email is shown and **Author** matches it too. Click **Rating** or **Submitted** to sort by that column; click again to reverse. Page with the pager under the list (20, 50 or 100 per page).
+- The address keeps the filters, sort and page, so Back, reload and a copied link open the same view.
+- With product write access (`products.write`), **Approve** or **Reject** a pending review on its row, or tick pending reviews and click **Approve selected** or **Reject selected** (up to 500 at once). Ticks stay while you page and filter; the header box ticks the page's pending reviews, and **Clear selection** drops them. Rejecting asks first: rejected reviews are hidden from the storefront.
+- If one review cannot be moderated (for example someone else moderated it meanwhile), nothing is changed and the message names it.
+
+The **Reviews** panel on a product edit page shows how many reviews are approved and pending, the latest five, and a link to the list for that product only.
 
 ### Import and export catalog data
 

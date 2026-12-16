@@ -27,6 +27,7 @@ type serveRepos struct {
 	storeCreditRepo                *postgres.StoreCreditRepo
 	returnRepo                     *postgres.ReturnRepo
 	reviewRepo                     *postgres.ReviewRepo
+	reviewModerationRepo           *postgres.ReviewModerationRepo
 	statsRepo                      *postgres.StatsRepo
 	paymentRepo                    *postgres.PaymentRepo
 	shippingRepo                   *postgres.ShippingRepo
@@ -156,6 +157,10 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	repos.reviewRepo, err = postgres.NewReviewRepo(conn)
 	if err != nil {
 		return nil, wrapRepoOpen("reviewRepo", err)
+	}
+	repos.reviewModerationRepo, err = postgres.NewReviewModerationRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("reviewModerationRepo", err)
 	}
 	repos.statsRepo, err = postgres.NewStatsRepo(conn)
 	if err != nil {
