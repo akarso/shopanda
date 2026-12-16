@@ -118,5 +118,6 @@
 | [PR-1982b](PR-1982b.md) | planned | "Don't track stock" for a product |
 | [PR-1913b](PR-1913b.md) | planned | "Prices include tax" applies; on by default for new stores |
 | [PR-1913c](PR-1913c.md) | planned | Tax class select with rate hints; product tax class; settings moved to Settings → Tax |
+| [PR-1913d](PR-1913d.md) | planned | Storefront tax display: gross or net, rate (default on), amount, other price |
 
 Tracks D–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts. Track G specs are written when the observation is recorded.
