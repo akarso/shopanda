@@ -1000,7 +1000,7 @@ Only the signed-in customer who owns the order sees its returnable lines, files 
 
 Orders charge the selected shipping rate (before PR-1913 it was shown but not charged).
 
-- `quote_shipping` (after pricing, before stock is reserved) prices the rate. VAT on shipping uses the order's **main rate**: the VAT rate of the lines with the highest net value; a tie goes to the higher rate. A cart with nothing to ship (virtual/downloadable only) charges no shipping.
+- `quote_shipping` (after pricing, before stock is reserved) prices the rate. VAT on shipping uses the order's **main rate**: the VAT rate of the lines with the highest net value; a tie goes to the higher rate. A cart with nothing to ship (virtual/downloadable only) charges no shipping. With tax-inclusive pricing (`tax_mode` inclusive, PR-1913f) the configured cost contains its VAT: `shipping_tax_amount` = cost × rate / (10000 + rate) and `shipping_amount` = cost − that VAT, so the shopper pays the configured cost. Shipping and payment method minimum / maximum order totals then compare goods after discounts with their VAT; with exclusive pricing they compare the net.
 - The order stores `shipping_amount` (net) and `shipping_tax_amount`. `tax_amount` already includes the shipping VAT, so OSS exports report one tax total; the OSS taxable base is goods + shipping.
 - Charged amount = goods + shipping + tax − store credit. Store credit can cover goods and shipping, not tax.
 - The invoice has a "Shipping" line (SKU `SHIPPING`); invoice total = goods + shipping + tax (before store credit). Account pages, admin order view, confirmation email and order JSON show the same numbers.

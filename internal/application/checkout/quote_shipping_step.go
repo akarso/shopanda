@@ -104,11 +104,22 @@ func (s *QuoteShippingStep) Execute(ctx context.Context, cctx *Context) error {
 		}
 		quote.TaxRateBps = bps
 		if bps > 0 {
-			shippingTax, err := tax.Calculate(rate.Cost, tax.TaxRate{Rate: bps}, tax.ModeExclusive)
+			mode := pricingTaxMode(pctx)
+			shippingTax, err := tax.Calculate(rate.Cost, tax.TaxRate{Rate: bps}, mode)
 			if err != nil {
 				return fmt.Errorf("quote_shipping: shipping tax: %w", err)
 			}
 			quote.TaxAmount = shippingTax
+			// PR-1913f: in a tax-inclusive store the configured cost already
+			// contains its VAT. The order keeps the net shipping and its VAT,
+			// so net + VAT is the cost the shopper was shown.
+			if mode == tax.ModeInclusive {
+				net, err := rate.Cost.Sub(shippingTax)
+				if err != nil {
+					return fmt.Errorf("quote_shipping: shipping net: %w", err)
+				}
+				quote.Amount = net
+			}
 		}
 	}
 	if cctx.requiresZeroPayable {
@@ -124,8 +135,22 @@ func (s *QuoteShippingStep) Execute(ctx context.Context, cctx *Context) error {
 	return nil
 }
 
+// discountedCartSubtotal is the goods amount method limits compare
+// (shipping and payment minimum / maximum, free shipping): the goods after
+// discounts as the shopper sees them. With exclusive pricing that is the net
+// (Subtotal − DiscountsTotal). With inclusive pricing the tax step took the
+// VAT out of the line totals, so the included VAT is added back and the
+// limit compares the shelf amount after discounts (PR-1913f).
 func discountedCartSubtotal(pctx *pricing.PricingContext) (shared.Money, error) {
 	subtotal, err := pctx.Subtotal.Sub(pctx.DiscountsTotal)
+	if err != nil {
+		return shared.Money{}, err
+	}
+	included, err := includedTaxTotal(pctx, subtotal.Currency())
+	if err != nil {
+		return shared.Money{}, err
+	}
+	subtotal, err = subtotal.AddChecked(included)
 	if err != nil {
 		return shared.Money{}, err
 	}
@@ -133,6 +158,46 @@ func discountedCartSubtotal(pctx *pricing.PricingContext) (shared.Money, error) 
 		return shared.Zero(subtotal.Currency())
 	}
 	return subtotal, nil
+}
+
+// includedTaxTotal sums the tax adjustments marked Included, on lines and
+// on the cart. Zero with exclusive pricing.
+func includedTaxTotal(pctx *pricing.PricingContext, currency string) (shared.Money, error) {
+	total, err := shared.Zero(currency)
+	if err != nil {
+		return shared.Money{}, err
+	}
+	add := func(adjs []pricing.Adjustment) error {
+		for _, adj := range adjs {
+			if adj.Type != pricing.AdjustmentTax || !adj.Included {
+				continue
+			}
+			next, err := total.AddChecked(adj.Amount)
+			if err != nil {
+				return err
+			}
+			total = next
+		}
+		return nil
+	}
+	for i := range pctx.Items {
+		if err := add(pctx.Items[i].Adjustments); err != nil {
+			return shared.Money{}, err
+		}
+	}
+	if err := add(pctx.Adjustments); err != nil {
+		return shared.Money{}, err
+	}
+	return total, nil
+}
+
+// pricingTaxMode is the tax mode the goods were priced with: inclusive only
+// when pricing meta says so, else exclusive (also when no tax applies).
+func pricingTaxMode(pctx *pricing.PricingContext) tax.TaxMode {
+	if s, ok := pctx.Meta["tax_mode"].(string); ok && tax.TaxMode(s) == tax.ModeInclusive {
+		return tax.ModeInclusive
+	}
+	return tax.ModeExclusive
 }
 
 // shippingQuoteFromMeta returns the quote, or nil when quote_shipping has
