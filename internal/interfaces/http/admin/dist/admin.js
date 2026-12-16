@@ -9210,48 +9210,29 @@
         });
     }
 
+    // renderPagesGrid mounts the Pages grid (PR-1918f): title and slug
+    // search, status, sort and paging on the server, with batch publish and
+    // unpublish for content.write. The view lives in the query string.
     function renderPagesGrid(container) {
         container.innerHTML = pageHeader('Pages', '<a class="button" href="/admin/content/pages/new" data-link id="new-page-btn">New Page</a>') + '<div id="pages-grid"></div>';
-
-        var grid = document.getElementById("pages-grid");
-        api("/admin/pages?offset=0&limit=50").then(function (body) {
-            if (body && body.error && body.error.code === "forbidden") {
-                grid.innerHTML = '<p role="alert">Your account does not have pages access.</p>';
-                return;
-            }
-
-            var pagesRaw = body && body.data && body.data.pages;
-            if (!Array.isArray(pagesRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load pages.')) + '</p>';
-                return;
-            }
-
-            var pages = normalizePages(pagesRaw);
-            var html = '';
-            html += '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Title</th><th>Slug</th><th>Language</th><th>Status</th><th>Updated</th>' +
-                '</tr></thead><tbody>';
-
-            if (pages.length === 0) {
-                html += emptyStateCell(5, "No pages found.");
-            } else {
-                for (var i = 0; i < pages.length; i++) {
-                    var page = pages[i];
-                    var editHref = '/admin/content/pages/' + encodeURIComponent(page.id || '');
-                    html += '<tr>' +
-                        '<td><a href="' + editHref + '" data-link>' + esc(page.title || page.slug || page.id || '') + '</a></td>' +
-                        '<td>' + esc(page.slug || '') + '</td>' +
-                        '<td>' + esc(page.language || '—') + '</td>' +
-                        '<td>' + statusBadge(page.is_active ? 'active' : 'draft') + '</td>' +
-                        '<td>' + esc(formatDate(page.updated_at)) + '</td>' +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load pages.')) + '</p>';
+        var host = document.getElementById("pages-grid");
+        if (typeof ShopandaPagesGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load pages.</p>';
+            return;
+        }
+        ShopandaPagesGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("content.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDate,
+            confirm: confirmAdmin
         });
     }
 

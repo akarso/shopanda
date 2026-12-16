@@ -66,6 +66,8 @@ const (
 	AuditPageCreate AuditAction = "page.create"
 	AuditPageUpdate AuditAction = "page.update"
 	AuditPageDelete AuditAction = "page.delete"
+	// AuditPageBatch is one batch publish or unpublish (PR-1918f).
+	AuditPageBatch AuditAction = "page.batch"
 
 	AuditMenuRead   AuditAction = "menu.read"
 	AuditMenuUpdate AuditAction = "menu.update"

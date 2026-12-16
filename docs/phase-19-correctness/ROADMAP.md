@@ -224,7 +224,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1972b](prs/PR-1972b.md) | Bulk Prices shows 50 rows without paging, saves row by row, and an unsaved edit cannot be undone | done |
 | [PR-1972c](prs/PR-1972c.md) | Inventory has the same 50-row, row-by-row, no-undo screen, one search box and no sorting | done |
 | [PR-1997b](prs/PR-1997b.md) | The customer list has no paging, search or sorting, and no way to change status or verification, one or many | done |
-| [PR-1918b](prs/PR-1918b.md) | Admin lists load the first 50 rows with no paging, server search, sort or batch actions; Storefront Wording shows only "page 1 of 100"; standard for every list, done in slices c–h | in progress (c, d, e and h done) |
+| [PR-1918b](prs/PR-1918b.md) | Admin lists load the first 50 rows with no paging, server search, sort or batch actions; Storefront Wording shows only "page 1 of 100"; standard for every list, done in slices c–h | in progress (c, d, e and h done; f: pages done) |
 | [PR-1918h](prs/PR-1918h.md) | Storefront Wording pages through thousands of texts with only Previous / Next and a fixed page size | done |
 | [PR-1918c](prs/PR-1918c.md) | Reviews load 50 rows with no search, rating filter or sort, the product view filters only the rows loaded, and reviews are moderated one at a time | done |
 | [PR-1918c2](prs/PR-1918c2.md) | Back-in-stock sign-ups: email search needs the whole address, no customer or product search, no total, and no way to export or unsubscribe a selection | done |
@@ -234,6 +234,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1918e](prs/PR-1918e.md) | Promotions load the first 50 rows with no search, filters, sort or total, and are switched on or off one at a time | done |
 | [PR-1918e2](prs/PR-1918e2.md) | Coupons load the first 50 rows with no search, filter, sort or total, look up each promotion name separately, and are changed or deleted one at a time | done |
 | [PR-1918e3](prs/PR-1918e3.md) | The Vouchers list and the order page voucher panel stay empty (they read the list from the wrong place), and the list has no search beyond an exact code lookup, no sort or total | done |
+| [PR-1918f](prs/PR-1918f.md) | Pages load the first 50 rows with no search, status filter, sort or total, and are published or unpublished one at a time | done |
 | [PR-1960b](prs/PR-1960b.md) | CMS HTML is cleaned by a short pattern list, not an allow-list (hotfix to main, then back-port) | done |
 | [PR-1960c](prs/PR-1960c.md) | Pages and content blocks are edited in a plain textarea | planned |
 | [PR-1962b](prs/PR-1962b.md) | The media library refuses SVG (needs sanitising) | planned |
@@ -268,7 +269,7 @@ PR-1905–PR-1908, PR-1918, PR-1947, PR-1948, PR-1957, PR-1958, PR-1972b, PR-197
 3. Track D (done) and Track E (B and C are done); PR-1940 is a small crash fix and can go any time.
 4. Track F (D4 decided in PR-1959).
 5. Track G when a batch of pain points is ready to fix. Recording a row does not start the code.
-6. Tracks A–F are done; Track G has the 2026-12-16 batch planned. Suggested order: PR-1960b (done, hotfix to main), PR-1913c (done), PR-1913b (done), PR-1913f (done), PR-1913g (done), PR-1913d (done), PR-1913h (done), PR-1913i (done), PR-1913e (done), PR-1913j (done), PR-1906 (done), PR-1906b (done), PR-1906d (done), PR-1906e (done), PR-1906f (done), PR-1907 (done), PR-1905 (done), PR-1908 (done), PR-1958 (done), PR-1971b (done), PR-1918 (done), PR-1947 (done), PR-1972b (done), PR-1972c (done), PR-1997b (done), PR-1918h (done), PR-1918c (done, reviews), PR-1918c2 (done, back-in-stock), PR-1918d (done, orders), PR-1918d2 (done, returns), PR-1918d3 (done, transactions), PR-1918e (done, promotions), PR-1918e2 (done, coupons), PR-1918e3 (done, vouchers), then the other PR-1918b slices (f, g) and PR-1918i, PR-1906c, PR-1962b → PR-1962c, PR-1982b → PR-1983b, PR-1948 → PR-1957, and PR-1960c. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/ROADMAP.md`, PR-2100).
+6. Tracks A–F are done; Track G has the 2026-12-16 batch planned. Suggested order: PR-1960b (done, hotfix to main), PR-1913c (done), PR-1913b (done), PR-1913f (done), PR-1913g (done), PR-1913d (done), PR-1913h (done), PR-1913i (done), PR-1913e (done), PR-1913j (done), PR-1906 (done), PR-1906b (done), PR-1906d (done), PR-1906e (done), PR-1906f (done), PR-1907 (done), PR-1905 (done), PR-1908 (done), PR-1958 (done), PR-1971b (done), PR-1918 (done), PR-1947 (done), PR-1972b (done), PR-1972c (done), PR-1997b (done), PR-1918h (done), PR-1918c (done, reviews), PR-1918c2 (done, back-in-stock), PR-1918d (done, orders), PR-1918d2 (done, returns), PR-1918d3 (done, transactions), PR-1918e (done, promotions), PR-1918e2 (done, coupons), PR-1918e3 (done, vouchers), PR-1918f (done, pages), then PR-1918f2 (content blocks), PR-1918f3 (media), slice g and PR-1918i, PR-1906c, PR-1962b → PR-1962c, PR-1982b → PR-1983b, PR-1948 → PR-1957, and PR-1960c. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/ROADMAP.md`, PR-2100).
 
 ## Outside the audit
 
