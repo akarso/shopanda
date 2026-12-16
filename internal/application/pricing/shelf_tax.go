@@ -62,9 +62,12 @@ func (r *ShelfTaxResolver) ForProducts(ctx context.Context, products []*catalog.
 		}
 		shelf := base
 		if r != nil && r.rates != nil && country != "" {
-			class := catalog.TaxClassCode(p.Type)
-			if class == tax.TaxClassStandard {
-				class = defaultClass
+			class := p.TaxClass // the product's own class first (PR-1913e)
+			if class == "" {
+				class = catalog.TaxClassCode(p.Type)
+				if class == tax.TaxClassStandard {
+					class = defaultClass
+				}
 			}
 			bps, ok := rates[class]
 			if !ok {

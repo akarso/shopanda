@@ -4817,6 +4817,15 @@ components:
             on product CSV (PR-1073).
         visibility_modes:
           $ref: "#/components/schemas/VisibilityModesInput"
+        tax_class:
+          type: string
+          description: >-
+            The product's own tax class (PR-1913e), case-insensitive. Empty or
+            omitted: the class from the product type (downloadable → digital,
+            bundles from their required components) with the store's default
+            class (Settings → Tax). When set it wins over both. Another value
+            is rejected with 422. Returned as `TaxClass` on the product.
+          enum: ["", standard, reduced, zero, digital]
         attributes:
           type: object
           additionalProperties: true
@@ -4868,6 +4877,10 @@ components:
             no product-type restriction. Not accepted on product CSV (PR-1073).
         visibility_modes:
           $ref: "#/components/schemas/VisibilityModesInput"
+        tax_class:
+          type: string
+          description: Same values as create. Omit to keep the stored class; "" returns to the shop default.
+          enum: ["", standard, reduced, zero, digital]
         attributes:
           type: object
           additionalProperties: true

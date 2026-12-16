@@ -1510,7 +1510,7 @@
         renderProductScopeBanner(activeScope);
 
         var requests = [api("/admin/forms/product.form")];
-        var regionalRequest = loadShopRegional();
+        var regionalRequest = Promise.all([loadShopRegional(), loadProductTaxHints()]);
         if (productID) {
             requests.push(api("/admin/products/" + encodeURIComponent(productID)));
             if (activeScope.language) {
@@ -3059,7 +3059,7 @@
 
     function renderProductSchemaFields(fields, product, translations, isEdit) {
         var render = function (f) { return renderSchemaField(f, product, translations, isEdit); };
-        var weightHTML = productWeightSectionHTML(product);
+        var weightHTML = productWeightSectionHTML(product) + productTaxClassFieldHTML(product);
         var groupsAPI = productAttributeGroupsAPI();
         if (groupsAPI && groupsAPI.fieldsHTML) {
             return groupsAPI.fieldsHTML(fields, render, { afterGroup: "basic", html: weightHTML });
@@ -3102,6 +3102,57 @@
     function weightEntryToKgText(text) {
         var weightAPI = productWeightFieldAPI();
         return weightAPI ? weightAPI.toKgText(text, shopWeightUnit) : String(text || "").trim();
+    }
+
+    // Product tax class (PR-1913e) — helpers in product_tax_class_field.js.
+    // productTaxHints holds the rates, store country and default class for
+    // the option labels; null (labels only) until loaded or when a load fails.
+    var productTaxHints = null;
+
+    function productTaxClassFieldAPI() {
+        return (typeof ShopandaProductTaxClassField !== "undefined") ? ShopandaProductTaxClassField : null;
+    }
+
+    function productTaxClassFieldHTML(product) {
+        var taxAPI = productTaxClassFieldAPI();
+        return taxAPI ? taxAPI.fieldHTML(product ? product.tax_class : "", productTaxHints) : "";
+    }
+
+    function appendProductTaxClassPayload(form, payload) {
+        var taxAPI = productTaxClassFieldAPI();
+        if (taxAPI) {
+            taxAPI.appendPayload(form, payload);
+        }
+    }
+
+    // loadProductTaxHints reads the tax rates and the active store's default
+    // class; the country is the active store's (default store without one).
+    // It always resolves: a failure leaves productTaxHints null.
+    function loadProductTaxHints() {
+        return Promise.all([api("/admin/tax-rates"), api("/admin/config?group=tax")]).then(function (loaded) {
+            var rates = loaded[0] && loaded[0].data && loaded[0].data.rates;
+            if (!Array.isArray(rates) || (loaded[1] && loaded[1].error)) {
+                productTaxHints = null;
+                return;
+            }
+            var payload = settingsPayloadFromResult(loaded[1]);
+            var storeID = adminScope.store_id || "";
+            var country = "";
+            for (var i = 0; i < adminScopeStores.length; i++) {
+                var st = adminScopeStores[i];
+                if ((storeID && st.id === storeID) || (!storeID && st.is_default)) {
+                    country = st.country || "";
+                }
+            }
+            productTaxHints = {
+                rates: rates,
+                country: country,
+                storeID: storeID,
+                defaultClass: String(valueOf(payload.entries, "tax.default_class", "standard") || "standard")
+            };
+        }, function () {
+            productTaxHints = null;
+        });
     }
 
     // Product weight (PR-1992) — helpers in product_weight_field.js.
@@ -3186,6 +3237,7 @@
         }
         appendProductGalleryPayload(form, payload);
         appendProductWeightPayload(form, payload);
+        appendProductTaxClassPayload(form, payload);
         if (Object.keys(payload.attributes).length === 0) {
             delete payload.attributes;
         }
@@ -3765,6 +3817,7 @@
             explodeOrderLines: !!(pick(raw, "explode_order_lines", "ExplodeOrderLines")),
             requires_linked_parent: !!(pick(raw, "requires_linked_parent", "RequiresLinkedParent")),
             weight: { has_weight: pick(raw, "has_weight", "HasWeight"), weight_grams: pick(raw, "weight_grams", "WeightGrams") },
+            tax_class: String(pick(raw, "tax_class", "TaxClass") || ""),
             attributes: pick(raw, "attributes", "Attributes") || {},
             visibilityModes: pick(raw, "visibility_modes", "VisibilityModes") || {},
             created_at: pick(raw, "created_at", "CreatedAt"),

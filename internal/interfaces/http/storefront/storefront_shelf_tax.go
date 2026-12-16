@@ -261,3 +261,39 @@ func (h *StorefrontHandler) withCardShelfTax(ctx context.Context, cards []Storef
 	}
 	return cards
 }
+
+// withCatalogTaxClasses gives listing products (built from search hits,
+// which do not carry it) their own tax class from the catalog, in one
+// lookup (PR-1913e), so a card's rate matches the product page. Without
+// the resolver it returns products unchanged; a lookup error is logged and
+// returns nil, so the cards keep their entered prices.
+func (h *StorefrontHandler) withCatalogTaxClasses(ctx context.Context, products []*catalog.Product) []*catalog.Product {
+	if h == nil || h.shelfTax == nil || h.repo == nil || len(products) == 0 {
+		return products
+	}
+	ids := make([]string, 0, len(products))
+	for _, p := range products {
+		if p != nil {
+			ids = append(ids, p.ID)
+		}
+	}
+	found, err := catalog.LookupProducts(ctx, h.repo, ids)
+	if err != nil {
+		if h.log != nil {
+			h.log.Error("storefront.shelf_tax_failed", err, map[string]interface{}{"products": len(ids)})
+		}
+		return nil
+	}
+	out := make([]*catalog.Product, 0, len(products))
+	for _, p := range products {
+		if p == nil {
+			continue
+		}
+		cp := *p
+		if full := found[p.ID]; full != nil {
+			cp.TaxClass = full.TaxClass
+		}
+		out = append(out, &cp)
+	}
+	return out
+}

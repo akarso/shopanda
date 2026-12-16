@@ -20,6 +20,10 @@ type LineTaxClass struct {
 	// Order creation may still replace the parent with leaf lines. That
 	// split is not a class input, and the leaves are not taxed again.
 	RequiredComponentTypes []catalog.Type
+	// ProductTaxClass is the product's own class (PR-1913e); "" = the type
+	// rule with the store default. When set it wins over both, bundles
+	// included.
+	ProductTaxClass string
 }
 
 // EnsureTaxClasses normalizes Meta["tax_classes"] (variantID → class) for
@@ -42,7 +46,9 @@ func EnsureTaxClasses(meta map[string]interface{}, lines []LineTaxClass) error {
 // EnsureTaxClassesWithDefault is EnsureTaxClasses with the store's default
 // class (tax.DefaultClass): a line whose type gives "standard" (nothing more
 // specific applies) gets defaultClass instead. Digital lines and explicit
-// overrides are unchanged. defaultClass must be a known class.
+// overrides are unchanged. A line whose product sets its own class
+// (LineTaxClass.ProductTaxClass, PR-1913e) gets that class. defaultClass
+// must be a known class.
 func EnsureTaxClassesWithDefault(meta map[string]interface{}, lines []LineTaxClass, defaultClass string) error {
 	if !tax.IsKnownClass(defaultClass) {
 		return apperror.Validation(fmt.Sprintf("tax_classes: unknown default class %q", defaultClass))
@@ -74,6 +80,15 @@ func EnsureTaxClassesWithDefault(meta map[string]interface{}, lines []LineTaxCla
 			continue
 		}
 		if _, ok := classes[line.VariantID]; ok {
+			continue
+		}
+		if line.ProductTaxClass != "" {
+			if !tax.IsKnownClass(line.ProductTaxClass) {
+				return apperror.Validation(fmt.Sprintf(
+					"tax_classes: unknown product class %q for variant %q", line.ProductTaxClass, line.VariantID,
+				))
+			}
+			classes[line.VariantID] = line.ProductTaxClass
 			continue
 		}
 		class, err := catalog.LineTaxClassCode(line.ProductType, line.RequiredComponentTypes)

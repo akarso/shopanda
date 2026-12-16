@@ -20,13 +20,13 @@ const maxListLimit = 100
 const productSelectColumns = `id, name, slug, description, status, type, pricing_mode, stock_mode, explode_order_lines,
 		requires_linked_parent,
 		visibility_catalog_mode, visibility_search_mode, visibility_individually_mode, visibility_purchasable_mode,
-		has_weight, weight_grams,
+		has_weight, weight_grams, tax_class,
 		attributes, created_at, updated_at`
 
 const productSelectColumnsPrefixed = `p.id, p.name, p.slug, p.description, p.status, p.type, p.pricing_mode, p.stock_mode, p.explode_order_lines,
 		p.requires_linked_parent,
 		p.visibility_catalog_mode, p.visibility_search_mode, p.visibility_individually_mode, p.visibility_purchasable_mode,
-		p.has_weight, p.weight_grams,
+		p.has_weight, p.weight_grams, p.tax_class,
 		p.attributes, p.created_at, p.updated_at`
 
 // Compile-time check that ProductRepo implements catalog.ProductRepository.
@@ -362,8 +362,8 @@ func (r *ProductRepo) Create(ctx context.Context, p *catalog.Product) error {
 		id, name, slug, description, status, type, pricing_mode, stock_mode, explode_order_lines,
 		requires_linked_parent,
 		visibility_catalog_mode, visibility_search_mode, visibility_individually_mode, visibility_purchasable_mode,
-		attributes, created_at, updated_at, has_weight, weight_grams
-	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`
+		attributes, created_at, updated_at, has_weight, weight_grams, tax_class
+	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`
 
 	var execer interface {
 		ExecContext(context.Context, string, ...interface{}) (sql.Result, error)
@@ -378,7 +378,7 @@ func (r *ProductRepo) Create(ctx context.Context, p *catalog.Product) error {
 		p.RequiresLinkedParent,
 		string(p.VisibilityModes.Catalog), string(p.VisibilityModes.Search),
 		string(p.VisibilityModes.Individually), string(p.VisibilityModes.Purchasable),
-		attrs, p.CreatedAt, p.UpdatedAt, p.HasWeight, nullableWeight(p.WeightGrams),
+		attrs, p.CreatedAt, p.UpdatedAt, p.HasWeight, nullableWeight(p.WeightGrams), nullableTaxClass(p.TaxClass),
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -420,7 +420,7 @@ func (r *ProductRepo) Update(ctx context.Context, p *catalog.Product) error {
 			visibility_catalog_mode = $10, visibility_search_mode = $11,
 			visibility_individually_mode = $12, visibility_purchasable_mode = $13,
 			attributes = $14, updated_at = $15,
-			has_weight = $17, weight_grams = $18
+			has_weight = $17, weight_grams = $18, tax_class = $19
 		WHERE id = $16`
 
 	var execer interface {
@@ -436,7 +436,7 @@ func (r *ProductRepo) Update(ctx context.Context, p *catalog.Product) error {
 		p.RequiresLinkedParent,
 		string(p.VisibilityModes.Catalog), string(p.VisibilityModes.Search),
 		string(p.VisibilityModes.Individually), string(p.VisibilityModes.Purchasable),
-		attrs, updatedAt, p.ID, p.HasWeight, nullableWeight(p.WeightGrams),
+		attrs, updatedAt, p.ID, p.HasWeight, nullableWeight(p.WeightGrams), nullableTaxClass(p.TaxClass),
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -502,13 +502,14 @@ func (r *ProductRepo) scanProduct(s scanner) (*catalog.Product, error) {
 	var catalogMode, searchMode, individuallyMode, purchasableMode string
 	var attrsJSON []byte
 	var weightGrams sql.NullInt64
+	var taxClass sql.NullString
 
 	err := s.Scan(
 		&p.ID, &p.Name, &p.Slug, &p.Description,
 		&status, &productType, &pricingMode, &stockMode, &explodeOrderLines,
 		&requiresLinkedParent,
 		&catalogMode, &searchMode, &individuallyMode, &purchasableMode,
-		&p.HasWeight, &weightGrams,
+		&p.HasWeight, &weightGrams, &taxClass,
 		&attrsJSON, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
@@ -522,6 +523,7 @@ func (r *ProductRepo) scanProduct(s scanner) (*catalog.Product, error) {
 	p.ExplodeOrderLines = explodeOrderLines
 	p.RequiresLinkedParent = requiresLinkedParent
 	p.WeightGrams = weightFromNull(weightGrams)
+	p.TaxClass = taxClass.String
 	p.VisibilityModes = catalog.VisibilityAxes{
 		Catalog:      catalog.VisibilityMode(catalogMode),
 		Search:       catalog.VisibilityMode(searchMode),
@@ -701,4 +703,12 @@ func weightFromNull(n sql.NullInt64) *int64 {
 	}
 	g := n.Int64
 	return &g
+}
+
+// nullableTaxClass stores "" (shop default) as NULL (PR-1913e).
+func nullableTaxClass(class string) interface{} {
+	if class == "" {
+		return nil
+	}
+	return class
 }

@@ -1220,6 +1220,49 @@ func TestService_AddItem_UsesStoreDefaultTaxClass(t *testing.T) {
 	}
 }
 
+// PR-1913e: a product's own class reaches pricing before the store default.
+func TestService_AddItem_UsesProductTaxClass(t *testing.T) {
+	carts := newStubCartRepo()
+	prices := newStubPriceRepo()
+	prices.set("v-book", "EUR", 1000)
+	prices.set("v-pen", "EUR", 1000)
+	vr := mapVariantRepo{variants: map[string]*catalog.Variant{
+		"v-book": {ID: "v-book", ProductID: "prod-book"},
+		"v-pen":  {ID: "v-pen", ProductID: "prod-pen"},
+	}}
+	pr := mapProductRepo{products: map[string]*catalog.Product{
+		"prod-book": {ID: "prod-book", Status: catalog.StatusActive, Type: catalog.TypeSimple, TaxClass: "reduced"},
+		"prod-pen":  {ID: "prod-pen", Status: catalog.StatusActive, Type: catalog.TypeSimple},
+	}}
+	saw := map[string]string{}
+	pipeline := pricing.NewPipeline(
+		appPricing.NewBasePriceStepLegacy(prices),
+		probeStep{name: "assert-tax-classes", fn: func(_ context.Context, pctx *pricing.PricingContext) error {
+			classes, _ := pctx.Meta["tax_classes"].(map[string]string)
+			for k, v := range classes {
+				saw[k] = v
+			}
+			return nil
+		}},
+		pricing.NewFinalizeStep(),
+	)
+	svc := cartApp.NewService(carts, prices, nil, nil, vr, pr, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock(), pipeline, testLogger(), testBus(), nil, nil).
+		WithTaxConfig(cartTaxClassConfig{"tax.default_class": "zero"})
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "store-1", Country: "PL"})
+	c, err := svc.CreateCart(ctx, "cust-1", "EUR")
+	if err != nil {
+		t.Fatalf("CreateCart: %v", err)
+	}
+	for _, vid := range []string{"v-book", "v-pen"} {
+		if _, err := svc.AddItem(ctx, c.ID, "cust-1", vid, 1, cartApp.AddItemOptions{}); err != nil {
+			t.Fatalf("AddItem(%s): %v", vid, err)
+		}
+	}
+	if saw["v-book"] != "reduced" || saw["v-pen"] != "zero" {
+		t.Fatalf("tax_classes = %v, want book=reduced, pen=zero (store default)", saw)
+	}
+}
+
 func TestService_AddItem_DownloadableBundleUsesDigitalTaxClass(t *testing.T) {
 	carts := newStubCartRepo()
 	prices := newStubPriceRepo()

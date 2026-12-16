@@ -931,6 +931,10 @@ From this release the Settings → Tax "Prices include tax" setting (`tax.includ
 
 From this release the storefront product page always shows the price with VAT. A store with "Prices include tax" off (every store that existed before PR-1913g, unless the merchant ticked it) now shows the entered price plus VAT on the product page, in the Omnibus 30-day line and in JSON-LD, where it showed the net price before. Checkout amounts do not change. From PR-1913h product cards (category, search, recommendations) show the same gross price and the rate note; from PR-1913i the cart, mini cart and checkout show gross lines and, with a tax display switch on (the rate switch is on by default), a Net / VAT per rate / products total breakdown. Amounts charged do not change. The new switches (`tax.display_tax_rate`, on when unset; `tax.display_net_price`, `tax.display_tax_amount`) are admin settings stored in the database: no migration and no config file or env change. With full-page cache on, clear `fpc:` once after the upgrade so cached product pages pick up the new price and note; later tax settings saves purge them on their own.
 
+## Product tax class (PR-1913e)
+
+Migration `160_add_product_tax_class.sql` adds a nullable `products.tax_class` column, with a CHECK that allows only `standard`, `reduced`, `zero` and `digital`. Existing products get NULL, which means the shop default, so no price changes. The change is additive. Still, run `migrate` before this release serves traffic, because the new product queries read the column. No config key and no env change. With full-page cache on, clear `fpc:` after setting classes on many products, so cached pages and cards show the new rates.
+
 ## Search Index Maintenance
 
 ### Meilisearch: full reindex after upgrading past PR-1955

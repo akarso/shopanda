@@ -3,6 +3,7 @@ package catalog
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // TaxClassCode returns the tax class string used for rate-table lookup for a
@@ -84,4 +85,27 @@ func LineTaxClassCode(t Type, required []Type) (string, error) {
 		return TaxClassCode(t), nil
 	}
 	return BundleTaxClass(required)
+}
+
+// ProductTaxClasses are the classes a product may set as its own
+// (PR-1913e). They match tax.KnownClasses; catalog keeps its own list to
+// stay free of a tax dependency.
+var ProductTaxClasses = []string{"standard", "reduced", "zero", "digital"}
+
+// ErrInvalidProductTaxClass is a product tax class outside ProductTaxClasses.
+var ErrInvalidProductTaxClass = errors.New("tax class must be empty (shop default) or one of standard, reduced, zero, digital")
+
+// NormalizeProductTaxClass trims and lower-cases a product tax class. ""
+// (use the type rule and the store default) is allowed.
+func NormalizeProductTaxClass(s string) (string, error) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "" {
+		return "", nil
+	}
+	for _, c := range ProductTaxClasses {
+		if s == c {
+			return s, nil
+		}
+	}
+	return "", ErrInvalidProductTaxClass
 }

@@ -233,7 +233,8 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1982b](prs/PR-1982b.md) | A physical product cannot be sold without tracking its stock | planned |
 | [PR-1913b](prs/PR-1913b.md) | Orders, invoices and refunds add VAT on top of a price that already contains it | done |
 | [PR-1913c](prs/PR-1913c.md) | "Default tax class" is unexplained free text that nothing reads | done |
-| [PR-1913e](prs/PR-1913e.md) | A product cannot choose its tax class | planned |
+| [PR-1913e](prs/PR-1913e.md) | A product cannot choose its tax class | done |
+| [PR-1913j](prs/PR-1913j.md) | The product tax class cannot be set by import or for many products at once | planned |
 | [PR-1913f](prs/PR-1913f.md) | Shipping VAT and method limits assume prices without tax | done |
 | [PR-1913g](prs/PR-1913g.md) | "Prices include tax" is never read: checkout always adds tax on top | done |
 | [PR-1913d](prs/PR-1913d.md) | The product page price says nothing about tax and shows net for stores that enter prices without VAT | done |
@@ -249,7 +250,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 
 PR-1938, PR-1946, PR-1954–PR-1956, PR-1994 and PR-1995 were found while closing Tracks D–F; they take free numbers in the range of the track they came from.
 
-PR-1905–PR-1908, PR-1918, PR-1947, PR-1948, PR-1957, PR-1958, PR-1972b, PR-1972c, PR-1997b, PR-1918b, PR-1960b, PR-1960c, PR-1962b, PR-1962c, PR-1982b, PR-1983b, PR-1913b, PR-1913c, PR-1913d, PR-1913e, PR-1913f, PR-1913g, PR-1913h, PR-1913i, PR-1906b, PR-1906c, PR-1906d, PR-1918i, PR-1906e, PR-1906f and PR-1971b are the 2026-12-16 batch of pain points. Track G's own range is used up, so they take free Phase 19 numbers; with those gone too, PR-1972b, PR-1972c, PR-1997b, PR-1918b and PR-1971b take suffixes on the earlier PR for the same screen; PR-1960b and PR-1960c follow PR-1960, the first fix to how storefront content is served; PR-1962b and PR-1962c follow PR-1962 (ICO in the media library); PR-1982b and PR-1983b follow PR-1982 and PR-1983 (backorders, zero-stock display); PR-1913b to PR-1913i follow PR-1913 (shipping VAT, the Shipping page); PR-1906b to PR-1906f follow PR-1906 (admin-wide consistency).
+PR-1905–PR-1908, PR-1918, PR-1947, PR-1948, PR-1957, PR-1958, PR-1972b, PR-1972c, PR-1997b, PR-1918b, PR-1960b, PR-1960c, PR-1962b, PR-1962c, PR-1982b, PR-1983b, PR-1913b, PR-1913c, PR-1913d, PR-1913e, PR-1913f, PR-1913g, PR-1913h, PR-1913i, PR-1913j, PR-1906b, PR-1906c, PR-1906d, PR-1918i, PR-1906e, PR-1906f and PR-1971b are the 2026-12-16 batch of pain points. Track G's own range is used up, so they take free Phase 19 numbers; with those gone too, PR-1972b, PR-1972c, PR-1997b, PR-1918b and PR-1971b take suffixes on the earlier PR for the same screen; PR-1960b and PR-1960c follow PR-1960, the first fix to how storefront content is served; PR-1962b and PR-1962c follow PR-1962 (ICO in the media library); PR-1982b and PR-1983b follow PR-1982 and PR-1983 (backorders, zero-stock display); PR-1913b to PR-1913j follow PR-1913 (shipping VAT, the Shipping page); PR-1906b to PR-1906f follow PR-1906 (admin-wide consistency).
 
 ## Order
 
@@ -258,7 +259,7 @@ PR-1905–PR-1908, PR-1918, PR-1947, PR-1948, PR-1957, PR-1958, PR-1972b, PR-197
 3. Track D (done) and Track E (B and C are done); PR-1940 is a small crash fix and can go any time.
 4. Track F (D4 decided in PR-1959).
 5. Track G when a batch of pain points is ready to fix. Recording a row does not start the code.
-6. Tracks A–F are done; Track G has the 2026-12-16 batch planned. Suggested order: PR-1960b (done, hotfix to main), PR-1913c (done), PR-1913b (done), PR-1913f (done), PR-1913g (done), PR-1913d (done), PR-1913h (done), PR-1913i (done), then PR-1913e, then PR-1906, PR-1906b, PR-1906d, PR-1906e, PR-1906f and PR-1907 (shared admin conventions), then PR-1905, PR-1908, PR-1958 and PR-1971b, then PR-1918 → PR-1947, PR-1972b → PR-1972c and PR-1997b (same grid module; PR-1997b reuses PR-1985's batch form), then the PR-1918b slices (h first) and PR-1918i, PR-1906c, PR-1962b → PR-1962c, PR-1982b → PR-1983b, PR-1948 → PR-1957, and PR-1960c. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/ROADMAP.md`, PR-2100).
+6. Tracks A–F are done; Track G has the 2026-12-16 batch planned. Suggested order: PR-1960b (done, hotfix to main), PR-1913c (done), PR-1913b (done), PR-1913f (done), PR-1913g (done), PR-1913d (done), PR-1913h (done), PR-1913i (done), PR-1913e (done), then PR-1913j, then PR-1906, PR-1906b, PR-1906d, PR-1906e, PR-1906f and PR-1907 (shared admin conventions), then PR-1905, PR-1908, PR-1958 and PR-1971b, then PR-1918 → PR-1947, PR-1972b → PR-1972c and PR-1997b (same grid module; PR-1997b reuses PR-1985's batch form), then the PR-1918b slices (h first) and PR-1918i, PR-1906c, PR-1962b → PR-1962c, PR-1982b → PR-1983b, PR-1948 → PR-1957, and PR-1960c. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/ROADMAP.md`, PR-2100).
 
 ## Outside the audit
 

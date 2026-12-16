@@ -17,6 +17,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/pricing"
+	"github.com/akarso/shopanda/internal/domain/search"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/domain/tax"
@@ -192,4 +193,40 @@ func TestStorefrontCart_TaxFallbacks(t *testing.T) {
 	assertCartTax(t, body, []string{usd("DE", 2000), summaryRow("Subtotal", usd("DE", 2500))}, []string{"summary-tax", usd("DE", 2460)})
 	body = cartTaxPage(t, cartTaxCase{cfg: cartTaxConfig{"tax.included": false}, country: "US", wired: true})
 	assertCartTax(t, body, []string{usd("US", 2000), summaryRow("Subtotal", usd("US", 2500)), summaryRow("Net", usd("US", 2500))}, []string{"VAT "})
+}
+
+// PR-1913e: a listing card uses the product's own tax class from the
+// catalog (search hits do not carry it).
+func TestStorefrontListing_CardUsesProductTaxClass(t *testing.T) {
+	searchEngine := &mockSearchEngine{searchFn: func(context.Context, search.SearchQuery) (search.SearchResult, error) {
+		return search.SearchResult{Products: []search.Product{
+			{ID: "book", Name: "Book", Slug: "book", Price: 1000, InStock: true, Status: "active", Type: "simple"},
+			{ID: "pen", Name: "Pen", Slug: "pen", Price: 1000, InStock: true, Status: "active", Type: "simple"},
+		}, Total: 2}, nil
+	}}
+	repo := &mockStorefrontRepo{findByIDFn: func(_ context.Context, id string) (*catalog.Product, error) {
+		p := &catalog.Product{ID: id, Name: id, Slug: id, Type: catalog.TypeSimple, Status: catalog.StatusActive}
+		if id == "book" {
+			p.TaxClass = "reduced"
+		}
+		return p, nil
+	}}
+	cfg := cartTaxConfig{"tax.included": false}
+	h := storefront.NewStorefrontHandler(loadDefaultTheme(t), repo, newStorefrontCategoryMock(),
+		composition.NewPipeline[composition.ProductContext](), composition.NewPipeline[composition.ListingContext](), searchEngine).
+		WithShelfTax(appPricing.NewShelfTaxResolver(cartTaxRates{}, cfg))
+	st := &store.Store{ID: "s1", Language: "en", Country: "DE", Currency: "USD"}
+	req := httptest.NewRequest(http.MethodGet, "/products", nil)
+	req = req.WithContext(store.WithStore(req.Context(), st))
+	rec := httptest.NewRecorder()
+	newStorefrontRouter(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	body := betweenTags.ReplaceAllString(rec.Body.String(), "><")
+	book := `<strong class="product-card__price">` + usd("DE", 1080) + `</strong><span class="product-card__tax muted-note">incl. 8% VAT</span>`
+	pen := `<strong class="product-card__price">` + usd("DE", 1230) + `</strong><span class="product-card__tax muted-note">incl. 23% VAT</span>`
+	if !strings.Contains(body, book) || !strings.Contains(body, pen) {
+		t.Fatalf("cards:\n%s", body)
+	}
 }

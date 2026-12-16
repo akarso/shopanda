@@ -98,3 +98,21 @@ func TestShelfTaxResolver_ForProducts(t *testing.T) {
 		t.Fatalf("rate reads = %d, want 2 (one per class)", rates.reads)
 	}
 }
+
+// PR-1913e: the storefront rate follows the product's own class.
+func TestShelfTaxResolver_ProductClass(t *testing.T) {
+	rates := &mockRateRepo{rates: map[string]*tax.TaxRate{
+		"PL:standard:": {Country: "PL", Class: "standard", Rate: 2300},
+		"PL:reduced:":  {Country: "PL", Class: "reduced", Rate: 500},
+	}}
+	got, err := pricing.NewShelfTaxResolver(rates, shelfConfig{}).ForProducts(context.Background(), []*catalog.Product{
+		{ID: "book", Type: catalog.TypeSimple, TaxClass: "reduced"},
+		{ID: "pen", Type: catalog.TypeSimple},
+	}, "s1", "PL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["book"].RateBps != 500 || got["pen"].RateBps != 2300 {
+		t.Fatalf("got %+v", got)
+	}
+}
