@@ -324,7 +324,7 @@ A declined card fails the order (stock, store credit and the coupon use are give
 
 ### Payment methods at checkout
 
-Shoppers see enabled payment methods for their store and destination. Payment minimums and maximums use the goods subtotal after discounts, before shipping, fees, tax, and store credit. Manual payment instructions appear when shoppers choose the method, on the confirmation page, and in the order confirmation email. Turning off Stripe for checkout leaves refunds and webhook settlement available for existing payments.
+Shoppers see enabled payment methods for their store and destination. Payment minimums and maximums use the goods subtotal after discounts, before shipping, fees, and store credit. Tax counts only when your prices include it: then the limit compares the prices the shopper sees (PR-1913f); otherwise the net. Manual payment instructions appear when shoppers choose the method, on the confirmation page, and in the order confirmation email. Turning off Stripe for checkout leaves refunds and webhook settlement available for existing payments.
 
 ### Shipping methods at checkout
 
@@ -339,7 +339,7 @@ The shipping page uses checkout pricing, including discounts, to estimate eligib
 
 - The switch saves immediately. With a store selected in the header, it changes that store only and the row shows *store override*; without a store it changes the default for all stores. Close the editor first: switches are locked while it is open.
 - **Edit** opens the settings: enabled, title, sort order, *Only these countries* (two-letter codes; empty means all countries you sell to; a code outside your shipping zones only triggers a warning), and the settings of that method.
-- Minimum and maximum order total appear only with a store selected and are entered in that store's currency, for example `7,00`. Amounts are checked against the subtotal after discounts.
+- Minimum and maximum order total appear only with a store selected and are entered in that store's currency, for example `7,00`. Amounts are checked against the subtotal after discounts: with VAT when your prices include tax, net otherwise (PR-1913f).
 - With a store selected, *Use default* next to a setting keeps the default scope's value; unchecking it saves the current value for this store, and it then no longer follows later changes to the default. Settings that exist only in the default scope are read-only in a store; use *Edit default settings for all stores* above the table to change them (*Back to this store* returns). In that mode a banner reminds you the change applies to every store without its own setting, and the on/off switch asks for confirmation. A country outside your shipping zones only triggers a warning; use *Save anyway* to keep it.
 - Secrets such as API keys are never edited here. The page shows whether the environment variable is set.
 - If someone else changed the same method meanwhile, your save is refused, the list reloads, and you can apply the change again. Other errors keep the form open with what you typed.
@@ -514,7 +514,7 @@ Open **Operations → Shipping** at `/admin/operations/shipping` to configure:
 - tax defaults
 - EU compliance toggles (Omnibus, WEEE, EPR, GPSR, OSS export helpers). The OSS report *from* and *to* are whole days in the shop time zone (or the selected store's); with no dates it covers the current quarter so far (PR-2212).
 
-The shipping rate the shopper picks is charged on the order, net, plus VAT at the order's main rate: the VAT rate of the products with the highest value in the cart (a tie takes the higher rate). The order total, the charge, the invoice (a "Shipping" line) and the confirmation email all include shipping and its VAT. Store credit can pay for shipping. Orders that contain only virtual or downloadable products have no shipping charge.
+The shipping rate the shopper picks is charged on the order with VAT at the order's main rate. When your prices include tax, the rate you enter also includes its VAT (a 12,30 rate costs the shopper 12,30); otherwise VAT is added on top (PR-1913f). The main rate is the VAT rate of the products with the highest value in the cart (a tie takes the higher rate). The order total, the charge, the invoice (a "Shipping" line) and the confirmation email all include shipping and its VAT. Store credit can pay for shipping. Orders that contain only virtual or downloadable products have no shipping charge.
 
 ### Payment methods and display
 
