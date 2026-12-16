@@ -102,7 +102,7 @@
 | [PR-1907](PR-1907.md) | done | Messages green / orange / red with a 2 px border |
 | [PR-1908](PR-1908.md) | done | Mobile menu button shows only the hamburger |
 | [PR-1918](PR-1918.md) | done | Product grid picker for category assignment |
-| [PR-1947](PR-1947.md) | planned | Bundle, grouped and linked pickers use the grid (split from PR-1918) |
+| [PR-1947](PR-1947.md) | done | Bundle, grouped and linked pickers use the grid (split from PR-1918) |
 | [PR-1948](PR-1948.md) | planned | Select attribute options as rows: value, label, store-language labels |
 | [PR-1957](PR-1957.md) | planned | Extension field enum options as rows: value, label, store-language labels (after PR-1948) |
 | [PR-1958](PR-1958.md) | done | SKU column instead of ID in the admin product list |

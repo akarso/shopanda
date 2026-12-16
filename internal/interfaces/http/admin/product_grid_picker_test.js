@@ -178,3 +178,46 @@ test("mount: filter, tick across pages, run the action", async () => {
     assert.deepEqual(doneWith, [1, 1]);
     assert.deepEqual(ui.state.selected, ["c"], "failed rows stay ticked");
 });
+
+test("marked rows show their label and cannot be ticked (PR-1947)", async () => {
+    const s = grid.createState();
+    s.selected = ["p2"];
+    const rows = grid.rowsFrom([
+        { ID: "p1", Name: "Mug", Type: "simple" },
+        { ID: "p2", Name: "Cup", Type: "simple" }
+    ]);
+    const marked = (id) => (id === "p1" ? "Added" : "");
+    const html = grid.gridHTML(s, rows, 2, { prefix: "g", actionLabel: "Add selected", marked });
+    assert.match(html, /data-grid-row="p1" aria-label="Select Mug" disabled>/);
+    assert.match(html, /Mug <span class="badge badge-muted" data-grid-marked>Added<\/span>/);
+    assert.match(html, /data-grid-row="p2" aria-label="Select Cup" checked>/);
+    assert.doesNotMatch(html, /Cup <span/);
+    assert.match(html, /data-grid-page-toggle aria-label="Select all products on this page" checked>/, "only selectable rows count");
+    assert.deepEqual(grid.selectableIDs(rows, marked), ["p2"]);
+    const allMarked = grid.gridHTML(grid.createState(), rows, 2, { prefix: "g", actionLabel: "x", marked: () => "Added" });
+    assert.match(allMarked, /data-grid-page-toggle aria-label="Select all products on this page" disabled>/);
+
+    // mount: the header ticks only unmarked rows; a row that becomes marked
+    // is unticked on the next paint.
+    const chosen = ["a"];
+    const host = fakeHost();
+    const ui = grid.mount({
+        host,
+        api: () => Promise.resolve({ data: { products: [{ ID: "a", Name: "A" }, { ID: "b", Name: "B" }], total: 2 } }),
+        base: {},
+        prefix: "m",
+        actionLabel: "Add selected",
+        marked: (id) => (chosen.indexOf(id) >= 0 ? "Added" : ""),
+        onAction: () => Promise.resolve(true),
+        setTimeout: () => 0,
+        clearTimeout: () => {}
+    });
+    await new Promise((r) => setImmediate(r));
+    const head = host.querySelector("[data-grid-page-toggle]");
+    head.checked = true;
+    head.listeners.change();
+    assert.deepEqual(ui.state.selected, ["b"]);
+    chosen.push("b");
+    await ui.reload();
+    assert.deepEqual(ui.state.selected, [], "newly marked row unticked");
+});

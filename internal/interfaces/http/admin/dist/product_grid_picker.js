@@ -4,6 +4,8 @@
 // and include_total), so it works on any catalogue size. Ticks are kept
 // across pages and filter changes until the action runs or is cleared.
 // Loaded before admin.js; uses ShopandaProductListPaging.skuCellHTML.
+// opts.marked(id) names products already chosen elsewhere (PR-1947): such
+// a row shows the label and cannot be ticked.
 (function (root) {
     "use strict";
 
@@ -113,6 +115,27 @@
         return n > 0 ? "some" : "none";
     }
 
+    function markOf(marked, id) {
+        return marked ? String(marked(id) || "") : "";
+    }
+
+    // selectableIDs is the page's ids that can be ticked (not marked).
+    function selectableIDs(rows, marked) {
+        var out = [];
+        for (var i = 0; i < rows.length; i++) {
+            if (!markOf(marked, rows[i].id)) {
+                out.push(rows[i].id);
+            }
+        }
+        return out;
+    }
+
+    // dropMarked unticks products that became marked (for example after
+    // they were added).
+    function dropMarked(state, marked) {
+        state.selected = state.selected.filter(function (id) { return !markOf(marked, id); });
+    }
+
     function pick(row, a, b) {
         return row[a] != null ? row[a] : row[b];
     }
@@ -143,11 +166,11 @@
     }
 
     // gridHTML renders the filters, table, pager and action bar. opts:
-    // {prefix, actionLabel, danger, emptyText, loading, error}.
+    // {prefix, actionLabel, danger, emptyText, loading, error, marked}.
     function gridHTML(state, rows, total, opts) {
         var p = esc(opts.prefix);
         var info = pageInfo(state, total);
-        var ids = rows.map(function (r) { return r.id; });
+        var ids = selectableIDs(rows, opts.marked);
         var head = pageSelection(state, ids);
         var html = '<div class="product-grid-picker" data-grid="' + p + '">';
         html += '<div class="product-grid-picker-filters">' +
@@ -156,7 +179,7 @@
             "</div>";
         html += '<table class="admin-table admin-table-list"><thead><tr>' +
             '<th scope="col"><input type="checkbox" data-grid-page-toggle aria-label="Select all products on this page"' +
-            (head === "all" ? " checked" : "") + (head === "some" ? ' data-indeterminate="1"' : "") + (rows.length ? "" : " disabled") + "></th>" +
+            (head === "all" ? " checked" : "") + (head === "some" ? ' data-indeterminate="1"' : "") + (ids.length ? "" : " disabled") + "></th>" +
             '<th scope="col">SKU</th><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Status</th>' +
             "</tr></thead><tbody>";
         if (opts.error) {
@@ -168,11 +191,14 @@
         } else {
             for (var i = 0; i < rows.length; i++) {
                 var r = rows[i];
+                var mark = markOf(opts.marked, r.id);
                 html += "<tr>" +
                     '<td><input type="checkbox" data-grid-row="' + esc(r.id) + '" aria-label="Select ' + esc(r.name || r.id) + '"' +
-                    (isSelected(state, r.id) ? " checked" : "") + "></td>" +
+                    (mark ? " disabled" : (isSelected(state, r.id) ? " checked" : "")) + "></td>" +
                     skuCell(r) +
-                    "<td>" + esc(r.name) + "</td><td>" + esc(r.type) + "</td><td>" + esc(r.status) + "</td></tr>";
+                    "<td>" + esc(r.name) +
+                    (mark ? ' <span class="badge badge-muted" data-grid-marked>' + esc(mark) + "</span>" : "") +
+                    "</td><td>" + esc(r.type) + "</td><td>" + esc(r.status) + "</td></tr>";
             }
         }
         html += "</tbody></table>";
@@ -221,8 +247,9 @@
     }
 
     // mount renders a grid in opts.host and wires it. opts: {host, api,
-    // base, prefix, actionLabel, danger, emptyText, onAction(id) → Promise
-    // of true / false, onDone(done, failed), setTimeout}. Returns {reload}.
+    // base, prefix, actionLabel, danger, emptyText, marked(id) → label,
+    // onAction(id) → Promise of true / false, onDone(done, failed),
+    // setTimeout}. Returns {reload}.
     function mount(opts) {
         var state = createState(opts.base);
         var rows = [];
@@ -233,7 +260,8 @@
         var seq = 0;
 
         function paint(extra) {
-            var o = { prefix: opts.prefix, actionLabel: opts.actionLabel, danger: opts.danger, emptyText: opts.emptyText };
+            dropMarked(state, opts.marked);
+            var o = { prefix: opts.prefix, actionLabel: opts.actionLabel, danger: opts.danger, emptyText: opts.emptyText, marked: opts.marked };
             if (extra) {
                 o.loading = extra.loading;
                 o.error = extra.error;
@@ -363,6 +391,7 @@
         togglePage: togglePage,
         pageSelection: pageSelection,
         rowsFrom: rowsFrom,
+        selectableIDs: selectableIDs,
         gridHTML: gridHTML,
         runAll: runAll,
         mount: mount

@@ -4493,10 +4493,15 @@ components:
     ProductType:
       name: type
       in: query
-      description: Optional product type filter (admin list).
+      description: >-
+        Optional product type filter (admin list). One type, or several
+        comma-separated (`simple,virtual,downloadable`) to keep products of
+        any of them (PR-1947). Each value must be a known type
+        (simple, virtual, bundle, grouped, configurable, downloadable), or
+        the request is refused with 422.
       schema:
         type: string
-        enum: [simple, virtual, bundle, grouped, configurable, downloadable]
+      example: simple,virtual,downloadable
     ProductId:
       name: id
       in: path

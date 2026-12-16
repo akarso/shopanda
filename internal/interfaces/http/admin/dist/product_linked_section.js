@@ -2,7 +2,6 @@
 // Loaded before admin.js. CommonJS-exported for Node tests.
 (function (root) {
     var SECTION_LINKED = "linked";
-    var PRODUCT_PAGE_LIMIT = 100;
 
     function esc(s) {
         return String(s == null ? "" : s)
@@ -29,6 +28,7 @@
             flagNote +
             '<h4>Eligible parent products</h4>' +
             '<div data-linked-parents></div>' +
+            '<div data-linked-parent-picker></div>' +
             '<h4>Eligible categories</h4>' +
             '<div data-linked-categories></div>' +
             '<p class="settings-scope-note">A ticket (child) may list explicit parent products and/or categories. This Linked eligibility section appears on every product edit form (type-agnostic). Assignment is instance-level and uses the Assignments page.</p>' +
@@ -68,8 +68,7 @@
         html += '<form data-add-parent-form>' +
             '<label>Parent product id <input name="parent_product_id" required></label> ' +
             '<div class="admin-form-actions"><button type="submit">Add parent</button></div></form>' +
-            '<p class="settings-scope-note">Paste a product id, or pick from the list below.</p>' +
-            '<div data-linked-parent-picker></div>';
+            '<p class="settings-scope-note">Paste a product id, or pick products in the grid below.</p>';
         return html;
     }
 
@@ -95,118 +94,67 @@
         return html;
     }
 
-    function parentPickerHTML(state) {
-        state = state || {};
-        var products = state.products || [];
-        var html = '<div data-linked-picker-body>' +
-            '<div data-linked-picker-msg></div>' +
-            '<ul style="list-style:none;padding:0;max-height:12rem;overflow:auto">';
-        if (!products.length) {
-            html += '<li class="settings-scope-note">No products loaded.</li>';
-        } else {
-            for (var i = 0; i < products.length; i++) {
-                var p = products[i] || {};
-                if (state.excludeID && String(p.id) === String(state.excludeID)) {
-                    continue;
-                }
-                html += '<li><button type="button" data-pick-parent-id="' + esc(p.id || "") + '">' +
-                    esc(p.name || p.slug || p.id || "") +
-                    (p.slug ? (' <code>' + esc(p.slug) + '</code>') : '') +
-                    '</button></li>';
-            }
-        }
-        html += '</ul>';
-        if (state.hasMore) {
-            html += '<button type="button" data-linked-picker-more>Load more</button>';
-        }
-        html += '</div>';
-        return html;
-    }
-
-    // bindLinkedParentPicker pages /admin/products and fills the parent_product_id input on click.
-    function bindLinkedParentPicker(root, opts) {
+    // bindLinkedParentPicker mounts the shared product grid (PR-1918) under
+    // the parents table (PR-1947). opts: {productID, api, isParent(id),
+    // onAdd(id) → Promise of true / false, onDone(added, failed)}. The
+    // product itself and products already allowed are marked. Returns
+    // {reload} or null.
+    function bindLinkedParentPicker(container, opts) {
         opts = opts || {};
-        var host = root && root.querySelector ? root.querySelector("[data-linked-parent-picker]") : null;
-        var form = root && root.querySelector ? root.querySelector("[data-add-parent-form]") : null;
-        if (!host || !form || typeof opts.api !== "function") {
-            return;
+        var host = container && container.querySelector ? container.querySelector("[data-linked-parent-picker]") : null;
+        if (!host || typeof opts.api !== "function" || typeof opts.onAdd !== "function") {
+            return null;
         }
         if (host.getAttribute("data-linked-picker-bound") === "1") {
-            return;
+            return null;
         }
         host.setAttribute("data-linked-picker-bound", "1");
-        var state = { products: [], offset: 0, hasMore: false, excludeID: opts.productID || "" };
-
-        function setMessage(text, isError) {
-            var el = host.querySelector("[data-linked-picker-msg]");
-            if (!el) {
-                return;
-            }
-            el.innerHTML = text ? ('<span' + (isError ? ' role="alert"' : "") + ">" + esc(text) + "</span>") : "";
+        host.innerHTML = '<p class="settings-scope-note">Tick products to allow as parents. Products already allowed are marked.</p>' +
+            "<p data-linked-picker-msg></p><div data-linked-parent-grid></div>";
+        var picker = root.ShopandaProductGridPicker;
+        var gridHost = host.querySelector("[data-linked-parent-grid]");
+        if (!picker) {
+            gridHost.innerHTML = '<p role="alert">The product grid could not be loaded.</p>';
+            return null;
         }
-
-        function bindClicks() {
-            host.querySelectorAll("[data-pick-parent-id]").forEach(function (btn) {
-                btn.addEventListener("click", function () {
-                    var id = btn.getAttribute("data-pick-parent-id") || "";
-                    if (form.elements.parent_product_id) {
-                        form.elements.parent_product_id.value = id;
-                        form.elements.parent_product_id.focus();
+        var isParent = typeof opts.isParent === "function" ? opts.isParent : function () { return false; };
+        return picker.mount({
+            host: gridHost,
+            api: opts.api,
+            base: {},
+            prefix: "linked-parent-add",
+            actionLabel: "Add selected",
+            emptyText: "No products match.",
+            marked: function (id) {
+                if (opts.productID && String(id) === String(opts.productID)) {
+                    return "This product";
+                }
+                return isParent(id) ? "Added" : "";
+            },
+            onAction: opts.onAdd,
+            onDone: function (ok, failed) {
+                var msg = host.querySelector("[data-linked-picker-msg]");
+                if (msg) {
+                    var text = "Added " + ok + " parent" + (ok === 1 ? "" : "s") + ".";
+                    if (failed) {
+                        text += " " + failed + " could not be added and stay selected; try again.";
                     }
-                });
-            });
-            var more = host.querySelector("[data-linked-picker-more]");
-            if (more) {
-                more.addEventListener("click", loadMore);
+                    msg.innerHTML = "<span" + (failed ? ' role="alert"' : "") + ">" + esc(text) + "</span>";
+                }
+                if (opts.onDone) {
+                    opts.onDone(ok, failed);
+                }
             }
-        }
-
-        function render() {
-            host.innerHTML = parentPickerHTML(state);
-            bindClicks();
-        }
-
-        function applyPage(body) {
-            body = body || {};
-            if (body.error) {
-                throw new Error((body.error && body.error.message) || "Failed to load products");
-            }
-            var page = (body.data && body.data.products) || [];
-            for (var i = 0; i < page.length; i++) {
-                var raw = page[i] || {};
-                state.products.push({
-                    id: raw.id || raw.ID || "",
-                    name: raw.name || raw.Name || "",
-                    slug: raw.slug || raw.Slug || ""
-                });
-            }
-            state.offset += page.length;
-            state.hasMore = page.length >= PRODUCT_PAGE_LIMIT;
-        }
-
-        function loadMore() {
-            return opts.api("/admin/products?offset=" + encodeURIComponent(String(state.offset)) +
-                "&limit=" + encodeURIComponent(String(PRODUCT_PAGE_LIMIT))).then(function (body) {
-                applyPage(body);
-                render();
-            }).catch(function (err) {
-                setMessage((err && err.message) || "Failed to load products", true);
-            });
-        }
-
-        host.innerHTML = '<p class="settings-scope-note">Loading products…</p>';
-        loadMore();
+        });
     }
 
     var api = {
         SECTION_LINKED: SECTION_LINKED,
-        PRODUCT_PAGE_LIMIT: PRODUCT_PAGE_LIMIT,
         renderLinkedSectionHTML: renderLinkedSectionHTML,
         parentsTableHTML: parentsTableHTML,
         categoriesTableHTML: categoriesTableHTML,
         parentRowHTML: parentRowHTML,
         categoryRowHTML: categoryRowHTML,
-        parentPickerHTML: parentPickerHTML,
         bindLinkedParentPicker: bindLinkedParentPicker,
         esc: esc
     };

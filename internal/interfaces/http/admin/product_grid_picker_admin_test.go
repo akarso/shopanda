@@ -119,3 +119,49 @@ func TestProductAdminList_CountFails(t *testing.T) {
 		t.Fatalf("status = %d, want 500", rec.Code)
 	}
 }
+
+// PR-1947: type lists several types; the bundle and grouped pickers pass the
+// leaf types. A single type still fills Type; a bad entry is refused.
+func TestProductAdminHandler_List_TypeList(t *testing.T) {
+	var got catalog.ListFilter
+	repo := &mockAdminProductRepo{
+		listFn: func(_ context.Context, filter catalog.ListFilter) ([]catalog.Product, error) {
+			got = filter
+			return nil, nil
+		},
+	}
+	h := admin.NewProductAdminHandler(repo, testAdminBus())
+
+	rec := httptest.NewRecorder()
+	newAdminRouter(h).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/products?type=simple,%20virtual,downloadable", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	want := []catalog.Type{catalog.TypeSimple, catalog.TypeVirtual, catalog.TypeDownloadable}
+	if got.Type != "" || len(got.Types) != len(want) {
+		t.Fatalf("filter Type=%q Types=%v, want Types %v", got.Type, got.Types, want)
+	}
+	for i := range want {
+		if got.Types[i] != want[i] {
+			t.Fatalf("Types = %v, want %v", got.Types, want)
+		}
+	}
+
+	rec = httptest.NewRecorder()
+	newAdminRouter(h).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/products?type=bundle", nil))
+	if rec.Code != http.StatusOK || got.Type != catalog.TypeBundle || len(got.Types) != 0 {
+		t.Fatalf("single type: status %d Type=%q Types=%v", rec.Code, got.Type, got.Types)
+	}
+
+	for _, q := range []string{"simple,kit", "simple,", ",virtual"} {
+		got = catalog.ListFilter{Name: "untouched"}
+		rec = httptest.NewRecorder()
+		newAdminRouter(h).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/products?type="+q, nil))
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("type=%s: status = %d, want 422", q, rec.Code)
+		}
+		if got.Name != "untouched" {
+			t.Fatalf("type=%s: List must not be called", q)
+		}
+	}
+}

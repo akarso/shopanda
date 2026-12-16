@@ -1971,6 +1971,9 @@
         var categoriesBox = host.querySelector("[data-linked-categories]");
         var canWrite = userHasPermission("products.write");
         var categoryOptions = [];
+        var parentIDs = [];
+        var parentGrid = null;
+        var parentsPath = "/admin/products/" + encodeURIComponent(productID) + "/linked-eligible-parents";
 
         function setBusy(busy) {
             host.setAttribute("aria-busy", busy ? "true" : "false");
@@ -1995,6 +1998,10 @@
                     return;
                 }
                 var parents = (parentsBody.data && parentsBody.data.parents) || [];
+                parentIDs = parents.map(function (p) { return String((p && p.parent_product_id) || ""); });
+                if (parentGrid) {
+                    parentGrid.reload();
+                }
                 var categories = (catsBody.data && catsBody.data.categories) || [];
                 if (allCatsBody.error) {
                     categoryOptions = [];
@@ -2006,14 +2013,7 @@
                     if (!canWrite) {
                         var pf = parentsBox.querySelector("[data-add-parent-form]");
                         if (pf) { pf.style.display = "none"; }
-                        var picker = parentsBox.querySelector("[data-linked-parent-picker]");
-                        if (picker) { picker.style.display = "none"; }
                         parentsBox.querySelectorAll("[data-remove-parent]").forEach(function (btn) { btn.disabled = true; });
-                    } else if (sectionAPI.bindLinkedParentPicker) {
-                        sectionAPI.bindLinkedParentPicker(parentsBox, {
-                            productID: productID,
-                            api: api
-                        });
                     }
                 }
                 if (categoriesBox) {
@@ -2034,6 +2034,25 @@
                 var fail = '<p role="alert">Failed to load linked eligibility.</p>';
                 if (parentsBox) { parentsBox.innerHTML = fail; }
                 if (categoriesBox) { categoriesBox.innerHTML = fail; }
+            });
+        }
+
+        // PR-1947: the parent grid is mounted once, outside the re-rendered
+        // table, so its filters and page survive add and remove.
+        if (canWrite && sectionAPI.bindLinkedParentPicker) {
+            parentGrid = sectionAPI.bindLinkedParentPicker(host, {
+                productID: productID,
+                api: api,
+                isParent: function (id) { return parentIDs.indexOf(String(id)) >= 0; },
+                onAdd: function (id) {
+                    return api(parentsPath, {
+                        method: "POST",
+                        body: JSON.stringify({ parent_product_id: id })
+                    }).then(function (body) {
+                        return !(body && body.error);
+                    });
+                },
+                onDone: function () { load(); }
             });
         }
 
@@ -2063,7 +2082,7 @@
                     e.preventDefault();
                     var id = (addParent.elements.parent_product_id.value || "").trim();
                     if (!id) { return; }
-                    api("/admin/products/" + encodeURIComponent(productID) + "/linked-eligible-parents", {
+                    api(parentsPath, {
                         method: "POST",
                         body: JSON.stringify({ parent_product_id: id })
                     }).then(function (body) {

@@ -113,3 +113,48 @@ func TestProductRepo_GridFiltersAndCount(t *testing.T) {
 		t.Fatal("Count must refuse an unknown type")
 	}
 }
+
+// PR-1947: Types keeps products of any listed type, in List and Count.
+func TestProductRepo_TypesFilter(t *testing.T) {
+	db := testDB(t)
+	products, err := postgres.NewProductRepo(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	tag := id.New()[:8]
+	mk := func(typ catalog.Type) catalog.Product {
+		t.Helper()
+		p := mustNewProduct(t, "Types "+tag+" "+string(typ), "types-"+tag+"-"+string(typ))
+		p.Type = typ
+		if err := products.Create(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	simple := mk(catalog.TypeSimple)
+	virtual := mk(catalog.TypeVirtual)
+	mk(catalog.TypeBundle)
+
+	f := catalog.ListFilter{Name: tag, IncludeNonActive: true, Limit: 100, Types: []catalog.Type{catalog.TypeSimple, catalog.TypeVirtual}}
+	got, err := products.List(ctx, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotIDs []string
+	for _, p := range got {
+		gotIDs = append(gotIDs, p.ID)
+	}
+	sort.Strings(gotIDs)
+	want := []string{simple.ID, virtual.ID}
+	sort.Strings(want)
+	if len(gotIDs) != 2 || gotIDs[0] != want[0] || gotIDs[1] != want[1] {
+		t.Fatalf("List Types = %v, want %v", gotIDs, want)
+	}
+	if n, err := products.Count(ctx, f); err != nil || n != 2 {
+		t.Fatalf("Count Types = %d, %v; want 2", n, err)
+	}
+	if _, err := products.List(ctx, catalog.ListFilter{Limit: 1, Types: []catalog.Type{"bogus"}}); err == nil {
+		t.Fatal("List must refuse an unknown type in Types")
+	}
+}
