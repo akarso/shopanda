@@ -38,7 +38,7 @@
             {{ end }}
             {{ if .TaxText }}
             <div class="checkout-summary-panel__totals">
-                <span>{{ t "Tax" }}</span>
+                <span>{{ if .TaxIncluded }}{{ t "Including VAT" }}{{ else }}{{ t "Tax" }}{{ end }}</span>
                 <strong>{{ .TaxText }}</strong>
             </div>
             {{ end }}

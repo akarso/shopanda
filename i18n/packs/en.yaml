@@ -193,6 +193,7 @@ messages:
   "If you didn't request this, change your password immediately.": "If you didn't request this, change your password immediately."
   "Image {n} of {total}": "Image {n} of {total}"
   "In stock": "In stock"
+  "Including VAT": "Including VAT"
   "Information": "Information"
   "Invalid email or password.": "Invalid email or password."
   "Invalid or expired claim token.": "Invalid or expired claim token."

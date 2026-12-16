@@ -1204,7 +1204,7 @@ func TestService_AddItem_UsesStoreDefaultTaxClass(t *testing.T) {
 	)
 	svc := cartApp.NewService(carts, prices, nil, nil, vr, pr, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock(), pipeline, testLogger(), testBus(), nil, nil).
 		WithDownloadableFiles(stubDownloadableFileCount{n: 1}).
-		WithTaxClassConfig(cartTaxClassConfig{"tax.default_class": "reduced"})
+		WithTaxConfig(cartTaxClassConfig{"tax.default_class": "reduced"})
 	ctx := store.WithStore(context.Background(), &store.Store{ID: "store-1", Country: "PL"})
 	c, err := svc.CreateCart(ctx, "cust-1", "EUR")
 	if err != nil {
@@ -1958,5 +1958,55 @@ func TestService_RemoveItem_PublishError_Ignored(t *testing.T) {
 	}
 	if len(got.Items) != 0 {
 		t.Errorf("len(Items) = %d, want 0", len(got.Items))
+	}
+}
+
+// PR-1913g: the cart prices in the store's "Prices include tax" mode: on when
+// nothing is stored, off when the store pins it, exclusive without a config.
+func TestService_AddItem_TaxModeFollowsPricesIncludeTax(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  cartTaxClassConfig
+		nil  bool
+		want string
+	}{
+		{name: "nothing stored", cfg: cartTaxClassConfig{}, want: "inclusive"},
+		{name: "store pinned off", cfg: cartTaxClassConfig{"store::store-1::tax.included": false}, want: "exclusive"},
+		{name: "no config", nil: true, want: "exclusive"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			carts := newStubCartRepo()
+			prices := newStubPriceRepo()
+			prices.set("v-simple", "EUR", 1000)
+			vr := mapVariantRepo{variants: map[string]*catalog.Variant{"v-simple": {ID: "v-simple", ProductID: "prod-simple"}}}
+			pr := mapProductRepo{products: map[string]*catalog.Product{
+				"prod-simple": {ID: "prod-simple", Status: catalog.StatusActive, Type: catalog.TypeSimple},
+			}}
+			mode := ""
+			pipeline := pricing.NewPipeline(
+				appPricing.NewBasePriceStepLegacy(prices),
+				probeStep{name: "assert-tax-mode", fn: func(_ context.Context, pctx *pricing.PricingContext) error {
+					mode, _ = pctx.Meta["tax_mode"].(string)
+					return nil
+				}},
+				pricing.NewFinalizeStep(),
+			)
+			svc := cartApp.NewService(carts, prices, nil, nil, vr, pr, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock(), pipeline, testLogger(), testBus(), nil, nil)
+			if !tc.nil {
+				svc = svc.WithTaxConfig(tc.cfg)
+			}
+			ctx := store.WithStore(context.Background(), &store.Store{ID: "store-1", Country: "PL"})
+			c, err := svc.CreateCart(ctx, "cust-1", "EUR")
+			if err != nil {
+				t.Fatalf("CreateCart: %v", err)
+			}
+			if _, err := svc.AddItem(ctx, c.ID, "cust-1", "v-simple", 1, cartApp.AddItemOptions{}); err != nil {
+				t.Fatalf("AddItem: %v", err)
+			}
+			if mode != tc.want {
+				t.Fatalf("tax_mode = %q, want %q", mode, tc.want)
+			}
+		})
 	}
 }

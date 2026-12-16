@@ -199,25 +199,28 @@ func (h *StorefrontHandler) buildAccountOrderDetailPage(w http.ResponseWriter, r
 		DateText:   loc.Date(o.CreatedAt),
 		Status:     storefrontAccountOrderStatus(o.Status()),
 		TotalText:  storefrontOrderTotalText(loc, o),
-		TaxText:    formatStorefrontMoney(loc, o.TaxAmount.Amount(), o.TaxAmount.Currency()),
 		Items:      items,
 		BackURL:    "/account/orders",
 		ReturnsURL: "/account/returns",
 	}
 
-	if subtotal, err := o.Subtotal(); err == nil {
-		page.SubtotalText = formatStorefrontMoney(loc, subtotal.Amount(), subtotal.Currency())
-	} else {
-		page.SubtotalText = formatStorefrontMoney(loc, o.TotalAmount.Amount(), o.TotalAmount.Currency())
+	// PR-1913g: the rows add up in both modes; a tax-inclusive order shows
+	// the shelf amounts and the VAT inside the total.
+	summary, err := o.DisplaySummary()
+	if err != nil {
+		return StorefrontAccountOrderDetailPageData{}, err
 	}
-	if o.DiscountAmount.IsPositive() {
-		page.DiscountText = "-" + formatStorefrontMoney(loc, o.DiscountAmount.Amount(), o.DiscountAmount.Currency())
+	page.TaxIncluded = summary.TaxIncluded
+	page.SubtotalText = formatStorefrontMoney(loc, summary.Subtotal.Amount(), summary.Subtotal.Currency())
+	page.TaxText = formatStorefrontMoney(loc, summary.Tax.Amount(), summary.Tax.Currency())
+	if summary.Discount.IsPositive() {
+		page.DiscountText = "-" + formatStorefrontMoney(loc, summary.Discount.Amount(), summary.Discount.Currency())
 	}
-	if o.ShippingAmount.IsPositive() {
-		page.ShippingText = formatStorefrontMoney(loc, o.ShippingAmount.Amount(), o.ShippingAmount.Currency())
+	if summary.Shipping.IsPositive() {
+		page.ShippingText = formatStorefrontMoney(loc, summary.Shipping.Amount(), summary.Shipping.Currency())
 	}
-	if o.FeeAmount.IsPositive() {
-		page.FeesText = formatStorefrontMoney(loc, o.FeeAmount.Amount(), o.FeeAmount.Currency())
+	if summary.Fees.IsPositive() {
+		page.FeesText = formatStorefrontMoney(loc, summary.Fees.Amount(), summary.Fees.Currency())
 	}
 
 	if h.returns != nil {

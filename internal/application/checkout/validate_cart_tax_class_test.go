@@ -618,7 +618,7 @@ func TestValidateCartStep_UsesStoreDefaultTaxClass(t *testing.T) {
 	}}
 	step := newValidateCartStep(variants, products).
 		WithDownloadableFiles(stubCheckoutDownloadableFileCount{n: 1}).
-		WithTaxClassConfig(taxClassConfig{
+		WithTaxConfig(taxClassConfig{
 			"tax.default_class":                  "zero",
 			"store::store-pl::tax.default_class": "reduced",
 		})

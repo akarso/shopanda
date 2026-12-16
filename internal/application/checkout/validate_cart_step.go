@@ -32,17 +32,17 @@ type ValidateCartStep struct {
 	downloadableFiles catalogapp.DownloadableFileCounter
 	assignments       *assignmentapp.Flow
 	backorders        appinventory.BackorderPolicyReader
-	taxClassConfig    tax.ConfigGetter
+	taxConfig         tax.ConfigGetter
 }
 
-// WithTaxClassConfig reads the store's default tax class (Settings → Tax,
+// WithTaxConfig reads the store's default tax class (Settings → Tax,
 // PR-1913c) for lines whose type has no more specific class. Nil keeps
 // standard.
-func (s *ValidateCartStep) WithTaxClassConfig(cfg tax.ConfigGetter) *ValidateCartStep {
+func (s *ValidateCartStep) WithTaxConfig(cfg tax.ConfigGetter) *ValidateCartStep {
 	if s == nil {
 		return nil
 	}
-	s.taxClassConfig = cfg
+	s.taxConfig = cfg
 	return s
 }
 
@@ -355,7 +355,7 @@ func (s *ValidateCartStep) Execute(ctx context.Context, cctx *Context) error {
 		}
 		lines = append(lines, line)
 	}
-	defaultClass, err := appPricing.StoreDefaultTaxClass(ctx, s.taxClassConfig)
+	defaultClass, err := appPricing.StoreDefaultTaxClass(ctx, s.taxConfig)
 	if err != nil {
 		return fmt.Errorf("validate_cart: %w", err)
 	}

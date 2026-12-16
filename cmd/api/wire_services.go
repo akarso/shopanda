@@ -1031,7 +1031,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithAssignmentFlow(assignmentFlow).
 		WithDownloadableFiles(repos.downloadableFileRepo).
 		WithBackorders(stockRules).
-		WithTaxClassConfig(repos.configRepo)
+		WithTaxConfig(repos.configRepo)
 	if err := pluginApp.BindCartPort(pluginsdk.NewCartPort(cartService)); err != nil {
 		return nil, err
 	}
@@ -1044,7 +1044,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithAssignmentFlow(assignmentFlow).
 		WithDownloadableFiles(repos.downloadableFileRepo).
 		WithBackorders(stockRules).
-		WithTaxClassConfig(repos.configRepo)
+		WithTaxConfig(repos.configRepo)
 	recalculatePricingStep := checkoutApp.NewRecalculatePricingStep(pricingPipeline)
 	// PR-1913: price shipping + VAT before create_order so the order charges it.
 	quoteShippingStep := checkoutApp.NewQuoteShippingStep(methodAvailability)
@@ -1119,7 +1119,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	bus.OnAsync(order.EventOrderFailed, couponUseReleaser.HandleOrderFailed)
 	checkoutService := checkoutApp.NewService(repos.cartRepo, repos.cartRepo, checkoutWorkflow, log).
 		WithPricingPreview(recalculatePricingStep, cartService.ResolvePricingTaxClasses).
-		WithShippingZones(repos.zoneRepo)
+		WithShippingZones(repos.zoneRepo).
+		WithTaxConfig(repos.configRepo)
 	checkoutHandler := storefront.NewCheckoutHandler(checkoutService, extensionApp.AsValueAPI(extensionValueService))
 
 	// JWT.

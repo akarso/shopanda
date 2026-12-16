@@ -923,6 +923,10 @@ When an order is paid, downloadable lines receive `DownloadGrant` rows. Global d
 
 Migration `123_delete_nondownloadable_grant_settings.sql` deletes an override stored on a product that is not downloadable. Run it only after every serving process rejects a non-downloadable grant-settings `PUT`. Stop the previous `serve` and `worker` processes, then run `migrate`, then start this release. A previous process still running can insert a row after that `DELETE`. A rolling restart that migrates on the first new process is too early.
 
+## Prices include tax (PR-1913g)
+
+From this release the Settings → Tax "Prices include tax" setting (`tax.included`) decides whether checkout adds VAT on top or takes it out of the entered price, and with nothing stored it is **on**. Migration `159_pin_existing_stores_tax_exclusive.sql` stores `false` for every existing store that has no value of its own, so their prices do not change. Run `migrate` **before** this release serves traffic: a new process running before migration 159 prices existing stores tax-inclusive. Stop the previous `serve` and `worker`, run `migrate`, then start this release. After the upgrade, tell merchants whose prices are gross to tick the setting per store. Fresh installs need nothing: their first store has no stored value and prices tax-inclusive.
+
 ## Search Index Maintenance
 
 ### Meilisearch: full reindex after upgrading past PR-1955

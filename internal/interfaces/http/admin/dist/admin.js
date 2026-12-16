@@ -5003,8 +5003,10 @@
             discount_amount: pick(raw, "discount_amount", "DiscountAmount"),
             total_amount: pick(raw, "total_amount", "TotalAmount"),
             shipping_amount: pick(raw, "shipping_amount", "ShippingAmount"),
+            shipping_tax_amount: pick(raw, "shipping_tax_amount", "ShippingTaxAmount"),
             fee_amount: pick(raw, "fee_amount", "FeeAmount"),
             tax_amount: pick(raw, "tax_amount", "TaxAmount"),
+            tax_included: !!pick(raw, "tax_included", "TaxIncluded"),
             grand_total: pick(raw, "grand_total", "GrandTotal"),
             store_credit_applied: pick(raw, "store_credit_applied", "StoreCreditApplied"),
             payable_amount: pick(raw, "payable_amount", "PayableAmount"),
@@ -12693,7 +12695,8 @@
             }
             var values = {
                 defaultClass: valueOf(rulesState.entries, "tax.default_class", "standard"),
-                included: truthy(valueOf(rulesState.entries, "tax.included", false))
+                // PR-1913g: unset means on (prices include tax).
+                included: truthy(valueOf(rulesState.entries, "tax.included", true))
             };
             if (form.elements.default_class) {
                 values.defaultClass = form.elements.default_class.value;
@@ -16406,16 +16409,28 @@
                     return '<dt' + (cls ? ' class="' + cls + '"' : '') + '>' + label + '</dt>' +
                         '<dd' + (cls ? ' class="' + cls + '"' : '') + '>' + value + '</dd>';
                 }
+                // PR-1913g: a tax-inclusive order shows the shelf amounts
+                // (goods and shipping with VAT) and the VAT inside the total.
+                var taxIncluded = !!order.tax_included;
+                var shownSubtotal = orderSubtotal(order);
+                var shownShipping = Number(order.shipping_amount || 0);
+                if (taxIncluded) {
+                    shownSubtotal = 0;
+                    for (var si = 0; si < items.length; si++) {
+                        shownSubtotal += Number(items[si].unit_price || 0) * Number(items[si].quantity || 0);
+                    }
+                    shownShipping += Number(order.shipping_tax_amount || 0);
+                }
                 var totalsHtml = '<dl class="order-totals">' +
-                    totalRow('Subtotal', formatMoney(orderSubtotal(order), order.currency)) +
+                    totalRow('Subtotal', formatMoney(shownSubtotal, order.currency)) +
                     (Number(order.discount_amount || 0) > 0
                         ? totalRow('Discount', '-' + formatMoney(Number(order.discount_amount), order.currency))
                         : '') +
-                    totalRow('Shipping', formatMoney(Number(order.shipping_amount || 0), order.currency)) +
+                    totalRow('Shipping', formatMoney(shownShipping, order.currency)) +
                     (Number(order.fee_amount || 0) > 0
                         ? totalRow('Fees', formatMoney(Number(order.fee_amount), order.currency))
                         : '') +
-                    totalRow('Tax', formatMoney(Number(order.tax_amount || 0), order.currency)) +
+                    totalRow(taxIncluded ? 'Including VAT' : 'Tax', formatMoney(Number(order.tax_amount || 0), order.currency)) +
                     totalRow('Total', formatMoney(orderGrandTotal(order), order.currency), 'order-total') +
                     (Number(order.store_credit_applied || 0) > 0
                         ? totalRow('Store credit', formatMoney(Number(order.store_credit_applied), order.currency)) +

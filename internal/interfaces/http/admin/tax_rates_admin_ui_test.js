@@ -298,6 +298,12 @@ describe("tax rules (PR-1913c)", () => {
         assert.doesNotMatch(html, /name="tax_included" checked/);
     });
 
+    it("explains what Prices include tax changes (PR-1913g)", () => {
+        const html = ui.rulesFormHTML({ defaultClass: "standard", included: true, rates: [], country: "PL", storeID: "", canWrite: true });
+        assert.match(html, /already contain VAT/);
+        assert.match(html, /Orders already placed keep their amounts/);
+    });
+
     it("is read only without settings.write", () => {
         const html = ui.rulesFormHTML({ defaultClass: "standard", included: false, rates: [], country: "PL", storeID: "", canWrite: false });
         assert.match(html, /<select name="default_class" disabled>/);
