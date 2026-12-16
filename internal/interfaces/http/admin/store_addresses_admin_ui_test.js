@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const ui = require("./dist/store_addresses_admin_ui.js");
 
-test("addressRoles lists Magento-like roles in order", function () {
+test("addressRoles lists the four address roles in order", function () {
     assert.deepEqual(ui.addressRoles().map(function (r) { return r.role; }), [
         "general", "invoice", "shipping_origin", "returns"
     ]);

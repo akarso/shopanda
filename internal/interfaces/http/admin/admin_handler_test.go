@@ -731,7 +731,7 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if !strings.Contains(normalizedBody, "Failed to load audit log.") {
 		t.Fatalf("expected audit log admin messages in JS")
 	}
-	if !strings.Contains(normalizedBody, "Role capabilities reflect the current core RBAC model.") || !strings.Contains(normalizedBody, "Failed to load users and roles.") {
+	if strings.Contains(normalizedBody, "RBAC model") || !strings.Contains(normalizedBody, "Failed to load users and roles.") {
 		t.Fatalf("expected users and roles admin messages in JS")
 	}
 	if !strings.Contains(normalizedBody, "renderIntegrationsPage") || !strings.Contains(normalizedBody, "/admin/config?group=email") || !strings.Contains(normalizedBody, "/admin/config?group=media") || !strings.Contains(normalizedBody, "/admin/config?group=plugins") {
@@ -1170,7 +1170,7 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 		"Variant prices edit the",
 		"/price",
 		"variant-price-save-btn",
-		"Price (minor units, ",
+		", smallest unit (",
 		"Select a currency context to edit price.",
 	}
 	for _, expected := range expectedScopedCatalogWiring {
