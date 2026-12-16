@@ -582,7 +582,9 @@ Below that, *Currency & Display* sets the default currency. Prices on the storef
 
 ### Jobs
 
-Open **Operations → Jobs** at `/admin/operations/jobs` to see every background job (order emails, cache cleanup, reservation expiry, and similar) — filter by type or status. A `failed` job has a **Retry** action; a `pending` job has a **Cancel** action. Open a job's **View** link for its full detail, including the last error message if it failed.
+Open **Operations → Jobs** at `/admin/operations/jobs` to see every background job (order emails, cache cleanup, reservation expiry, and similar), 20 a page (50 or 100 with **Per page**), newest first. Type at least two characters of a job id in **Job ID** to narrow the list (paste a whole id to find one job); **Type** lists the job types in the queue and **Status** keeps one status. Click any column header to sort, and again to reverse. The list has no total, so the pager shows **First**, **Previous** and **Next**. The filters and page stay in the address, so a reload or a shared link opens the same view. Click a job's id for its full detail, including the last error message if it failed.
+
+A `failed` job has a **Retry** action; a `pending` job has a **Cancel** action. To retry many, tick the failed jobs (the ticks stay when you change page or filter; the header box ticks the failed jobs on the page) and click **Retry selected**. It is all or nothing: if a ticked job is no longer failed (another retry got there first) or is gone, nothing is retried and the message names it. Each job then runs again with its full number of tries, as a single **Retry** does.
 
 ### Schedules
 
