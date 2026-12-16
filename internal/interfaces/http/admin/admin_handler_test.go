@@ -575,7 +575,7 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 			t.Fatalf("expected block placement wiring %q in JS", expected)
 		}
 	}
-	if !strings.Contains(normalizedBody, "renderCouponsGrid") || !strings.Contains(normalizedBody, "/admin/coupons?offset=0&limit=50") {
+	if !strings.Contains(normalizedBody, "renderCouponsGrid") || !strings.Contains(normalizedBody, "ShopandaCouponsGrid.mount({") {
 		t.Fatalf("expected coupons admin surface wiring in JS")
 	}
 	if !strings.Contains(normalizedBody, "renderPromotionsGrid") || !strings.Contains(normalizedBody, "ShopandaPromotionsGrid.mount({") {

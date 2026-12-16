@@ -7823,48 +7823,29 @@
         });
     }
 
+    // renderCouponsGrid mounts the Coupons grid (PR-1918e2): code search,
+    // status select, sort and paging on the server, and batch activate /
+    // deactivate / delete. The view lives in the query string.
     function renderCouponsGrid(container) {
         container.innerHTML = pageHeader('Coupons', '<a class="button" href="/admin/marketing/coupons/new" data-link id="new-coupon-btn">New Coupon</a>') + '<div id="coupons-grid"></div>';
-
-        var grid = document.getElementById("coupons-grid");
-        api("/admin/coupons?offset=0&limit=50").then(function (body) {
-            if (body && body.error && body.error.code === "forbidden") {
-                grid.innerHTML = '<p role="alert">Your account does not have products access.</p>';
-                return;
-            }
-
-            var couponsRaw = body && body.data && body.data.coupons;
-            if (!Array.isArray(couponsRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load coupons.')) + '</p>';
-                return;
-            }
-
-            var html = '';
-            html += '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Code</th><th>Promotion</th><th>Usage</th><th>Status</th><th>Updated</th>' +
-                '</tr></thead><tbody>';
-
-            if (couponsRaw.length === 0) {
-                html += emptyStateCell(5, "No coupons found.");
-            } else {
-                for (var i = 0; i < couponsRaw.length; i++) {
-                    var coupon = couponsRaw[i];
-                    var editHref = '/admin/marketing/coupons/' + encodeURIComponent(coupon.id || '');
-                    var usageText = String(coupon.usage_count || 0) + ' / ' + (coupon.usage_limit > 0 ? String(coupon.usage_limit) : '∞');
-                    html += '<tr>' +
-                        '<td><a href="' + editHref + '" data-link>' + esc(coupon.code || coupon.id || '') + '</a></td>' +
-                        '<td>' + esc(coupon.promotion_name || coupon.promotion_id || '—') + '</td>' +
-                        '<td>' + esc(usageText) + '</td>' +
-                        '<td>' + statusBadge(coupon.active ? 'active' : 'inactive') + '</td>' +
-                        '<td>' + esc(formatDate(coupon.updated_at)) + '</td>' +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load coupons.')) + '</p>';
+        var host = document.getElementById("coupons-grid");
+        if (typeof ShopandaCouponsGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load coupons.</p>';
+            return;
+        }
+        ShopandaCouponsGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("products.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDate,
+            confirm: confirmAdmin
         });
     }
 
