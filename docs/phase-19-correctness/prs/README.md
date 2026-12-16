@@ -97,5 +97,12 @@
 | [PR-1956](PR-1956.md) | done | Broken bulk stock write removed |
 | [PR-1994](PR-1994.md) | done | Payment test cleans up its rows |
 | [PR-1995](PR-1995.md) | done | Admin MFA code step guarded; lockout message |
+| [PR-1905](PR-1905.md) | planned | Compact category tree row: Edit first, arrow moves, × delete |
+| [PR-1906](PR-1906.md) | planned | Every admin delete button white on red |
+| [PR-1907](PR-1907.md) | planned | Messages green / orange / red with a 2 px border |
+| [PR-1908](PR-1908.md) | planned | Mobile menu button shows only the hamburger |
+| [PR-1918](PR-1918.md) | planned | Product grid picker for category assignment |
+| [PR-1947](PR-1947.md) | planned | Bundle, grouped and linked pickers use the grid (split from PR-1918) |
+| [PR-1948](PR-1948.md) | planned | Select attribute options as rows: value, label, store-language labels |
 
 Tracks D–F are listed in [`../ROADMAP.md`](../ROADMAP.md); their specs are written when each PR starts. Track G specs are written when the observation is recorded.

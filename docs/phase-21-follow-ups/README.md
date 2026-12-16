@@ -15,6 +15,6 @@ Sources are the "Not done / risks" and "Known gaps" sections of the Phase 19 and
 
 | Phase | Focus | Status |
 | --- | --- | --- |
-| Phase 19 | Correctness fixes from the 2026-12 audit | Done |
+| Phase 19 | Correctness fixes from the 2026-12 audit | Track G open |
 | Phase 20 | Payment and shipping methods in admin | Done |
 | **Phase 21** | Follow-ups from Phases 19 and 20 | In progress |
