@@ -119,7 +119,7 @@
 | [PR-1913b](PR-1913b.md) | done | Orders, invoices, refunds and OSS handle tax already inside the price |
 | [PR-1913c](PR-1913c.md) | done | Tax class select with rate hints, used by pricing; tax rules moved to Settings → Tax |
 | [PR-1913e](PR-1913e.md) | done | Product tax class on the product form, used by pricing and the storefront |
-| [PR-1913j](PR-1913j.md) | planned | Product tax class in import / export and the batch form |
+| [PR-1913j](PR-1913j.md) | done | Product tax class in import / export and the batch form |
 | [PR-1913f](PR-1913f.md) | done | Shipping rates and method limits follow the tax mode |
 | [PR-1913g](PR-1913g.md) | done | "Prices include tax" applies; on by default for new stores |
 | [PR-1913d](PR-1913d.md) | done | Product page price always gross, with tax rate (default on), net price and VAT on request |

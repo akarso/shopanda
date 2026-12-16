@@ -135,6 +135,9 @@ var requiredColumns = []string{"name", "slug", "sku"}
 // "status" is reserved for product lifecycle (PR-1081). Empty cells on create
 // are draft. A non-empty consensus that differs from the stored value on an
 // existing product is an error — CSV does not update status.
+// tax_class is the product tax class (PR-1913j), create-only like the
+// columns above: blank is the shop default; an existing product's class is
+// changed on the product form or with Update attributes.
 // has_weight and weight_kg are the product weight (PR-2130), create-only like
 // the columns above: blank has_weight is the type default, blank weight_kg is
 // no weight. variant_weight_kg is each new variant's weight override.
@@ -157,6 +160,7 @@ var knownColumns = map[string]struct{}{
 	"has_weight": {}, "weight_kg": {}, "variant_weight_kg": {}, "weight_lb": {}, "variant_weight_lb": {},
 	"image_url": {}, "gallery_images": {},
 	"upsells": {}, "cross_sells": {},
+	"tax_class": {},
 }
 
 // Import reads CSV rows from r and persists them as products and variants.
@@ -177,6 +181,7 @@ var knownColumns = map[string]struct{}{
 //	weight_kg    — product weight in kg, comma or dot, at most 3 decimals (optional; create-only)
 //	variant_weight_kg — variant weight override in kg (optional; empty → product weight)
 //	weight_lb, variant_weight_lb — the same in pounds, at most 3 decimals (set kg or lb, not both)
+//	tax_class    — standard, reduced, zero or digital, case-insensitive (optional; empty → shop default; create-only)
 //	image_url    — featured image, a media library URL (optional; create-only)
 //	gallery_images — extra images, media library URLs separated by | (optional; at most 19; create-only)
 //	upsells, cross_sells — related product slugs separated by | (optional; at most 20 each; create-only)
@@ -288,6 +293,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			imageURL:         colValRow(rowMap, "image_url"),
 		}
 		row.parseWeights()
+		row.parseTaxClass(colValRow(rowMap, "tax_class"))
 		row.parseGallery(colValRow(rowMap, "gallery_images"))
 		for i, rc := range relationColumns {
 			row.related[i] = row.parseRelated(rc.column, colValRow(rowMap, rc.column))
@@ -350,6 +356,10 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 		}
 		if !row.hasWeightOK {
 			result.Errors = append(result.Errors, fmt.Sprintf("line %d: invalid has_weight %q", row.lineNum, row.hasWeightRaw))
+			rowFailed = true
+		}
+		if row.taxClassErr != "" {
+			result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, row.taxClassErr))
 			rowFailed = true
 		}
 		for _, e := range append(row.weightErrs, row.relationErrs...) {
@@ -501,6 +511,8 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 		groupHasWeight, groupWeightKey, weightErrs := groupWeight(slug, rows, weightType)
 		groupImage, groupGallery, imageErrs := groupImages(slug, rows)
 		weightErrs = append(weightErrs, imageErrs...)
+		groupTax, taxErrs := groupTaxClass(slug, rows)
+		weightErrs = append(weightErrs, taxErrs...)
 		groupRelated, relationErrs := groupRelations(slug, rows)
 		if len(relationErrs) == 0 {
 			relationErrs = imp.checkRelationRefs(ctx, groupRelated, groups, slugs)
@@ -583,6 +595,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			}
 			mismatch := existingWeightMismatches(existing, groupHasWeight, groupWeightKey)
 			mismatch = append(mismatch, existingImageMismatches(existing, groupImage, groupGallery)...)
+			mismatch = append(mismatch, existingTaxClassMismatches(existing, groupTax)...)
 			mismatch = append(mismatch, imp.existingRelationMismatches(ctx, existing, groupRelated, slugs)...)
 			if len(mismatch) > 0 {
 				for _, row := range rows {
@@ -633,6 +646,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 				p.HasWeight = groupHasWeight == "true"
 			}
 			p.WeightGrams = rows[0].weightGrams
+			p.TaxClass = groupTax
 			if errs := imp.applyImportImages(ctx, &p, groupImage, groupGallery, resolvedImages); len(errs) > 0 {
 				for _, row := range rows {
 					for _, msg := range errs {
@@ -935,6 +949,51 @@ type productImportRow struct {
 	galleryErrs       []string
 	related           [2][]string // per relationColumns
 	relationErrs      []string
+	taxClass          string // normalized; "" = shop default
+	taxClassErr       string
+}
+
+// parseTaxClass reads the tax_class cell (PR-1913j).
+func (row *productImportRow) parseTaxClass(raw string) {
+	class, err := catalog.NormalizeProductTaxClass(raw)
+	if err != nil {
+		row.taxClassErr = fmt.Sprintf("invalid tax_class %q: %v", raw, err)
+		return
+	}
+	row.taxClass = class
+}
+
+// groupTaxClass is the slug group's tax class: every row empty, or every row
+// the same class (an empty cell counts as the shop default when any is set).
+func groupTaxClass(slug string, rows []productImportRow) (string, []string) {
+	class, conflict, seen := slugGroupConsensus(rows, func(r productImportRow) string { return r.taxClass }, "")
+	if !conflict {
+		return class, nil
+	}
+	shown := make([]string, len(seen))
+	for i, v := range seen {
+		shown[i] = v
+		if v == "" {
+			shown[i] = "(shop default)"
+		}
+	}
+	return "", []string{fmt.Sprintf("conflicting tax_class values for slug %q: %s (empty cells count as the shop default when any tax_class is set)", slug, strings.Join(shown, ", "))}
+}
+
+// existingTaxClassMismatches refuses a different class for an existing
+// product: CSV creates products, it does not update them.
+func existingTaxClassMismatches(existing *catalog.Product, class string) []string {
+	if class == "" || class == existing.TaxClass {
+		return nil
+	}
+	stored := existing.TaxClass
+	if stored == "" {
+		stored = "shop default"
+	}
+	return []string{fmt.Sprintf(
+		"tax_class updates via CSV are not supported (product %q has tax class %s, CSV has %q); change it on the product form or with Update attributes in the product list",
+		existing.Slug, stored, class,
+	)}
 }
 
 // parseWeights reads weight_kg / weight_lb and variant_weight_kg /

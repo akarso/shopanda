@@ -1773,8 +1773,9 @@ paths:
       tags: ["Admin: Products"]
       summary: Attributes offered by the batch attribute edit
       description: >-
-        Lists attribute definitions (code, label, type, required, options) and
-        `max_products` (500). Needs `products.write` (PR-1985).
+        Lists attribute definitions (code, label, type, required, options),
+        the product tax classes the batch may set (`tax_classes`, PR-1913j)
+        and `max_products` (500). Needs `products.write` (PR-1985).
       security:
         - bearerAuth: []
       responses:
@@ -1792,6 +1793,7 @@ paths:
                       type: select
                       required: false
                       options: [red, blue]
+                  tax_classes: [standard, reduced, zero, digital]
                   max_products: 500
                 error: null
         "401":
@@ -1806,7 +1808,9 @@ paths:
         Writes each key of `attributes` onto every product in `product_ids`
         (1..500 UUIDs, duplicates ignored). Attributes not in the body stay as
         they are. Each value is checked against its attribute definition.
-        All-or-nothing: a bad value (422) or a missing product (404) writes
+        Optional `tax_class` sets the product tax class on every product
+        (`""` = shop default; omitted or null leaves it; PR-1913j); with it,
+        `attributes` may be empty. All-or-nothing: a bad value (422) or a missing product (404) writes
         nothing. One audit entry `product.batch_attributes` per request; one
         `catalog.product.updated` event per product. Needs `products.write`
         (PR-1985).
@@ -1818,7 +1822,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [product_ids, attributes]
+              required: [product_ids]
               properties:
                 product_ids:
                   type: array
@@ -1829,6 +1833,11 @@ paths:
                 attributes:
                   type: object
                   additionalProperties: true
+                tax_class:
+                  type: string
+                  nullable: true
+                  enum: ["", standard, reduced, zero, digital]
+                  description: Product tax class for every product; "" = shop default; omitted or null = unchanged (PR-1913j).
             example:
               product_ids: ["5d3c0a5e-7f1b-4a0e-9f61-6f0d0c1b2a01"]
               attributes:

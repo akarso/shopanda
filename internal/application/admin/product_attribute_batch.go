@@ -43,18 +43,27 @@ func (b *ProductAttributeBatch) Attributes(ctx context.Context) ([]catalog.Attri
 	return b.attrs.ListAttributes(ctx, "")
 }
 
-// Apply validates ids and values, then writes values onto every product.
-// Ids are normalized to canonical UUID form, deduplicated (first occurrence
-// order kept) and returned. Each value is checked against its attribute
-// definition (type, select options, required); one bad value rejects the
-// whole request and nothing is written.
-func (b *ProductAttributeBatch) Apply(ctx context.Context, ids []string, values map[string]interface{}) ([]string, error) {
+// Apply validates ids, values and the tax class, then writes them onto every
+// product. Ids are normalized to canonical UUID form, deduplicated (first
+// occurrence order kept) and returned. Each value is checked against its
+// attribute definition (type, select options, required). taxClass nil leaves
+// each product's class; "" sets the shop default (PR-1913j). One bad value
+// rejects the whole request and nothing is written.
+func (b *ProductAttributeBatch) Apply(ctx context.Context, ids []string, values map[string]interface{}, taxClass *string) ([]string, error) {
 	unique, err := normalizeBatchProductIDs(ids)
 	if err != nil {
 		return nil, err
 	}
-	if len(values) == 0 {
-		return nil, apperror.Validation("choose at least one attribute to change")
+	if len(values) == 0 && taxClass == nil {
+		return nil, apperror.Validation("choose at least one attribute or the tax class to change")
+	}
+	change := catalog.ProductBatchChange{Attributes: values}
+	if taxClass != nil {
+		class, err := catalog.NormalizeProductTaxClass(*taxClass)
+		if err != nil {
+			return nil, apperror.Validation(err.Error())
+		}
+		change.TaxClass = &class
 	}
 	defs, err := b.attrs.ListAttributes(ctx, "")
 	if err != nil {
@@ -78,7 +87,7 @@ func (b *ProductAttributeBatch) Apply(ctx context.Context, ids []string, values 
 			return nil, apperror.Validation(err.Error())
 		}
 	}
-	if err := b.writer.SetAttributes(ctx, unique, values); err != nil {
+	if err := b.writer.SetBatch(ctx, unique, change); err != nil {
 		return nil, err
 	}
 	return unique, nil

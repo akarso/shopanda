@@ -20,15 +20,17 @@ func (f fakeAttrDefs) ListAttributes(_ context.Context, _ string) ([]catalog.Att
 }
 
 type fakeBatchWriter struct {
-	calls  int
-	ids    []string
-	values map[string]interface{}
+	calls    int
+	ids      []string
+	values   map[string]interface{}
+	taxClass *string
 }
 
-func (w *fakeBatchWriter) SetAttributes(_ context.Context, ids []string, values map[string]interface{}) error {
+func (w *fakeBatchWriter) SetBatch(_ context.Context, ids []string, change catalog.ProductBatchChange) error {
 	w.calls++
 	w.ids = ids
-	w.values = values
+	w.values = change.Attributes
+	w.taxClass = change.TaxClass
 	return nil
 }
 
@@ -53,7 +55,7 @@ func TestProductAttributeBatch_AppliesOnlyGivenAttributes(t *testing.T) {
 	ids, err := svc.Apply(context.Background(), []string{batchID1, batchID2, batchID1}, map[string]interface{}{
 		"color":  "blue",
 		"weight": float64(2.5),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -92,7 +94,7 @@ func TestProductAttributeBatch_RejectsBadInputBeforeWriting(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := &fakeBatchWriter{}
 			svc := adminApp.NewProductAttributeBatch(batchDefs(), w)
-			_, err := svc.Apply(context.Background(), tc.ids, tc.values)
+			_, err := svc.Apply(context.Background(), tc.ids, tc.values, nil)
 			if !apperror.Is(err, apperror.CodeValidation) {
 				t.Fatalf("err = %v, want validation", err)
 			}
@@ -103,5 +105,44 @@ func TestProductAttributeBatch_RejectsBadInputBeforeWriting(t *testing.T) {
 				t.Fatalf("writer called on invalid input")
 			}
 		})
+	}
+}
+
+// PR-1913j: the batch sets the product tax class, alone or with attributes.
+func TestProductAttributeBatch_TaxClass(t *testing.T) {
+	ctx := context.Background()
+	str := func(s string) *string { return &s }
+
+	w := &fakeBatchWriter{}
+	svc := adminApp.NewProductAttributeBatch(batchDefs(), w)
+	if _, err := svc.Apply(ctx, []string{batchID1}, nil, str(" Reduced ")); err != nil {
+		t.Fatalf("Apply class only: %v", err)
+	}
+	if w.calls != 1 || w.taxClass == nil || *w.taxClass != "reduced" || len(w.values) != 0 {
+		t.Fatalf("class only: calls=%d class=%v values=%v", w.calls, w.taxClass, w.values)
+	}
+
+	w = &fakeBatchWriter{}
+	svc = adminApp.NewProductAttributeBatch(batchDefs(), w)
+	if _, err := svc.Apply(ctx, []string{batchID1}, map[string]interface{}{"color": "red"}, str("")); err != nil {
+		t.Fatalf("Apply with attribute: %v", err)
+	}
+	if w.taxClass == nil || *w.taxClass != "" || w.values["color"] != "red" {
+		t.Fatalf("with attribute: class=%v values=%v", w.taxClass, w.values)
+	}
+
+	w = &fakeBatchWriter{}
+	svc = adminApp.NewProductAttributeBatch(batchDefs(), w)
+	_, err := svc.Apply(ctx, []string{batchID1}, nil, str("luxury"))
+	if !apperror.Is(err, apperror.CodeValidation) || !strings.Contains(err.Error(), "standard, reduced, zero, digital") {
+		t.Fatalf("unknown class err = %v", err)
+	}
+	// A bad attribute rejects the class too.
+	_, err = svc.Apply(ctx, []string{batchID1}, map[string]interface{}{"color": "green"}, str("zero"))
+	if !apperror.Is(err, apperror.CodeValidation) {
+		t.Fatalf("bad attribute err = %v", err)
+	}
+	if w.calls != 0 {
+		t.Fatalf("writer called on invalid input")
 	}
 }

@@ -208,3 +208,59 @@ test("mount refuses more than max_products selected across pages", async () => {
     await new Promise((r) => setImmediate(r));
     assert.match(page.panel.innerHTML, /Select at most 2 products at once/);
 });
+
+// PR-1913j: tax class row.
+test("formHTML puts a disabled Tax class row first when classes are listed", () => {
+    const html = ui.formHTML([], 2, ["standard", "reduced", "zero", "digital"]);
+    assert.match(html, /data-batch-tax-change/);
+    assert.match(html, /<select data-batch-tax-value[^>]*disabled><option value="">Shop default<\/option><option value="standard">Standard<\/option><option value="reduced">Reduced<\/option>/);
+    assert.doesNotMatch(html, /No attributes defined yet/);
+    assert.doesNotMatch(html, /type="submit" disabled/);
+    assert.doesNotMatch(ui.formHTML(attrs, 1), /data-batch-tax-change/, "no row without classes");
+});
+
+test("buildRequest sends tax_class only when its Change is ticked", () => {
+    assert.deepEqual(ui.buildRequest(attrs, {}, { change: true, value: "reduced" }),
+        { ok: true, body: { attributes: {}, tax_class: "reduced" } });
+    assert.deepEqual(ui.buildRequest(attrs, {}, { change: true, value: "" }).body.tax_class, "");
+    assert.deepEqual(ui.buildRequest(attrs, { color: { change: true, value: "red" } }, { change: false, value: "zero" }),
+        { ok: true, body: { attributes: { color: "red" } } });
+    const none = ui.buildRequest(attrs, {}, { change: false, value: "zero" });
+    assert.equal(none.ok, false);
+    assert.match(none.error, /tax class/);
+    assert.equal(ui.buildRequest(attrs, { weight: { change: true, value: "heavy" } }, { change: true, value: "zero" }).ok, false);
+});
+
+test("mount posts the tax class from the form", async () => {
+    const page = fakePage(["a"]);
+    page.rows[0].checked = true;
+    const posts = [];
+    ui.mount({
+        host: page.host,
+        gridBox: page.gridBox,
+        api: (url, options) => {
+            if (options && options.method === "POST") {
+                posts.push(JSON.parse(options.body));
+                return Promise.resolve({ data: { updated: 1 } });
+            }
+            return Promise.resolve({ data: { attributes: [], tax_classes: ["standard", "reduced"], max_products: 500 } });
+        },
+        errorMessage: (_, fallback) => fallback
+    });
+    const fields = {
+        "[data-batch-tax-change]": fakeEl({ checked: true }),
+        "[data-batch-tax-value]": { value: "reduced" },
+        'button[type="submit"]': fakeEl()
+    };
+    const form = fakeEl({
+        querySelector: (sel) => fields[sel] || fakeEl(),
+        querySelectorAll: () => []
+    });
+    page.panel.querySelector = () => form;
+    await page.openBtn.fire("click");
+    await new Promise((r) => setImmediate(r));
+    assert.match(page.panel.innerHTML, /data-batch-tax-change/);
+    await form.fire("submit");
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(posts, [{ product_ids: ["a"], attributes: {}, tax_class: "reduced" }]);
+});

@@ -59,12 +59,22 @@ type ProductRepository interface {
 	Update(ctx context.Context, p *Product) error
 }
 
-// ProductAttributeBatchWriter sets attribute values on many products at once
+// ProductBatchChange is what one batch edit writes onto every selected
+// product (PR-1985, PR-1913j).
+type ProductBatchChange struct {
+	// Attributes are merged into each product's attributes; keys not in
+	// the map stay as they are.
+	Attributes map[string]interface{}
+	// TaxClass, when not nil, replaces the product tax class ("" = shop
+	// default). It must already be normalized (NormalizeProductTaxClass).
+	TaxClass *string
+}
+
+// ProductAttributeBatchWriter applies one change to many products at once
 // (PR-1985 admin batch edit).
 type ProductAttributeBatchWriter interface {
-	// SetAttributes writes each key of values onto the attributes of every
-	// product in ids. Keys not in values stay as they are. The write is
+	// SetBatch writes change onto every product in ids. The write is
 	// all-or-nothing: when any id has no product, nothing is written and a
 	// NotFound error is returned.
-	SetAttributes(ctx context.Context, ids []string, values map[string]interface{}) error
+	SetBatch(ctx context.Context, ids []string, change ProductBatchChange) error
 }
