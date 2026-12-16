@@ -14,9 +14,18 @@ import (
 // typo'd one) to a Status field, and an explicit conversion
 // (Status("bogus")) compiles too — either still reaches the query and
 // simply matches zero rows, the same as today.
+//
+// ID, Sort and Desc serve the admin jobs grid (PR-1918g): ID keeps the jobs
+// whose id contains it (lower-case hex and dashes; a whole UUID is an exact
+// match). An empty Sort is the newest first and Desc is then ignored; other
+// sorts break ties by id in the same direction. Readers that predate them
+// may ignore them.
 type ListFilter struct {
 	Type   string
 	Status Status
+	ID     string
+	Sort   GridSort
+	Desc   bool
 	Limit  int
 	Offset int
 }
@@ -57,7 +66,7 @@ type Detail struct {
 // worker writes to regardless of which Queue backend is active).
 type Reader interface {
 	// List returns a page of jobs matching filter, most recently created
-	// first.
+	// first unless filter.Sort says otherwise.
 	List(ctx context.Context, filter ListFilter) ([]Summary, error)
 
 	// Get returns a single job's full detail. Returns (nil, nil) when no

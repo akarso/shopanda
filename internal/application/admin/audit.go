@@ -241,6 +241,7 @@ const (
 	AuditJobRetry   AuditAction = "job.retry"
 	AuditJobRequeue AuditAction = "job.requeue"
 	AuditJobCancel  AuditAction = "job.cancel"
+	AuditJobBatch   AuditAction = "job.batch" // PR-1918g
 
 	// Scheduler admin operations (PR-1030)
 	AuditScheduleList    AuditAction = "schedule.list"

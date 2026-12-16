@@ -15917,9 +15917,6 @@
 
     // --- Jobs ---
 
-    var JOB_STATUS_OPTIONS = ["pending", "processing", "done", "failed", "cancelled"];
-    var JOBS_PAGE_SIZE = 50;
-
     // withButtonBusy disables btn and swaps its label for the duration of
     // startAction()'s promise, guarding against a fast double-click firing
     // the same POST twice — the backend's status guard would reject a
@@ -15945,163 +15942,32 @@
         startAction().then(restore, restore);
     }
 
+    // renderJobsGrid mounts the jobs grid (PR-1918g: job id search, type and
+    // status, sort on every column, pages without a total, batch retry).
     function renderJobsGrid(container) {
         if (!userHasPermission("jobs.read")) {
             container.innerHTML = '<h2>Jobs</h2><p role="alert">Your account does not have jobs access.</p>';
             return;
         }
-
-        var statusOptions = '<option value="">All</option>';
-        for (var s = 0; s < JOB_STATUS_OPTIONS.length; s++) {
-            statusOptions += '<option value="' + JOB_STATUS_OPTIONS[s] + '">' + JOB_STATUS_OPTIONS[s] + '</option>';
-        }
-
-        container.innerHTML =
-            '<h2>Jobs</h2>' +
-            '<form id="jobs-filter-form" style="margin-bottom:1rem">' +
-            '<label>Type <input type="text" name="type" placeholder="e.g. email.send"></label> ' +
-            '<label>Status <select name="status">' + statusOptions + '</select></label> ' +
-            '<button type="submit">Filter</button>' +
-            '</form>' +
-            '<div id="jobs-grid-msg"></div>' +
-            '<div id="jobs-grid"></div>' +
-            '<p id="jobs-grid-more"></p>';
-
-        var grid = document.getElementById("jobs-grid");
-        var msg = document.getElementById("jobs-grid-msg");
-        var moreBox = document.getElementById("jobs-grid-more");
-        var filterForm = document.getElementById("jobs-filter-form");
-        var canWrite = userHasPermission("jobs.write");
-        var currentType = "";
-        var currentStatus = "";
-        var allJobs = [];
-
-        function buildQuery(offset) {
-            var query = "/admin/jobs?offset=" + offset + "&limit=" + JOBS_PAGE_SIZE;
-            if (currentType) {
-                query += "&type=" + encodeURIComponent(currentType);
-            }
-            if (currentStatus) {
-                query += "&status=" + encodeURIComponent(currentStatus);
-            }
-            return query;
-        }
-
-        // loadRows resets to the first page (used on initial load and on
-        // filter change); loadMore appends the next page to what's already
-        // shown. Neither replaces jobs-grid-msg's content unless it's a
-        // fresh load-failure — action results write there separately (see
-        // renderJobsTable), so a filter/reload never clobbers a still-
-        // relevant action message and vice versa.
-        function loadRows() {
-            allJobs = [];
-            moreBox.innerHTML = "";
-            grid.innerHTML = "<p>Loading…</p>";
-            api(buildQuery(0)).then(function (body) {
-                if (body && body.error && body.error.code === "forbidden") {
-                    grid.innerHTML = '<p role="alert">Your account does not have jobs access.</p>';
-                    return;
-                }
-                var jobList = body && body.data && body.data.jobs;
-                if (!Array.isArray(jobList)) {
-                    grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load jobs.")) + "</p>";
-                    return;
-                }
-                allJobs = jobList;
-                renderJobsTable(grid, msg, allJobs, canWrite, loadRows);
-                renderJobsMoreControl(moreBox, jobList.length, loadMore);
-            }).catch(function (err) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load jobs.")) + "</p>";
-            });
-        }
-
-        function loadMore() {
-            moreBox.innerHTML = "<p>Loading…</p>";
-            api(buildQuery(allJobs.length)).then(function (body) {
-                var jobList = body && body.data && body.data.jobs;
-                if (!Array.isArray(jobList)) {
-                    moreBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load more jobs.")) + "</p>";
-                    return;
-                }
-                allJobs = allJobs.concat(jobList);
-                renderJobsTable(grid, msg, allJobs, canWrite, loadRows);
-                renderJobsMoreControl(moreBox, jobList.length, loadMore);
-            }).catch(function (err) {
-                moreBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load more jobs.")) + "</p>";
-            });
-        }
-
-        filterForm.addEventListener("submit", function (e) {
-            e.preventDefault();
-            currentType = filterForm.elements.type.value.trim();
-            currentStatus = filterForm.elements.status.value;
-            loadRows();
-        });
-        loadRows();
-    }
-
-    // renderJobsMoreControl shows a "Load more" button only when the most
-    // recently fetched page came back full — a short page means there's
-    // nothing further to fetch. Reviews use Previous/Next (.admin-pagination).
-    // Jobs stay append-only because the queue is consumed from the top.
-    function renderJobsMoreControl(moreBox, lastPageLength, loadMore) {
-        if (lastPageLength < JOBS_PAGE_SIZE) {
-            moreBox.innerHTML = "";
+        container.innerHTML = '<h2>Jobs</h2><div id="jobs-grid"></div>';
+        var host = document.getElementById("jobs-grid");
+        if (typeof ShopandaJobsGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load jobs.</p>';
             return;
         }
-        moreBox.innerHTML = '<div class="admin-pagination"><button type="button" id="jobs-load-more">Load more</button></div>';
-        document.getElementById("jobs-load-more").addEventListener("click", loadMore);
-    }
-
-    function renderJobsTable(grid, msg, jobList, canWrite, reload) {
-        var html = "<table class='admin-table admin-table-list'><thead><tr>" +
-            "<th>ID</th><th>Type</th><th>Status</th><th>Attempts</th><th>Run at</th><th>Action</th>" +
-            "</tr></thead><tbody>";
-        if (jobList.length === 0) {
-            html += emptyStateCell(6, "No jobs found.");
-        } else {
-            for (var i = 0; i < jobList.length; i++) {
-                var job = jobList[i];
-                var actions = '<a href="/admin/operations/jobs/' + esc(job.id) + '" data-link>View</a>';
-                if (canWrite && job.status === "failed") {
-                    actions += ' <button type="button" class="chip job-row-action" data-id="' + esc(job.id) + '" data-action="retry">Retry</button>';
-                } else if (canWrite && job.status === "pending") {
-                    actions += ' <button type="button" class="chip job-row-action" data-id="' + esc(job.id) + '" data-action="cancel">Cancel</button>';
-                }
-                html += "<tr>" +
-                    "<td>" + esc(job.id || "") + "</td>" +
-                    "<td>" + esc(job.type || "") + "</td>" +
-                    "<td>" + statusBadge(job.status || "") + "</td>" +
-                    "<td>" + esc(String(job.attempts != null ? job.attempts : 0)) + "</td>" +
-                    "<td>" + esc(formatJobTimestamp(job.run_at)) + "</td>" +
-                    "<td>" + actions + "</td>" +
-                    "</tr>";
-            }
-        }
-        html += "</tbody></table>";
-        grid.innerHTML = html;
-
-        var buttons = grid.querySelectorAll(".job-row-action");
-        for (var k = 0; k < buttons.length; k++) {
-            buttons[k].addEventListener("click", function () {
-                var btn = this;
-                var id = btn.getAttribute("data-id");
-                var action = btn.getAttribute("data-action");
-                var busyLabel = action === "retry" ? "Retrying…" : "Cancelling…";
-                withButtonBusy(btn, busyLabel, function () {
-                    return api("/admin/jobs/" + encodeURIComponent(id) + "/" + action, { method: "POST" }).then(function (res) {
-                        if (res && res.error) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(res, action + " failed.")) + "</p>";
-                            return;
-                        }
-                        msg.innerHTML = "";
-                        reload();
-                    }).catch(function () {
-                        msg.innerHTML = '<p role="alert">' + esc(action) + " failed.</p>";
-                    });
-                });
-            });
-        }
+        ShopandaJobsGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("jobs.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatJobTimestamp
+        });
     }
 
     function formatJobTimestamp(value) {
@@ -16552,9 +16418,9 @@
         loadHistory();
     }
 
-    // renderReindexHistoryMoreControl mirrors renderJobsMoreControl: shows
-    // a "Load more" button only when the most recently fetched page came
-    // back full — a short page means there's nothing further to fetch.
+    // renderReindexHistoryMoreControl shows a "Load more" button only when
+    // the most recently fetched page came back full — a short page means
+    // there's nothing further to fetch.
     function renderReindexHistoryMoreControl(moreBox, lastPageLength, loadMore) {
         if (lastPageLength < REINDEX_HISTORY_PAGE_SIZE) {
             moreBox.innerHTML = "";

@@ -253,6 +253,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("POST /api/v1/admin/back-in-stock/unsubscribe", requireCustomersWrite(rt.backInStockAdmin.Unsubscribe()))
 	router.Handle("POST /api/v1/admin/customers/{customerId}/store-credit/issue", requireStoreCreditWrite(rt.storeCreditAdmin.Issue()))
 	router.Handle("GET /api/v1/admin/jobs", requireJobsRead(rt.jobAdmin.List()))
+	router.Handle("GET /api/v1/admin/jobs/types", requireJobsRead(rt.jobAdmin.Types()))
+	router.Handle("POST /api/v1/admin/jobs/batch", requireJobsWrite(rt.jobAdmin.Batch()))
 	router.Handle("GET /api/v1/admin/jobs/{id}", requireJobsRead(rt.jobAdmin.Get()))
 	router.Handle("POST /api/v1/admin/jobs/{id}/retry", requireJobsWrite(rt.jobAdmin.Retry()))
 	router.Handle("POST /api/v1/admin/jobs/{id}/cancel", requireJobsWrite(rt.jobAdmin.Cancel()))

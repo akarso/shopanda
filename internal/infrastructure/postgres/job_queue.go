@@ -224,17 +224,16 @@ func (q *JobQueue) Fail(ctx context.Context, id string, attempt int, jobErr erro
 }
 
 // List returns a page of jobs matching filter, most recently created
-// first. Callers are expected to have already applied any limit/offset
+// first unless filter.Sort says otherwise (PR-1918g). Callers are expected to have already applied any limit/offset
 // bounds — this method trusts filter.Limit/Offset as given (see
 // internal/application/jobs.Service, which owns that policy).
 func (q *JobQueue) List(ctx context.Context, filter jobs.ListFilter) ([]jobs.Summary, error) {
-	const query = `SELECT id, type, status, attempts, retry_base + max_retries, run_at, created_at, updated_at
-		FROM jobs
-		WHERE ($1 = '' OR type = $1) AND ($2 = '' OR status = $2)
-		ORDER BY created_at DESC, id DESC
-		LIMIT $3 OFFSET $4`
+	args := &gridArgs{}
+	query := `SELECT id, type, status, attempts, retry_base + max_retries, run_at, created_at, updated_at
+		FROM jobs` + jobListWhere(filter, args) + ` ORDER BY ` + jobListOrder(filter) +
+		` LIMIT ` + args.add(filter.Limit) + ` OFFSET ` + args.add(filter.Offset)
 
-	rows, err := q.db.QueryContext(ctx, query, filter.Type, string(filter.Status), filter.Limit, filter.Offset)
+	rows, err := q.db.QueryContext(ctx, query, args.vals...)
 	if err != nil {
 		return nil, fmt.Errorf("job_queue: list: %w", err)
 	}

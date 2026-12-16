@@ -204,6 +204,30 @@ func resolveFailedReplacer(q jobs.Queue) failedJobReplacer {
 	return nil
 }
 
+// resolveGridAdmin finds the jobs grid port (PR-1918g) on q or down its
+// wrap chain.
+func resolveGridAdmin(q jobs.Queue) jobs.GridAdmin {
+	for depth := 0; q != nil && depth < maxQueueUnwrapDepth; depth++ {
+		if next, ok := skipNotifyWrapper(q); ok {
+			q = next
+			continue
+		}
+		if g, ok := q.(jobs.GridAdmin); ok {
+			return g
+		}
+		u, ok := q.(queueUnwrapper)
+		if !ok {
+			return nil
+		}
+		next := u.UnwrapQueue()
+		if next == nil || queueSame(next, q) {
+			return nil
+		}
+		q = next
+	}
+	return nil
+}
+
 // WrapRequeueNotify returns q wrapped so Requeue runs OnRequeued hooks
 // before pending (via jobs.RequeueHookable). When the wrap chain exposes
 // Reader and Admin at wrap time, the returned value implements those
@@ -369,6 +393,24 @@ func (q *requeueNotifyIntrospectable) Cancel(ctx context.Context, id string) err
 	return ad.Cancel(ctx, id)
 }
 
+// ListTypes forwards to the live inner queue's jobs grid port (PR-1918g).
+func (q *requeueNotifyIntrospectable) ListTypes(ctx context.Context, limit int) ([]string, error) {
+	g := resolveGridAdmin(q.inner)
+	if g == nil {
+		return nil, fmt.Errorf("plugin: queue wrap chain lost jobs.GridAdmin")
+	}
+	return g.ListTypes(ctx, limit)
+}
+
+// RetryMany forwards to the live inner queue's jobs grid port (PR-1918g).
+func (q *requeueNotifyIntrospectable) RetryMany(ctx context.Context, ids []string) error {
+	g := resolveGridAdmin(q.inner)
+	if g == nil {
+		return fmt.Errorf("plugin: queue wrap chain lost jobs.GridAdmin")
+	}
+	return g.RetryMany(ctx, ids)
+}
+
 // ReplaceFailed forwards to the live inner queue (Postgres JobQueue).
 func (q *requeueNotifyIntrospectable) ReplaceFailed(ctx context.Context, job jobs.Job) error {
 	r := resolveFailedReplacer(q.inner)
@@ -382,4 +424,5 @@ var _ jobs.Queue = (*requeueNotifyQueue)(nil)
 var _ jobs.Queue = (*requeueNotifyIntrospectable)(nil)
 var _ jobs.Reader = (*requeueNotifyIntrospectable)(nil)
 var _ jobs.Admin = (*requeueNotifyIntrospectable)(nil)
+var _ jobs.GridAdmin = (*requeueNotifyIntrospectable)(nil)
 var _ failedJobReplacer = (*requeueNotifyIntrospectable)(nil)

@@ -570,10 +570,15 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	if !ok {
 		return nil, fmt.Errorf("queue driver %q does not support job admin actions", cfg.Queue.Driver)
 	}
+	jobsGridPort, ok := jobQueue.(jobs.GridAdmin) // PR-1918g
+	if !ok {
+		return nil, fmt.Errorf("queue driver %q does not support the jobs grid", cfg.Queue.Driver)
+	}
 	jobsService, err := jobsApp.NewService(jobsReader, jobsAdminPort)
 	if err != nil {
 		return nil, fmt.Errorf("jobs service: %w", err)
 	}
+	jobsService.WithGrid(jobsGridPort)
 
 	// Scheduler admin (PR-1030) — always Postgres-backed (List/SetEnabled
 	// work regardless of which process registered/runs the scheduler; see

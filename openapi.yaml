@@ -4990,7 +4990,15 @@ paths:
       operationId: adminListJobs
       tags: ["Admin: Jobs"]
       summary: List background jobs (admin)
-      description: Filter by type/status; paginated most-recently-created first.
+      description: >-
+        `type` is exact, `status` one of the statuses, `id` part of the job id
+        (lower-case hex and dashes, case ignored; a whole id is an exact
+        match). `sort` is `id`, `type`, `status`, `attempts`, `run_at` or
+        `created_at`, with `-` for descending; the default is the newest
+        first, and ties go by id in the same direction. There is no total:
+        `data.has_more` says whether a next page exists, and `data.offset`
+        and `data.limit` are the values used (the offset is capped at
+        100000). A bad value is a 422. Requires `jobs.read`.
       security:
         - bearerAuth: []
       parameters:
@@ -5007,6 +5015,19 @@ paths:
           schema:
             type: string
             enum: [pending, processing, done, failed, cancelled]
+        - name: id
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 36
+            pattern: "^[0-9a-fA-F-]*$"
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [id, -id, type, -type, status, -status, attempts, -attempts, run_at, -run_at, created_at, -created_at]
       responses:
         "200":
           description: OK
@@ -5025,11 +5046,87 @@ paths:
                       run_at: "2026-01-01T00:00:00Z"
                       created_at: "2026-01-01T00:00:00Z"
                       updated_at: "2026-01-01T00:00:00Z"
+                  offset: 0
+                  limit: 20
+                  has_more: false
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /api/v1/admin/jobs/types:
+    get:
+      operationId: adminListJobTypes
+      tags: ["Admin: Jobs"]
+      summary: List the job types in the queue
+      description: >-
+        `data.types`: the distinct job types in the jobs table, in order (at
+        most 200), for the Jobs screen's Type filter. Requires `jobs.read`.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  types: [email.send, webhook.deliver]
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/admin/jobs/batch:
+    post:
+      operationId: adminBatchJobs
+      tags: ["Admin: Jobs"]
+      summary: Retry many failed jobs
+      description: >-
+        Requires `jobs.write`. 1..500 job ids, each a UUID listed once. All
+        or nothing: a bad, repeated or unknown id, or a job that is not
+        failed, refuses the whole batch, and `error.details.rows` names each
+        one (`job_id`, `message`). Each job is retried as the single retry
+        does: pending, run now, a fresh try budget. One audit entry
+        (`job.batch`).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [job_ids, action]
+              additionalProperties: false
+              properties:
+                job_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+                action:
+                  type: string
+                  enum: [retry]
+      responses:
+        "200":
+          description: "`data.retried` (the number of jobs) and `data.job_ids` (canonical)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
 
   /api/v1/admin/jobs/{id}:
     get:
