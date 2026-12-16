@@ -5510,28 +5510,14 @@
         }
     }
 
+    // updateSidebar marks the one current sidebar link (longest matching
+    // path, PR-1906f) and opens its group.
     function updateSidebar(currentPath) {
-        var links = document.querySelectorAll(".admin-sidebar nav a");
-        var linkIsActive = (typeof ShopandaStoreInformationAdminUI !== "undefined" &&
-            ShopandaStoreInformationAdminUI.sidebarLinkIsActive)
-            ? ShopandaStoreInformationAdminUI.sidebarLinkIsActive
-            : function (href, path) {
-                return href !== "/admin" &&
-                    path.indexOf(href) === 0 &&
-                    (path.length === href.length || path.charAt(href.length) === "/");
-            };
-        for (var i = 0; i < links.length; i++) {
-            var href = links[i].getAttribute("href");
-            var active = linkIsActive(href, currentPath);
-            if (active) {
-                links[i].setAttribute("aria-current", "page");
-            } else {
-                links[i].removeAttribute("aria-current");
-            }
+        if (typeof ShopandaAdminNav === "undefined") {
+            return;
         }
-        if (typeof ShopandaAdminNav !== "undefined") {
-            ShopandaAdminNav.syncGroups();
-        }
+        ShopandaAdminNav.markCurrent(currentPath);
+        ShopandaAdminNav.syncGroups();
     }
 
     function navDrawerQuery() {

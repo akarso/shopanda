@@ -43,7 +43,6 @@ func TestAdminHandler_StoreInformationAdminUIScript(t *testing.T) {
 		"shouldApplyWriteResult",
 		"headerContextChangeRequiresRemount",
 		"escAttr",
-		"sidebarLinkIsActive",
 		"applyIdentityValues",
 		"applyGeneralStoreValues",
 		"setTaxPanelActionsLocked",
