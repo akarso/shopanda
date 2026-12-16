@@ -338,6 +338,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	}
 	router.Handle("GET /api/v1/admin/audit", requireAuditRead(rt.auditLogAdmin.List()))
 	router.Handle("GET /api/v1/admin/audit/export", requireAuditRead(rt.auditLogAdmin.Export()))
+	router.Handle("GET /api/v1/admin/audit/facets", requireAuditRead(rt.auditLogAdmin.Facets()))
 	router.Handle("GET /api/v1/admin/webhooks/events", requireSettingsRead(rt.webhookEndpointAdmin.Catalog()))
 	router.Handle("GET /api/v1/admin/webhooks", requireSettingsRead(rt.webhookEndpointAdmin.List()))
 	router.Handle("POST /api/v1/admin/webhooks", requireSettingsWrite(rt.webhookEndpointAdmin.Create()))

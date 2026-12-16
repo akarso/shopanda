@@ -678,6 +678,15 @@ WHERE country = 'FR' AND class = 'digital' AND store_id = '' AND rate = 0;
 - **Idempotency:** send an `Idempotency-Key` header on issuance requests. A retried request with the same key (e.g. after a client timeout with an ambiguous response) is a no-op instead of crediting twice; requests without the header are unprotected, matching pre-existing behavior. Uniqueness is per-customer, enforced by a DB constraint (migration `064_store_credit_idempotency.sql`), not just an in-process check.
 - Every issuance (success or failure) is written to the admin audit log (`AuditStoreCreditIssue`), same as payments/returns.
 
+## Admin audit log (PR-1918i)
+
+- **Settings → Audit Log** is a paged grid with a total. It filters by action, resource type, resource id, admin (id, email or name), result and dates, and hides views (`*.read`, `*.list`, `*.get`, `*.stats`) by default. Exports (`GET /api/v1/admin/audit/export`) take the same filters and hold every matching entry.
+- **Dates:** a `from` / `to` given as `YYYY-MM-DD` is now a day in the shop time zone (`locale.time_zone`, default `Europe/Warsaw`), as on the dashboard (PR-2212). Before PR-1918i it was a UTC day. RFC 3339 values with an offset are unchanged. The list answers `time_zone`.
+- **Retention:** the screen shows `audit.retention_days` when it is above 0 (the `audit.retention` job deletes older rows at 03:00 UTC). A value that does not parse shows as no limit; the job logs the error.
+- **Admin names** are read from the account when the page is shown, not stored. A deleted admin shows the stored id. The admin search text is not written to the audit entry of the list view (only `admin_filter: true`).
+- **Migration 161** adds `idx_admin_audit_log_errors` (errors only, newest first) and `idx_admin_audit_log_admin` (`admin_id, created_at`). It runs in a transaction, so each build blocks writes to `admin_audit_log`, and with them every audited admin action, until it ends. On a large log, create both by hand first with `CREATE INDEX CONCURRENTLY IF NOT EXISTS …` (same definitions as in `migrations/161_add_admin_audit_log_grid_indexes.sql`); the migration then skips them.
+- **Slow total:** the total is a `count(*)` over the filtered rows. With no retention and many years of entries, set `audit.retention_days` or narrow the dates.
+
 ## Admin jobs (retry/cancel)
 
 - `GET /api/v1/admin/jobs` (list, filter by `type`/`status`, paginated) and `GET /api/v1/admin/jobs/{id}` (detail, incl. `payload` and `last_error`) are gated by `jobs.read`; `POST /api/v1/admin/jobs/{id}/retry` and `POST /api/v1/admin/jobs/{id}/cancel` are gated by `jobs.write`. Both are admin-only (`RoleAdmin`), same as `audit.read` — no other role has them by default.

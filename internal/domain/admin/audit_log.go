@@ -28,8 +28,18 @@ type AuditLogFilter struct {
 	ResourceID   string
 	From         *time.Time
 	To           *time.Time
-	Offset       int
-	Limit        int
+	// Admin keeps entries whose admin id, or that admin's email or name,
+	// contains it, case ignored (PR-1918i).
+	Admin string
+	// Result keeps one result (AuditResultSuccess or AuditResultError).
+	Result string
+	// ExcludeReads leaves out views (IsViewAction).
+	ExcludeReads bool
+	// Sort and Desc order the list; Sort "" is newest first.
+	Sort   AuditSort
+	Desc   bool
+	Offset int
+	Limit  int
 }
 
 // AuditLogRepository persists and queries admin audit entries.

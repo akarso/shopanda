@@ -4984,6 +4984,217 @@ paths:
         "422":
           $ref: "#/components/responses/Validation"
 
+  # ── Admin: Audit log ───────────────────────────────────
+  /api/v1/admin/audit:
+    get:
+      operationId: adminListAuditLog
+      tags: ["Admin: Audit"]
+      summary: List admin audit entries (admin)
+      description: >-
+        Admin actions and failed attempts, a grid since PR-1918i: paged
+        (default 20, at most 100) with a total, newest first. Each entry
+        carries the error message of a failed action, the stored details
+        (`metadata`) and the admin's name and email when the admin id is
+        an account (joined when read; a deleted admin has only the id).
+        `sort` orders by `created_at`, `action`, `admin` (email, else the
+        id) or `result`, prefix `-` for descending; ties go newest first.
+        Date-only `from` / `to` are days in the shop time zone (before
+        PR-1918i, UTC days), returned as `time_zone`. `retention_days` is
+        present when entries are deleted after that many days. Needs
+        `audit.read`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact action code.
+        - name: resource_type
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: resource_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact resource id.
+        - name: admin
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 254
+          description: Part of the admin id, or of that admin's email or name (case ignored).
+        - name: result
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [success, error]
+        - name: exclude_reads
+          in: query
+          required: false
+          schema:
+            type: boolean
+          description: Leave out views (actions ending in .read, .list, .get or .stats).
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+          description: RFC 3339, or YYYY-MM-DD (the start of that day in the shop time zone).
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+          description: RFC 3339, or YYYY-MM-DD (the end of that day in the shop time zone). Inclusive.
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [created_at, -created_at, action, -action, admin, -admin, result, -result]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  entries:
+                    - id: "5f1c2b3a-1111-4c3e-8b1a-000000000001"
+                      created_at: "2026-12-01T09:00:00Z"
+                      admin_id: "9f3e2b1a-2222-4c3e-8b1a-000000000001"
+                      admin_name: Zoe Adams
+                      admin_email: zoe@example.com
+                      action: price.update
+                      resource_type: price
+                      resource_id: "9f3e2b1a-2222-4c3e-8b1a-000000000002"
+                      result: error
+                      error: "validation: amount must be positive"
+                      metadata: { currency: EUR }
+                  total: 1
+                  offset: 0
+                  limit: 20
+                  time_zone: Europe/Warsaw
+                  retention_days: 90
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+  /api/v1/admin/audit/export:
+    get:
+      operationId: adminExportAuditLog
+      tags: ["Admin: Audit"]
+      summary: Export admin audit entries as CSV or JSON (admin)
+      description: >-
+        Every entry the filters keep (the list's filters, PR-1918i), newest
+        first, as a download. Needs `audit.read`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [csv, json]
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact action code.
+        - name: resource_type
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: resource_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact resource id.
+        - name: admin
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 254
+          description: Part of the admin id, or of that admin's email or name (case ignored).
+        - name: result
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [success, error]
+        - name: exclude_reads
+          in: query
+          required: false
+          schema:
+            type: boolean
+          description: Leave out views (actions ending in .read, .list, .get or .stats).
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+          description: RFC 3339, or YYYY-MM-DD (the start of that day in the shop time zone).
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+          description: RFC 3339, or YYYY-MM-DD (the end of that day in the shop time zone). Inclusive.
+      responses:
+        "200":
+          description: The file (text/csv or application/json).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+  /api/v1/admin/audit/facets:
+    get:
+      operationId: adminListAuditFacets
+      tags: ["Admin: Audit"]
+      summary: Actions and resource types in the audit log (admin)
+      description: >-
+        The distinct actions and resource types in the log, in order, at
+        most 500 each, for the grid selects (PR-1918i). Needs `audit.read`.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  actions: [cache.clear, price.update, product.update]
+                  resource_types: [cache, price, product]
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   # ── Admin: Integrations ────────────────────────────────
   /api/v1/admin/integrations/idempotency:
     get:

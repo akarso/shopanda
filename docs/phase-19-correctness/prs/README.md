@@ -143,7 +143,8 @@
 | [PR-1906b](PR-1906b.md) | done | Admin hints that name another screen link to it |
 | [PR-1906c](PR-1906c.md) | planned | Cache clear: pick tags, prefixes and keys from what exists |
 | [PR-1906d](PR-1906d.md) | done | Admin wording for merchants, not developers |
-| [PR-1918i](PR-1918i.md) | planned | Audit log: purpose, filters, sort, paging, error and details per entry |
+| [PR-1918i](PR-1918i.md) | done | Audit log: purpose and retention, filters with Hide views, sort, paging with a total, admin names, error and details per entry, filtered exports |
+| [PR-1918i2](PR-1918i2.md) | planned | Audit log: readable action names and search by name, links to the changed object, request id per entry |
 | [PR-1906e](PR-1906e.md) | done | Note spacing; Extension Fields intro and option hints |
 | [PR-1971b](PR-1971b.md) | done | Store details only on Stores; scope stated on Settings and other configuration screens |
 | [PR-1906f](PR-1906f.md) | done | Only one sidebar entry marked current |

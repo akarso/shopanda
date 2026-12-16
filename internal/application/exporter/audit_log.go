@@ -30,6 +30,10 @@ type AuditLogExportOptions struct {
 	ResourceID   string
 	From         *time.Time
 	To           *time.Time
+	// Admin, Result and ExcludeReads filter as the list does (PR-1918i).
+	Admin        string
+	Result       string
+	ExcludeReads bool
 }
 
 // AuditLogExportResult summarizes an export run.
@@ -195,6 +199,9 @@ func (exp *AuditLogExporter) listFilter(opts AuditLogExportOptions, offset int) 
 		ResourceID:   strings.TrimSpace(opts.ResourceID),
 		From:         opts.From,
 		To:           opts.To,
+		Admin:        strings.TrimSpace(opts.Admin),
+		Result:       opts.Result,
+		ExcludeReads: opts.ExcludeReads,
 		Offset:       offset,
 		Limit:        auditExportBatchSize,
 	}

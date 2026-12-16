@@ -6661,8 +6661,10 @@
         });
     }
 
-    function downloadAuditExport(format) {
-        var url = API_BASE + '/admin/audit/export?format=' + encodeURIComponent(format);
+    // downloadAuditExport downloads path (an /admin/audit/export URL with
+    // the grid's filters) as a file.
+    function downloadAuditExport(format, path) {
+        var url = API_BASE + path;
         var headers = buildHeaders({});
         fetch(url, { headers: headers }).then(function (res) {
             if (res.status === 401) {
@@ -6694,52 +6696,47 @@
         });
     }
 
+    // renderAuditLogPage mounts the audit log grid (PR-1918i): what the log
+    // is, how long it is kept, the filters, the detail rows, and exports of
+    // what the filters keep.
     function renderAuditLogPage(container) {
         container.innerHTML = '<h2>Audit Log</h2>' +
+            '<p class="settings-scope-note">Every change made in the admin (and every attempt that failed), with who made it and when. ' +
+            'Use it to find out who changed a price, or why a save did not go through. Shop errors that are not admin actions are in the server log.</p>' +
+            '<p class="admin-muted" id="audit-retention"></p>' +
             '<p><button type="button" id="audit-export-csv">Download CSV</button> ' +
-            '<button type="button" id="audit-export-json">Download JSON</button></p>' +
+            '<button type="button" id="audit-export-json">Download JSON</button> ' +
+            '<span class="admin-muted">Downloads hold every entry the filters keep.</span></p>' +
             '<div id="audit-log-grid"></div>';
+        var grid = document.getElementById('audit-log-grid');
+        var retention = document.getElementById('audit-retention');
+        var screenPath = location.pathname;
+        var auditGrid = ShopandaAuditLogGrid.mount({
+            host: grid,
+            api: api,
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry; a late answer after leaving the screen
+                // leaves the other screen's address alone.
+                if (location.pathname !== screenPath) {
+                    return;
+                }
+                routedURL = location.pathname + qs;
+                history.replaceState(null, '', routedURL);
+            },
+            onMeta: function (meta) {
+                retention.textContent = ShopandaAuditLogGrid.retentionText(meta.retentionDays);
+            },
+            copy: function (text) {
+                return navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text) : null;
+            }
+        });
         document.getElementById('audit-export-csv').addEventListener('click', function () {
-            downloadAuditExport('csv');
+            downloadAuditExport('csv', auditGrid.exportURL('csv'));
         });
         document.getElementById('audit-export-json').addEventListener('click', function () {
-            downloadAuditExport('json');
-        });
-        var grid = document.getElementById('audit-log-grid');
-        api('/admin/audit?offset=0&limit=50').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                grid.innerHTML = '<p role="alert">Your account does not have audit log access.</p>';
-                return;
-            }
-            var entries = body && body.data && body.data.entries;
-            if (!Array.isArray(entries)) {
-                grid.innerHTML = '<p role="alert">Failed to load audit log.</p>';
-                return;
-            }
-            if (entries.length === 0) {
-                grid.innerHTML = '<p>No audit entries yet.</p>';
-                return;
-            }
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Time</th><th>Admin</th><th>Action</th><th>Resource</th><th>Scope</th><th>Result</th>' +
-                '</tr></thead><tbody>';
-            for (var i = 0; i < entries.length; i++) {
-                var entry = entries[i];
-                var scope = [entry.store_id, entry.language, entry.currency].filter(Boolean).join(' / ');
-                var resource = (entry.resource_type || '') + (entry.resource_id ? (' #' + entry.resource_id) : '');
-                html += '<tr>' +
-                    '<td>' + esc(entry.created_at || '') + '</td>' +
-                    '<td>' + esc(entry.admin_id || '') + '</td>' +
-                    '<td>' + esc(entry.action || '') + '</td>' +
-                    '<td>' + esc(resource) + '</td>' +
-                    '<td>' + esc(scope || '—') + '</td>' +
-                    '<td>' + esc(entry.result || '') + '</td>' +
-                    '</tr>';
-            }
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function () {
-            grid.innerHTML = '<p role="alert">Failed to load audit log.</p>';
+            downloadAuditExport('json', auditGrid.exportURL('json'));
         });
     }
 

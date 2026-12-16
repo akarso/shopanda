@@ -712,11 +712,9 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if !strings.Contains(normalizedBody, "renderUsersRolesPage") || !strings.Contains(normalizedBody, "usersRolesUI.loadAll(api)") {
 		t.Fatalf("expected users and roles admin surface wiring in JS")
 	}
-	if !strings.Contains(normalizedBody, "renderAuditLogPage") || !strings.Contains(normalizedBody, "/admin/audit?offset=0&limit=50") {
+	// PR-1918i: the audit log is a grid module (audit_log_grid_test.js).
+	if !strings.Contains(normalizedBody, "renderAuditLogPage") || !strings.Contains(normalizedBody, "ShopandaAuditLogGrid.mount(") {
 		t.Fatalf("expected audit log admin surface wiring in JS")
-	}
-	if !strings.Contains(normalizedBody, "Failed to load audit log.") {
-		t.Fatalf("expected audit log admin messages in JS")
 	}
 	if strings.Contains(normalizedBody, "RBAC model") || !strings.Contains(normalizedBody, "Failed to load users and roles.") {
 		t.Fatalf("expected users and roles admin messages in JS")
