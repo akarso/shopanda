@@ -297,16 +297,13 @@ test("storeEditHref points at the Stores screen editor", function () {
     assert.equal(ui.storeEditHref(""), "/admin/store");
 });
 
-test("Stores rows open the editor; sub-screens link to it", function () {
+test("Stores rows open the editor (the only store form, PR-1971b)", function () {
     const adminSrc = fs.readFileSync(path.join(__dirname, "dist", "admin.js"), "utf8");
     const grid = (adminSrc.match(/function renderStoresGrid[\s\S]*?\n    }\n/) || [""])[0];
     assert.match(grid, /stores-edit-btn/);
     assert.match(grid, /adminQueryParam\("edit"\)/);
     assert.match(grid, /renderStoreEditorForm\(container, /);
-    ["renderStoreDomainsPage", "renderStoreLanguagesPage", "renderStoreCurrenciesPage"].forEach(function (name) {
-        const fn = (adminSrc.match(new RegExp("function " + name + "[\\s\\S]*?\\n    }\\n")) || [""])[0];
-        assert.match(fn, /storeEditLinkCell\(store, canWrite\)/, name + " must link rows to the Stores editor");
-    });
+    assert.equal((adminSrc.match(/storeInfoUI\.generalStoreFieldsHTML\(\)/g) || []).length, 1, "only the Stores editor renders the store form");
 });
 
 // PR-1986: copy a store's settings into a new store.

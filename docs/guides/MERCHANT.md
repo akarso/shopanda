@@ -73,7 +73,7 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Operations | Schedules | `/admin/operations/schedules` | Recurring task list, trigger/enable/disable (PR-1031) |
 | Operations | Search | `/admin/operations/search` | Trigger/track search reindexing, run history (PR-1038) |
 | Operations | Cache | `/admin/operations/cache` | Cache stats, FPC hit rates, and clear (prefix/tag/key/all) (PR-1043, PR-1047) |
-| Settings | General | `/admin/settings` | Store code, SMTP, media |
+| Settings | General | `/admin/settings` | Email (SMTP), media |
 | Settings | Store Information | `/admin/settings/store-information` | Legal name, phone, hours, contact emails, tax IDs |
 | Settings | Store Addresses | `/admin/settings/store-addresses` | General, invoice, shipping origin, returns |
 | Settings | Inventory | `/admin/settings/inventory` | Backorders (PR-1982) |
@@ -83,10 +83,7 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Settings | Extension Fields | `/admin/settings/extension-fields` | Custom field definitions (PR-866); variant values on product edit (PR-867) |
 | Appearance | Themes | `/admin/appearance/themes` | Activate a theme for the header store. This process reloads only when that store is the default |
 | Appearance | Site Identity | `/admin/appearance/site-identity` | Title, tagline, logo, favicon. An empty title keeps the store name |
-| Store | Stores | `/admin/store` | Multi-store entities |
-| Store | Domains | `/admin/store/domains` | Hostname mapping |
-| Store | Languages | `/admin/store/languages` | Store language config |
-| Store | Currencies | `/admin/store/currencies` | Store currency config |
+| Store | Stores | `/admin/store` | Each store's name, web address, country, languages, currency (the old Domains, Languages and Currencies screens open this) |
 | Integrations | Integrations | `/admin/integrations` | SMTP/media/plugin summary |
 | Integrations | Webhooks | `/admin/integrations/webhooks` | Outbound endpoints (PR-620) — linked from Integrations |
 | Integrations | Inbound Idempotency | `/admin/integrations/idempotency` | ERP callback dedupe keys (PR-864) — linked from Integrations |
@@ -580,11 +577,14 @@ This screen requires `cache.read` to open. The SPA shows or hides Cache (and Cle
 
 Open **Settings → General** at `/admin/settings` for:
 
-- **Store Info** — code, name, domain, country, language, currency
 - **Email** — SMTP host, port, credentials, sender. A test email from this page only proves SMTP from the web process. Customer mail is the queued job.
 - **Media** — storage backend settings (local or S3, depending on deployment)
 
-**Prices in another currency (PR-1972):** the Store section warns when price rows are not in the store currency, with a count per currency. For the default store this includes global prices. Add to cart refuses such a price. **Move these prices to <currency>** changes only the currency code after you confirm the number of rows: the amount stays the same, no exchange rate is applied. A row is skipped when the same variant already has another price for that store (for example one already in the store currency). The result names a few skipped SKUs; fix those on the product. You need product write access. The action is in the audit log as `price.currency_relabel`.
+Store details (code, name, web address, country, languages, currency) are not here: they are on **Store Management → Stores** (PR-1971b), and Settings links there.
+
+**What a setting applies to (PR-1971b):** settings apply to the whole shop. The line at the top of the page says which level you are editing: "You are editing the shop-wide value", or "You are editing the value for store Polska" when a store is picked in the header switcher (fields marked Store override then save for that store; the others stay shop-wide). Fields marked **Store override** can be set differently for one store; fields marked **Per language** have one value per language; unmarked fields are shop-wide and cannot be set per store. Shipping, Payments, Tax and Localization explain the marks with the same line.
+
+**Prices in another currency (PR-1972):** the store editor on **Stores** warns when price rows are not in the store currency, with a count per currency. For the default store this includes global prices. Add to cart refuses such a price. **Move these prices to <currency>** changes only the currency code after you confirm the number of rows: the amount stays the same, no exchange rate is applied. A row is skipped when the same variant already has another price for that store (for example one already in the store currency). The result names a few skipped SKUs; fix those on the product. You need product write access. The action is in the audit log as `price.currency_relabel`.
 
 Legal name, phone, opening hours, sales/support/general emails, and tax IDs are **Settings → Store Information** (`/admin/settings/store-information`). The four structured addresses (general, invoice, shipping origin, returns) are **Settings → Store Addresses** (`/admin/settings/store-addresses`). Invoice seller details and the storefront footer read these, not the old free-text address.
 
@@ -609,9 +609,9 @@ Open **Settings → Localization** at `/admin/settings/localization` for currenc
 
 ### Multi-store usage
 
-Use **Store Management → Stores** at `/admin/store` for store entities, plus **Domains**, **Languages**, and **Currencies** sub-screens. Confirm which store is default before editing scope-sensitive catalog or settings.
+Use **Store Management → Stores** at `/admin/store` for stores: it is the one place to change a store's name, web address, country, languages and currency, and a change there applies only to that store. The old Domains, Languages and Currencies screens (copies of this list) open it. Confirm which store is default before editing scope-sensitive catalog or settings.
 
-To add a store, click **Add store** on the Stores screen. The form has the same fields as **Settings → Store**: code, name, domain, country, language, other languages, currency, and default. **Other languages** (PR-2230, e.g. `es, pt-BR`) are the languages shoppers may switch to besides the main one, with `?lang=` in the address or their browser setting. Any other language gets the main language: a German browser on a store with English only sees English. Leave it empty for the main language only. The Stores list shows them after the main language, e.g. `en (+ es, pt-BR)`. A saved store appears in the list and in the header store switcher. To change a store, click **Edit** on its row. Domains, Languages, and Currencies have the same **Edit** link; it opens the store on the Stores screen.
+To add a store, click **Add store** on the Stores screen. The form has these fields: code, name, domain, country, language, other languages, currency, and default. **Other languages** (PR-2230, e.g. `es, pt-BR`) are the languages shoppers may switch to besides the main one, with `?lang=` in the address or their browser setting. Any other language gets the main language: a German browser on a store with English only sees English. Leave it empty for the main language only. The Stores list shows them after the main language, e.g. `en (+ es, pt-BR)`. A saved store appears in the list and in the header store switcher. To change a store, click **Edit** on its row. After you change a store's currency, the editor opens again and warns if prices are still in the old currency.
 
 To start a store from an existing one, click **Copy** on its row and type a new code (and optionally a name). The copy takes the store settings: country, language, currency, store information (legal name, contacts, addresses, tax IDs), site identity, email templates, shipping and payment method settings, and store-scoped settings. Prices, products, and tax rates are not copied. The copy has no domain and is not the default store. It opens in the editor so you can change the country, language, currency, or domain. Check shipping and payment minimum and maximum order totals if you change the currency.
 

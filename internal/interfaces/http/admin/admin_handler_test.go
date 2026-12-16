@@ -382,7 +382,6 @@ func TestAdminForms_ActionBars(t *testing.T) {
 	body := string(js)
 	for _, needle := range []string{
 		`class="admin-form-actions"><button type="submit">' + (productID ? 'Save Product'`,
-		`class="admin-form-actions"><button type="submit">Save Store</button>`,
 		`class="admin-form-actions"><button type="submit">Save Store Information</button>`,
 		`class="admin-button-danger">Cancel shipment`,
 	} {
@@ -704,23 +703,12 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if !strings.Contains(normalizedBody, "Your account does not have stores access.") || !strings.Contains(normalizedBody, "Failed to load stores.") {
 		t.Fatalf("expected stores admin error messages in JS")
 	}
-	if !strings.Contains(normalizedBody, "renderStoreDomainsPage") || !strings.Contains(normalizedBody, "/admin/store/domains") {
-		t.Fatalf("expected store domains admin surface wiring in JS")
-	}
-	if !strings.Contains(normalizedBody, "Your account does not have stores access.") || !strings.Contains(normalizedBody, "Failed to load store domains.") {
-		t.Fatalf("expected store domains admin error messages in JS")
-	}
-	if !strings.Contains(normalizedBody, "renderStoreLanguagesPage") || !strings.Contains(normalizedBody, "/admin/store/languages") {
-		t.Fatalf("expected store languages admin surface wiring in JS")
-	}
-	if !strings.Contains(normalizedBody, "Your account does not have stores access.") || !strings.Contains(normalizedBody, "Failed to load store languages.") {
-		t.Fatalf("expected store languages admin error messages in JS")
-	}
-	if !strings.Contains(normalizedBody, "renderStoreCurrenciesPage") || !strings.Contains(normalizedBody, "/admin/store/currencies") {
-		t.Fatalf("expected store currencies admin surface wiring in JS")
-	}
-	if !strings.Contains(normalizedBody, "Your account does not have stores access.") || !strings.Contains(normalizedBody, "Failed to load store currencies.") {
-		t.Fatalf("expected store currencies admin error messages in JS")
+	// PR-1971b: Domains, Languages and Currencies were copies of the Stores
+	// list; their URLs redirect to Store → Stores.
+	for _, gone := range []string{"renderStoreDomainsPage", "renderStoreLanguagesPage", "renderStoreCurrenciesPage", "renderStoreSettingsForm"} {
+		if strings.Contains(normalizedBody, gone) {
+			t.Fatalf("admin.js still has %s", gone)
+		}
 	}
 	if !strings.Contains(normalizedBody, "renderUsersRolesPage") || !strings.Contains(normalizedBody, "usersRolesUI.loadAll(api)") {
 		t.Fatalf("expected users and roles admin surface wiring in JS")
@@ -1146,11 +1134,11 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if !strings.Contains(normalizedBody, "X-Admin-Store-ID") || !strings.Contains(normalizedBody, "X-Admin-Language") || !strings.Contains(normalizedBody, "X-Admin-Currency") {
 		t.Fatalf("expected admin scope headers in JS")
 	}
-	if !strings.Contains(normalizedBody, "field_scopes") || !strings.Contains(normalizedBody, "Store-scoped") || !strings.Contains(normalizedBody, "Current settings scope") {
+	if !strings.Contains(normalizedBody, "field_scopes") || !strings.Contains(normalizedBody, "settingsScope.bannerHTML(") || !strings.Contains(normalizedBody, "settingsScope.badgeHTML(") {
 		t.Fatalf("expected scope metadata settings UX wiring in JS")
 	}
-	if !strings.Contains(normalizedBody, "Language: <strong>") || !strings.Contains(normalizedBody, "Currency: <strong>") {
-		t.Fatalf("expected scope banner to include language and currency context in JS")
+	if !strings.Contains(normalizedBody, "language: scope && scope.language") || !strings.Contains(normalizedBody, "currency: scope && scope.currency") {
+		t.Fatalf("expected scope banner to pass language and currency context in JS")
 	}
 	expectedScopedCatalogWiring := []string{
 		"product-scope-banner",

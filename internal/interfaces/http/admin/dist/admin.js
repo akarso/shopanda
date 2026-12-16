@@ -214,9 +214,6 @@
         "/admin/settings/inventory": { title: "Inventory Settings", render: renderStockSettingsPage, auth: true },
         // Store Management
         "/admin/store": { title: "Stores", render: renderStoresGrid, auth: true },
-        "/admin/store/domains": { title: "Domains", render: renderStoreDomainsPage, auth: true },
-        "/admin/store/languages": { title: "Languages", render: renderStoreLanguagesPage, auth: true },
-        "/admin/store/currencies": { title: "Currencies", render: renderStoreCurrenciesPage, auth: true },
         // Integrations
         "/admin/integrations": { title: "Integrations", render: renderIntegrationsPage, auth: true },
         "/admin/integrations/webhooks": { title: "Webhooks", render: renderWebhooksGrid, auth: true },
@@ -5482,8 +5479,20 @@
         handleRoute();
     }
 
+    // ROUTE_REDIRECTS: old screens and where they went. Domains, Languages
+    // and Currencies were copies of the Stores list (PR-1971b).
+    var ROUTE_REDIRECTS = {
+        "/admin/store/domains": "/admin/store",
+        "/admin/store/languages": "/admin/store",
+        "/admin/store/currencies": "/admin/store"
+    };
+
     function handleRoute() {
         var path = location.pathname;
+        if (ROUTE_REDIRECTS[path]) {
+            history.replaceState(null, "", ROUTE_REDIRECTS[path]);
+            path = location.pathname;
+        }
         var route = resolveRoute(path);
         if (!route) return;
 
@@ -10078,6 +10087,7 @@
     function renderStoresGrid(container) {
         var canWrite = userHasPermission("settings.write");
         container.innerHTML = pageHeader('Stores', canWrite ? '<button type="button" id="stores-add-toggle">Add store</button>' : '') +
+            '<p class="settings-scope-note stores-intro">' + esc(settingsScope.STORES_INTRO) + '</p>' +
             '<div id="stores-msg"></div><div id="stores-editor" hidden></div><div id="stores-grid"></div>';
         var addToggle = document.getElementById("stores-add-toggle");
         if (addToggle) {
@@ -10175,6 +10185,7 @@
             currency: form.elements.currency,
             is_default: form.elements.is_default
         }, store || {});
+        setupStorePriceCurrencyWarning(form, store);
         form.elements.code.focus();
         document.getElementById("stores-editor-cancel").addEventListener("click", function () {
             clearStoreEditQuery();
@@ -10202,7 +10213,13 @@
                     setSettingsMessage('stores-msg', extractErrorMessage(response, 'Failed to save store.'), true);
                     return;
                 }
-                clearStoreEditQuery();
+                // A new currency may leave prices in the old one: reopen the
+                // editor so the price currency warning shows (PR-1971b).
+                if (store && store.id && String(store.currency || '').toUpperCase() !== String(payload.currency || '').toUpperCase()) {
+                    history.replaceState(null, "", storeInfoUI.storeEditHref(store.id));
+                } else {
+                    clearStoreEditQuery();
+                }
                 renderStoresGrid(container);
                 setSettingsMessage('stores-msg', 'Store saved.', false);
                 loadContextSwitcherData();
@@ -10269,151 +10286,6 @@
         if (adminQueryParam("edit")) {
             history.replaceState(null, "", location.pathname);
         }
-    }
-
-    // storeEditLinkCell links a Domains / Languages / Currencies row to the
-    // store editor on the Stores screen (PR-1971).
-    function storeEditLinkCell(store, canWrite) {
-        if (!canWrite) {
-            return '';
-        }
-        return '<td><a href="' + esc(storeInfoUI ? storeInfoUI.storeEditHref(store.id) : '/admin/store') + '" data-link>Edit</a></td>';
-    }
-
-    function renderStoreDomainsPage(container) {
-        container.innerHTML = '<h2>Domains</h2><div id="store-domains-grid"></div>';
-        var canWrite = userHasPermission("settings.write");
-
-        var grid = document.getElementById('store-domains-grid');
-        api('/admin/stores').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                grid.innerHTML = '<p role="alert">Your account does not have stores access.</p>';
-                return;
-            }
-
-            var storesRaw = body && body.data && body.data.stores;
-            if (!Array.isArray(storesRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load store domains.')) + '</p>';
-                return;
-            }
-
-            var stores = normalizeStores(storesRaw);
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Store</th><th>Domain</th><th>Language</th><th>Default</th>' +
-                (canWrite ? '<th>Actions</th>' : '') +
-                '</tr></thead><tbody>';
-
-            if (stores.length === 0) {
-                html += emptyStateCell(canWrite ? 5 : 4, "No store domains found.");
-            } else {
-                for (var i = 0; i < stores.length; i++) {
-                    var store = stores[i];
-                    html += '<tr>' +
-                        '<td>' + esc(store.name || store.code || store.id || '') + '</td>' +
-                        '<td>' + esc(store.domain || '') + '</td>' +
-                        '<td>' + esc(store.language || '') + '</td>' +
-                        '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
-                        storeEditLinkCell(store, canWrite) +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load store domains.')) + '</p>';
-        });
-    }
-
-    function renderStoreLanguagesPage(container) {
-        container.innerHTML = '<h2>Languages</h2><div id="store-languages-grid"></div>';
-        var canWrite = userHasPermission("settings.write");
-
-        var grid = document.getElementById('store-languages-grid');
-        api('/admin/stores').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                grid.innerHTML = '<p role="alert">Your account does not have stores access.</p>';
-                return;
-            }
-
-            var storesRaw = body && body.data && body.data.stores;
-            if (!Array.isArray(storesRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load store languages.')) + '</p>';
-                return;
-            }
-
-            var stores = normalizeStores(storesRaw);
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Store</th><th>Language</th><th>Domain</th><th>Default</th>' +
-                (canWrite ? '<th>Actions</th>' : '') +
-                '</tr></thead><tbody>';
-
-            if (stores.length === 0) {
-                html += emptyStateCell(canWrite ? 5 : 4, "No store languages found.");
-            } else {
-                for (var i = 0; i < stores.length; i++) {
-                    var store = stores[i];
-                    html += '<tr>' +
-                        '<td>' + esc(store.name || store.code || store.id || '') + '</td>' +
-                        '<td>' + esc(store.language || '') + '</td>' +
-                        '<td>' + esc(store.domain || '') + '</td>' +
-                        '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
-                        storeEditLinkCell(store, canWrite) +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load store languages.')) + '</p>';
-        });
-    }
-
-    function renderStoreCurrenciesPage(container) {
-        container.innerHTML = '<h2>Currencies</h2><div id="store-currencies-grid"></div>';
-        var canWrite = userHasPermission("settings.write");
-
-        var grid = document.getElementById('store-currencies-grid');
-        api('/admin/stores').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                grid.innerHTML = '<p role="alert">Your account does not have stores access.</p>';
-                return;
-            }
-
-            var storesRaw = body && body.data && body.data.stores;
-            if (!Array.isArray(storesRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load store currencies.')) + '</p>';
-                return;
-            }
-
-            var stores = normalizeStores(storesRaw);
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Store</th><th>Currency</th><th>Language</th><th>Domain</th><th>Default</th>' +
-                (canWrite ? '<th>Actions</th>' : '') +
-                '</tr></thead><tbody>';
-
-            if (stores.length === 0) {
-                html += emptyStateCell(canWrite ? 6 : 5, "No store currencies found.");
-            } else {
-                for (var i = 0; i < stores.length; i++) {
-                    var store = stores[i];
-                    html += '<tr>' +
-                        '<td>' + esc(store.name || store.code || store.id || '') + '</td>' +
-                        '<td>' + esc(store.currency || '') + '</td>' +
-                        '<td>' + esc(store.language || '') + '</td>' +
-                        '<td>' + esc(store.domain || '') + '</td>' +
-                        '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
-                        storeEditLinkCell(store, canWrite) +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load store currencies.')) + '</p>';
-        });
     }
 
     function storeCreditApi(url, currency, options) {
@@ -10667,8 +10539,9 @@
             '<div id="settings-global-msg"></div>' +
             '<div id="settings-scope-banner" class="settings-scope-banner"></div>' +
             '<p class="settings-scope-note">Operational configuration has moved to <a href="/admin/operations/shipping" data-link>Shipping</a> and <a href="/admin/operations/payments" data-link>Payments</a>. Legal name, contact emails, and tax IDs are under <a href="/admin/settings/store-information" data-link>Store Information</a>. Structured addresses are under <a href="/admin/settings/store-addresses" data-link>Store Addresses</a>. Logo and favicon are under <a href="/admin/appearance/site-identity" data-link>Site Identity</a>; legacy store.logo URLs remain until a media logo is set.</p>' +
+            // PR-1971b: store details are edited on Store → Stores only.
+            settingsScope.storeDetailsMovedHTML(adminScreenLink('/admin/store')) +
             '<div class="settings-grid">' +
-            '<section><h3>Store</h3><div id="settings-store-msg"></div><form id="settings-store-form"></form></section>' +
             '<section id="settings-email"><h3>Email</h3><div id="settings-email-msg"></div><form id="settings-email-form"></form></section>' +
             '<section><h3>Media</h3><div id="settings-media-msg"></div><form id="settings-media-form"></form></section>' +
             '</div>';
@@ -10685,8 +10558,6 @@
             var activeScope = resolveSettingsScope([emailPayload, mediaPayload]);
             renderSettingsScopeBanner(stores, activeScope);
 
-            var scopedStore = findStoreByID(stores, activeScope.storeID) || choosePrimaryStore(stores);
-            renderStoreSettingsForm(container, scopedStore, activeScope.storeID);
             renderEmailSettingsForm(container, emailPayload.entries, emailPayload.fieldScopes, activeScope.storeID);
             renderMediaSettingsForm(container, mediaPayload.entries, mediaPayload.fieldScopes, activeScope.storeID);
         }).catch(function () {
@@ -12189,6 +12060,9 @@
         });
     }
 
+    // Scope wording for settings pages (settings_scope_ui.js, PR-1971b).
+    var settingsScope = ShopandaSettingsScope;
+
     var storeInfoUI = (typeof ShopandaStoreInformationAdminUI !== "undefined")
         ? ShopandaStoreInformationAdminUI
         : null;
@@ -12832,7 +12706,7 @@
             opts.country = rulesState.country;
             opts.storeID = rulesState.storeID;
             opts.canWrite = canWrite;
-            opts.scopeNote = renderFormScopeNote(rulesState.fieldScopes, scopeKeys, rulesState.storeID);
+            opts.scopeNote = settingsScope.legendHTML() + renderFormScopeNote(rulesState.fieldScopes, scopeKeys, rulesState.storeID);
             opts.badges = badges;
             form.innerHTML = taxRatesUI.rulesFormHTML(opts);
         }
@@ -14838,6 +14712,8 @@
         return out;
     }
 
+    // renderSettingsScopeBanner says which level the page edits and explains
+    // the field badges once (PR-1971b wording in settings_scope_ui.js).
     function renderSettingsScopeBanner(stores, scope, bannerID) {
         var targetID = bannerID || 'settings-scope-banner';
         var banner = document.getElementById(targetID);
@@ -14845,8 +14721,6 @@
             return;
         }
         var storeID = scope && scope.storeID ? scope.storeID : '';
-        var language = scope && scope.language ? scope.language : '';
-        var currency = scope && scope.currency ? scope.currency : '';
         var storeName = '';
         for (var i = 0; i < stores.length; i++) {
             if (stores[i] && stores[i].id === storeID) {
@@ -14854,18 +14728,12 @@
                 break;
             }
         }
-        var contextMeta = '';
-        if (language) {
-            contextMeta += ' Language: <strong>' + esc(language) + '</strong>.';
-        }
-        if (currency) {
-            contextMeta += ' Currency: <strong>' + esc(currency) + '</strong>.';
-        }
-        if (storeID) {
-            banner.innerHTML = '<p><strong>Current settings scope:</strong> Store override for <strong>' + esc(storeName || storeID) + '</strong>.' + contextMeta + ' Change store in the header switcher to edit another store override.</p>';
-            return;
-        }
-        banner.innerHTML = '<p><strong>Current settings scope:</strong> Global defaults.' + contextMeta + ' Select a store in the header switcher to edit store-specific overrides.</p>';
+        banner.innerHTML = settingsScope.bannerHTML({
+            storeID: storeID,
+            storeName: storeName,
+            language: scope && scope.language ? scope.language : '',
+            currency: scope && scope.currency ? scope.currency : ''
+        }) + settingsScope.legendHTML();
     }
 
     function fieldScopeType(fieldScopes, key) {
@@ -14876,14 +14744,7 @@
     }
 
     function renderFieldScopeBadge(fieldScopes, key) {
-        var scope = fieldScopeType(fieldScopes, key);
-        if (scope === 'store') {
-            return ' <span class="settings-scope-badge settings-scope-badge-store">Store-scoped</span>';
-        }
-        if (scope === 'translatable') {
-            return ' <span class="settings-scope-badge settings-scope-badge-translatable">Translatable</span>';
-        }
-        return ' <span class="settings-scope-badge settings-scope-badge-global">Global</span>';
+        return settingsScope.badgeHTML(fieldScopeType(fieldScopes, key));
     }
 
     function renderFormScopeNote(fieldScopes, keys, storeID) {
@@ -14894,13 +14755,7 @@
                 break;
             }
         }
-        if (hasStoreScoped) {
-            if (storeID) {
-                return '<p class="settings-scope-note">Edits to store-scoped fields save as overrides for the current store context.</p>';
-            }
-            return '<p class="settings-scope-note">Store-scoped fields currently save as global defaults because no store context is active.</p>';
-        }
-        return '<p class="settings-scope-note">These fields are global and apply across stores.</p>';
+        return settingsScope.formNoteHTML(hasStoreScoped, storeID);
     }
 
     function choosePrimaryStore(stores) {
@@ -14915,69 +14770,9 @@
         return stores[0];
     }
 
-    function renderStoreSettingsForm(container, store, activeStoreID) {
-        var form = document.getElementById('settings-store-form');
-        var scopeNote = activeStoreID
-            ? 'Editing the store selected in the header switcher (or the default when none matches).'
-            : 'No store selected in the header; editing the primary/default store.';
-        form.innerHTML = '' +
-            '<p class="settings-scope-note">Store code, name, domain, country, language, and currency. Legal contact fields are on <a href="/admin/settings/store-information" data-link>Store Information</a>. ' + esc(scopeNote) + '</p>' +
-            storeInfoUI.generalStoreFieldsHTML() +
-            '<div class="admin-form-actions"><button type="submit">Save Store</button></div>';
-        if (storeInfoUI && storeInfoUI.applyGeneralStoreValues) {
-            storeInfoUI.applyGeneralStoreValues({
-                code: form.elements.code,
-                name: form.elements.name,
-                domain: form.elements.domain,
-                country: form.elements.country,
-                language: form.elements.language,
-                extra_languages: form.elements.extra_languages,
-                currency: form.elements.currency,
-                is_default: form.elements.is_default
-            }, store || {});
-        } else if (store) {
-            form.elements.code.value = store.code || "";
-            form.elements.name.value = store.name || "";
-            form.elements.domain.value = store.domain || "";
-            form.elements.country.value = store.country || "";
-            form.elements.language.value = store.language || "";
-            form.elements.currency.value = store.currency || "";
-            form.elements.is_default.checked = !!store.is_default;
-        }
-        setupStorePriceCurrencyWarning(form, store);
-
-        form.addEventListener('submit', function (e) {
-            e.preventDefault();
-            var fields = {
-                code: form.elements.code.value,
-                name: form.elements.name.value,
-                domain: form.elements.domain.value,
-                country: form.elements.country.value,
-                language: form.elements.language.value,
-                extra_languages: form.elements.extra_languages.value,
-                currency: form.elements.currency.value,
-                is_default: !!form.elements.is_default.checked
-            };
-            var payload = storeInfoUI && storeInfoUI.buildGeneralStorePutBody
-                ? storeInfoUI.buildGeneralStorePutBody(fields)
-                : fields;
-            var target = storeInfoUI.storeSaveRequest(store && store.id);
-            var storeReq = api(target.path, { method: target.method, body: JSON.stringify(payload) });
-            storeReq.then(function (response) {
-                if (response && response.error) {
-                    setSettingsMessage('settings-store-msg', extractErrorMessage(response, 'Failed to save store settings.'), true);
-                    return;
-                }
-                setSettingsMessage('settings-store-msg', 'Store settings saved.', false);
-                renderSettingsPage(container);
-            }).catch(function (err) {
-                setSettingsMessage('settings-store-msg', extractErrorMessage(err, 'Failed to save store settings.'), true);
-            });
-        });
-    }
-
-    // PR-1972: warn on Settings → Store when price rows are in another
-    // currency than the store, and offer to relabel them (amount unchanged).
+    // PR-1972: warn in the store editor (Store → Stores since PR-1971b) when
+    // price rows are in another currency than the store, and offer to
+    // relabel them (amount unchanged).
     function setupStorePriceCurrencyWarning(form, store) {
         var ui = (typeof ShopandaPriceCurrencyAdminUI !== "undefined") ? ShopandaPriceCurrencyAdminUI : null;
         if (!ui || !form || !form.parentNode || !store || !store.id || !userHasPermission("products.read")) {
