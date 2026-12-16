@@ -599,7 +599,11 @@ Open **Settings → Localization** at `/admin/settings/localization` for currenc
 
 - **Users & Roles** (`/admin/settings/users`): manage admin accounts and roles. The list shows every account with an admin role, sorted by email, however many customers the shop has. It needs settings access (the Admin role by default). Role **Customer** removes admin access and signs the person out (not for your own account or the last active admin).
 - **Audit Log** (`/admin/settings/audit`): review admin actions.
-- **Extension Fields** (`/admin/settings/extension-fields`): define custom field schemas for products, variants, cart lines, and other entities (PR-866). Product-scoped values are edited in the product **Extensions** panel; variant-scoped values are edited per row in the **Variants** panel on product edit (PR-867).
+- **Extension Fields** (`/admin/settings/extension-fields`, PR-866, PR-1906e): add your own fields where the shop has none, for example a warranty period on products, an engraving text kept with a cart line, or an internal supplier code. Create a field there, then fill it in where it belongs: product values in the product **Extensions** panel, variant values per row in the **Variants** panel (PR-867). Fields a plugin adds appear there too. The field form explains its choices:
+  - **Type:** text, a whole number, Yes / No, or one of a list of options (fill in the options). Money is a whole number in the smallest currency unit (1999 = 19.99). Structured data (JSON) is for plugins.
+  - **Scope:** Product and Variant are filled in on the product form; Customer is kept per customer account; Cart item and Order item are one line of a cart or an order, set by the shop or a plugin; the computed scopes (product page, product card, cart page, checkout page) are values a plugin works out for display.
+  - **Visibility:** Public — the storefront and the public API can show it. Private — only the admin and plugins see it.
+  - **Storage mode:** Stored — saved where it is entered. Computed — a plugin works it out when needed, nothing is saved, no value can be typed in. Snapshot — for cart items, copied onto the order line when the order is placed, so later changes do not alter past orders.
 
 ### Multi-store usage
 

@@ -129,7 +129,7 @@
 | [PR-1906c](PR-1906c.md) | planned | Cache clear: pick tags, prefixes and keys from what exists |
 | [PR-1906d](PR-1906d.md) | done | Admin wording for merchants, not developers |
 | [PR-1918i](PR-1918i.md) | planned | Audit log: purpose, filters, sort, paging, error and details per entry |
-| [PR-1906e](PR-1906e.md) | planned | Note spacing; Extension Fields intro and option hints |
+| [PR-1906e](PR-1906e.md) | done | Note spacing; Extension Fields intro and option hints |
 | [PR-1971b](PR-1971b.md) | planned | Store details only on Stores; scope stated on Settings and other configuration screens |
 | [PR-1906f](PR-1906f.md) | planned | Only one sidebar entry marked current |
 

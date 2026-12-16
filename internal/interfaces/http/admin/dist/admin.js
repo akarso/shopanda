@@ -9529,11 +9529,31 @@
         { value: "cart_item", label: "Cart item" },
         { value: "order_item", label: "Order item" },
         { value: "customer", label: "Customer" },
-        { value: "pdp", label: "PDP (computed)" },
-        { value: "plp_item", label: "PLP item (computed)" },
-        { value: "cart_view", label: "Cart view (computed)" },
-        { value: "checkout_view", label: "Checkout view (computed)" }
+        { value: "pdp", label: "Product page (computed)" },
+        { value: "plp_item", label: "Product card in lists (computed)" },
+        { value: "cart_view", label: "Cart page (computed)" },
+        { value: "checkout_view", label: "Checkout page (computed)" }
     ];
+
+    // Field types in plain words; the value is what the API stores.
+    var extensionFieldTypeOptions = [
+        { value: "string", label: "Text" },
+        { value: "int", label: "Whole number" },
+        { value: "bool", label: "Yes / No" },
+        { value: "enum", label: "List of options" },
+        { value: "money", label: "Money" },
+        { value: "date", label: "Date" },
+        { value: "datetime", label: "Date and time" },
+        { value: "json", label: "Structured data (JSON, for plugins)" }
+    ];
+
+    // EXTENSION_FIELD_HINTS explain the field form's choices (PR-1906e).
+    var EXTENSION_FIELD_HINTS = {
+        type: "Text, a whole number, Yes / No, or one of a list of options (fill in the options below). Money is a whole number in the smallest currency unit (1999 = 19.99). Structured data is for plugins.",
+        scope: "Where the field belongs. Product and Variant: you fill it in on the product form. Customer: kept per customer account. Cart item and Order item: one line of a cart or an order, set by the shop or a plugin. The computed scopes (product page, product card, cart page, checkout page) are values a plugin works out for display.",
+        visibility: "Public: the storefront and the public API can show it. Private: only the admin and plugins see it; it is left out of shop pages and public API answers.",
+        storage: "Stored: the value is saved where it is entered. Computed: a plugin works it out when needed and nothing is saved, so no value can be typed in. Snapshot: for cart items, the value is copied onto the order line when the order is placed, so later changes do not alter past orders."
+    };
 
     var extensionFieldFormTargetTypes = extensionFieldTargetTypes.filter(function (item) {
         return item.value !== "";
@@ -9542,7 +9562,9 @@
     function renderExtensionFieldsGrid(container) {
         container.innerHTML =
             "<h2>Extension Fields</h2>" +
-            "<p class=\"settings-scope-note\">Define custom field schemas for products, variants, cart lines, and other entities. Values are edited on entity forms (e.g. product Extensions panel and per-variant Extensions).</p>" +
+            "<p class=\"settings-scope-note\">Extension fields add your own fields where the shop has none — for example a warranty period on products, an engraving text kept with a cart line, or an internal supplier code. " +
+            "Create a field here, then fill it in where it belongs: in the Extensions section of the product form and of each variant (" + adminScreenLink("/admin/products") + "). " +
+            "Fields a plugin adds appear here too.</p>" +
             "<div id=\"extension-fields-grid\"></div>";
 
         var grid = document.getElementById("extension-fields-grid");
@@ -9639,28 +9661,31 @@
         html += "<label>Label<input name=\"label\" value=\"" + esc(field ? (field.label || "") : "") + "\" required></label>" +
             "<label>Description<textarea name=\"description\" rows=\"2\">" + esc(field ? (field.description || "") : "") + "</textarea></label>" +
             "<label>Type<select name=\"type\">";
-        var typeOptions = ["string", "int", "bool", "enum", "json", "money", "date", "datetime"];
-        for (var ti = 0; ti < typeOptions.length; ti++) {
-            var t = typeOptions[ti];
-            html += "<option value=\"" + esc(t) + "\"" + (fieldType === t ? " selected" : "") + ">" + esc(t) + "</option>";
+        for (var ti = 0; ti < extensionFieldTypeOptions.length; ti++) {
+            var t = extensionFieldTypeOptions[ti];
+            html += "<option value=\"" + esc(t.value) + "\"" + (fieldType === t.value ? " selected" : "") + ">" + esc(t.label) + "</option>";
         }
         html += "</select></label>" +
+            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.type + "</small>" +
             "<label>Scope<select name=\"target_type\">";
         for (var si = 0; si < extensionFieldFormTargetTypes.length; si++) {
             var scopeOpt = extensionFieldFormTargetTypes[si];
             html += "<option value=\"" + esc(scopeOpt.value) + "\"" + (scope === scopeOpt.value ? " selected" : "") + ">" + esc(scopeOpt.label) + "</option>";
         }
         html += "</select></label>" +
+            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.scope + "</small>" +
             "<label>Visibility<select name=\"visibility\">" +
             "<option value=\"public\"" + (visibility === "public" ? " selected" : "") + ">Public</option>" +
             "<option value=\"private\"" + (visibility === "private" ? " selected" : "") + ">Private</option>" +
             "</select></label>" +
+            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.visibility + "</small>" +
             "<label>Storage mode<select name=\"storage_mode\">" +
             "<option value=\"stored\"" + (storageMode === "stored" ? " selected" : "") + ">Stored</option>" +
             "<option value=\"computed\"" + (storageMode === "computed" ? " selected" : "") + ">Computed</option>" +
             "<option value=\"snapshot\"" + (storageMode === "snapshot" ? " selected" : "") + ">Snapshot</option>" +
             "</select></label>" +
-            "<label>Enum options (comma-separated)<input name=\"options\" value=\"" + esc(options) + "\"></label>" +
+            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.storage + "</small>" +
+            "<label>Options for a list, comma-separated<input name=\"options\" value=\"" + esc(options) + "\"></label>" +
             "<label><input type=\"checkbox\" name=\"required\"" + (required ? " checked" : "") + "> Required</label>" +
             "<div style=\"margin-top:1rem\"><button type=\"submit\">Save</button>" +
             (field && userHasPermission("extensions.write") ? " <button type=\"button\" id=\"delete-extension-field-btn\" class=\"admin-button-danger\">Delete</button>" : "") +
