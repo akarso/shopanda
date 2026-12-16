@@ -101,12 +101,13 @@ const (
 	AuditMediaUpload AuditAction = "media.upload"
 	AuditMediaDelete AuditAction = "media.delete"
 
-	AuditStatsRead      AuditAction = "stats.read"
-	AuditCustomerDelete AuditAction = "customer.delete"
-	AuditCustomerRead   AuditAction = "customer.read"
-	AuditCustomerRevoke AuditAction = "customer.revoke_sessions"
-	AuditSettingsRead   AuditAction = "settings.read"
-	AuditSettingsChange AuditAction = "settings.change"
+	AuditStatsRead           AuditAction = "stats.read"
+	AuditCustomerDelete      AuditAction = "customer.delete"
+	AuditCustomerRead        AuditAction = "customer.read"
+	AuditCustomerRevoke      AuditAction = "customer.revoke_sessions"
+	AuditCustomerBatchUpdate AuditAction = "customer.batch_update"
+	AuditSettingsRead        AuditAction = "settings.read"
+	AuditSettingsChange      AuditAction = "settings.change"
 
 	// Tax rate settings (Phase 12 PR-1091).
 	AuditTaxRateList   AuditAction = "tax_rate.list"

@@ -52,7 +52,7 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Catalog | Attributes | `/admin/catalog/attributes` | Attribute groups + product fields |
 | Catalog | Bulk Prices | `/admin/catalog/prices` | Paged price grid with one Save (PR-630, PR-1972b) |
 | Catalog | Reviews | `/admin/catalog/reviews` | Moderation (PR-640) |
-| Customers | Customers | `/admin/customers` | Profile + store credit panel |
+| Customers | Customers | `/admin/customers` | Paged customer grid with batch status and verification (PR-1997b); profile + store credit panel |
 | Customers | Groups | `/admin/customers/groups` | **B2B license required** (PR-610) |
 | Marketing | Promotions | `/admin/marketing/promotions` | Guided templates, rules editor (PR-1981b) + advanced JSON (PR-642) |
 | Marketing | Coupons | `/admin/marketing/coupons` | Coupon codes |
@@ -405,7 +405,12 @@ Open **Sales → Transactions** at `/admin/sales/transactions` for a read-only l
 
 ### Customer profiles
 
-Open **Customers → Customers** at `/admin/customers` to browse accounts and open a profile.
+Open **Customers → Customers** at `/admin/customers` to browse accounts and open a profile (click the name). The list (PR-1997b):
+
+- Newest accounts come first. Type in the **Name** or **Email** filter to narrow the list (it updates as you type). Click **Status**, **Verified** or **Created** to sort by that column; click again to reverse. Use **Previous**, **Next** and **Per page** (20, 50 or 100) to page.
+- With customer write access (`customers.write`), tick customers to change them together. Ticks stay while you page and filter; the bar under the list counts them, and **Clear selection** drops them. The header box ticks the whole page.
+- **Change customers** opens a form. Tick **Change** next to **Status** (*Active* / *Disabled*) and/or **Email verified** (*Verified* / *Not verified*), pick the value and click **Apply to selected** (up to 500 at once). Disabling asks first: disabled customers are signed out at once and cannot sign in. *Verified* sends no email, and a customer who was already verified keeps the date. Customers that already had the setting are counted, not changed.
+- If one customer cannot be changed, nothing is changed and the message names it. Accounts with an admin role are marked **Admin user** and cannot be ticked: change them under **Settings → Users & Roles**.
 
 ### Store credit
 

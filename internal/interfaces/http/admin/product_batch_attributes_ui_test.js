@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/batch_change_form.js");
 const ui = require("./dist/product_batch_attributes_ui.js");
 
 const attrs = [

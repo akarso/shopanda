@@ -17,6 +17,8 @@ type CustomerAdminHandler struct {
 	repo    customer.CustomerRepository
 	deleter storefront.AccountDeleter
 	auditor *admin.Auditor
+	grid    customer.CustomerGridReader
+	batch   *admin.CustomerBatch
 }
 
 // NewCustomerAdminHandler creates a CustomerAdminHandler.
@@ -91,6 +93,10 @@ func (h *CustomerAdminHandler) List() http.HandlerFunc {
 
 		details["offset"] = offset
 		details["limit"] = limit
+		if h.grid != nil {
+			h.listGrid(w, r, offset, limit, details)
+			return
+		}
 
 		customers, err := h.repo.ListCustomers(r.Context(), offset, limit)
 		if err != nil {

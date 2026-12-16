@@ -6662,48 +6662,22 @@
         });
     }
 
+    // renderCustomersGrid mounts the Customers grid (PR-1997b): name and
+    // email filters, sort, paging, row ticks across pages, and one batch
+    // change of status and email verification.
     function renderCustomersGrid(container) {
         container.innerHTML = '<h2>Customers</h2><div id="customers-grid"></div>';
-
-        var grid = document.getElementById("customers-grid");
-        api("/admin/customers?offset=0&limit=50").then(function (body) {
-            if (body && body.error && body.error.code === "forbidden") {
-                grid.innerHTML = '<p role="alert">Your account does not have customer access.</p>';
-                return;
-            }
-
-            var customersRaw = body && body.data && body.data.customers;
-            if (!Array.isArray(customersRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load customers.')) + '</p>';
-                return;
-            }
-
-            var customers = normalizeCustomers(customersRaw);
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Verified</th><th>Created</th>' +
-                '</tr></thead><tbody>';
-
-            if (customers.length === 0) {
-                html += emptyStateCell(6, "No customers found.");
-            } else {
-                for (var i = 0; i < customers.length; i++) {
-                    var customer = customers[i];
-                    var fullName = ((customer.first_name || '') + ' ' + (customer.last_name || '')).trim();
-                    html += '<tr>' +
-                        '<td><a href="/admin/customers/' + esc(customer.id || '') + '" data-link>' + esc(fullName || customer.email || customer.id || '') + '</a></td>' +
-                        '<td>' + esc(customer.email || '') + '</td>' +
-                        '<td>' + esc(customer.role || '') + '</td>' +
-                        '<td>' + statusBadge(customer.status || 'unknown') + '</td>' +
-                        '<td>' + esc(customer.email_verified_at ? 'Verified' : 'Pending') + '</td>' +
-                        '<td>' + esc(formatDate(customer.created_at)) + '</td>' +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load customers.')) + '</p>';
+        var host = document.getElementById("customers-grid");
+        if (typeof ShopandaCustomersGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load customers.</p>';
+            return;
+        }
+        ShopandaCustomersGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("customers.write"),
+            formatDate: formatDate,
+            confirm: confirmAdmin
         });
     }
 

@@ -1589,7 +1589,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		checkoutMethodApp.NewAdmin(methodSettings, checkoutMethodApp.RegistryCatalog{Shipping: shippingReg, Payments: payRegistry}, repos.storeRepo, os.Getenv),
 		sharedAuditor)
 	accountService := accountApp.NewService(repos.customerRepo, repos.consentRepo, bus, log, conn)
-	customerAdmin := admin.NewCustomerAdminHandlerWithAuditorAndDeleter(repos.customerRepo, accountService, sharedAuditor)
+	customerAdmin := admin.NewCustomerAdminHandlerWithAuditorAndDeleter(repos.customerRepo, accountService, sharedAuditor).
+		WithGrid(repos.customerRepo, adminApp.NewCustomerBatch(repos.customerBatchRepo))
 	adminUserService := adminuserApp.NewService(repos.customerRepo)
 	adminUserHandler := admin.NewAdminUserHandler(adminUserService, sharedAuditor)
 	setupService := setupApp.NewService(
