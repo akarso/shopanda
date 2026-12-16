@@ -67,7 +67,37 @@
         };
     }
 
+    function esc(value) {
+        return String(value == null ? "" : value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
+    // skuCellHTML is the list's SKU cell (PR-1958): the first SKU linked to
+    // the edit screen, "+N more" when the product has more variants (all
+    // loaded SKUs in the title), "—" with no variants. skus undefined (not
+    // loaded) is an empty cell.
+    function skuCellHTML(skus, variantCount, href) {
+        if (!Array.isArray(skus)) {
+            return "<td></td>";
+        }
+        if (skus.length === 0) {
+            return '<td class="admin-muted">\u2014</td>';
+        }
+        var count = Math.max(Number(variantCount) || 0, skus.length);
+        var ref = '<code class="admin-ref">' + esc(skus[0]) + "</code>";
+        var html = href ? '<a href="' + esc(href) + '" data-link>' + ref + "</a>" : ref;
+        if (count > 1) {
+            var title = skus.join(", ") + (count > skus.length ? ", \u2026" : "");
+            return '<td title="' + esc(title) + '">' + html + ' <span class="admin-muted">+' + (count - 1) + " more</span></td>";
+        }
+        return "<td>" + html + "</td>";
+    }
+
     var api = {
+        skuCellHTML: skuCellHTML,
         pageURL: pageURL,
         filterHTML: filterHTML,
         emptyText: emptyText,

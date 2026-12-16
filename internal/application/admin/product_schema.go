@@ -110,7 +110,9 @@ func RegisterProductSchemas(r *admin.Registry) {
 
 	r.RegisterGrid("product.grid", admin.Grid{
 		Columns: []admin.Column{
-			{Name: "id", Label: "ID"},
+			// PR-1958: merchants look products up by SKU; the ID is on the
+			// edit screen and in the Edit link.
+			{Name: "sku", Label: "SKU"},
 			{Name: "name", Label: "Name"},
 			{Name: "slug", Label: "Slug"},
 			{Name: "type", Label: "Type"},

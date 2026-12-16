@@ -254,6 +254,60 @@ func (r *VariantRepo) ListByProductIDs(ctx context.Context, productIDs []string,
 	return out, nil
 }
 
+// ListSKUsByProductIDs returns up to limitPerProduct SKUs per product and
+// its variant count, in one query (PR-1958).
+func (r *VariantRepo) ListSKUsByProductIDs(ctx context.Context, productIDs []string, limitPerProduct int) (map[string]catalog.ProductSKUs, error) {
+	if len(productIDs) == 0 {
+		return nil, nil
+	}
+	if limitPerProduct <= 0 {
+		return nil, apperror.Validation("limitPerProduct must be > 0")
+	}
+	if limitPerProduct > maxVariantListLimit {
+		limitPerProduct = maxVariantListLimit
+	}
+
+	const q = `SELECT product_id, sku, total
+		FROM (
+			SELECT product_id, sku, created_at, id,
+				ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY created_at ASC, id ASC) AS rn,
+				COUNT(*) OVER (PARTITION BY product_id) AS total
+			FROM variants
+			WHERE product_id = ANY($1)
+		) ranked
+		WHERE rn <= $2
+		ORDER BY product_id, created_at ASC, id ASC`
+
+	var rows *sql.Rows
+	var err error
+	if r.tx != nil {
+		rows, err = r.tx.QueryContext(ctx, q, productIDs, limitPerProduct)
+	} else {
+		rows, err = r.db.QueryContext(ctx, q, productIDs, limitPerProduct)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("variant_repo: list skus by products: %w", err)
+	}
+	defer rows.Close()
+
+	out := make(map[string]catalog.ProductSKUs, len(productIDs))
+	for rows.Next() {
+		var productID, sku string
+		var total int
+		if err := rows.Scan(&productID, &sku, &total); err != nil {
+			return nil, fmt.Errorf("variant_repo: list skus by products scan: %w", err)
+		}
+		entry := out[productID]
+		entry.SKUs = append(entry.SKUs, sku)
+		entry.Count = total
+		out[productID] = entry
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("variant_repo: list skus by products rows: %w", err)
+	}
+	return out, nil
+}
+
 // skuConflict returns an apperror.Conflict when err is a unique-constraint
 // violation on the variants_sku_key index; otherwise it returns nil.
 func skuConflict(err error) error {

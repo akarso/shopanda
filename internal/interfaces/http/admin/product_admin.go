@@ -109,6 +109,7 @@ type ProductAdminHandler struct {
 	variants             catalog.VariantRepository
 	prices               pricing.PriceRepository
 	stock                inventory.StockRepository
+	skus                 catalog.VariantSKUReader
 	txStarter            txStarter
 	bus                  *event.Bus
 	auditor              *admin.Auditor
@@ -270,6 +271,60 @@ func (h *ProductAdminHandler) WithVariantPrices(variants catalog.VariantReposito
 func (h *ProductAdminHandler) WithVariantStock(stock inventory.StockRepository) *ProductAdminHandler {
 	h.stock = stock
 	return h
+}
+
+// WithVariantSKUs wires the batch SKU read behind the list's SKU column
+// (PR-1958). Nil omits skus and variant_count from list items. cmd/api
+// always sets it.
+func (h *ProductAdminHandler) WithVariantSKUs(skus catalog.VariantSKUReader) *ProductAdminHandler {
+	h.skus = skus
+	return h
+}
+
+// listSKUsPerProduct is how many SKUs a list item carries; the cell shows the
+// first and "+N more" from variant_count.
+const listSKUsPerProduct = 5
+
+// adminProductListItem is a list row: the product plus its first SKUs and
+// variant count. The embedded product keeps its field names on the wire.
+type adminProductListItem struct {
+	catalog.Product
+	SKUs         *[]string `json:"skus,omitempty"`
+	VariantCount *int      `json:"variant_count,omitempty"`
+}
+
+// listItems adds SKUs to one page of products with one batch read. A failed
+// read is logged and the page is served without SKUs.
+func (h *ProductAdminHandler) listItems(ctx context.Context, products []catalog.Product) []adminProductListItem {
+	items := make([]adminProductListItem, len(products))
+	for i := range products {
+		items[i].Product = products[i]
+	}
+	if h.skus == nil || len(products) == 0 {
+		return items
+	}
+	ids := make([]string, len(products))
+	for i := range products {
+		ids[i] = products[i].ID
+	}
+	byProduct, err := h.skus.ListSKUsByProductIDs(ctx, ids, listSKUsPerProduct)
+	if err != nil {
+		if h.log != nil {
+			h.log.Warn("admin.products.list_skus_failed", map[string]interface{}{"error": err.Error()})
+		}
+		return items
+	}
+	for i := range items {
+		entry := byProduct[items[i].ID]
+		skus := entry.SKUs
+		if skus == nil {
+			skus = []string{}
+		}
+		count := entry.Count
+		items[i].SKUs = &skus
+		items[i].VariantCount = &count
+	}
+	return items
 }
 
 const ownPriceVariantPage = 100
@@ -624,7 +679,7 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 		})
 
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
-			"products": products,
+			"products": h.listItems(r.Context(), products),
 		})
 	}
 }

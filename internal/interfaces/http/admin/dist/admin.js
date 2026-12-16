@@ -547,6 +547,10 @@
                             html += refCell(idRaw, idRaw ? "/admin/products/" + encodeURIComponent(idRaw) : "");
                             continue;
                         }
+                        if (col.name === "sku") {
+                            html += paging.skuCellHTML(p.skus, p.variantCount, p.id ? "/admin/products/" + encodeURIComponent(String(p.id)) : "");
+                            continue;
+                        }
                         if (col.name === "status") {
                             html += '<td>' + statusBadge(val) + '</td>';
                             continue;
@@ -3821,6 +3825,8 @@
             stockMode: pick(raw, "stock_mode", "StockMode") || "fixed",
             explodeOrderLines: !!(pick(raw, "explode_order_lines", "ExplodeOrderLines")),
             requires_linked_parent: !!(pick(raw, "requires_linked_parent", "RequiresLinkedParent")),
+            skus: Array.isArray(raw.skus) ? raw.skus.slice() : undefined,
+            variantCount: raw.variant_count,
             weight: { has_weight: pick(raw, "has_weight", "HasWeight"), weight_grams: pick(raw, "weight_grams", "WeightGrams") },
             tax_class: String(pick(raw, "tax_class", "TaxClass") || ""),
             attributes: pick(raw, "attributes", "Attributes") || {},
