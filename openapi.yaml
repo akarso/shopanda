@@ -1694,10 +1694,52 @@ paths:
           schema:
             type: string
             maxLength: 100
+        - name: sku
+          in: query
+          required: false
+          description: >-
+            Grid filter (PR-1918): some variant SKU contains it, case-insensitive
+            (trimmed; empty = no filter). At most 100 characters, else 422.
+          schema:
+            type: string
+            maxLength: 100
+        - name: name
+          in: query
+          required: false
+          description: >-
+            Grid filter (PR-1918): the product name contains it, case-insensitive
+            (trimmed; empty = no filter). At most 100 characters, else 422.
+          schema:
+            type: string
+            maxLength: 100
+        - name: category_id
+          in: query
+          required: false
+          description: Only products assigned to this category (PR-1918). At most 200 characters, else 422.
+          schema:
+            type: string
+            maxLength: 200
+        - name: not_in_category_id
+          in: query
+          required: false
+          description: Only products not assigned to this category (PR-1918). At most 200 characters, else 422.
+          schema:
+            type: string
+            maxLength: 200
+        - name: include_total
+          in: query
+          required: false
+          description: >-
+            true or 1 = add `total`, the number of products the filters match
+            (paging ignored). false, 0 or empty = no total; other values → 422.
+          schema:
+            type: string
+            enum: ["true", "false", "1", "0"]
       responses:
         "200":
           description: >-
-            OK. Each item is the product plus `skus` (the first 5 variant SKUs,
+            OK. With include_total, `data.total` is the number of matching
+            products. Each item is the product plus `skus` (the first 5 variant SKUs,
             in variant order; empty when the product has no variants) and
             `variant_count` (all its variants), read in one batch for the page
             (PR-1958). Both are omitted when the SKU read is unavailable.
@@ -1719,6 +1761,7 @@ paths:
                       UpdatedAt: "2026-01-01T00:00:00Z"
                       skus: ["WID-S", "WID-M"]
                       variant_count: 2
+                  total: 1
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"

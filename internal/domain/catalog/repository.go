@@ -20,6 +20,21 @@ type ListFilter struct {
 	// Search keeps products whose name, slug or a variant SKU contains the
 	// text, case-insensitive (admin pickers, PR-2112). Empty = no filter.
 	Search string
+	// SKU keeps products with a variant whose SKU contains the text; Name
+	// keeps products whose name contains it. Case-insensitive; empty = no
+	// filter (grid picker column filters, PR-1918).
+	SKU  string
+	Name string
+	// CategoryID keeps products assigned to that category; NotInCategoryID
+	// keeps products not assigned to it (PR-1918). Empty = no filter.
+	CategoryID      string
+	NotInCategoryID string
+}
+
+// ProductCounter counts the products a ListFilter matches, ignoring Offset
+// and Limit (the grid picker's page indicator, PR-1918).
+type ProductCounter interface {
+	Count(ctx context.Context, filter ListFilter) (int, error)
 }
 
 // ProductRepository defines persistence operations for products.

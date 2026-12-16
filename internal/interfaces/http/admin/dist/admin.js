@@ -894,7 +894,7 @@
             '<div id="category-form-msg"></div>' +
             '<form id="category-form"><p>Loading…</p></form>' +
             '<section id="category-products-panel" style="display:none; margin-top:2rem;">' +
-            '<h3>Assigned Products</h3>' +
+            '<h3>Products</h3>' +
             '<div id="category-products-msg"></div>' +
             '<div id="category-products-body"></div>' +
             '</section>';
@@ -1003,267 +1003,69 @@
         });
     }
 
+    // setupCategoryProductAssignment shows two product grids on the category
+    // screen (PR-1918): the products in the category, with Remove selected,
+    // and the products not in it, with Assign selected. Both filter and page
+    // on the server, so any catalogue size works.
     function setupCategoryProductAssignment(categoryID) {
         var panel = document.getElementById('category-products-panel');
         var msg = document.getElementById('category-products-msg');
         var body = document.getElementById('category-products-body');
-        var pickerState = { offset: 0, limit: 50, search: '' };
-        var assignedState = { offset: 0, limit: 20, search: '' };
-        var assignedLookupLimit = 100;
-        if (!panel || !msg || !body) {
+        var picker = window.ShopandaProductGridPicker;
+        if (!panel || !msg || !body || !picker) {
             return;
         }
         panel.style.display = '';
+        body.innerHTML = '<h4>In this category</h4><div id="category-assigned-grid"></div>' +
+            '<h4>Add products</h4><div id="category-available-grid"></div>';
+        var path = '/admin/categories/' + encodeURIComponent(categoryID) + '/products/';
+        var grids = {};
 
         function setMessage(text, isError) {
-            msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : ' role="status" aria-live="polite"') + '>' + esc(text) + '</p>' : '';
+            msg.innerHTML = text ? adminAlertHTML(text, isError ? 'danger' : 'success') : '';
         }
 
-        function loadAllAssignedProducts() {
-            var all = [];
-
-            function loadBatch(offset) {
-                return api('/admin/categories/' + encodeURIComponent(categoryID) + '/products?offset=' + offset + '&limit=' + assignedLookupLimit).then(function (body) {
-                    if (body && body.error) {
-                        return Promise.reject(body);
-                    }
-                    var products = normalizeProducts(body && body.data && body.data.products);
-                    if (!Array.isArray(products)) {
-                        return Promise.reject(body);
-                    }
-                    for (var i = 0; i < products.length; i++) {
-                        all.push(products[i]);
-                    }
-                    if (products.length < assignedLookupLimit) {
-                        return all;
-                    }
-                    return loadBatch(offset + assignedLookupLimit);
+        function call(method) {
+            return function (productID) {
+                return api(path + encodeURIComponent(productID), { method: method }).then(function (res) {
+                    return !(res && res.error);
                 });
-            }
-
-            return loadBatch(0);
+            };
         }
 
-        function loadAssignments() {
-            body.innerHTML = '<p>Loading…</p>';
-            Promise.all([
-                api('/admin/categories/' + encodeURIComponent(categoryID) + '/products?offset=' + assignedState.offset + '&limit=' + assignedState.limit),
-                loadAllAssignedProducts(),
-                api('/admin/products?offset=' + pickerState.offset + '&limit=' + pickerState.limit)
-            ]).then(function (results) {
-                var assignedBody = results[0] || {};
-                var allAssignedProducts = results[1] || [];
-                var productsBody = results[2] || {};
-                if (assignedBody.error && assignedBody.error.code === 'forbidden') {
-                    body.innerHTML = '<p role="alert">Your account does not have categories access.</p>';
-                    return;
+        function done(verb) {
+            return function (ok, failed) {
+                var text = verb + ' ' + ok + ' product' + (ok === 1 ? '' : 's') + '.';
+                if (failed) {
+                    text += ' ' + failed + ' could not be changed and stay selected; try again.';
                 }
-                if (productsBody.error && productsBody.error.code === 'forbidden') {
-                    body.innerHTML = '<p role="alert">Your account does not have products access, so product assignment is unavailable.</p>';
-                    return;
-                }
-
-                var assignedProducts = normalizeProducts(assignedBody.data && assignedBody.data.products);
-                var allProducts = normalizeProducts(productsBody.data && productsBody.data.products);
-                if (!Array.isArray(assignedProducts) || !Array.isArray(allAssignedProducts) || !Array.isArray(allProducts)) {
-                    body.innerHTML = '<p role="alert">' + esc(extractErrorMessage(assignedBody.error ? assignedBody : productsBody, 'Failed to load assigned products.')) + '</p>';
-                    return;
-                }
-
-                // Keep the user on their current assigned-products page when possible,
-                // but step back one page if a mutation emptied the current page.
-                if (assignedState.offset > 0 && assignedProducts.length === 0) {
-                    assignedState.offset = Math.max(0, assignedState.offset - assignedState.limit);
-                    loadAssignments();
-                    return;
-                }
-
-                var assignedIDs = {};
-                for (var i = 0; i < allAssignedProducts.length; i++) {
-                    assignedIDs[String(allAssignedProducts[i].id || '')] = true;
-                }
-
-                var availableProducts = [];
-                for (var j = 0; j < allProducts.length; j++) {
-                    var candidate = allProducts[j] || {};
-                    if (!assignedIDs[String(candidate.id || '')]) {
-                        availableProducts.push(candidate);
-                    }
-                }
-
-                renderCategoryProductAssignmentView(assignedProducts, availableProducts, allProducts.length);
-            }).catch(function (err) {
-                body.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load assigned products.')) + '</p>';
-            });
+                setMessage(text, failed > 0);
+                grids.assigned.reload();
+                grids.available.reload();
+            };
         }
 
-        function renderCategoryProductAssignmentView(assignedProducts, availableProducts, loadedProductCount) {
-            body.innerHTML = renderCategoryProductAssignmentBody(assignedProducts, availableProducts, pickerState, loadedProductCount, assignedState);
-            bindCategoryProductAssignmentActions(categoryID, body, setMessage, loadAssignments, renderCategoryProductAssignmentView, assignedProducts, availableProducts, loadedProductCount, pickerState, assignedState);
-        }
-
-        loadAssignments();
-    }
-
-    function renderCategoryProductAssignmentBody(assignedProducts, availableProducts, pickerState, loadedProductCount, assignedState) {
-        var filteredAssignedProducts = filterProductAssignmentOptions(assignedProducts, pickerState.search);
-        var filteredAvailableProducts = filterProductAssignmentOptions(availableProducts, pickerState.search);
-        var pageNumber = Math.floor(pickerState.offset / pickerState.limit) + 1;
-        var hasPreviousPage = pickerState.offset > 0;
-        var hasNextPage = loadedProductCount >= pickerState.limit;
-        var assignedPageNumber = Math.floor((assignedState && assignedState.offset || 0) / (assignedState && assignedState.limit || 20)) + 1;
-        var totalAssignedPages = Math.max(1, Math.ceil(assignedProducts.length / (assignedState && assignedState.limit || 20)));
-        var hasAssignedPrev = (assignedState && assignedState.offset || 0) > 0;
-        var hasAssignedNext = assignedProducts.length >= (assignedState && assignedState.limit || 20);
-        var html = '<div style="margin-bottom:1rem">';
-        html += '<p class="settings-scope-note">Product picker page ' + esc(String(pageNumber)) + '.</p>';
-        html += '<label>Filter products<input type="search" id="category-product-search" placeholder="Search products" value="' + esc(pickerState.search || '') + '"></label>';
-        if (availableProducts.length > 0 && filteredAvailableProducts.length > 0) {
-            html += '<label>Assign product<select id="category-assignment-product">';
-            for (var i = 0; i < filteredAvailableProducts.length; i++) {
-                var product = filteredAvailableProducts[i] || {};
-                html += '<option value="' + esc(String(product.id || '')) + '">' + esc((product.name || product.slug || product.id || '') + ' (' + (product.slug || product.id || '') + ')') + '</option>';
-            }
-            html += '</select></label> <button type="button" id="assign-category-product-btn">Assign Product</button>';
-        } else if (availableProducts.length > 0) {
-            html += '<p class="settings-scope-note">No available products match this filter.</p>';
-        } else if (loadedProductCount > 0) {
-            html += '<p class="settings-scope-note">All products on this page are already assigned to this category.</p>';
-        } else {
-            html += '<p class="settings-scope-note">No products found on this page.</p>';
-        }
-        html += '<div style="margin-top:0.75rem">' +
-            '<button type="button" id="category-assignment-prev-page"' + (hasPreviousPage ? '' : ' disabled') + '>Previous Product Page</button> ' +
-            '<button type="button" id="category-assignment-next-page"' + (hasNextPage ? '' : ' disabled') + '>Next Product Page</button>' +
-            '</div>';
-        html += '</div>';
-        html += '<div style="margin-bottom:0.5rem">';
-        html += '<p class="settings-scope-note">Assigned products page ' + esc(String(assignedPageNumber)) + ' of ' + esc(String(totalAssignedPages)) + '.</p>';
-        html += '<button type="button" id="assigned-products-prev-page"' + (hasAssignedPrev ? '' : ' disabled') + '>Previous Assigned Page</button> ';
-        html += '<button type="button" id="assigned-products-next-page"' + (hasAssignedNext ? '' : ' disabled') + '>Next Assigned Page</button>';
-        html += '</div>';
-        html += '<table class="admin-table"><thead><tr><th scope="col">Name</th><th scope="col">Slug</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead><tbody>';
-        if (assignedProducts.length === 0) {
-            html += emptyStateCell(4, "No products assigned.");
-        } else if (filteredAssignedProducts.length === 0) {
-            html += emptyStateCell(4, "No assigned products match this filter.");
-        } else {
-            for (var j = 0; j < filteredAssignedProducts.length; j++) {
-                var assigned = filteredAssignedProducts[j] || {};
-                var productLabel = esc((assigned.name || assigned.slug || assigned.id || 'Product'));
-                html += '<tr>' +
-                    '<td>' + esc(assigned.name || '') + '</td>' +
-                    '<td>' + esc(assigned.slug || '') + '</td>' +
-                    '<td>' + esc(assigned.status || '') + '</td>' +
-                    '<td><button type="button" class="admin-button-danger" aria-label="Remove product ' + productLabel + '" data-category-product-remove="' + esc(String(assigned.id || '')) + '">Remove</button></td>' +
-                    '</tr>';
-            }
-        }
-        html += '</tbody></table>';
-        return html;
-    }
-
-    function bindCategoryProductAssignmentActions(categoryID, container, setMessage, reload, rerender, assignedProducts, availableProducts, loadedProductCount, pickerState, assignedState) {
-        var searchInput = document.getElementById('category-product-search');
-        if (searchInput) {
-            searchInput.addEventListener('input', function () {
-                pickerState.search = this.value || '';
-                pickerState.offset = 0;
-                assignedState.offset = 0;
-                reload();
-            });
-        }
-        var assignedPrevBtn = document.getElementById('assigned-products-prev-page');
-        if (assignedPrevBtn) {
-            assignedPrevBtn.addEventListener('click', function () {
-                if (assignedState.offset <= 0) return;
-                assignedState.offset = Math.max(0, assignedState.offset - assignedState.limit);
-                reload();
-            });
-        }
-        var assignedNextBtn = document.getElementById('assigned-products-next-page');
-        if (assignedNextBtn) {
-            assignedNextBtn.addEventListener('click', function () {
-                assignedState.offset += assignedState.limit;
-                reload();
-            });
-        }
-
-        var assignBtn = document.getElementById('assign-category-product-btn');
-        if (assignBtn) {
-            assignBtn.addEventListener('click', function () {
-                var select = document.getElementById('category-assignment-product');
-                var productID = select && select.value ? select.value : '';
-                if (!productID) {
-                    return;
-                }
-                api('/admin/categories/' + encodeURIComponent(categoryID) + '/products/' + encodeURIComponent(productID), { method: 'POST' }).then(function (body) {
-                    if (body && body.error) {
-                        setMessage(body.error.message || 'Failed to assign product.', true);
-                        return;
-                    }
-                    setMessage('Product assigned.', false);
-                    reload();
-                }).catch(function (err) {
-                    setMessage(extractErrorMessage(err, 'Failed to assign product.'), true);
-                });
-            });
-        }
-
-        var prevBtn = document.getElementById('category-assignment-prev-page');
-        if (prevBtn) {
-            prevBtn.addEventListener('click', function () {
-                if (pickerState.offset <= 0) {
-                    return;
-                }
-                pickerState.offset = Math.max(0, pickerState.offset - pickerState.limit);
-                reload();
-            });
-        }
-
-        var nextBtn = document.getElementById('category-assignment-next-page');
-        if (nextBtn) {
-            nextBtn.addEventListener('click', function () {
-                pickerState.offset += pickerState.limit;
-                reload();
-            });
-        }
-
-        var removeButtons = container.querySelectorAll('[data-category-product-remove]');
-        for (var i = 0; i < removeButtons.length; i++) {
-            removeButtons[i].addEventListener('click', function () {
-                var productID = this.getAttribute('data-category-product-remove');
-                api('/admin/categories/' + encodeURIComponent(categoryID) + '/products/' + encodeURIComponent(productID), { method: 'DELETE' }).then(function (body) {
-                    if (body && body.error) {
-                        setMessage(body.error.message || 'Failed to remove product.', true);
-                        return;
-                    }
-                    setMessage('Product removed from category.', false);
-                    reload();
-                }).catch(function (err) {
-                    setMessage(extractErrorMessage(err, 'Failed to remove product.'), true);
-                });
-            });
-        }
-    }
-
-    function filterProductAssignmentOptions(products, searchTerm) {
-        if (!Array.isArray(products)) {
-            return [];
-        }
-        var query = String(searchTerm || '').trim().toLowerCase();
-        if (!query) {
-            return products.slice();
-        }
-        var out = [];
-        for (var i = 0; i < products.length; i++) {
-            var product = products[i] || {};
-            var text = ((product.name || '') + ' ' + (product.slug || '') + ' ' + (product.id || '')).toLowerCase();
-            if (text.indexOf(query) !== -1) {
-                out.push(product);
-            }
-        }
-        return out;
+        grids.assigned = picker.mount({
+            host: document.getElementById('category-assigned-grid'),
+            api: api,
+            base: { category_id: categoryID },
+            prefix: 'category-assigned',
+            actionLabel: 'Remove selected',
+            danger: true,
+            emptyText: 'No products in this category.',
+            onAction: call('DELETE'),
+            onDone: done('Removed')
+        });
+        grids.available = picker.mount({
+            host: document.getElementById('category-available-grid'),
+            api: api,
+            base: { not_in_category_id: categoryID },
+            prefix: 'category-available',
+            actionLabel: 'Assign selected',
+            emptyText: 'No products match, or every product is already in this category.',
+            onAction: call('POST'),
+            onDone: done('Assigned')
+        });
     }
 
     function renderCategoryFormFields(categories, category) {
