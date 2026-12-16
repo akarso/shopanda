@@ -17,6 +17,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	domainext "github.com/akarso/shopanda/internal/domain/extension"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/store"
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
@@ -731,8 +732,13 @@ func (h *StorefrontHandler) prepareConfigurablePrices(r *http.Request, form *Sto
 		form.PriceText = formatStorefrontMoney(money, minAmount, currency)
 		return priced, false
 	}
-	form.PriceText = "From " + formatStorefrontMoney(money, minAmount, currency) + " to " + formatStorefrontMoney(money, maxAmount, currency)
+	form.PriceText = storefrontPriceRangeText(money, minAmount, maxAmount, currency)
 	return priced, false
+}
+
+// storefrontPriceRangeText is a configurable product's price range.
+func storefrontPriceRangeText(money locale.Formatter, minAmount, maxAmount int64, currency string) string {
+	return "From " + formatStorefrontMoney(money, minAmount, currency) + " to " + formatStorefrontMoney(money, maxAmount, currency)
 }
 
 // configurableVariantHasSellPrice reports whether variantID has a price in

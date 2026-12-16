@@ -222,6 +222,11 @@ func NavigationTag() string { return "fpc:navigation" }
 // consulted the shop switches (PR-1979). Purge it when a switch changes.
 func RecommendationsTag() string { return "fpc:recommendations" }
 
+// TaxDisplayTag marks product pages whose price consulted the tax settings
+// (prices include tax, default class, VAT note switches; PR-1913d). Purge
+// it when one of them changes.
+func TaxDisplayTag() string { return "fpc:tax-display" }
+
 // BrandingTag marks pages whose chrome rendered Site Identity (title,
 // tagline, logo, favicon). Purge on Site Identity save (PR-1223).
 func BrandingTag(storeID string) string { return tagged("branding", storeID) }

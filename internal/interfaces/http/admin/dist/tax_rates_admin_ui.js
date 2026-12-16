@@ -433,9 +433,18 @@
         return name + " — " + formatRatePercent(row.rate) + " in " + c;
     }
 
+    // DISPLAY_SWITCHES are the product page VAT note switches (PR-1913d):
+    // form field, option name, config key, label.
+    var DISPLAY_SWITCHES = [
+        ["display_tax_rate", "displayTaxRate", "tax.display_tax_rate", "Show tax rate (\u201cincl. 23% VAT\u201d)"],
+        ["display_net_price", "displayNetPrice", "tax.display_net_price", "Show net price"],
+        ["display_tax_amount", "displayTaxAmount", "tax.display_tax_amount", "Show tax amount"]
+    ];
+
     // rulesFormHTML renders the Tax rules form. o: defaultClass, included,
-    // rates, country (store country for the hints), storeID, canWrite,
-    // scopeNote (trusted HTML from admin.js), badges {class, included}.
+    // displayTaxRate, displayNetPrice, displayTaxAmount, rates, country
+    // (store country for the hints), storeID, canWrite, scopeNote (trusted
+    // HTML from admin.js), badges {class, included, display_*}.
     function rulesFormHTML(o) {
         o = o || {};
         var current = String(o.defaultClass || "").trim().toLowerCase();
@@ -460,7 +469,16 @@
             '<label><input type="checkbox" name="tax_included"' + (o.included ? " checked" : "") + disabled + "> Prices include tax" +
             (badges.included || "") + "</label>" +
             '<small class="admin-form-hint">On: the prices you enter (products and shipping) already contain VAT; checkout shows the VAT part inside the total. ' +
-            "Off: VAT is added on top at checkout. Orders already placed keep their amounts.</small>";
+            "Off: VAT is added on top at checkout. Orders already placed keep their amounts.</small>" +
+            '<fieldset class="tax-display"><legend>Price on the product page</legend>' +
+            '<small class="admin-form-hint">The product page always shows the price the shopper pays, with VAT. ' +
+            "Choose what to show under it.</small>";
+        for (var d = 0; d < DISPLAY_SWITCHES.length; d++) {
+            var sw = DISPLAY_SWITCHES[d];
+            html += '<label><input type="checkbox" name="' + sw[0] + '"' + (o[sw[1]] ? " checked" : "") + disabled + "> " +
+                escText(sw[3]) + (badges[sw[0]] || "") + "</label>";
+        }
+        html += "</fieldset>";
         if (o.canWrite) {
             html += '<div class="admin-form-actions"><button type="submit">Save tax rules</button></div>';
         }
@@ -471,7 +489,10 @@
         values = values || {};
         return {
             "tax.default_class": String(values.default_class || "").trim().toLowerCase(),
-            "tax.included": !!values.tax_included
+            "tax.included": !!values.tax_included,
+            "tax.display_tax_rate": !!values.display_tax_rate,
+            "tax.display_net_price": !!values.display_net_price,
+            "tax.display_tax_amount": !!values.display_tax_amount
         };
     }
 
@@ -497,6 +518,7 @@
         formatRatePercent: formatRatePercent,
         rateFor: rateFor,
         classOptionLabel: classOptionLabel,
+        displaySwitches: DISPLAY_SWITCHES,
         rulesFormHTML: rulesFormHTML,
         rulesSaveEntries: rulesSaveEntries
     };

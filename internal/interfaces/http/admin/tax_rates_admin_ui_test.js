@@ -315,9 +315,36 @@ describe("tax rules (PR-1913c)", () => {
     });
 
     it("builds the config entries to save", () => {
-        assert.deepEqual(ui.rulesSaveEntries({ default_class: "Reduced", tax_included: true }), {
+        assert.deepEqual(ui.rulesSaveEntries({ default_class: "Reduced", tax_included: true, display_tax_rate: true }), {
             "tax.default_class": "reduced",
             "tax.included": true,
+            "tax.display_tax_rate": true,
+            "tax.display_net_price": false,
+            "tax.display_tax_amount": false,
         });
+    });
+
+    // PR-1913d: product page VAT note switches.
+    it("renders the product page switches as given", () => {
+        const html = ui.rulesFormHTML({
+            defaultClass: "standard", included: true, rates: [], country: "PL", canWrite: true,
+            displayTaxRate: true, displayNetPrice: false, displayTaxAmount: true,
+            badges: { display_net_price: '<span class="badge">store</span>' },
+        });
+        assert.match(html, /name="display_tax_rate" checked>/);
+        assert.match(html, /name="display_net_price"> Show net price<span class="badge">store<\/span>/);
+        assert.match(html, /name="display_tax_amount" checked>/);
+        assert.match(html, /always shows the price the shopper pays, with VAT/);
+    });
+
+    it("disables the product page switches without write access", () => {
+        const html = ui.rulesFormHTML({ defaultClass: "standard", rates: [], country: "PL", canWrite: false });
+        for (const name of ["display_tax_rate", "display_net_price", "display_tax_amount"]) {
+            assert.match(html, new RegExp('name="' + name + '" disabled>'));
+        }
+    });
+
+    it("lists each switch with its config key", () => {
+        assert.deepEqual(ui.displaySwitches.map((sw) => sw[2]), ["tax.display_tax_rate", "tax.display_net_price", "tax.display_tax_amount"]);
     });
 });

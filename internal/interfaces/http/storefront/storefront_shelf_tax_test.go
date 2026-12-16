@@ -1,0 +1,192 @@
+package storefront_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	cacheapp "github.com/akarso/shopanda/internal/application/cache"
+	"github.com/akarso/shopanda/internal/application/composition"
+	pricingApp "github.com/akarso/shopanda/internal/application/pricing"
+	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/store"
+	"github.com/akarso/shopanda/internal/domain/tax"
+)
+
+// shelfTaxStub answers every product with one rate and settings.
+type shelfTaxStub struct {
+	wired bool
+	shelf pricingApp.ShelfTax
+	err   error
+}
+
+func (s shelfTaxStub) ForProduct(context.Context, *catalog.Product, string, string) (pricingApp.ShelfTax, error) {
+	return s.shelf, s.err
+}
+
+func shelfStub(rateBps int, included bool, display tax.DisplaySettings) shelfTaxStub {
+	return shelfTaxStub{wired: true, shelf: pricingApp.ShelfTax{RateBps: rateBps, Included: included, Display: display}}
+}
+
+// shelfProductPage renders a simple 100.00 PLN product with JSON-LD for an
+// en-US store (the stub ignores the country).
+func shelfProductPage(t *testing.T, stub shelfTaxStub) (string, *captureProductStep) {
+	t.Helper()
+	pipe := pricedStockPipeline(10000, "PLN", true)
+	pipe.AddStep(composition.NewJSONLDProductStep())
+	captured := &captureProductStep{}
+	pipe.AddStep(captured)
+	c := defaultProductCase{
+		product: &catalog.Product{
+			ID: "mug", Name: "Mug", Slug: "mug",
+			Type: catalog.TypeSimple, Status: catalog.StatusActive,
+		},
+		variants: []catalog.Variant{{ID: "v-mug", ProductID: "mug"}},
+		pipe:     pipe,
+		shelfTax: stub,
+	}
+	st := &store.Store{ID: "store-1", Language: "en", Country: "US", Currency: "PLN"}
+	req := httptest.NewRequest(http.MethodGet, "/products/mug", nil)
+	ctx := cacheapp.ContextWithPageTagBag(store.WithStore(req.Context(), st))
+	rec := httptest.NewRecorder()
+	defaultProductHandler(t, c).ServeHTTP(rec, req.WithContext(ctx))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	// A wired page carries the tax display tag, also on a fallback.
+	if got := hasTag(cacheapp.PageTags(ctx), cacheapp.TaxDisplayTag()); got != stub.wired {
+		t.Fatalf("tax display tag = %v, want %v", got, stub.wired)
+	}
+	return rec.Body.String(), captured
+}
+
+func jsonLDPrice(t *testing.T, captured *captureProductStep) string {
+	t.Helper()
+	for _, b := range captured.ctx.Blocks {
+		if b.Type == "jsonld" {
+			offers := b.Data["jsonld"].(map[string]interface{})["offers"].(map[string]interface{})
+			price, _ := offers["price"].(string)
+			return price
+		}
+	}
+	t.Fatal("no jsonld block")
+	return ""
+}
+
+func taxNote(body string) string {
+	start := strings.Index(body, `<p class="product-detail-card__tax">`)
+	if start < 0 {
+		return ""
+	}
+	end := strings.Index(body[start:], "</p>")
+	return body[start : start+end]
+}
+
+// PR-1913d: a store whose entered prices exclude VAT shows the gross price
+// in the buy box, the Omnibus line and JSON-LD, with the rate under it.
+func TestStorefrontProduct_ShelfTax_NetStoreShowsGross(t *testing.T) {
+	body, captured := shelfProductPage(t, shelfStub(2300, false, tax.DefaultDisplaySettings()))
+	assertBuyBoxAgrees(t, body, "PLN 123.00")
+	if !strings.Contains(body, "30 days: PLN 123.00") {
+		t.Fatalf("omnibus lowest not gross:\n%s", body)
+	}
+	if got := jsonLDPrice(t, captured); got != "123.00" {
+		t.Fatalf("JSON-LD price = %q, want 123.00", got)
+	}
+	note := taxNote(body)
+	if !strings.Contains(note, "incl. 23% VAT") || strings.Contains(note, "net") || strings.Contains(note, "VAT PLN") {
+		t.Fatalf("default note = %q, want the rate only", note)
+	}
+}
+
+// PR-1913d: a store whose prices include VAT keeps them; the note splits
+// the shown price when the switches are on.
+func TestStorefrontProduct_ShelfTax_IncludedStoreDetails(t *testing.T) {
+	body, captured := shelfProductPage(t, shelfStub(2300, true, tax.DisplaySettings{NetPrice: true, TaxAmount: true, TaxRate: true}))
+	assertBuyBoxAgrees(t, body, "PLN 100.00")
+	if got := jsonLDPrice(t, captured); got != "100.00" {
+		t.Fatalf("JSON-LD price = %q, want 100.00", got)
+	}
+	note := taxNote(body)
+	for _, want := range []string{"incl. 23% VAT", "PLN 81.30 net", "VAT PLN 18.70"} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("note %q missing %q", note, want)
+		}
+	}
+}
+
+func TestStorefrontProduct_ShelfTax_SwitchesOff(t *testing.T) {
+	body, _ := shelfProductPage(t, shelfStub(2300, false, tax.DisplaySettings{}))
+	assertBuyBoxAgrees(t, body, "PLN 123.00")
+	if note := taxNote(body); note != "" {
+		t.Fatalf("note = %q, want none", note)
+	}
+}
+
+func TestStorefrontProduct_ShelfTax_NetDetailsOfGross(t *testing.T) {
+	body, _ := shelfProductPage(t, shelfStub(2300, false, tax.DisplaySettings{NetPrice: true, TaxAmount: true}))
+	note := taxNote(body)
+	if strings.Contains(note, "incl.") || !strings.Contains(note, "PLN 100.00 net") || !strings.Contains(note, "VAT PLN 23.00") {
+		t.Fatalf("note = %q", note)
+	}
+}
+
+// Without a resolver, with a failing one, or with no rate, prices show as
+// entered and there is no note.
+func TestStorefrontProduct_ShelfTax_FallsBackToEntered(t *testing.T) {
+	for name, stub := range map[string]shelfTaxStub{
+		"not wired": {},
+		"error":     {wired: true, err: errors.New("rates down")},
+		"no rate":   shelfStub(0, false, tax.DefaultDisplaySettings()),
+	} {
+		t.Run(name, func(t *testing.T) {
+			body, captured := shelfProductPage(t, stub)
+			assertBuyBoxAgrees(t, body, "PLN 100.00")
+			if got := jsonLDPrice(t, captured); got != "100.00" {
+				t.Fatalf("JSON-LD price = %q", got)
+			}
+			if note := taxNote(body); note != "" {
+				t.Fatalf("note = %q, want none", note)
+			}
+		})
+	}
+}
+
+// A price range is converted end to end and gets the rate only.
+func TestStorefrontProduct_ShelfTax_RangeRateOnly(t *testing.T) {
+	pipe := catalogPricePipeline()
+	pipe.AddStep(offerInStockStep{})
+	c := defaultProductCase{
+		product: &catalog.Product{
+			ID: "shirt", Name: "Shirt", Slug: "shirt",
+			Type: catalog.TypeConfigurable, Status: catalog.StatusActive,
+		},
+		variants: []catalog.Variant{{ID: "v-red", ProductID: "shirt"}, {ID: "v-blue", ProductID: "shirt"}},
+		pipe:     pipe,
+		options: stubStorefrontOptions{rows: []catalog.ConfigurableOption{
+			{Code: "color", Label: "Color", Values: []catalog.ConfigurableOptionValue{{Code: "red", Label: "Red"}, {Code: "blue", Label: "Blue"}}},
+		}},
+		bindings: []catalog.ConfigurableVariantBinding{
+			{VariantID: "v-red", Selections: []catalog.ConfigurableSelection{{OptionCode: "color", ValueCode: "red"}}},
+			{VariantID: "v-blue", Selections: []catalog.ConfigurableSelection{{OptionCode: "color", ValueCode: "blue"}}},
+		},
+		prices:   map[string]int64{"v-red": 1000, "v-blue": 2500},
+		shelfTax: shelfStub(2000, false, tax.DisplaySettings{NetPrice: true, TaxAmount: true, TaxRate: true}),
+	}
+	st := &store.Store{ID: "store-2", Language: "en", Country: "US", Currency: "EUR"}
+	req := httptest.NewRequest(http.MethodGet, "/products/shirt", nil)
+	req = req.WithContext(store.WithStore(req.Context(), st))
+	rec := httptest.NewRecorder()
+	defaultProductHandler(t, c).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	body := rec.Body.String()
+	assertBuyBoxAgrees(t, body, "From €12.00 to €30.00")
+	if note := taxNote(body); !strings.Contains(note, "incl. 20% VAT") || strings.Contains(note, "net") {
+		t.Fatalf("range note = %q, want the rate only", note)
+	}
+}

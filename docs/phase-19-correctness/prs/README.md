@@ -121,7 +121,9 @@
 | [PR-1913e](PR-1913e.md) | planned | Product tax class field (form, import / export, batch) |
 | [PR-1913f](PR-1913f.md) | done | Shipping rates and method limits follow the tax mode |
 | [PR-1913g](PR-1913g.md) | done | "Prices include tax" applies; on by default for new stores |
-| [PR-1913d](PR-1913d.md) | planned | Storefront tax display: gross or net, rate (default on), amount, other price |
+| [PR-1913d](PR-1913d.md) | done | Product page price always gross, with tax rate (default on), net price and VAT on request |
+| [PR-1913h](PR-1913h.md) | planned | Listing and search cards: gross price and tax rate note |
+| [PR-1913i](PR-1913i.md) | planned | Cart and checkout: gross lines and a Net / VAT / Total summary |
 | [PR-1906b](PR-1906b.md) | planned | Admin hints that name another screen link to it |
 | [PR-1906c](PR-1906c.md) | planned | Cache clear: pick tags, prefixes and keys from what exists |
 | [PR-1906d](PR-1906d.md) | planned | Admin wording for merchants, not developers |
