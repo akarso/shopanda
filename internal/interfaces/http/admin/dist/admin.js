@@ -4932,20 +4932,6 @@
         return out;
     }
 
-    function normalizeReturns(returns) {
-        if (!Array.isArray(returns)) {
-            return [];
-        }
-        var out = [];
-        for (var i = 0; i < returns.length; i++) {
-            var ret = normalizeReturn(returns[i]);
-            if (ret) {
-                out.push(ret);
-            }
-        }
-        return out;
-    }
-
     function normalizeReturn(raw) {
         if (!raw) {
             return null;
@@ -6769,38 +6755,29 @@
         });
     }
 
+    // renderReturnsGrid mounts the Returns grid (PR-1918d2): order and
+    // customer email search, a status select, date sort and paging on the
+    // server. The view (except the customer search) lives in the query
+    // string.
     function renderReturnsGrid(container) {
-        container.innerHTML = '<h2>Returns</h2><div id="returns-grid"></div>';
-        var grid = document.getElementById('returns-grid');
-        api('/admin/returns?offset=0&limit=50').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                grid.innerHTML = '<p role="alert">Your account does not have orders access.</p>';
-                return;
-            }
-            var returns = normalizeReturns(body && body.data && body.data.returns ? body.data.returns : []);
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>ID</th><th>Order</th><th>Customer</th><th>Status</th><th>Total</th><th>Date</th><th>Action</th>' +
-                '</tr></thead><tbody>';
-            if (returns.length === 0) {
-                html += emptyStateCell(7, "No returns found.");
-            } else {
-                for (var i = 0; i < returns.length; i++) {
-                    var ret = returns[i];
-                    html += '<tr>' +
-                        '<td>' + esc(ret.id || '') + '</td>' +
-                        '<td>' + esc(ret.order_id || '') + '</td>' +
-                        '<td>' + esc(ret.customer_id || '') + '</td>' +
-                        '<td>' + statusBadge(ret.status || '') + '</td>' +
-                        '<td class="num">' + formatMoney(Number(ret.total_amount || 0), ret.currency) + '</td>' +
-                        '<td>' + esc(formatDate(ret.created_at)) + '</td>' +
-                        '<td><a href="/admin/sales/returns/' + esc(ret.id || '') + '" data-link>View</a></td>' +
-                        '</tr>';
-                }
-            }
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function () {
-            grid.innerHTML = '<p role="alert">Failed to load returns.</p>';
+        container.innerHTML = pageHeader('Returns') + '<div id="returns-grid"></div>';
+        var host = document.getElementById("returns-grid");
+        if (typeof ShopandaReturnsGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load returns.</p>';
+            return;
+        }
+        ShopandaReturnsGrid.mount({
+            host: host,
+            api: api,
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry. The customer search stays out.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatMoney: formatMoney,
+            formatDate: formatDate
         });
     }
 

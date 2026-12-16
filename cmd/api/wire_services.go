@@ -1380,7 +1380,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	downloadGrantIssuer.WithBlockingReturnChecker(returnService)
 	voucherIssuer.WithBlockingReturnChecker(returnService)
 	voucherService.WithBlockingReturnChecker(returnService)
-	returnAdmin := admin.NewReturnAdminHandler(returnService, sharedAuditor)
+	returnAdmin := admin.NewReturnAdminHandler(returnService, sharedAuditor).WithGrid(repos.returnRepo)
 	returnAccount := storefront.NewReturnAccountHandler(returnService)
 	assignmentAccount := storefront.NewAssignmentAccountHandler(assignmentFlow)
 	downloadAccount := storefront.NewDownloadAccountHandler(downloadGrantService, repos.assetRepo, mediaStorage, log)

@@ -12,13 +12,17 @@ var _ order.GridReader = (*OrderRepo)(nil)
 
 // orderGridColumns is orderSelectColumns qualified with the orders alias o,
 // for queries that join other tables.
-var orderGridColumns = func() string {
-	cols := strings.Split(orderSelectColumns, ",")
+var orderGridColumns = qualifyColumns("o", orderSelectColumns)
+
+// qualifyColumns prefixes each column of a comma-separated list with a
+// table alias.
+func qualifyColumns(alias, columns string) string {
+	cols := strings.Split(columns, ",")
 	for i, c := range cols {
-		cols[i] = "o." + strings.TrimSpace(c)
+		cols[i] = alias + "." + strings.TrimSpace(c)
 	}
 	return strings.Join(cols, ", ")
-}()
+}
 
 const orderGridFrom = ` FROM orders o
 	LEFT JOIN customers c ON c.id::text = o.customer_id

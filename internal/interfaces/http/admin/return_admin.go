@@ -16,6 +16,7 @@ import (
 type ReturnAdminHandler struct {
 	returns *returnsApp.Service
 	auditor *admin.Auditor
+	grid    domainReturns.GridReader
 }
 
 // NewReturnAdminHandler creates a ReturnAdminHandler.
@@ -35,6 +36,10 @@ func (h *ReturnAdminHandler) List() http.HandlerFunc {
 		offset, limit, err := httpshared.ParsePagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
+			return
+		}
+		if h.grid != nil {
+			h.listGrid(w, r, offset, limit)
 			return
 		}
 
