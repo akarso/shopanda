@@ -45,6 +45,8 @@ tags:
     description: Product CRUD (admin)
   - name: "Admin: Orders"
     description: Order management (admin)
+  - name: "Admin: Promotions"
+    description: Promotion lists and batch changes (admin)
   - name: "Admin: Media"
     description: Media uploads (admin)
   - name: "Admin: Pages"
@@ -4015,6 +4017,111 @@ paths:
             currency, provider_ref, settle_by_hand, created_at, updated_at.
             `data.total` counts the payments the filters match (not sent
             with `order_id`); `data.offset`, `data.limit`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/promotions:
+    get:
+      operationId: adminListPromotions
+      tags: ["Admin: Promotions"]
+      summary: List promotions (admin)
+      description: >-
+        Requires `products.read`. Filters combine with AND; `%` and `_` in
+        `name` match literally.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: name
+          in: query
+          description: Part of the name, ignoring case; at most 200 characters.
+          schema:
+            type: string
+            maxLength: 200
+        - name: active
+          in: query
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - name: window
+          in: query
+          description: >-
+            Where the start/end window stands now, whatever `active`:
+            current (started or no start, and not ended or no end),
+            scheduled (starts later) or expired (ended).
+          schema:
+            type: string
+            enum: [current, scheduled, expired]
+        - name: sort
+          in: query
+          description: >-
+            created_at, name (case ignored), start_at (none = earliest) or
+            end_at (none = latest); prefix - for descending. Default
+            -created_at. Ties by id in the same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at, name, -name, start_at, -start_at, end_at, -end_at]
+      responses:
+        "200":
+          description: >-
+            `data.promotions` — each promotion as in the promotion detail.
+            `data.total` counts the promotions the filters match;
+            `data.offset`, `data.limit`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/promotions/batch:
+    post:
+      operationId: adminBatchPromotions
+      tags: ["Admin: Promotions"]
+      summary: Activate or deactivate many promotions
+      description: >-
+        Requires `products.write`. 1..500 promotion ids, each a UUID listed
+        once. All or nothing: a bad, repeated or unknown id refuses the
+        whole batch, and `error.details.rows` names each one
+        (`promotion_id`, `message`). A promotion already in that state is
+        left as it is. One audit entry (`promotion.batch`).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [promotion_ids, action]
+              additionalProperties: false
+              properties:
+                promotion_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+                action:
+                  type: string
+                  enum: [activate, deactivate]
+      responses:
+        "200":
+          description: "`data.changed` (the number of ids) and `data.promotion_ids` (canonical)."
           content:
             application/json:
               schema:

@@ -382,6 +382,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("POST /api/v1/admin/promotions", requireProductsWrite(rt.promotionAdmin.Create()))
 	router.Handle("PUT /api/v1/admin/promotions/{id}", requireProductsWrite(rt.promotionAdmin.Update()))
 	router.Handle("DELETE /api/v1/admin/promotions/{id}", requireProductsWrite(rt.promotionAdmin.Delete()))
+	router.Handle("POST /api/v1/admin/promotions/batch", requireProductsWrite(rt.promotionAdmin.Batch()))
 	router.Handle("GET /api/v1/admin/attributes", requireCategoriesRead(rt.attributeAdmin.ListAttributes()))
 	router.Handle("GET /api/v1/admin/attributes/{code}", requireCategoriesRead(rt.attributeAdmin.GetAttribute()))
 	router.Handle("POST /api/v1/admin/attributes", requireCategoriesWrite(rt.attributeAdmin.CreateAttribute()))

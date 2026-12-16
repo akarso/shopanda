@@ -109,13 +109,14 @@
 | [PR-1972b](PR-1972b.md) | done | Bulk Prices: paged grid, filters, undo, one Save |
 | [PR-1972c](PR-1972c.md) | done | Inventory: paged grid, SKU and name search, sort on every column, undo, one Save |
 | [PR-1997b](PR-1997b.md) | done | Customers: paging, name/email search, sorting, batch status and verification |
-| [PR-1918b](PR-1918b.md) | in progress (c, d and h done) | Grid standard for every admin list (paging, search, sort, batch where it fits), in slices c–h |
+| [PR-1918b](PR-1918b.md) | in progress (c, d and h done; e: promotions done) | Grid standard for every admin list (paging, search, sort, batch where it fits), in slices c–h |
 | [PR-1918h](PR-1918h.md) | done | Shared list pager (first, last, numbered pages, range, page size), first on Storefront Wording |
 | [PR-1918c](PR-1918c.md) | done | Reviews: paging, product/author search, status and rating, sorting, batch approve and reject |
 | [PR-1918c2](PR-1918c2.md) | done | Back-in-stock sign-ups: email/customer/product search, sorting, total, export selected, batch unsubscribe |
 | [PR-1918d](PR-1918d.md) | done | Orders: order number and customer search, status and payment status on the server, sorting, total |
 | [PR-1918d2](PR-1918d2.md) | done | Returns: order number and customer email search, status, date sort, total |
 | [PR-1918d3](PR-1918d3.md) | done | Transactions: order number, provider ref and method search, status, date and amount sort, total |
+| [PR-1918e](PR-1918e.md) | done | Promotions: name search, status and current / scheduled / expired, sorting, total, batch activate and deactivate |
 | [PR-1960b](PR-1960b.md) | done | Allow-list filter for CMS HTML (hotfix to main) |
 | [PR-1960c](PR-1960c.md) | planned | Squire rich text editor for pages and blocks |
 | [PR-1962b](PR-1962b.md) | planned | SVG in the media library, sanitised on upload |

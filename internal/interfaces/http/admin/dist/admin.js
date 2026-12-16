@@ -6913,49 +6913,31 @@
         });
     }
 
+    // renderPromotionsGrid mounts the Promotions grid (PR-1918e): name
+    // search, status and window selects, sort and paging on the server,
+    // and batch activate / deactivate. The view lives in the query string.
     function renderPromotionsGrid(container) {
         container.innerHTML = pageHeader('Promotions', '<a class="button" href="/admin/marketing/promotions/new" data-link id="new-promotion-btn">New Promotion</a>') + '<div id="promotions-grid"></div>' +
             '<p class="admin-form-hint">Date, day of the week and time of day conditions use the time zone of the cart\'s store. Set it under ' + adminScreenLink('/admin/settings/localization') + '.</p>';
-
-        var grid = document.getElementById("promotions-grid");
-        api("/admin/promotions?offset=0&limit=50").then(function (body) {
-            if (body && body.error && body.error.code === "forbidden") {
-                grid.innerHTML = '<p role="alert">Your account does not have products access.</p>';
-                return;
-            }
-
-            var promotionsRaw = body && body.data && body.data.promotions;
-            if (!Array.isArray(promotionsRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load promotions.')) + '</p>';
-                return;
-            }
-
-            var html = '';
-            html += '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Name</th><th>Type</th><th>Discount</th><th>Status</th><th>Updated</th>' +
-                '</tr></thead><tbody>';
-
-            if (promotionsRaw.length === 0) {
-                html += emptyStateCell(5, "No promotions found.");
-            } else {
-                for (var i = 0; i < promotionsRaw.length; i++) {
-                    var promo = promotionsRaw[i];
-                    var editHref = '/admin/marketing/promotions/' + encodeURIComponent(promo.id || '');
-                    var discount = formatPromotionDiscountSummary(promo);
-                    html += '<tr>' +
-                        '<td><a href="' + editHref + '" data-link>' + esc(promo.name || promo.id || '') + '</a></td>' +
-                        '<td>' + esc(promo.type || '') + '</td>' +
-                        '<td>' + discount + '</td>' +
-                        '<td>' + statusBadge(promo.active ? 'active' : 'inactive') + '</td>' +
-                        '<td>' + esc(formatDate(promo.updated_at)) + '</td>' +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load promotions.')) + '</p>';
+        var host = document.getElementById("promotions-grid");
+        if (typeof ShopandaPromotionsGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load promotions.</p>';
+            return;
+        }
+        ShopandaPromotionsGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("products.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDate,
+            discount: formatPromotionDiscountSummary,
+            confirm: confirmAdmin
         });
     }
 

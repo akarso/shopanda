@@ -125,6 +125,8 @@ const (
 	AuditPromotionCreate AuditAction = "promotion.create"
 	AuditPromotionUpdate AuditAction = "promotion.update"
 	AuditPromotionDelete AuditAction = "promotion.delete"
+	// AuditPromotionBatch is one batch activate or deactivate (PR-1918e).
+	AuditPromotionBatch AuditAction = "promotion.batch"
 
 	// Stock operations
 	AuditStockRead   AuditAction = "stock.read"
