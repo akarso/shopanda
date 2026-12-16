@@ -184,6 +184,34 @@ func TestPageAdminHandler_Create_OK(t *testing.T) {
 	}
 }
 
+func TestPageAdminHandler_Create_ReturnsCleanedContent(t *testing.T) {
+	repo := &mockPageRepo{createFn: func(context.Context, *cms.Page) error { return nil }}
+	h := admin.NewPageAdminHandler(repo, pageBus())
+	body := pageBody(t, map[string]interface{}{
+		"slug":    "about",
+		"title":   "About Us",
+		"content": `<p onclick="x">Hello</p><form action="https://evil.example"><input name="password"></form>`,
+	})
+	rec := httptest.NewRecorder()
+	newPageAdminRouter(h).ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/admin/pages", body))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Data struct {
+			Page struct {
+				Content string `json:"content"`
+			} `json:"page"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.Data.Page.Content != "<p>Hello</p>" {
+		t.Fatalf("content = %q, want the cleaned value; body: %s", resp.Data.Page.Content, rec.Body.String())
+	}
+}
+
 func TestPageAdminHandler_Create_MissingTitle(t *testing.T) {
 	repo := &mockPageRepo{}
 	h := admin.NewPageAdminHandler(repo, pageBus())

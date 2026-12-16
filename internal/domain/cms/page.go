@@ -20,7 +20,7 @@ type Page struct {
 }
 
 // NewPage creates a validated Page. Language is unset (empty) by default and
-// can be assigned via SetLanguage.
+// can be assigned via SetLanguage. Content is cleaned by CleanHTML.
 func NewPage(id, slug, title, content string) (*Page, error) {
 	if id == "" {
 		return nil, fmt.Errorf("page: empty id")
@@ -39,7 +39,7 @@ func NewPage(id, slug, title, content string) (*Page, error) {
 		id:        id,
 		slug:      slug,
 		title:     title,
-		content:   content,
+		content:   CleanHTML(content),
 		isActive:  true,
 		createdAt: now,
 		updatedAt: now,
@@ -92,9 +92,10 @@ func (p *Page) SetTitle(title string) error {
 	return nil
 }
 
-// SetContent updates the content.
+// SetContent updates the content, cleaned by CleanHTML so the stored HTML is
+// what the storefront serves.
 func (p *Page) SetContent(content string) {
-	p.content = content
+	p.content = CleanHTML(content)
 	p.updatedAt = time.Now().UTC()
 }
 

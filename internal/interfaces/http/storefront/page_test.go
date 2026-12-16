@@ -227,3 +227,35 @@ func TestPageHandler_Get_WithContentTranslation(t *testing.T) {
 		t.Errorf("content = %v, want <p>Hallo</p>", page["content"])
 	}
 }
+
+func TestPageHandler_Get_CleansStoredAndTranslatedContent(t *testing.T) {
+	stored := cms.NewPageFromDB("page-1", "about", "About Us", `<p>Old</p><meta http-equiv="refresh" content="0;url=https://evil.example">`, "", true, fixedTime, fixedTime)
+	repo := &mockPageRepo{
+		findActiveBySlugFn: func(_ context.Context, _ string) (*cms.Page, error) { return stored, nil },
+	}
+	for _, tc := range []struct {
+		lang, want string
+	}{
+		{"en", "<p>Old</p>"},
+		{"de", "<p>Hallo</p>"},
+	} {
+		ct := translation.NewContentTranslator(&mockContentTranslationRepo{
+			findByEntityAndLanguageFn: func(_ context.Context, entityID, lang string) ([]translation.ContentTranslation, error) {
+				if lang == "de" {
+					return []translation.ContentTranslation{
+						{EntityID: entityID, Language: lang, Field: "content", Value: `<p onclick="x">Hallo</p><script>alert(1)</script>`},
+					}, nil
+				}
+				return []translation.ContentTranslation{}, nil
+			},
+		}, nil)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/api/v1/pages/about", nil)
+		req = req.WithContext(translation.WithLanguage(req.Context(), tc.lang))
+		newPageRouter(storefront.NewPageHandler(repo, ct)).ServeHTTP(rec, req)
+		page := parsePageBody(t, rec)["data"].(map[string]interface{})["page"].(map[string]interface{})
+		if page["content"] != tc.want {
+			t.Errorf("%s: content = %v, want %s", tc.lang, page["content"], tc.want)
+		}
+	}
+}

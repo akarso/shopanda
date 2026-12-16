@@ -177,7 +177,7 @@ func NormalizeBlockConfig(blockType BlockType, config map[string]interface{}) (m
 			"image_size":     strings.TrimSpace(stringField(config, "image_size")),
 		}, nil
 	case BlockTypeRichText:
-		body := strings.TrimSpace(stringField(config, "body"))
+		body := CleanHTML(stringField(config, "body"))
 		if body == "" {
 			return nil, fmt.Errorf("content block: rich_text requires body")
 		}
