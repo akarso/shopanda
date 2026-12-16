@@ -289,10 +289,14 @@ body {
     border-radius: var(--radius-control);
 }
 
+/* PR-1908: the hamburger alone (the "Menu" label is visually hidden and
+   names the button); 44px hit area. */
 .admin-nav-toggle {
     display: none;
     align-items: center;
     justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
     padding: 0.35rem;
     color: var(--text);
     background: transparent;

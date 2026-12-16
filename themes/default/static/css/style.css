@@ -2172,11 +2172,15 @@ code {
         grid-area: menu;
     }
 
+    /* PR-1908: the hamburger alone; "Menu" stays for screen readers (and
+       is shown when the theme has no icon sprite). 44px hit area. */
     .site-nav-disclosure__summary {
         display: inline-flex;
         align-items: center;
+        justify-content: center;
         gap: var(--space-2);
-        min-height: 2.5rem;
+        min-width: 2.75rem;
+        min-height: 2.75rem;
         padding: 0 var(--space-2);
         border-radius: var(--radius-control);
         color: var(--text);
