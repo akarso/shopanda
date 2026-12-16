@@ -9787,15 +9787,44 @@
             '<div id="media-msg"></div>' +
             '<div id="media-dropzone" class="media-dropzone">Drop images or an .ico favicon here, or use the file picker.</div>' +
             '<progress id="media-upload-progress" value="0" max="100" style="display:none"></progress>' +
-            '<div id="media-grid" class="media-grid"></div>';
+            '<div id="media-grid"></div>';
+
+        // PR-1918f3: the library is a paged grid (name search, type, sort,
+        // batch delete of unused files); uploads reload it.
+        var host = document.getElementById("media-grid");
+        if (typeof ShopandaMediaGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load media library.</p>';
+            return;
+        }
+        var library = ShopandaMediaGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("media.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDate,
+            formatBytes: formatBytes,
+            preview: function (asset) {
+                openAssetPreview(normalizeAssets([asset])[0], null);
+            },
+            copy: function (asset) {
+                copyText(asset.url);
+            },
+            confirm: confirmAdmin
+        });
 
         setupMediaManager({
             messageID: "media-msg",
-            gridID: "media-grid",
             fileInputID: "media-upload-input",
             dropzoneID: "media-dropzone",
             progressID: "media-upload-progress",
-            privateDownloadCheckboxID: "media-private-download"
+            privateDownloadCheckboxID: "media-private-download",
+            reload: library.reload
         });
     }
 
@@ -14451,24 +14480,16 @@
         return value === true || value === 'true' || value === 1 || value === '1';
     }
 
+    // setupMediaManager wires the library's upload input and drop zone;
+    // options.reload refreshes the grid after uploads.
     function setupMediaManager(options) {
         var msg = document.getElementById(options.messageID);
-        var grid = document.getElementById(options.gridID);
         var fileInput = document.getElementById(options.fileInputID);
         var dropzone = document.getElementById(options.dropzoneID);
         var progress = document.getElementById(options.progressID);
 
         function showMessage(text, isError) {
             msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
-        }
-
-        function loadAssets() {
-            api("/admin/media?offset=0&limit=100").then(function (body) {
-                var assets = normalizeAssets(body && body.data && body.data.assets ? body.data.assets : []);
-                renderMediaAssets(grid, assets, options.onSelect, loadAssets, showMessage);
-            }).catch(function () {
-                grid.innerHTML = '<p role="alert">Failed to load media library.</p>';
-            });
         }
 
         function handleFiles(files) {
@@ -14484,7 +14505,7 @@
                     progress.style.display = "none";
                     progress.value = 0;
                     fileInput.value = "";
-                    loadAssets();
+                    options.reload();
                     showMessage(queue.length + ' file(s) uploaded.', false);
                     return;
                 }
@@ -14524,8 +14545,6 @@
             dropzone.classList.remove("is-dragover");
             handleFiles(e.dataTransfer.files);
         });
-
-        loadAssets();
     }
 
     function renderMediaAssets(container, assets, onSelect, reload, showMessage) {

@@ -171,7 +171,7 @@ Use price export before large edits so you have a clean rollback file.
 
 The product page shows the featured image first, then the gallery images as thumbnails. Clicking the large image opens it full screen: click or tap to zoom 2x, drag to move, pinch on touch, arrows or swipe for the next picture, Esc to close. A product with only a featured image looks as before.
 
-A media file used as a featured or gallery image cannot be deleted from `/admin/media`: **Delete** names the products that use it (up to 10). Remove it from those products first, then delete it. Category images and page blocks are not checked yet. Product CSV carries both too (`image_url` and `gallery_images`, see **Product CSV** below). Upload the pictures to the media library first, then put their URLs in the CSV.
+A media file used as a featured or gallery image cannot be deleted from `/admin/media`: **Delete** names the products that use it (up to 10). Remove it from those products first, then delete it. The same goes for a file that a store uses as its logo or favicon (Site Identity), or that a hero block shows (picked from the library, or the file's exact URL typed in): the message names the store or the block. Category images and images inside page or block text are not checked: deleting such a file breaks the picture there. Product CSV carries both too (`image_url` and `gallery_images`, see **Product CSV** below). Upload the pictures to the media library first, then put their URLs in the CSV.
 
 **Size shown in the store** (under the featured image, the category image, and the hero block image) picks which stored size the storefront uses:
 
@@ -181,7 +181,9 @@ A media file used as a featured or gallery image cannot be deleted from `/admin/
 
 The hero block's **Choose From Library** keeps the link to the media file so Auto can work; a typed Image URL is shown as it is. Gallery images always use Auto. The Site Identity logo and images inside page text are shown as uploaded.
 
-The media library shows a thumbnail, file name, file size, public URL, and delete action for each asset.
+The media library lists 20 files a page (50 or 100 with **Per page**), newest first. Type at least two letters of a file name in **Name** to narrow the list; **Type** keeps images, PDFs or ZIP files. Click **Name**, **Size** or **Uploaded** to sort, and again to reverse. The filters and page stay in the address, so a reload or a shared link opens the same view. Each row shows a thumbnail (images only), the name, type, size and upload date, with **Preview** and **Copy URL**.
+
+To delete many files, tick them (the ticks stay when you change page or filter; the header box ticks the whole page) and click **Delete selected**, then confirm. Only unused files can go: if any ticked file is in use (by a product, a downloadable product, a store logo or favicon, a hero block, or a customer's download link), nothing is deleted and the message names each file and why. Untick those, or free them first, and try again. Staff who can only view media see the list without ticks.
 
 You do not have to visit `/admin/media` first. The **Select Image** dialog (opened by **Choose From Library** on products and categories, and **Choose from media** on Site Identity) has **Upload new**: pick one file, and after the upload it is selected right away. It accepts the same file types as the Media screen and the server checks it the same way. Files uploaded there also appear in the media library.
 

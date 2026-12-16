@@ -301,6 +301,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/media", requireMediaRead(rt.mediaHandler.List()))
 	router.Handle("POST /api/v1/admin/media", requireMediaWrite(rt.mediaHandler.Upload()))
 	router.Handle("POST /api/v1/admin/media/upload", requireMediaWrite(rt.mediaHandler.Upload()))
+	router.Handle("POST /api/v1/admin/media/batch", requireMediaWrite(rt.mediaHandler.Batch()))
 	router.Handle("DELETE /api/v1/admin/media/{assetId}", requireMediaWrite(rt.mediaHandler.Delete()))
 	// Register local media routes only for concrete *localfs.Storage so a
 	// wrapper cannot advertise URLs this process does not serve.

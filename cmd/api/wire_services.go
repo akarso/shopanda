@@ -1415,6 +1415,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithAssetAttachments(repos.downloadableFileRepo).
 		WithAssetGrants(downloadGrantService).
 		WithProductImages(repos.productRepo).
+		WithAssetUses(repos.mediaUsageRepo).
 		WithTxStarter(conn)
 	if thumbCfg := cfg.Media.Thumbnails; len(thumbCfg) > 0 {
 		names := make([]string, 0, len(thumbCfg))
@@ -1442,7 +1443,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 			})
 		}
 	}
-	mediaHandler := admin.NewMediaHandlerWithAuditor(mediaService, sharedAuditor)
+	mediaHandler := admin.NewMediaHandlerWithAuditor(mediaService, sharedAuditor).WithGrid(repos.assetRepo)
 	mediaHandler.SetMaxUploadBytes(cfg.HTTP.MediaMaxBodyBytes)
 
 	siteIdentitySvc := siteidentity.NewService(
