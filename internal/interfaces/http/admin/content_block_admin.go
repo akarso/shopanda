@@ -17,6 +17,8 @@ import (
 type ContentBlockAdminHandler struct {
 	blocks  cms.ContentBlockRepository
 	auditor *admin.Auditor
+	grid    cms.BlockGridReader // PR-1918f2; nil = the plain list
+	batch   *admin.BlockBatch
 }
 
 // NewContentBlockAdminHandler creates a ContentBlockAdminHandler.
@@ -94,6 +96,10 @@ func (h *ContentBlockAdminHandler) List() http.HandlerFunc {
 		offset, limit, err := httpshared.ParsePagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
+			return
+		}
+		if h.grid != nil {
+			h.listGrid(w, r, offset, limit)
 			return
 		}
 		blocks, err := h.blocks.List(r.Context(), offset, limit)

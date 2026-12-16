@@ -523,7 +523,7 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 			t.Fatalf("expected navigation CRUD wiring %q in JS", expected)
 		}
 	}
-	if !strings.Contains(normalizedBody, "renderBlocksGrid") || !strings.Contains(normalizedBody, "/admin/content-blocks?offset=0&limit=50") {
+	if !strings.Contains(normalizedBody, "renderBlocksGrid") || !strings.Contains(normalizedBody, "ShopandaContentBlocksGrid.mount") {
 		t.Fatalf("expected content blocks admin surface wiring in JS")
 	}
 	expectedContentBlockCrudWiring := []string{

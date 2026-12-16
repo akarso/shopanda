@@ -76,6 +76,7 @@ const (
 	AuditContentBlockCreate AuditAction = "content_block.create"
 	AuditContentBlockUpdate AuditAction = "content_block.update"
 	AuditContentBlockDelete AuditAction = "content_block.delete"
+	AuditContentBlockBatch  AuditAction = "content_block.batch"
 
 	AuditWordingUpdate AuditAction = "wording.update" // PR-2239
 	AuditWordingDelete AuditAction = "wording.delete"

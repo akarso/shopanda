@@ -51,6 +51,8 @@ tags:
     description: Media uploads (admin)
   - name: "Admin: Pages"
     description: CMS page management (admin)
+  - name: "Admin: Content blocks"
+    description: Reusable CMS block lists and batch changes (admin)
   - name: "Admin: Stores"
     description: Store management (admin)
   - name: "Admin: Customers"
@@ -4575,6 +4577,110 @@ paths:
       responses:
         "200":
           description: "`data.changed` (the number of ids) and `data.page_ids` (canonical)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  # ── Admin: Content blocks ──────────────────────────────
+  /api/v1/admin/content-blocks:
+    get:
+      operationId: adminListContentBlocks
+      tags: ["Admin: Content blocks"]
+      summary: List content blocks (admin)
+      description: >-
+        Requires `content.read`. Filters combine with AND; `%` and `_` in
+        `title` match literally. Audited (`content_block.read`, with the
+        count and total).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: title
+          in: query
+          description: Part of the title, ignoring case; at most 200 characters.
+          schema:
+            type: string
+            maxLength: 200
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [hero, rich_text, product_carousel]
+        - name: active
+          in: query
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - name: sort
+          in: query
+          description: >-
+            updated_at or title (ignoring case); prefix - for descending.
+            Default -updated_at. Ties by id in the same direction.
+          schema:
+            type: string
+            enum: [updated_at, -updated_at, title, -title]
+      responses:
+        "200":
+          description: >-
+            `data.blocks` — each block with `id`, `title`, `block_type`,
+            `config`, `is_active`, `created_at`, `updated_at`. `data.total`
+            counts the blocks the filters match; `data.offset`, `data.limit`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/content-blocks/batch:
+    post:
+      operationId: adminBatchContentBlocks
+      tags: ["Admin: Content blocks"]
+      summary: Activate or deactivate many content blocks
+      description: >-
+        Requires `content.write`. 1..500 block ids, each a UUID listed once.
+        All or nothing: a bad, repeated or unknown id refuses the whole
+        batch, and `error.details.rows` names each one (`block_id`,
+        `message`). A block already in that state is left as it is. An
+        inactive block is not shown on the storefront; like a single edit,
+        the batch does not clear the full-page cache. One audit entry
+        (`content_block.batch`).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [block_ids, action]
+              additionalProperties: false
+              properties:
+                block_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+                action:
+                  type: string
+                  enum: [activate, deactivate]
+      responses:
+        "200":
+          description: "`data.changed` (the number of ids) and `data.block_ids` (canonical)."
           content:
             application/json:
               schema:
