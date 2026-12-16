@@ -187,6 +187,7 @@ The dialog shows 24 files at a time, newest first, with **Previous** / **Next** 
 2. Create or edit categories in the tree. **Image** picks a media-library file. The home page category tile crops it to the tile (`object-fit: cover`). The URL is stored as `image_url` in the category meta.
    - **Arrange the tree:** drag a category by its handle (⋮). Drop it on the top or bottom edge of another category to place it before or after; drop it on the middle to make it a subcategory. The arrow buttons do the same from the keyboard: up, down, right (**Move in**, under the category above) and left (**Move out**, after its parent); hover one to see its name. **Edit** opens the category; the red × deletes it after you confirm. Each move is saved at once; the storefront menu and category pages follow the new order.
 3. On a product edit page, use the **Categories** checkbox tree to assign the product.
+4. To put many products in a category, open the category (**Edit**). Under **Products**, **In this category** lists its products and **Add products** lists the others. Each list has a **SKU** and a **Name** filter (the list updates as you type), pages of 20, 50 or 100, and a checkbox per row; the header checkbox ticks the whole page. Ticks stay while you change page or filter, and "N selected" counts them. **Assign selected** adds the ticked products to the category; **Remove selected** takes them out. A product that could not be changed stays ticked, so you can try again (PR-1918).
 
 For very large catalog migrations, CSV workflows remain available.
 

@@ -110,6 +110,7 @@ type ProductAdminHandler struct {
 	prices               pricing.PriceRepository
 	stock                inventory.StockRepository
 	skus                 catalog.VariantSKUReader
+	counter              catalog.ProductCounter
 	txStarter            txStarter
 	bus                  *event.Bus
 	auditor              *admin.Auditor
@@ -278,6 +279,13 @@ func (h *ProductAdminHandler) WithVariantStock(stock inventory.StockRepository) 
 // always sets it.
 func (h *ProductAdminHandler) WithVariantSKUs(skus catalog.VariantSKUReader) *ProductAdminHandler {
 	h.skus = skus
+	return h
+}
+
+// WithProductCounter wires include_total=1 on the list (PR-1918). Nil
+// refuses include_total with 422. cmd/api always sets it.
+func (h *ProductAdminHandler) WithProductCounter(counter catalog.ProductCounter) *ProductAdminHandler {
+	h.counter = counter
 	return h
 }
 
@@ -621,7 +629,7 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 			filter.Type = typ
 		}
 
-		weightMissing, ok := parseWeightMissing(r.URL.Query().Get("weight_missing"))
+		weightMissing, ok := parseQueryFlag(r.URL.Query().Get("weight_missing"))
 		if !ok {
 			refuse("weight_missing", r.URL.Query().Get("weight_missing"), "weight_missing must be true, false, 1 or 0")
 			return
@@ -635,6 +643,34 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 		}
 		filter.Search = search
 
+		// PR-1918: grid picker column filters and category membership.
+		for _, f := range []struct {
+			key  string
+			max  int
+			dest *string
+		}{
+			{"sku", maxProductSearchRunes, &filter.SKU},
+			{"name", maxProductSearchRunes, &filter.Name},
+			{"category_id", maxCategoryFilterRunes, &filter.CategoryID},
+			{"not_in_category_id", maxCategoryFilterRunes, &filter.NotInCategoryID},
+		} {
+			v := strings.TrimSpace(r.URL.Query().Get(f.key))
+			if n := utf8.RuneCountInString(v); n > f.max {
+				refuse(f.key+"_length", n, fmt.Sprintf("%s must be at most %d characters", f.key, f.max))
+				return
+			}
+			*f.dest = v
+		}
+		includeTotal, ok := parseQueryFlag(r.URL.Query().Get("include_total"))
+		if !ok {
+			refuse("include_total", r.URL.Query().Get("include_total"), "include_total must be true, false, 1 or 0")
+			return
+		}
+		if includeTotal && h.counter == nil {
+			refuse("include_total", true, "include_total is not available")
+			return
+		}
+
 		listDetails := func() map[string]interface{} {
 			details := productAdminScopeDetailsFromRequest(r)
 			details["offset"] = offset
@@ -647,6 +683,11 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 			}
 			if filter.Search != "" {
 				details["search"] = filter.Search
+			}
+			for k, v := range map[string]string{"sku": filter.SKU, "name": filter.Name, "category_id": filter.CategoryID, "not_in_category_id": filter.NotInCategoryID} {
+				if v != "" {
+					details[k] = v
+				}
 			}
 			return details
 		}
@@ -668,6 +709,23 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 		if products == nil {
 			products = []catalog.Product{}
 		}
+		total := -1
+		if includeTotal {
+			n, err := h.counter.Count(r.Context(), filter)
+			if err != nil {
+				h.auditor.LogAction(r.Context(), admin.AuditEntry{
+					AdminID:      adminID,
+					Action:       admin.AuditProductRead,
+					ResourceType: "products",
+					Details:      listDetails(),
+					Result:       "error",
+					Error:        err.Error(),
+				})
+				httpshared.JSONError(w, err)
+				return
+			}
+			total = n
+		}
 
 		details := listDetails()
 		h.auditor.LogAction(r.Context(), admin.AuditEntry{
@@ -678,15 +736,24 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 			Details:      details,
 		})
 
-		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
+		payload := map[string]interface{}{
 			"products": h.listItems(r.Context(), products),
-		})
+		}
+		if total >= 0 {
+			payload["total"] = total
+		}
+		httpshared.JSON(w, http.StatusOK, payload)
 	}
 }
 
 const maxProductSearchRunes = 100
 
-func parseWeightMissing(raw string) (bool, bool) {
+// maxCategoryFilterRunes bounds category_id / not_in_category_id.
+const maxCategoryFilterRunes = 200
+
+// parseQueryFlag reads an on/off query parameter (weight_missing,
+// include_total): true or 1, false, 0 or empty; anything else is invalid.
+func parseQueryFlag(raw string) (bool, bool) {
 	switch strings.TrimSpace(raw) {
 	case "", "false", "0":
 		return false, true

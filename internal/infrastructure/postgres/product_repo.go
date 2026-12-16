@@ -276,6 +276,47 @@ const productSearchSQL = `(name ILIKE %[1]s ESCAPE '\'
 		OR slug ILIKE %[1]s ESCAPE '\'
 		OR EXISTS (SELECT 1 FROM variants v WHERE v.product_id = products.id AND v.sku ILIKE %[1]s ESCAPE '\'))`
 
+// productInCategorySQL matches products assigned to category %s.
+const productInCategorySQL = `EXISTS (SELECT 1 FROM product_categories pc WHERE pc.product_id = products.id AND pc.category_id = %s)`
+
+// productListWhere builds the WHERE terms and args shared by List and Count.
+func productListWhere(ctx context.Context, filter catalog.ListFilter) ([]string, []interface{}, error) {
+	if filter.Type != "" && !filter.Type.IsValid() {
+		return nil, nil, apperror.Validation(catalog.InvalidTypeMessage(filter.Type))
+	}
+	var where []string
+	args := make([]interface{}, 0, 8)
+	next := func(v interface{}) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
+	if !productReadIncludeNonActive(ctx, filter) {
+		where = append(where, "status = "+next(string(catalog.StatusActive)))
+	}
+	if filter.Type != "" {
+		where = append(where, "type = "+next(string(filter.Type)))
+	}
+	if filter.WeightMissing {
+		where = append(where, productWeightMissingSQL)
+	}
+	if s := strings.TrimSpace(filter.Search); s != "" {
+		where = append(where, fmt.Sprintf(productSearchSQL, next("%"+escapeLike(s)+"%")))
+	}
+	if s := strings.TrimSpace(filter.SKU); s != "" {
+		where = append(where, fmt.Sprintf(`EXISTS (SELECT 1 FROM variants v WHERE v.product_id = products.id AND v.sku ILIKE %s ESCAPE '\')`, next("%"+escapeLike(s)+"%")))
+	}
+	if s := strings.TrimSpace(filter.Name); s != "" {
+		where = append(where, fmt.Sprintf(`name ILIKE %s ESCAPE '\'`, next("%"+escapeLike(s)+"%")))
+	}
+	if c := strings.TrimSpace(filter.CategoryID); c != "" {
+		where = append(where, fmt.Sprintf(productInCategorySQL, next(c)))
+	}
+	if c := strings.TrimSpace(filter.NotInCategoryID); c != "" {
+		where = append(where, "NOT "+fmt.Sprintf(productInCategorySQL, next(c)))
+	}
+	return where, args, nil
+}
+
 // List returns a page of products ordered by created_at desc.
 func (r *ProductRepo) List(ctx context.Context, filter catalog.ListFilter) ([]catalog.Product, error) {
 	if filter.Offset < 0 {
@@ -289,27 +330,9 @@ func (r *ProductRepo) List(ctx context.Context, filter catalog.ListFilter) ([]ca
 		limit = maxListLimit
 	}
 
-	if filter.Type != "" && !filter.Type.IsValid() {
-		return nil, apperror.Validation(catalog.InvalidTypeMessage(filter.Type))
-	}
-
-	includeNonActive := productReadIncludeNonActive(ctx, filter)
-	var where []string
-	args := make([]interface{}, 0, 4)
-	if !includeNonActive {
-		where = append(where, fmt.Sprintf("status = $%d", len(args)+1))
-		args = append(args, string(catalog.StatusActive))
-	}
-	if filter.Type != "" {
-		where = append(where, fmt.Sprintf("type = $%d", len(args)+1))
-		args = append(args, string(filter.Type))
-	}
-	if filter.WeightMissing {
-		where = append(where, productWeightMissingSQL)
-	}
-	if s := strings.TrimSpace(filter.Search); s != "" {
-		where = append(where, fmt.Sprintf(productSearchSQL, fmt.Sprintf("$%d", len(args)+1)))
-		args = append(args, "%"+escapeLike(s)+"%")
+	where, args, err := productListWhere(ctx, filter)
+	if err != nil {
+		return nil, err
 	}
 	limitArg := len(args) + 1
 	offsetArg := len(args) + 2
@@ -323,7 +346,6 @@ func (r *ProductRepo) List(ctx context.Context, filter catalog.ListFilter) ([]ca
 	q += fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d`, limitArg, offsetArg)
 
 	var rows *sql.Rows
-	var err error
 	if r.tx != nil {
 		rows, err = r.tx.QueryContext(ctx, q, args...)
 	} else {
@@ -346,6 +368,29 @@ func (r *ProductRepo) List(ctx context.Context, filter catalog.ListFilter) ([]ca
 		return nil, fmt.Errorf("product_repo: list rows: %w", err)
 	}
 	return products, nil
+}
+
+// Count returns how many products the filter matches (Offset and Limit are
+// ignored), under the same read scope as List (PR-1918).
+func (r *ProductRepo) Count(ctx context.Context, filter catalog.ListFilter) (int, error) {
+	where, args, err := productListWhere(ctx, filter)
+	if err != nil {
+		return 0, err
+	}
+	q := `SELECT COUNT(*) FROM products`
+	if len(where) > 0 {
+		q += ` WHERE ` + strings.Join(where, " AND ")
+	}
+	var n int
+	if r.tx != nil {
+		err = r.tx.QueryRowContext(ctx, q, args...).Scan(&n)
+	} else {
+		err = r.db.QueryRowContext(ctx, q, args...).Scan(&n)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("product_repo: count: %w", err)
+	}
+	return n, nil
 }
 
 // Create persists a new product.
