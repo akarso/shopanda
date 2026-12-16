@@ -222,7 +222,7 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1957](prs/PR-1957.md) | Extension field enum options are one comma-separated input, with no labels or store languages | planned |
 | [PR-1958](prs/PR-1958.md) | The admin product list shows the product ID but not the SKU | done |
 | [PR-1972b](prs/PR-1972b.md) | Bulk Prices shows 50 rows without paging, saves row by row, and an unsaved edit cannot be undone | done |
-| [PR-1972c](prs/PR-1972c.md) | Inventory has the same 50-row, row-by-row, no-undo screen, one search box and no sorting | planned |
+| [PR-1972c](prs/PR-1972c.md) | Inventory has the same 50-row, row-by-row, no-undo screen, one search box and no sorting | done |
 | [PR-1997b](prs/PR-1997b.md) | The customer list has no paging, search or sorting, and no way to change status or verification, one or many | planned |
 | [PR-1918b](prs/PR-1918b.md) | Admin lists load the first 50 rows with no paging, server search, sort or batch actions; Storefront Wording shows only "page 1 of 100"; standard for every list, done in slices c–h | planned |
 | [PR-1960b](prs/PR-1960b.md) | CMS HTML is cleaned by a short pattern list, not an allow-list (hotfix to main, then back-port) | done |
@@ -259,7 +259,7 @@ PR-1905–PR-1908, PR-1918, PR-1947, PR-1948, PR-1957, PR-1958, PR-1972b, PR-197
 3. Track D (done) and Track E (B and C are done); PR-1940 is a small crash fix and can go any time.
 4. Track F (D4 decided in PR-1959).
 5. Track G when a batch of pain points is ready to fix. Recording a row does not start the code.
-6. Tracks A–F are done; Track G has the 2026-12-16 batch planned. Suggested order: PR-1960b (done, hotfix to main), PR-1913c (done), PR-1913b (done), PR-1913f (done), PR-1913g (done), PR-1913d (done), PR-1913h (done), PR-1913i (done), PR-1913e (done), PR-1913j (done), PR-1906 (done), PR-1906b (done), PR-1906d (done), PR-1906e (done), PR-1906f (done), PR-1907 (done), PR-1905 (done), PR-1908 (done), PR-1958 (done), PR-1971b (done), PR-1918 (done), PR-1947 (done), PR-1972b (done), then PR-1972c and PR-1997b (same grid module; PR-1997b reuses PR-1985's batch form), then the PR-1918b slices (h first) and PR-1918i, PR-1906c, PR-1962b → PR-1962c, PR-1982b → PR-1983b, PR-1948 → PR-1957, and PR-1960c. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/ROADMAP.md`, PR-2100).
+6. Tracks A–F are done; Track G has the 2026-12-16 batch planned. Suggested order: PR-1960b (done, hotfix to main), PR-1913c (done), PR-1913b (done), PR-1913f (done), PR-1913g (done), PR-1913d (done), PR-1913h (done), PR-1913i (done), PR-1913e (done), PR-1913j (done), PR-1906 (done), PR-1906b (done), PR-1906d (done), PR-1906e (done), PR-1906f (done), PR-1907 (done), PR-1905 (done), PR-1908 (done), PR-1958 (done), PR-1971b (done), PR-1918 (done), PR-1947 (done), PR-1972b (done), PR-1972c (done), then PR-1997b (the PR-1918 grid with checkboxes and PR-1985's batch form), then the PR-1918b slices (h first) and PR-1918i, PR-1906c, PR-1962b → PR-1962c, PR-1982b → PR-1983b, PR-1948 → PR-1957, and PR-1960c. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/ROADMAP.md`, PR-2100).
 
 ## Outside the audit
 

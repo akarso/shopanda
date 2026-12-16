@@ -59,6 +59,7 @@ const (
 	AuditPriceUpdate              AuditAction = "price.update"
 	AuditPriceCurrencyRelabel     AuditAction = "price.currency_relabel"
 	AuditPriceBatchUpdate         AuditAction = "price.batch_update" // Bulk Prices one Save (PR-1972b)
+	AuditStockBatchUpdate         AuditAction = "stock.batch_update" // Inventory one Save (PR-1972c)
 
 	// Scoped content editing (PR-E content slice)
 	AuditPageRead   AuditAction = "page.read"

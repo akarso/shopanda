@@ -66,7 +66,7 @@ Every major screen in the embedded admin SPA is listed below. Use the **Route** 
 | Content | Blocks | `/admin/content/blocks` | Reusable blocks (PR-601) |
 | Content | Home Blocks | `/admin/content/home-blocks` | Homepage placements (PR-602) — linked from Blocks grid |
 | Content | Media | `/admin/media` | Asset library |
-| Operations | Inventory | `/admin/operations/inventory` | Stock levels |
+| Operations | Inventory | `/admin/operations/inventory` | Paged stock grid with one Save (PR-1972c) |
 | Operations | Shipping | `/admin/operations/shipping` | Zones, rates, EU compliance toggles (PR-524) |
 | Operations | Payments | `/admin/operations/payments` | Currency display defaults |
 | Operations | Jobs | `/admin/operations/jobs` | Background job list, retry/cancel (PR-1031) |
@@ -478,7 +478,14 @@ The default theme follows the shopper’s system light or dark setting. Shoppers
 
 ### Inventory
 
-Open **Operations → Inventory** at `/admin/operations/inventory` to view and adjust stock by variant SKU.
+Open **Operations → Inventory** at `/admin/operations/inventory` to view and set stock per variant in a grid (PR-1972c):
+
+- **On hand** is every unit not yet sold, including reserved ones; **Reserved** is the units held by open checkouts and unpaid orders; **Available** is what customers can buy. **Status** is *in stock*, *low stock* (below the low stock threshold shown under the grid), *out of stock* or *backorder*.
+- Type in the **SKU** or **Product** filter to narrow the list (it updates as you type; Product also matches the variant name), or pick a **Status**. Click a column header to sort by it; click it again to reverse. Use **Previous**, **Next** and **Per page** (20, 50 or 100) to page.
+- Change the on hand of any rows on the page. A changed number is highlighted and marked **Unsaved**; **↺** or Escape puts back the number that was loaded, and so does leaving it empty. The number must be a whole number, 0 or more.
+- **Save changes** saves them all at once; **Discard** drops them. If a row cannot be saved, nothing is saved and that row shows why.
+- If an order was paid or someone else saved stock for a row after you opened the page, that row shows its new on hand and nothing is saved. Your number stays in the field: check it, then click **Save changes** again to keep it.
+- With unsaved changes, changing page, page size, filter or sort asks you to save or discard first (or stay). Leaving the screen also asks.
 
 ### Backorders
 

@@ -2399,3 +2399,26 @@ button.password-toggle[aria-pressed="true"] {
     width: auto;
     margin: 0;
 }
+
+/* Sortable column header in the edit grids (PR-1972c). */
+.admin-sort-button {
+    width: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+}
+
+.admin-sort-button:hover {
+    text-decoration: underline;
+}
+
+.admin-sort-button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
