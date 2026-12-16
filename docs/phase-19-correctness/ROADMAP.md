@@ -219,10 +219,11 @@ Operator observations from running a shop. Record them here as they show up. Imp
 | [PR-1918](prs/PR-1918.md) | Assigning products to a category is a dropdown that cannot reach 20k products | planned |
 | [PR-1947](prs/PR-1947.md) | Bundle, grouped and linked pickers load products page by page and filter only the loaded ones | planned |
 | [PR-1948](prs/PR-1948.md) | Select attribute options are one comma-separated input, with no labels or store languages | planned |
+| [PR-1957](prs/PR-1957.md) | Extension field enum options are one comma-separated input, with no labels or store languages | planned |
 
 PR-1938, PR-1946, PR-1954–PR-1956, PR-1994 and PR-1995 were found while closing Tracks D–F; they take free numbers in the range of the track they came from.
 
-PR-1905–PR-1908, PR-1918, PR-1947 and PR-1948 are the 2026-12-16 batch of pain points. Track G's own range is used up, so they take free Phase 19 numbers.
+PR-1905–PR-1908, PR-1918, PR-1947, PR-1948 and PR-1957 are the 2026-12-16 batch of pain points. Track G's own range is used up, so they take free Phase 19 numbers.
 
 ## Order
 
@@ -231,7 +232,7 @@ PR-1905–PR-1908, PR-1918, PR-1947 and PR-1948 are the 2026-12-16 batch of pain
 3. Track D (done) and Track E (B and C are done); PR-1940 is a small crash fix and can go any time.
 4. Track F (D4 decided in PR-1959).
 5. Track G when a batch of pain points is ready to fix. Recording a row does not start the code.
-6. Tracks A–F are done; Track G has the 2026-12-16 batch planned. Suggested order: PR-1906 and PR-1907 (shared styles) first, then PR-1905 and PR-1908, then PR-1918 → PR-1947, and PR-1948. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/ROADMAP.md`, PR-2100).
+6. Tracks A–F are done; Track G has the 2026-12-16 batch planned. Suggested order: PR-1906 and PR-1907 (shared styles) first, then PR-1905 and PR-1908, then PR-1918 → PR-1947, and PR-1948 → PR-1957. Gaps the PR specs left open, F39 and F40 are tracked in Phase 21 (`docs/phase-21-follow-ups/ROADMAP.md`, PR-2100).
 
 ## Outside the audit
 
