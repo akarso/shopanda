@@ -1519,7 +1519,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		})
 	schemaHandler := admin.NewSchemaHandler(adminRegistry, attributeStore)
 	pageHandler := storefront.NewPageHandler(repos.pageRepo, contentTranslator)
-	pageAdmin := admin.NewPageAdminHandlerWithAuditor(repos.pageRepo, bus, sharedAuditor)
+	pageAdmin := admin.NewPageAdminHandlerWithAuditor(repos.pageRepo, bus, sharedAuditor).
+		WithGrid(repos.pageRepo, adminApp.NewPageBatch(repos.pageRepo))
 	menuHandler := storefront.NewMenuHandler(repos.menuRepo, menuResolver)
 	menuAdmin := admin.NewMenuAdminHandler(repos.menuRepo, sharedAuditor).
 		WithAfterSave(func(ctx context.Context, code string) error {

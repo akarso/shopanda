@@ -4450,14 +4450,45 @@ paths:
       operationId: adminListPages
       tags: ["Admin: Pages"]
       summary: List CMS pages (admin)
+      description: >-
+        Requires `content.read`. Filters combine with AND; `%` and `_` in
+        `title` and `slug` match literally.
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Limit"
+        - name: title
+          in: query
+          description: Part of the title, ignoring case; at most 200 characters.
+          schema:
+            type: string
+            maxLength: 200
+        - name: slug
+          in: query
+          description: Part of the slug, ignoring case; at most 200 characters.
+          schema:
+            type: string
+            maxLength: 200
+        - name: active
+          in: query
+          description: "true: published; false: draft."
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - name: sort
+          in: query
+          description: >-
+            updated_at or title (ignoring case); prefix - for descending.
+            Default -updated_at. Ties by id in the same direction.
+          schema:
+            type: string
+            enum: [updated_at, -updated_at, title, -title]
       responses:
         "200":
-          description: OK
+          description: >-
+            `data.pages`; `data.total` counts the pages the filters match;
+            `data.offset`, `data.limit`.
           content:
             application/json:
               schema:
@@ -4472,11 +4503,16 @@ paths:
                       is_active: true
                       created_at: "2026-01-01T00:00:00Z"
                       updated_at: "2026-01-01T00:00:00Z"
+                  total: 1
+                  offset: 0
+                  limit: 20
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
     post:
       operationId: adminCreatePage
       tags: ["Admin: Pages"]
@@ -4492,6 +4528,53 @@ paths:
       responses:
         "201":
           description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/pages/batch:
+    post:
+      operationId: adminBatchPages
+      tags: ["Admin: Pages"]
+      summary: Publish or unpublish many pages
+      description: >-
+        Requires `content.write`. 1..500 page ids, each a UUID listed once.
+        All or nothing: a bad, repeated or unknown id refuses the whole
+        batch, and `error.details.rows` names each one (`page_id`,
+        `message`). A page already in that state is left as it is. Each
+        page that changed gets `cms.page.updated`, as a single edit does
+        (storefront URL and page cache). One audit entry (`page.batch`).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [page_ids, action]
+              additionalProperties: false
+              properties:
+                page_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+                action:
+                  type: string
+                  enum: [publish, unpublish]
+      responses:
+        "200":
+          description: "`data.changed` (the number of ids) and `data.page_ids` (canonical)."
           content:
             application/json:
               schema:

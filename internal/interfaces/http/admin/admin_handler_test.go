@@ -493,7 +493,7 @@ func TestAdminHandler_StaticJS(t *testing.T) {
 	if !strings.Contains(normalizedBody, "Your account does not have customer access.") {
 		t.Fatalf("expected customer permission error message in JS")
 	}
-	if !strings.Contains(normalizedBody, "renderPagesGrid") || !strings.Contains(normalizedBody, "/admin/pages?offset=0&limit=50") {
+	if !strings.Contains(normalizedBody, "renderPagesGrid") || !strings.Contains(normalizedBody, "ShopandaPagesGrid.mount") {
 		t.Fatalf("expected pages admin surface wiring in JS")
 	}
 	if !strings.Contains(normalizedBody, "renderNavigationGrid") || !strings.Contains(normalizedBody, "/admin/menus") {

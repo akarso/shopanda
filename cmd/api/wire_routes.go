@@ -348,6 +348,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/grids/{name}", requireAuth(rt.schemaHandler.GetGrid()))
 	router.Handle("GET /api/v1/admin/pages", requireContentRead(rt.pageAdmin.List()))
 	router.Handle("POST /api/v1/admin/pages", requireContentWrite(rt.pageAdmin.Create()))
+	router.Handle("POST /api/v1/admin/pages/batch", requireContentWrite(rt.pageAdmin.Batch()))
 	router.Handle("PUT /api/v1/admin/pages/{id}", requireContentWrite(rt.pageAdmin.Update()))
 	router.Handle("DELETE /api/v1/admin/pages/{id}", requireContentWrite(rt.pageAdmin.Delete()))
 	router.Handle("GET /api/v1/admin/menus", requireContentRead(rt.menuAdmin.List()))
