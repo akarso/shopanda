@@ -277,6 +277,19 @@ func (h *AttributeAdminHandler) ListAttributes() http.HandlerFunc {
 	}
 }
 
+// OptionLanguages handles GET /api/v1/admin/attribute-languages: the store
+// languages option labels may use (PR-1948b), for the option rows editor.
+func (h *AttributeAdminHandler) OptionLanguages() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		langs, err := h.store.Languages(r.Context())
+		if err != nil {
+			httpshared.JSONError(w, apperror.Internal("failed to load store languages"))
+			return
+		}
+		httpshared.JSON(w, http.StatusOK, map[string]interface{}{"languages": langs})
+	}
+}
+
 // GetAttribute handles GET /api/v1/admin/attributes/{code}.
 func (h *AttributeAdminHandler) GetAttribute() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

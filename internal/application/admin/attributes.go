@@ -162,8 +162,10 @@ func normalizeAttribute(attr catalog.Attribute) catalog.Attribute {
 }
 
 // checkOptions validates normalized options and maps label languages to
-// the stores' spelling.
-func (s *AttributeStore) checkOptions(ctx context.Context, attr *catalog.Attribute) error {
+// the stores' spelling. A label the option already had for a language no
+// store offers any more is kept as stored (PR-1948b), so removing a store
+// language does not make the attribute unsavable; a new one is refused.
+func (s *AttributeStore) checkOptions(ctx context.Context, attr *catalog.Attribute, prev []catalog.AttributeOption) error {
 	if err := catalog.ValidateAttributeOptions(attr.Options); err != nil {
 		return validationErr("%s", err.Error())
 	}
@@ -178,6 +180,9 @@ func (s *AttributeStore) checkOptions(ctx context.Context, attr *catalog.Attribu
 		labels := make(map[string]string, len(attr.Options[i].Labels))
 		for key, text := range attr.Options[i].Labels {
 			lang, ok := storeLanguageSpelling(langs, key)
+			if !ok {
+				lang, ok = storedLabelLanguage(prev, attr.Options[i].Value, key)
+			}
 			if !ok {
 				return validationErr("option %q has a label for %q, which no store offers", attr.Options[i].Value, key)
 			}
@@ -195,6 +200,38 @@ func attributeHasLanguageLabels(opts []catalog.AttributeOption) bool {
 		}
 	}
 	return false
+}
+
+// storedLabelLanguage is the stored spelling of key when the option with
+// value already had a label for it.
+func storedLabelLanguage(prev []catalog.AttributeOption, value, key string) (string, bool) {
+	for _, o := range prev {
+		if o.Value != value {
+			continue
+		}
+		for k := range o.Labels {
+			if strings.EqualFold(k, key) {
+				return k, true
+			}
+		}
+	}
+	return "", false
+}
+
+// Languages are the store languages option labels may use; none without a
+// language source.
+func (s *AttributeStore) Languages(ctx context.Context) ([]string, error) {
+	if s.languages == nil {
+		return []string{}, nil
+	}
+	langs, err := s.languages.Languages(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("attribute option languages: %w", err)
+	}
+	if langs == nil {
+		langs = []string{}
+	}
+	return langs, nil
 }
 
 func storeLanguageSpelling(langs []string, key string) (string, bool) {
@@ -319,7 +356,7 @@ func (s *AttributeStore) CreateAttribute(ctx context.Context, attr catalog.Attri
 	if err := validateAttributeDefinition(attr); err != nil {
 		return err
 	}
-	if err := s.checkOptions(ctx, &attr); err != nil {
+	if err := s.checkOptions(ctx, &attr, nil); err != nil {
 		return err
 	}
 	if _, err := catalog.NewAttribute(attr.Code, attr.Label, attr.Type); err != nil {
@@ -350,9 +387,6 @@ func (s *AttributeStore) UpdateAttribute(ctx context.Context, code string, attr 
 	if err := validateAttributeDefinition(attr); err != nil {
 		return err
 	}
-	if err := s.checkOptions(ctx, &attr); err != nil {
-		return err
-	}
 	if _, err := catalog.NewAttribute(attr.Code, attr.Label, attr.Type); err != nil {
 		return validationErr("%s", err.Error())
 	}
@@ -363,6 +397,9 @@ func (s *AttributeStore) UpdateAttribute(ctx context.Context, code string, attr 
 	idx := findAttributeIndex(attrs, code)
 	if idx < 0 {
 		return fmt.Errorf("attribute %q not found", code)
+	}
+	if err := s.checkOptions(ctx, &attr, attrs[idx].Options); err != nil {
+		return err
 	}
 	attrs[idx] = attr
 	return s.saveAttributes(ctx, attrs)

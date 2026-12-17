@@ -3,6 +3,7 @@ package admin_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -95,5 +96,36 @@ func TestAttributeAdminHandler_AnswersWithSavedOptions(t *testing.T) {
 	}
 	if got, want := optionsOf(rec), `[{"value":"cd","labels":{"pl":"Płyta"}}]`; got != want {
 		t.Fatalf("update options = %s, want %s", got, want)
+	}
+}
+
+type failingAttrLanguages struct{}
+
+func (failingAttrLanguages) Languages(context.Context) ([]string, error) {
+	return nil, errors.New("stores down")
+}
+
+// PR-1948b: the option rows editor reads its language columns here.
+func TestAttributeAdminHandler_OptionLanguages(t *testing.T) {
+	cases := []struct {
+		name   string
+		store  *adminApp.AttributeStore
+		status int
+		body   string
+	}{
+		{"store languages", adminApp.NewAttributeStore(newMockConfigRepoForAttrAdmin()).WithLanguages(attrAdminLanguages{"en", "pl"}), http.StatusOK, `"languages":["en","pl"]`},
+		{"no source", adminApp.NewAttributeStore(newMockConfigRepoForAttrAdmin()), http.StatusOK, `"languages":[]`},
+		{"nil list", adminApp.NewAttributeStore(newMockConfigRepoForAttrAdmin()).WithLanguages(attrAdminLanguages(nil)), http.StatusOK, `"languages":[]`},
+		{"read error", adminApp.NewAttributeStore(newMockConfigRepoForAttrAdmin()).WithLanguages(failingAttrLanguages{}), http.StatusInternalServerError, `"code":"internal"`},
+	}
+	for _, c := range cases {
+		rec := httptest.NewRecorder()
+		newAttributeAdminRouter(admin.NewAttributeAdminHandler(c.store)).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/admin/attribute-languages", nil))
+		if rec.Code != c.status || !strings.Contains(rec.Body.String(), c.body) {
+			t.Errorf("%s: status %d body %s", c.name, rec.Code, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), "stores down") {
+			t.Errorf("%s: internal error leaked: %s", c.name, rec.Body.String())
+		}
 	}
 }

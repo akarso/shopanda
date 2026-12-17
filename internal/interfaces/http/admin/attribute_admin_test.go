@@ -60,6 +60,7 @@ func (m *mockConfigRepoForAttrAdmin) All(_ context.Context) ([]config.Entry, err
 func newAttributeAdminRouter(h *admin.AttributeAdminHandler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/admin/attributes", h.ListAttributes())
+	mux.HandleFunc("GET /api/v1/admin/attribute-languages", h.OptionLanguages())
 	mux.HandleFunc("GET /api/v1/admin/attributes/{code}", h.GetAttribute())
 	mux.HandleFunc("POST /api/v1/admin/attributes", h.CreateAttribute())
 	mux.HandleFunc("PUT /api/v1/admin/attributes/{code}", h.UpdateAttribute())

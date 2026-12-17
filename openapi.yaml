@@ -2082,6 +2082,36 @@ paths:
         "422":
           $ref: "#/components/responses/Validation"
 
+  /api/v1/admin/attribute-languages:
+    get:
+      operationId: adminListAttributeOptionLanguages
+      tags: ["Admin: Products"]
+      summary: Store languages for select option labels
+      description: >-
+        The store languages (primary and extra, each once, sorted) a select
+        attribute option may have a label for (PR-1948b). The admin attribute
+        screen shows one label column per language. Needs `categories.read`,
+        like the attribute endpoints. A label an option already has for a
+        language no store offers any more is kept on save; a new one is
+        refused (422).
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  languages: [en, pl]
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /api/v1/admin/products/batch-attributes:
     get:
       operationId: adminListBatchAttributes

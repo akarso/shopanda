@@ -8119,9 +8119,8 @@
         var useAdvanced = attribute ? !!attribute.use_in_advanced_search : false;
         var useLayered = attribute ? !!attribute.use_in_layered_nav : false;
         var usePromo = attribute ? !!attribute.use_in_promo_rules : false;
-        var options = attributeOptionsText(attribute);
         return '' +
-            (attribute ? '' : '<label>Code<input name="code" value="" required pattern="[a-zA-Z0-9_-]+"></label>') +
+            (attribute ? '' : '<label>Code<input name="code" value="" required pattern="[a-zA-Z0-9_\\-]+"></label>') +
             '<label>Label<input name="label" value="' + esc(attribute ? (attribute.label || '') : '') + '" required></label>' +
             '<label>Type<select name="type">' +
             '<option value="text"' + (attrType === 'text' ? ' selected' : '') + '>Text</option>' +
@@ -8129,7 +8128,11 @@
             '<option value="boolean"' + (attrType === 'boolean' ? ' selected' : '') + '>Boolean</option>' +
             '<option value="select"' + (attrType === 'select' ? ' selected' : '') + '>Select</option>' +
             '</select></label>' +
-            '<label>Options (comma-separated, for select)<input name="options" value="' + esc(options) + '"></label>' +
+            '<fieldset class="attribute-options" data-attribute-options-box' + (attrType === 'select' ? '' : ' hidden') + ' style="border:0;padding:0">' +
+            '<legend>Options</legend>' +
+            '<p class="settings-scope-note">The value is what products store and filter links use; it may contain commas. Shoppers see the label in their language, else the default label, else the value.</p>' +
+            '<div data-attribute-options><p>Loading…</p></div>' +
+            '</fieldset>' +
             '<label><input type="checkbox" name="required"' + (isRequired ? ' checked' : '') + '> Required</label>' +
             '<fieldset class="attribute-properties" style="margin-top:1rem;border:0;padding:0">' +
             '<legend class="settings-scope-note">Discovery &amp; rules</legend>' +
@@ -8140,37 +8143,6 @@
             '<div style="margin-top:1rem"><button type="submit">Save</button>' +
             (attribute ? ' <button type="button" id="delete-attribute-btn" class="admin-button-danger">Delete</button>' : '') +
             '</div>';
-    }
-
-    // attributeOptionValue is an option's value; the API sends {value, label,
-    // labels} since PR-1948 (a plain string before).
-    function attributeOptionValue(o) {
-        return o !== null && typeof o === 'object' ? String(o.value == null ? '' : o.value) : String(o);
-    }
-
-    function attributeOptionsText(attribute) {
-        return attribute && Array.isArray(attribute.options) ? attribute.options.map(attributeOptionValue).join(', ') : '';
-    }
-
-    // parseAttributeOptions builds the options for the API from the comma
-    // input. An untouched input sends the options as loaded, so values with
-    // a comma and labels survive; an edited one keeps the labels of values
-    // still listed. PR-1948b replaces the input with option rows.
-    function parseAttributeOptions(raw, attribute) {
-        var loaded = attribute && Array.isArray(attribute.options) ? attribute.options : [];
-        if (raw === attributeOptionsText(attribute)) {
-            return loaded;
-        }
-        if (!raw) {
-            return [];
-        }
-        var byValue = {};
-        loaded.forEach(function (o) {
-            byValue[attributeOptionValue(o)] = o;
-        });
-        return raw.split(',').map(function (part) { return part.trim(); }).filter(function (part) { return part !== ''; }).map(function (value) {
-            return Object.prototype.hasOwnProperty.call(byValue, value) ? byValue[value] : value;
-        });
     }
 
     function renderAttributeCreate(container) {
@@ -8194,13 +8166,46 @@
 
         function bindForm(attribute) {
             form.innerHTML = renderAttributeFormFields(attribute);
+            var optionsEditor = null;
+            var optionsBox = form.querySelector('[data-attribute-options-box]');
+            var optionsHost = form.querySelector('[data-attribute-options]');
+            form.elements.type.addEventListener('change', function () {
+                optionsBox.hidden = form.elements.type.value !== 'select';
+            });
+            // PR-1948b: option rows with one label column per store language.
+            api('/admin/attribute-languages').then(function (body) {
+                var langs = body && body.data && Array.isArray(body.data.languages) ? body.data.languages : null;
+                if (!langs) {
+                    throw body;
+                }
+                return langs;
+            }).catch(function () {
+                return null;
+            }).then(function (langs) {
+                optionsEditor = window.ShopandaAttributeOptions.mount(optionsHost, {
+                    options: attribute ? attribute.options : [],
+                    languages: langs || []
+                });
+                if (!langs) {
+                    optionsHost.insertAdjacentHTML('afterbegin', '<p role="alert">Store languages could not be loaded, so only the default label can be edited. Language labels are kept.</p>');
+                }
+            });
             form.addEventListener('submit', function (e) {
                 e.preventDefault();
+                if (!optionsEditor) {
+                    return;
+                }
+                var builtOptions = optionsEditor.body();
+                if (!builtOptions.ok) {
+                    optionsBox.hidden = false;
+                    msg.innerHTML = '<p role="alert">' + esc(builtOptions.error) + '</p>';
+                    return;
+                }
                 var payload = {
                     label: form.elements.label.value,
                     type: form.elements.type.value,
                     required: form.elements.required.checked,
-                    options: parseAttributeOptions(form.elements.options.value, attribute),
+                    options: builtOptions.options,
                     use_in_advanced_search: form.elements.use_in_advanced_search.checked,
                     use_in_layered_nav: form.elements.use_in_layered_nav.checked,
                     use_in_promo_rules: form.elements.use_in_promo_rules.checked
@@ -8293,7 +8298,7 @@
                     selected[group.attributes[i]] = true;
                 }
             }
-            var html = (group ? '' : '<label>Code<input name="code" value="" required pattern="[a-zA-Z0-9_-]+"></label>') +
+            var html = (group ? '' : '<label>Code<input name="code" value="" required pattern="[a-zA-Z0-9_\\-]+"></label>') +
                 '<label>Label<input name="label" value="' + esc(group ? (group.label || '') : '') + '" required></label>' +
                 '<fieldset><legend>Attributes</legend>';
             if (!Array.isArray(allAttributes) || allAttributes.length === 0) {

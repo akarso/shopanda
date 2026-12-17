@@ -838,7 +838,7 @@ Runs every 5 minutes (`*/5 * * * *`) via the scheduler → job queue → worker,
 - Errors (nothing is saved, as for any attribute row error): `line N: invalid group_hidden "…" (use true or false)`; `group "x": conflicting group_hidden values (true, false)` when rows of one group disagree.
 - `group_label` still defaults to the group code when the column or cell is empty (unchanged; keep the column in the file to keep labels).
 - **Option labels (PR-1948):** the `options` cell still holds values joined by commas, so a value containing a comma is split on import (PR-1948c changes the format). An import keeps the stored label and store-language labels of each value it lists; a value it drops loses them.
-- **Select options in `catalog.attributes`:** stored as `{"value", "label", "labels"}` objects since PR-1948; older plain-string lists are read as value = label and rewritten on the next save. A save with a label for a language no store offers is refused (422).
+- **Select options in `catalog.attributes`:** stored as `{"value", "label", "labels"}` objects since PR-1948; older plain-string lists are read as value = label and rewritten on the next save. A save with a new label for a language no store offers is refused (422); a label the option already had for a language a store has since dropped is kept (PR-1948b). The admin editor reads its language columns from `GET /api/v1/admin/attribute-languages` (`categories.read`); if that fails it shows only the default label and keeps the language labels.
 
 ## Liveness vs readiness
 
