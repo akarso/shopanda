@@ -98,7 +98,8 @@
     }
 
     // bindClearForm wires a duck-typed form. deps.withBusy matches
-    // withButtonBusy(btn, label, startAction, afterRestore).
+    // withButtonBusy(btn, label, startAction, afterRestore); deps.onCleared
+    // (mode) runs after a clear succeeds (PR-1906c: the chooser starts over).
     function bindClearForm(els, deps) {
         function sync() {
             applyModeVisibility(els, els.modeSelect.value);
@@ -124,7 +125,7 @@
             }
             var built = buildPayload(mode, els.valueInput.value);
             if (!built.ok) {
-                deps.onMessage("error", "Enter a " + mode + " value.");
+                deps.onMessage("error", mode === "key" ? "Enter a key." : "Choose a " + mode + " or enter one under Other value….");
                 return;
             }
             if (els.submitBtn.disabled) {
@@ -142,6 +143,9 @@
                         els.confirmInput.value = "";
                     } else {
                         els.valueInput.value = "";
+                    }
+                    if (typeof deps.onCleared === "function") {
+                        deps.onCleared(mode);
                     }
                     if (typeof deps.loadStats === "function") {
                         return deps.loadStats();

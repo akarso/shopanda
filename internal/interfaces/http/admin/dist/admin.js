@@ -16418,7 +16418,7 @@
                 "<h3>Clear cache</h3>" +
                 '<form id="cache-clear-form">' +
                 '<label>Mode <select name="mode" id="cache-clear-mode">' + modeOptionsHtml + "</select></label> " +
-                '<span id="cache-clear-value-field" class="cache-clear-value-field"><label>Value <input type="text" name="value" id="cache-clear-value" autocomplete="off"></label></span>' +
+                '<span id="cache-clear-value-field" class="cache-clear-value-field"><span id="cache-clear-choice"></span><label id="cache-clear-other">Value <input type="text" name="value" id="cache-clear-value" autocomplete="off"></label></span>' +
                 '<div id="cache-clear-all-confirm" class="cache-confirm-all" hidden>' +
                 '<p id="cache-clear-all-help">This empties the shared cache and this server\'s memory cache. Shop pages load more slowly until they are stored again. Other servers keep their memory cache until its entries expire. Type <strong>CLEAR ALL</strong> to enable the button — a single click is not enough.</p>' +
                 '<label>Confirmation <input type="text" name="confirm" id="cache-clear-confirm" autocomplete="off" placeholder="CLEAR ALL" aria-describedby="cache-clear-all-help"></label>' +
@@ -16562,9 +16562,23 @@
         var form = document.getElementById("cache-clear-form");
         if (form) {
             var clearMsg = document.getElementById("cache-clear-msg");
+            var modeSelect = document.getElementById("cache-clear-mode");
+            // PR-1906c: Tag and Prefix pick from what the shop writes.
+            var chooser = window.ShopandaCacheClearChooser ? window.ShopandaCacheClearChooser.mount({
+                host: document.getElementById("cache-clear-choice"),
+                otherField: document.getElementById("cache-clear-other"),
+                valueInput: document.getElementById("cache-clear-value"),
+                api: api
+            }) : null;
+            if (chooser) {
+                chooser.setMode(modeSelect.value);
+                modeSelect.addEventListener("change", function () {
+                    chooser.setMode(modeSelect.value);
+                });
+            }
             cacheUI.bindClearForm({
                 form: form,
-                modeSelect: document.getElementById("cache-clear-mode"),
+                modeSelect: modeSelect,
                 valueField: document.getElementById("cache-clear-value-field"),
                 valueInput: document.getElementById("cache-clear-value"),
                 confirmBox: document.getElementById("cache-clear-all-confirm"),
@@ -16573,6 +16587,11 @@
             }, {
                 withBusy: withButtonBusy,
                 loadStats: loadStats,
+                onCleared: function () {
+                    if (chooser) {
+                        chooser.reset();
+                    }
+                },
                 onMessage: function (kind, text) {
                     if (kind === "error") {
                         clearMsg.innerHTML = '<p role="alert">' + esc(text || "Clear failed.") + "</p>";

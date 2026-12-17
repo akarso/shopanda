@@ -1482,9 +1482,25 @@ form[data-add-category-form] label:has(:required)::before,
     border-radius: 4px;
 }
 
+.cache-clear-value-field {
+    display: block;
+}
+
 .cache-clear-value-field[hidden],
+.cache-clear-value-field label[hidden],
 .cache-confirm-all[hidden] {
     display: none;
+}
+
+/* PR-1906c: lookup results in the clear form. */
+.cache-clear-results {
+    list-style: none;
+    margin: 0 0 0.75rem;
+    padding: 0;
+}
+
+.cache-clear-results li {
+    margin: 0 0 0.25rem;
 }
 
 .cache-confirm-all p {
