@@ -5,14 +5,18 @@
 // content block search as you type, category, store and language are a
 // select. The built value is shown read-only ("Will clear tag …") and
 // written to the form's value input, which buildPayload sends. Other
-// value… shows that input for plugin tags and advanced use; Key mode keeps
-// it as the only field. A lookup the account may not use, or a catalog
-// that does not load, leaves the free text. Loaded before admin.js.
+// value… shows that input for plugin tags and advanced use. A lookup the
+// account may not use, or a catalog that does not load, leaves the free
+// text. PR-1906c2: Key mode searches stored keys by their start (GET
+// /admin/cache/keys, full-page keys shown with · for their separators), or
+// the key is typed; a tag or prefix chosen from the list shows how many
+// entries it holds (GET /admin/cache/count). Loaded before admin.js.
 (function (root) {
     "use strict";
 
     var OTHER = "__other";
     var MIN_SEARCH = 2;
+    var MIN_KEY_SEARCH = 3;
     var LIMIT = 10;
     var DEBOUNCE_MS = 300;
     var NOUNS = {
@@ -141,6 +145,44 @@
         return "Could not load " + noun + ". Choose Other value… and type the id.";
     }
 
+    // readableKey shows a stored key with its unit separators (full-page
+    // keys) as " · ".
+    function readableKey(key) {
+        return String(key).split("\x1f").join(" · ");
+    }
+
+    function keysURL(prefix) {
+        return "/admin/cache/keys?prefix=" + encodeURIComponent(prefix);
+    }
+
+    // keyItems reads a key search answer as [{id, label}], or null when it
+    // is not one (supported false is read by the caller).
+    function keyItems(data) {
+        if (!data || !Array.isArray(data.keys)) {
+            return null;
+        }
+        return data.keys.map(function (k) {
+            return { id: String(k), label: readableKey(k) };
+        });
+    }
+
+    function countURL(mode, value) {
+        return "/admin/cache/count?" + mode + "=" + encodeURIComponent(value);
+    }
+
+    // countText reads a count answer ("" while it is asked).
+    function countText(data) {
+        if (!data || !data.known || typeof data.count !== "number") {
+            return "Number of entries unknown.";
+        }
+        var n = data.count;
+        var noun = n === 1 ? " entry" : " entries";
+        if (data.at_least) {
+            return n + " or more" + noun + ".";
+        }
+        return (data.approximate ? "About " : "") + n + noun + ".";
+    }
+
     function previewHTML(mode, value) {
         return value ? "Will clear " + mode + " <code>" + esc(value) + "</code>." : "";
     }
@@ -160,8 +202,18 @@
         var note = "";
         var timer = null;
         var seq = 0;
+        var more = false;
+        var typed = false;
+        var listable = true;
+        var counted = null;
+        var countSeq = 0;
 
+        // entry is the chosen catalog entry (none before the catalog loads:
+        // Key mode works without it).
         function entry() {
+            if (!catalog) {
+                return null;
+            }
             var list = entriesFor(catalog, mode);
             for (var i = 0; i < list.length; i++) {
                 if (list[i].code === choice) {
@@ -171,8 +223,59 @@
             return null;
         }
 
+        // setValue writes the value and, for a tag or prefix chosen from
+        // the list, asks how many entries it holds.
         function setValue(v) {
             opts.valueInput.value = v;
+            var mine = ++countSeq;
+            counted = null;
+            if (!v || mode === "key") {
+                return;
+            }
+            var asked = mode;
+            counted = "";
+            Promise.resolve(opts.api(countURL(asked, v))).then(null, function () { return null; }).then(function (body) {
+                if (mine !== countSeq) {
+                    return;
+                }
+                counted = countText(body && body.data);
+                paint();
+            });
+        }
+
+        function resultsHTML() {
+            return '<ul class="cache-clear-results">' + items.map(function (i, n) {
+                return '<li><button type="button" class="secondary outline" data-cache-pick="' + n + '">' + esc(i.label) + "</button></li>";
+            }).join("") + "</ul>";
+        }
+
+        function alertHTML() {
+            return note ? '<p role="alert">' + esc(note) + "</p>" : "";
+        }
+
+        function keyHTML() {
+            if (!listable) {
+                return '<p class="admin-muted">This cache cannot list its keys; type the key.</p>';
+            }
+            if (typed) {
+                return '<p><button type="button" class="secondary outline" data-cache-key-find>Search stored keys</button></p>';
+            }
+            if (picked) {
+                return '<p>Selected: <strong>' + esc(picked.label) + '</strong> <button type="button" class="secondary outline" data-cache-change>Change</button></p>' +
+                    '<p data-cache-preview>' + previewHTML("key", picked.label) + "</p>";
+            }
+            var html = '<label>Find stored keys <input type="search" data-cache-search value="' + esc(search) + '" autocomplete="off"></label>';
+            if (items && items.length) {
+                html += resultsHTML();
+                if (more) {
+                    html += '<p class="admin-muted">Showing the first ' + items.length + "; type more of the key.</p>";
+                }
+            } else if (items) {
+                html += '<p class="admin-muted">No stored keys start with that.</p>';
+            } else if (!note) {
+                html += '<p class="admin-muted">Type at least ' + MIN_KEY_SEARCH + " characters from the start of the key.</p>";
+            }
+            return html + alertHTML() + '<p><button type="button" class="secondary outline" data-cache-key-type>Type the key instead</button></p>';
         }
 
         function pickerHTML(e) {
@@ -184,9 +287,7 @@
             if (SEARCHED[e.picker]) {
                 html += '<label>Find ' + esc(noun) + ' <input type="search" data-cache-search value="' + esc(search) + '" autocomplete="off"></label>';
                 if (items && items.length) {
-                    html += '<ul class="cache-clear-results">' + items.map(function (i, n) {
-                        return '<li><button type="button" class="secondary outline" data-cache-pick="' + n + '">' + esc(i.label) + "</button></li>";
-                    }).join("") + "</ul>";
+                    html += resultsHTML();
                 } else if (items) {
                     html += '<p class="admin-muted">No ' + esc(noun) + " found.</p>";
                 } else if (!note) {
@@ -202,10 +303,23 @@
             } else if (!note) {
                 html += "<p>Loading " + esc(noun) + "…</p>";
             }
-            return html + (note ? '<p role="alert">' + esc(note) + "</p>" : "");
+            return html + alertHTML();
+        }
+
+        function countHTML() {
+            if (counted === null) {
+                return "";
+            }
+            return '<p class="admin-muted" data-cache-count>' + (counted || "Counting entries…") + "</p>";
         }
 
         function paint() {
+            if (mode === "key") {
+                opts.otherField.hidden = listable && !typed;
+                opts.host.innerHTML = keyHTML();
+                bind();
+                return;
+            }
             var choosing = (mode === "tag" || mode === "prefix") && catalog;
             opts.otherField.hidden = !!choosing && choice !== OTHER;
             if (!choosing) {
@@ -224,7 +338,7 @@
                 if (e.picker) {
                     html += pickerHTML(e);
                 }
-                html += '<p data-cache-preview>' + previewHTML(mode, opts.valueInput.value) + "</p>";
+                html += '<p data-cache-preview>' + previewHTML(mode, opts.valueInput.value) + "</p>" + countHTML();
             }
             opts.host.innerHTML = html;
             bind();
@@ -288,6 +402,51 @@
             });
         }
 
+        function runKeySearch() {
+            var text = search;
+            var mine = ++seq;
+            if (Array.from(text).length < MIN_KEY_SEARCH) {
+                items = null;
+                note = "";
+                paint();
+                return;
+            }
+            Promise.resolve(opts.api(keysURL(text))).then(null, function () { return null; }).then(function (body) {
+                if (mine !== seq) {
+                    return;
+                }
+                var data = body && body.data;
+                if (data && data.supported === false) {
+                    listable = false;
+                    typeKey();
+                    return;
+                }
+                items = keyItems(data);
+                more = !!(data && data.more);
+                note = items ? "" : body && body.error && body.error.code === "forbidden" ?
+                    "Your account cannot search stored keys. Choose Type the key instead." :
+                    "Could not search stored keys. Choose Type the key instead.";
+                paint();
+                var again = opts.host.querySelector("[data-cache-search]");
+                if (again) {
+                    again.focus();
+                }
+            });
+        }
+
+        // typeKey shows the free text for the key, holding what was searched.
+        function typeKey() {
+            typed = true;
+            seq++;
+            if (!opts.valueInput.value) {
+                setValue(search);
+            }
+            paint();
+            if (typeof opts.valueInput.focus === "function") {
+                opts.valueInput.focus();
+            }
+        }
+
         function choose(id) {
             var found = (items || []).filter(function (i) { return i.id === id; })[0];
             if (!found) {
@@ -329,13 +488,23 @@
                     var e = entry();
                     timer = later(function () {
                         timer = null;
-                        runSearch(e);
+                        if (mode === "key") {
+                            runKeySearch();
+                        } else {
+                            runSearch(e);
+                        }
                     }, DEBOUNCE_MS);
                 });
             }
             Array.prototype.forEach.call(opts.host.querySelectorAll("[data-cache-pick]"), function (btn) {
                 btn.addEventListener("click", function () {
                     var found = items[Number(btn.getAttribute("data-cache-pick"))];
+                    if (mode === "key") {
+                        picked = found;
+                        setValue(found.id);
+                        paint();
+                        return;
+                    }
                     choose(found.id);
                 });
             });
@@ -352,9 +521,24 @@
                     picked = null;
                     setValue("");
                     paint();
-                    if (!SEARCHED[e.picker]) {
+                    if (e && !SEARCHED[e.picker]) {
                         loadList(e);
                     }
+                });
+            }
+            var type = opts.host.querySelector("[data-cache-key-type]");
+            if (type) {
+                type.addEventListener("click", typeKey);
+            }
+            var find = opts.host.querySelector("[data-cache-key-find]");
+            if (find) {
+                find.addEventListener("click", function () {
+                    typed = false;
+                    search = "";
+                    items = null;
+                    note = "";
+                    setValue("");
+                    paint();
                 });
             }
         }
@@ -366,6 +550,7 @@
             search = "";
             items = null;
             note = "";
+            typed = false;
             seq++;
             paint();
         }
@@ -398,6 +583,9 @@
         searchURLs: searchURLs,
         searchItems: searchItems,
         listItems: listItems,
+        readableKey: readableKey,
+        keyItems: keyItems,
+        countText: countText,
         mount: mount
     };
 

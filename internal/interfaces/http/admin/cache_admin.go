@@ -93,6 +93,53 @@ func (h *CacheAdminHandler) Catalog() http.HandlerFunc {
 	}
 }
 
+// Keys handles GET /api/v1/admin/cache/keys?prefix=… (PR-1906c2): stored
+// keys for the clear form's key search. Needs cache.write, like a
+// targeted clear. It runs as the operator types, so only failures are
+// audit-logged.
+func (h *CacheAdminHandler) Keys() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		prefix := r.URL.Query().Get("prefix")
+		list, err := h.svc.ListKeys(r.Context(), prefix)
+		if err != nil {
+			h.audit(r, adminapp.AuditCacheKeys, "", map[string]interface{}{"prefix": prefix}, err)
+			httpshared.JSONError(w, err)
+			return
+		}
+		httpshared.JSON(w, http.StatusOK, list)
+	}
+}
+
+// Count handles GET /api/v1/admin/cache/count?tag=… or ?prefix=…
+// (PR-1906c2): how many entries a clear would remove, where the backend
+// can count it. Needs cache.write; only failures are audit-logged.
+func (h *CacheAdminHandler) Count() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		req := cacheapp.ClearRequest{Tag: q.Get("tag"), Prefix: q.Get("prefix")}
+		var res cacheapp.CountResult
+		var err error
+		if q.Has("key") || q.Has("all") {
+			err = apperror.Validation("exactly one of tag or prefix is required")
+		} else {
+			res, err = h.svc.Count(r.Context(), req)
+		}
+		if err != nil {
+			details := map[string]interface{}{}
+			if req.Tag != "" {
+				details["tag"] = req.Tag
+			}
+			if req.Prefix != "" {
+				details["prefix"] = req.Prefix
+			}
+			h.audit(r, adminapp.AuditCacheCount, "", details, err)
+			httpshared.JSONError(w, err)
+			return
+		}
+		httpshared.JSON(w, http.StatusOK, res)
+	}
+}
+
 type cacheClearBody struct {
 	Prefix *string `json:"prefix"`
 	Tag    *string `json:"tag"`

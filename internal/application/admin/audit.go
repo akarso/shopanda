@@ -262,6 +262,10 @@ const (
 	AuditCacheStats    AuditAction = "cache.stats"
 	AuditCacheClear    AuditAction = "cache.clear"
 	AuditCachePurgeURL AuditAction = "cache.purge_url"
+	// Key search and counts in the clear form (PR-1906c2); audited only
+	// when they fail, like stats (they run as the operator types).
+	AuditCacheKeys  AuditAction = "cache.keys"
+	AuditCacheCount AuditAction = "cache.count"
 )
 
 // AuditEntry represents a single admin audit log entry.

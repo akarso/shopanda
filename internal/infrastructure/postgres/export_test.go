@@ -9,3 +9,6 @@ func SetStatsCountTimeout(s *CacheStore, d time.Duration) {
 	s.statsCountTimeout = new(time.Duration)
 	*s.statsCountTimeout = d
 }
+
+// ListKeysSQL is the key search query, for the plan check.
+const ListKeysSQL = listKeysSQL

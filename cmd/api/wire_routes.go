@@ -120,6 +120,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	requireSearchReindex := admin.RequirePermission(rbac.SearchReindex)
 	requireCacheRead := admin.RequirePermission(rbac.CacheRead)
 	requireCacheClear := admin.RequireAnyPermission(rbac.CacheWrite, rbac.CacheClearAll)
+	requireCacheWrite := admin.RequirePermission(rbac.CacheWrite)
 	requireCachePurgeURL := admin.RequirePermission(rbac.CachePurgeURL)
 
 	// Auth routes.
@@ -260,6 +261,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("POST /api/v1/admin/jobs/{id}/cancel", requireJobsWrite(rt.jobAdmin.Cancel()))
 	router.Handle("GET /api/v1/admin/cache/stats", requireCacheRead(rt.cacheAdmin.Stats()))
 	router.Handle("GET /api/v1/admin/cache/catalog", requireCacheRead(rt.cacheAdmin.Catalog()))
+	router.Handle("GET /api/v1/admin/cache/keys", requireCacheWrite(rt.cacheAdmin.Keys()))
+	router.Handle("GET /api/v1/admin/cache/count", requireCacheWrite(rt.cacheAdmin.Count()))
 	router.Handle("POST /api/v1/admin/cache/clear", requireCacheClear(rt.cacheAdmin.Clear()))
 	router.Handle("POST /api/v1/admin/cache/purge-url", requireCachePurgeURL(rt.cacheAdmin.PurgeURL()))
 	router.Handle("POST /api/v1/admin/search/reindex", requireSearchReindex(rt.searchAdmin.Trigger()))

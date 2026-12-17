@@ -145,7 +145,7 @@ Available today through `plugin.App`:
 | Port | Register | Interface |
 | --- | --- | --- |
 | Search | `RegisterSearchProvider(search.SearchEngine)` | `internal/domain/search` — `SuggestQuery.Filters` (PR-1079) uses the same well-known keys as `SearchQuery`; engines apply only caller-supplied filters (no baked-in storefront visibility on Suggest) |
-| Cache | `RegisterCache(cache.Cache)` | `internal/domain/cache` |
+| Cache | `RegisterCache(cache.Cache)` | `internal/domain/cache` — optional admin ports (PR-1906c2): `KeyLister` (key search in **Operations → Cache**), `TagCounter` and `PrefixCounter` (the entry count before a clear). Implement them on the registered value itself (they are found by type assertion; a wrapper hides them). Without them the form takes typed keys and shows the count as unknown. Contracts in [DEVELOPER.md — Cache admin API](docs/guides/DEVELOPER.md#cache-admin-api) |
 | Queue | `RegisterQueue(jobs.Queue)` | `internal/domain/jobs` |
 | Payment | `RegisterPaymentMethod(payment.Provider, checkoutmethod.Schema)` | `internal/domain/payment` (multi by method) |
 | Media | `RegisterMediaStorage(media.Storage)` | `internal/domain/media` |

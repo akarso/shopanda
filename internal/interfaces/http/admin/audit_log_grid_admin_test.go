@@ -354,10 +354,10 @@ func TestAuditLogAdmin_GridNamesAndLinks(t *testing.T) {
 		resources: map[domainadmin.ResourceRef]string{p1: "Blue mug", o1: ""},
 	}
 	a := decodeAuditGrid(t, auditGridGET(t, repo, auditConfig{}, "/api/v1/admin/audit?action_search=%20Cache%20&resource=%20mug%20"))
-	if repo.last.ActionSearch != "Cache" || strings.Join(repo.last.ActionCodes, ",") != "cache.clear,cache.purge_url,cache.stats" || repo.last.Resource != "mug" {
+	if repo.last.ActionSearch != "Cache" || strings.Join(repo.last.ActionCodes, ",") != "cache.clear,cache.count,cache.keys,cache.purge_url,cache.stats" || repo.last.Resource != "mug" {
 		t.Fatalf("filter = %+v", repo.last)
 	}
-	if repo.counted.Resource != "mug" || len(repo.counted.ActionCodes) != 3 {
+	if repo.counted.Resource != "mug" || len(repo.counted.ActionCodes) != 5 {
 		t.Fatalf("count filter = %+v", repo.counted)
 	}
 	want := []domainadmin.ResourceRef{p1, o1, {Type: "product", ID: "gone"}}
@@ -406,7 +406,7 @@ func TestAuditLogAdmin_GridNamesAndLinks(t *testing.T) {
 	if rec := auditGridGET(t, repo, auditConfig{}, "/api/v1/admin/audit/export?action_search=cache&resource=mug"); rec.Code != http.StatusOK {
 		t.Fatalf("export: %d", rec.Code)
 	}
-	if repo.last.ActionSearch != "cache" || len(repo.last.ActionCodes) != 3 || repo.last.Resource != "mug" {
+	if repo.last.ActionSearch != "cache" || len(repo.last.ActionCodes) != 5 || repo.last.Resource != "mug" {
 		t.Fatalf("export filter = %+v", repo.last)
 	}
 

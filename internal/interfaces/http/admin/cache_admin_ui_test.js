@@ -241,7 +241,7 @@ test("PR-1906c: an empty value names what to do; onCleared runs after a clear, n
     assert.deepEqual(messages, [
         "error:Choose a tag or enter one under Other value….",
         "error:Choose a prefix or enter one under Other value….",
-        "error:Enter a key."
+        "error:Choose a stored key or type it."
     ]);
     els.modeSelect.value = "tag";
     els.valueInput.value = "fpc:listing";
