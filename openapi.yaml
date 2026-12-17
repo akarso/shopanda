@@ -4442,6 +4442,14 @@ paths:
       operationId: adminUploadMedia
       tags: ["Admin: Media"]
       summary: Upload a media file (10 MB max)
+      description: >-
+        Types are detected from the content, not the name or the sent type:
+        JPEG, PNG, GIF, WebP and ICO, and SVG (PR-1962b, at most 1 MiB).
+        An SVG is stored as a sanitised copy renamed to `.svg` (no
+        scripts, external references, embedded content, `<style>`
+        elements or DTDs; see RUNBOOK), with `meta.width` / `meta.height`
+        from its `viewBox`, and no thumbnails. A file named `.svg` that is
+        not an SVG is refused (422).
       security:
         - bearerAuth: []
       requestBody:

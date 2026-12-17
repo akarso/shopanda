@@ -44,7 +44,7 @@ test("controls use the same file types as the Media screen, one file", () => {
     const ui = load();
     const html = ui.controlsHTML();
     assert.match(html, /type="file"/);
-    assert.match(html, /accept="image\/\*,\.ico,image\/x-icon"/);
+    assert.match(html, /accept="image\/\*,\.ico,image\/x-icon,\.svg,image\/svg\+xml"/);
     assert.doesNotMatch(html, /multiple/);
     assert.match(html, /Upload new/);
     assert.match(html, /id="media-picker-upload-input"/);

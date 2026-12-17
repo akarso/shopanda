@@ -5,7 +5,7 @@
 (function (root) {
     "use strict";
 
-    var ACCEPT = "image/*,.ico,image/x-icon";
+    var ACCEPT = "image/*,.ico,image/x-icon,.svg,image/svg+xml";
 
     function controlsHTML() {
         return '<div class="media-picker-upload">' +

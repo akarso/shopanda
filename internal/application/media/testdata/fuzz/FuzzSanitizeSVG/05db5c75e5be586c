@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("<svg A0000000000=\"0\"><use x=\"jAvAsCript:\"/></svg>")

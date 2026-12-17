@@ -333,3 +333,27 @@ func writeTemplate(t *testing.T, dir, name, content string) {
 		t.Fatalf("write %s: %v", name, err)
 	}
 }
+
+// PR-1962b: mail clients rarely show SVG, so an SVG logo gives way to the
+// store name.
+func TestLayoutRenderer_Wrap_SVGLogo(t *testing.T) {
+	dir := t.TempDir()
+	writeTemplate(t, dir, "_layout.html", "{{if .LogoURL}}<img src=\"{{.LogoURL}}\">{{else}}<strong>{{.StoreName}}</strong>{{end}}")
+	lr, err := NewLayoutRenderer(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for logo, want := range map[string]string{
+		"https://shop.example/media/uploads/a/logo.svg":        "<strong>Shop</strong>",
+		"https://shop.example/media/uploads/a/LOGO.SVG?v=2":    "<strong>Shop</strong>",
+		"https://shop.example/media/uploads/a/logo.svg#x":      "<strong>Shop</strong>",
+		"https://shop.example/media/uploads/a/logo.png":        `<img src="https://shop.example/media/uploads/a/logo.png">`,
+		"https://shop.example/media/uploads/a/logo.png?f=.svg": `<img src="https://shop.example/media/uploads/a/logo.png?f=.svg">`,
+		"": "<strong>Shop</strong>",
+	} {
+		got, err := lr.Wrap("", mail.EmailData{StoreName: "Shop", LogoURL: logo})
+		if err != nil || got != want {
+			t.Errorf("%q: %q %v, want %q", logo, got, err, want)
+		}
+	}
+}

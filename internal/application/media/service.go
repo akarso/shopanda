@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,12 +22,27 @@ import (
 
 // AllowedMimeTypes lists the file types accepted for public media uploads.
 // image/x-icon is a favicon: it is stored as-is and not thumbnailed.
+// SVG is not listed: sniffing never reports it. It is found by parsing
+// (svgCandidate, svg.go) and stored sanitised (PR-1962b), not thumbnailed.
 var AllowedMimeTypes = map[string]bool{
 	"image/jpeg":   true,
 	"image/png":    true,
 	"image/gif":    true,
 	"image/webp":   true,
 	"image/x-icon": true,
+}
+
+// svgCandidate reports sniffed types an SVG can come in as: XML with a
+// declaration, plain text (starting with <svg), or HTML (starting with a
+// comment).
+func svgCandidate(detected string) bool {
+	base, _, _ := strings.Cut(detected, ";")
+	switch base {
+	case "text/xml", "text/plain", "text/html":
+		return true
+	default:
+		return false
+	}
 }
 
 // thumbnailMime reports types the image processor can decode and re-encode.
@@ -217,6 +233,10 @@ type UploadResult struct {
 	Asset      domainMedia.Asset
 	URL        string
 	Thumbnails map[string]string // preset name → public URL
+	// SVGRemoved is how many elements and attributes were left out of an
+	// SVG; Sanitized is true for an SVG (PR-1962b).
+	Sanitized  bool
+	SVGRemoved int
 }
 
 // AssetView represents an asset plus resolved public URLs.
@@ -255,7 +275,8 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (*UploadResult,
 	if input.PrivateDownload {
 		allowed = AllowedPrivateDownloadMimeTypes
 	}
-	if !allowed[detected] {
+	maybeSVG := !input.PrivateDownload && svgCandidate(detected)
+	if !allowed[detected] && !maybeSVG {
 		return nil, apperror.Validation(fmt.Sprintf("unsupported file type: %s", detected))
 	}
 
@@ -266,13 +287,34 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (*UploadResult,
 		return nil, apperror.Validation("unable to read file content")
 	}
 	fileBytes := fileBuf.Bytes()
-	fileSize := int64(len(fileBytes))
 
 	// Sanitize filename: strip directory components, reject traversal attempts.
 	safeFilename := filepath.Base(input.Filename)
 	if safeFilename == "." || safeFilename == ".." || strings.ContainsAny(safeFilename, "/\\") {
 		return nil, apperror.Validation("invalid filename")
 	}
+
+	var svg *svgResult
+	if maybeSVG {
+		if len(fileBytes) > MaxSVGBytes {
+			return nil, apperror.Validation(fmt.Sprintf("SVG files may be at most %d bytes", MaxSVGBytes))
+		}
+		clean, svgErr := sanitizeSVG(fileBytes)
+		if errors.Is(svgErr, errNotSVG) {
+			return nil, apperror.Validation(fmt.Sprintf("unsupported file type: %s", detected))
+		}
+		if svgErr != nil {
+			return nil, apperror.Validation(svgErr.Error())
+		}
+		svg = &clean
+		detected = "image/svg+xml"
+		fileBytes = clean.Data
+		safeFilename = strings.TrimSuffix(safeFilename, filepath.Ext(safeFilename)) + ".svg"
+	} else if ext := strings.ToLower(filepath.Ext(safeFilename)); ext == ".svg" || ext == ".svgz" {
+		// Served by extension: a non-SVG named .svg would be sent as SVG.
+		return nil, apperror.Validation("the file is named " + ext + " but is not an SVG image")
+	}
+	fileSize := int64(len(fileBytes))
 
 	assetID := id.New()
 	dir := "uploads/" + assetID
@@ -374,6 +416,10 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (*UploadResult,
 	if thumbnailMime(detected) {
 		recordImageSize(&asset, fileBytes)
 	}
+	if svg != nil && svg.Width > 0 { // svgSize gives both sides or neither
+		asset.Meta[MetaWidth] = svg.Width // NewAsset makes the map
+		asset.Meta[MetaHeight] = svg.Height
+	}
 
 	if err := s.assets.Save(ctx, &asset); err != nil {
 		if delErr := s.storage.Delete(path); delErr != nil {
@@ -413,11 +459,16 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (*UploadResult,
 		thumbURLs[name] = s.storage.URL(tp)
 	}
 
-	return &UploadResult{
+	res := &UploadResult{
 		Asset:      asset,
 		URL:        s.storage.URL(asset.Path),
 		Thumbnails: thumbURLs,
-	}, nil
+	}
+	if svg != nil {
+		res.Sanitized = true
+		res.SVGRemoved = svg.Removed
+	}
+	return res, nil
 }
 
 // List returns a page of assets with resolved public URLs.
