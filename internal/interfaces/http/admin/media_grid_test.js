@@ -65,6 +65,7 @@ test("typeLabel", () => {
     assert.equal(grid.typeLabel("application/pdf"), "PDF");
     assert.equal(grid.typeLabel("application/zip"), "ZIP");
     assert.equal(grid.typeLabel("image/x-icon"), "Icon");
+    assert.equal(grid.typeLabel("image/svg+xml"), "SVG");
     assert.equal(grid.typeLabel("image/webp"), "WEBP");
     assert.equal(grid.typeLabel("text/plain"), "text/plain");
     assert.equal(grid.typeLabel(""), "—");
@@ -406,4 +407,10 @@ test("admin.js mounts the media grid; uploads reload it", () => {
     const manager = src.slice(src.indexOf("function setupMediaManager("), src.indexOf("function renderMediaAssets("));
     assert.match(manager, /options\.reload\(\);/);
     assert.doesNotMatch(manager, /\/admin\/media\?offset=0&limit=100/);
+});
+
+test("admin.js media page accepts SVG and says so", () => {
+    const src = require("fs").readFileSync(require("path").join(__dirname, "dist/admin.js"), "utf8");
+    assert.match(src, /<input type="file" id="media-upload-input" accept="image\/\*,\.ico,image\/x-icon,\.svg,image\/svg\+xml" multiple>/);
+    assert.match(src, /<div id="media-dropzone" class="media-dropzone">Drop images, an \.svg logo or an \.ico favicon here, or use the file picker\.<\/div>/);
 });

@@ -51,6 +51,16 @@ pg_isready -h <host> -p <port>                                    # or: psql "$D
 
 **Fix:** upload the picture in `/admin/media` and copy its URL, or fix the base URL in the CSV. For the storage warning, fix the media config the import CLI reads (same keys as `serve`: `media.storage`, `media.local.*` / S3 plugin). Image columns are create-only: an existing product with other images skips the slug (`image_url updates via CSV are not supported`); change them in the admin. `image_url` and `gallery_images` are reserved headers — an attribute column with one of those names is no longer imported as an attribute.
 
+### SVG upload refused or looks different (PR-1962b)
+
+**Symptom:** an SVG upload in `/admin/media` returns 422, or the stored logo lacks colours or parts.
+
+**Check:** the message says why. `SVG files with a DOCTYPE or entities are not accepted` (save without a DOCTYPE), `the SVG is not well-formed XML`, `SVG files must be UTF-8`, `SVG files may be at most 1048576 bytes`, `the SVG has nothing to show after unsafe parts were removed` (it held only scripts, embedded images or HTML), `the file is named .svg but is not an SVG image`, or `unsupported file type: text/…` (an XML or HTML file whose root is not `<svg>`). The upload audit entry (`media.upload`) has `sanitized: true` and `removed`: the number of elements and attributes taken out.
+
+**What is removed:** every element not on the allow-list (`script`, `style`, `foreignObject`, `image`, `feImage`, animation, metadata, editor namespaces) with its content (`a` and `switch` keep their children); `on*` and other unknown attributes; `href` / `xlink:href` other than a `#fragment` in the file; `url(…)` that does not point to `#…`; inline `style` with `\`, `@`, `<`, `>` or `expression`; processing instructions and comments. Colours from a `<style>` block are therefore lost: re-export with presentation attributes. The original bytes are not kept.
+
+**Serving:** local storage sends SVG with `Content-Type: image/svg+xml`, `nosniff` and `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`. S3 cannot send that header, so SVG objects are stored with `Content-Disposition: attachment` (opened directly they download; `<img>` shows them). A CDN or proxy in front of `media.local.base_url`, or a custom storage plugin, should pass or add the same headers for `.svg`. Emails leave out an SVG logo and show the store name (most mail clients do not show SVG).
+
 ### Media delete refused: used as a product image (PR-2124)
 
 **Symptom:** deleting in `/admin/media` (`DELETE /api/v1/admin/media/{assetId}`) returns 409 `media file is used as a product image: Mug (mug), …; remove it from those products first` (at most 10 products, then `and more`). Before PR-2124 the delete went through and the product page showed a broken image.

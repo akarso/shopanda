@@ -127,6 +127,9 @@
         if (m === "image/x-icon") {
             return "Icon";
         }
+        if (m === "image/svg+xml") {
+            return "SVG";
+        }
         if (m.indexOf("image/") === 0) {
             return m.slice(6).toUpperCase();
         }

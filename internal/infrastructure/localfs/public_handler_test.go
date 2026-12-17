@@ -21,6 +21,9 @@ func TestPublicHandler_ServesUploadAndHidesPrivate(t *testing.T) {
 	if err := s.Save("uploads/a/favicon.ico", strings.NewReader("ico-bytes")); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Save("uploads/a/logo.svg", strings.NewReader("<svg/>")); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Save("private/downloads/secret.bin", strings.NewReader("secret-bytes")); err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +53,17 @@ func TestPublicHandler_ServesUploadAndHidesPrivate(t *testing.T) {
 	}
 	if ct := ico.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/x-icon") {
 		t.Fatalf("ico Content-Type = %q", ct)
+	}
+
+	svg := httptest.NewRecorder()
+	mux.ServeHTTP(svg, httptest.NewRequest(http.MethodGet, "/media/uploads/a/logo.svg", nil))
+	if svg.Code != http.StatusOK || svg.Header().Get("Content-Type") != "image/svg+xml" ||
+		svg.Header().Get("Content-Security-Policy") != "default-src 'none'; style-src 'unsafe-inline'; sandbox" ||
+		svg.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("svg = %d %v", svg.Code, svg.Header())
+	}
+	if ok.Header().Get("Content-Security-Policy") != "" || ico.Header().Get("Content-Security-Policy") != "" {
+		t.Fatal("the SVG policy is for SVG only")
 	}
 
 	for _, u := range []string{

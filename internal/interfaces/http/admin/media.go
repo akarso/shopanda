@@ -203,7 +203,13 @@ func (h *MediaHandler) Upload() http.HandlerFunc {
 			return
 		}
 
-		h.audit(r, admin.AuditMediaUpload, result.Asset.ID, map[string]interface{}{"filename": filename}, nil)
+		details := map[string]interface{}{"filename": filename}
+		if result.Sanitized {
+			// An SVG is stored rebuilt (PR-1962b): say so, and how much went.
+			details["sanitized"] = true
+			details["removed"] = result.SVGRemoved
+		}
+		h.audit(r, admin.AuditMediaUpload, result.Asset.ID, details, nil)
 
 		httpshared.JSON(w, http.StatusCreated, toAssetResponse(mediaApp.AssetView{
 			Asset:      result.Asset,
