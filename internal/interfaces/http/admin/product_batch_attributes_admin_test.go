@@ -21,7 +21,7 @@ type batchAttrDefs struct{}
 
 func (batchAttrDefs) ListAttributes(_ context.Context, _ string) ([]catalog.Attribute, error) {
 	return []catalog.Attribute{
-		{Code: "color", Label: "Color", Type: catalog.AttributeTypeSelect, Options: []string{"red", "blue"}},
+		{Code: "color", Label: "Color", Type: catalog.AttributeTypeSelect, Options: catalog.AttributeOptionsFromValues("red", "blue")},
 		{Code: "weight", Label: "Weight", Type: catalog.AttributeTypeNumber},
 	}, nil
 }
@@ -143,9 +143,9 @@ func TestProductBatchAttributes_Attributes_ListsDefinitions(t *testing.T) {
 	var resp struct {
 		Data struct {
 			Attributes []struct {
-				Code    string   `json:"code"`
-				Type    string   `json:"type"`
-				Options []string `json:"options"`
+				Code    string                   `json:"code"`
+				Type    string                   `json:"type"`
+				Options []map[string]interface{} `json:"options"`
 			} `json:"attributes"`
 			MaxProducts int `json:"max_products"`
 		} `json:"data"`

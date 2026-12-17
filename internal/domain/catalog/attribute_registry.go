@@ -192,10 +192,7 @@ func (r *AttributeRegistry) ValidateAttributes(groupCode string, values map[stri
 
 func cloneAttribute(a Attribute) Attribute {
 	cp := a
-	if a.Options != nil {
-		cp.Options = make([]string, len(a.Options))
-		copy(cp.Options, a.Options)
-	}
+	cp.Options = cloneAttributeOptions(a.Options)
 	return cp
 }
 

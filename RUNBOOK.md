@@ -837,6 +837,8 @@ Runs every 5 minutes (`*/5 * * * *`) via the scheduler → job queue → worker,
 - `import:attributes` sets the flag from `group_hidden`. A missing column (older files) or blank cells keep each group's stored flag; a new group is shown. Before PR-2133 every import reset all groups to shown.
 - Errors (nothing is saved, as for any attribute row error): `line N: invalid group_hidden "…" (use true or false)`; `group "x": conflicting group_hidden values (true, false)` when rows of one group disagree.
 - `group_label` still defaults to the group code when the column or cell is empty (unchanged; keep the column in the file to keep labels).
+- **Option labels (PR-1948):** the `options` cell still holds values joined by commas, so a value containing a comma is split on import (PR-1948c changes the format). An import keeps the stored label and store-language labels of each value it lists; a value it drops loses them.
+- **Select options in `catalog.attributes`:** stored as `{"value", "label", "labels"}` objects since PR-1948; older plain-string lists are read as value = label and rewritten on the next save. A save with a label for a language no store offers is refused (422).
 
 ## Liveness vs readiness
 

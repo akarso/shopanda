@@ -92,7 +92,7 @@ func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*Attribu
 		advStr := boolCSV(a.UseInAdvancedSearch)
 		navStr := boolCSV(a.UseInLayeredNav)
 		promoStr := boolCSV(a.UseInPromoRules)
-		optStr := strings.Join(a.Options, ",")
+		optStr := strings.Join(a.OptionValues(), ",")
 
 		refs := attrGroups[a.Code]
 		writeRow := func(ref groupRef) error {

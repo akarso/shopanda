@@ -29,7 +29,7 @@ func attributeToFormField(attr catalog.Attribute) (domainAdmin.Field, error) {
 	if attr.Type == catalog.AttributeTypeSelect {
 		opts := make([]domainAdmin.Option, 0, len(attr.Options))
 		for _, o := range attr.Options {
-			opts = append(opts, domainAdmin.Option{Label: o, Value: o})
+			opts = append(opts, domainAdmin.Option{Label: o.DisplayLabel(""), Value: o.Value})
 		}
 		field.Options = opts
 	}

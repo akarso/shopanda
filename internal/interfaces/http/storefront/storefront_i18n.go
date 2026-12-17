@@ -130,6 +130,14 @@ func (t storefrontText) T(msgid string, args ...interface{}) string {
 	return t.h.translate(t.ctx, msgid, args...)
 }
 
+// language is the request language (empty without one).
+func (t storefrontText) language() string {
+	if t.ctx == nil {
+		return ""
+	}
+	return translation.LanguageFromContext(t.ctx)
+}
+
 // Tn is StorefrontHandler.Tn for the bound request.
 func (t storefrontText) Tn(msgid string, n int, args ...interface{}) string {
 	if t.ctx == nil {

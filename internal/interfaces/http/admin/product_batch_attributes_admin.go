@@ -37,11 +37,11 @@ func NewProductBatchAttributesHandler(batch *admin.ProductAttributeBatch, bus *e
 }
 
 type batchAttributeDTO struct {
-	Code     string   `json:"code"`
-	Label    string   `json:"label"`
-	Type     string   `json:"type"`
-	Required bool     `json:"required"`
-	Options  []string `json:"options,omitempty"`
+	Code     string                    `json:"code"`
+	Label    string                    `json:"label"`
+	Type     string                    `json:"type"`
+	Required bool                      `json:"required"`
+	Options  []catalog.AttributeOption `json:"options,omitempty"`
 }
 
 type batchAttributesRequest struct {
