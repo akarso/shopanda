@@ -36,6 +36,14 @@ type auditGridRepo struct {
 	facetLim  int
 	inserted  []domainadmin.AuditLogRecord
 	listCalls int
+	resources map[domainadmin.ResourceRef]string
+	askedRefs []domainadmin.ResourceRef
+	resErr    error
+}
+
+func (m *auditGridRepo) ResourceNames(_ context.Context, refs []domainadmin.ResourceRef) (map[domainadmin.ResourceRef]string, error) {
+	m.askedRefs = refs
+	return m.resources, m.resErr
 }
 
 func (m *auditGridRepo) Insert(_ context.Context, r domainadmin.AuditLogRecord) error {
@@ -232,9 +240,10 @@ func TestAuditLogAdmin_GridList(t *testing.T) {
 	}
 
 	for name, repo := range map[string]*auditGridRepo{
-		"list":  {listErr: errors.New("db down")},
-		"count": {countErr: errors.New("db down")},
-		"names": {namesErr: errors.New("db down")},
+		"list":      {listErr: errors.New("db down")},
+		"count":     {countErr: errors.New("db down")},
+		"names":     {namesErr: errors.New("db down")},
+		"resources": {resErr: errors.New("db down")},
 	} {
 		rec := auditGridGET(t, repo, auditConfig{}, "/api/v1/admin/audit")
 		if rec.Code != http.StatusInternalServerError {
@@ -325,5 +334,102 @@ func TestAuditLogAdmin_WithGridNil(t *testing.T) {
 			}()
 			call()
 		}()
+	}
+}
+
+// PR-1918i2: action names on entries and facets, the action search and the
+// resource filter reach the repo, and linked objects carry their name.
+func TestAuditLogAdmin_GridNamesAndLinks(t *testing.T) {
+	created := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	p1 := domainadmin.ResourceRef{Type: "product", ID: "p1"}
+	o1 := domainadmin.ResourceRef{Type: "order", ID: "o1"}
+	repo := &auditGridRepo{
+		entries: []domainadmin.AuditLogRecord{
+			{ID: "e1", CreatedAt: created, AdminID: "a", Action: "price.update", ResourceType: "product", ResourceID: "p1", Result: "success"},
+			{ID: "e2", CreatedAt: created, AdminID: "a", Action: "plugin.thing", ResourceType: "order", ResourceID: "o1", Result: "success"},
+			{ID: "e3", CreatedAt: created, AdminID: "a", Action: "product.update", ResourceType: "product", ResourceID: "p1", Result: "success"},
+			{ID: "e4", CreatedAt: created, AdminID: "a", Action: "cache.clear", ResourceType: "cache", Result: "success"},
+			{ID: "e5", CreatedAt: created, AdminID: "a", Action: "product.delete", ResourceType: "product", ResourceID: "gone", Result: "success"},
+		},
+		resources: map[domainadmin.ResourceRef]string{p1: "Blue mug", o1: ""},
+	}
+	a := decodeAuditGrid(t, auditGridGET(t, repo, auditConfig{}, "/api/v1/admin/audit?action_search=%20Cache%20&resource=%20mug%20"))
+	if repo.last.ActionSearch != "Cache" || strings.Join(repo.last.ActionCodes, ",") != "cache.clear,cache.purge_url,cache.stats" || repo.last.Resource != "mug" {
+		t.Fatalf("filter = %+v", repo.last)
+	}
+	if repo.counted.Resource != "mug" || len(repo.counted.ActionCodes) != 3 {
+		t.Fatalf("count filter = %+v", repo.counted)
+	}
+	want := []domainadmin.ResourceRef{p1, o1, {Type: "product", ID: "gone"}}
+	if len(repo.askedRefs) != 3 || repo.askedRefs[0] != want[0] || repo.askedRefs[1] != want[1] || repo.askedRefs[2] != want[2] {
+		t.Fatalf("refs asked once each, none without an id: %+v", repo.askedRefs)
+	}
+	e := a.Data.Entries
+	if e[0]["action_label"] != "Price changed" || e[0]["resource_exists"] != true || e[0]["resource_name"] != "Blue mug" {
+		t.Fatalf("entry 1 = %+v", e[0])
+	}
+	if _, ok := e[1]["action_label"]; ok || e[1]["resource_exists"] != true {
+		t.Fatalf("a plugin action has no name; an order exists without a name: %+v", e[1])
+	}
+	if _, ok := e[1]["resource_name"]; ok {
+		t.Fatalf("no name, none sent: %+v", e[1])
+	}
+	for _, i := range []int{3, 4} {
+		if _, ok := e[i]["resource_exists"]; ok {
+			t.Fatalf("entry %d is not linked: %+v", i+1, e[i])
+		}
+	}
+	meta := repo.inserted[len(repo.inserted)-1].Metadata
+	if meta["action_search"] != " Cache " || meta["resource"] != " mug " {
+		t.Fatalf("audit = %+v", meta)
+	}
+
+	repo = &auditGridRepo{}
+	decodeAuditGrid(t, auditGridGET(t, repo, auditConfig{}, "/api/v1/admin/audit?action_search=price.upd"))
+	if repo.last.ActionCodes != nil || repo.last.ActionSearch != "price.upd" {
+		t.Fatalf("a code part matches no name: %+v", repo.last)
+	}
+	for _, q := range []string{"action_search=" + strings.Repeat("a", 256), "resource=" + strings.Repeat("é", 256)} {
+		rec := auditGridGET(t, &auditGridRepo{}, auditConfig{}, "/api/v1/admin/audit?"+q)
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "action_search and resource must be at most 255 characters") {
+			t.Fatalf("%s: %d %s", q[:10], rec.Code, rec.Body.String())
+		}
+	}
+	repo = &auditGridRepo{}
+	decodeAuditGrid(t, auditGridGET(t, repo, auditConfig{}, "/api/v1/admin/audit?action_search="+strings.Repeat("é", 255)+"&resource="+strings.Repeat("é", 255)))
+	if len(repo.last.Resource) != 510 || len(repo.last.ActionSearch) != 510 {
+		t.Fatalf("255 characters are allowed: %d %d", len(repo.last.Resource), len(repo.last.ActionSearch))
+	}
+
+	// Export: the same filters.
+	repo = &auditGridRepo{}
+	if rec := auditGridGET(t, repo, auditConfig{}, "/api/v1/admin/audit/export?action_search=cache&resource=mug"); rec.Code != http.StatusOK {
+		t.Fatalf("export: %d", rec.Code)
+	}
+	if repo.last.ActionSearch != "cache" || len(repo.last.ActionCodes) != 3 || repo.last.Resource != "mug" {
+		t.Fatalf("export filter = %+v", repo.last)
+	}
+
+	// Without the grid: names, no links.
+	plain := &auditGridRepo{entries: []domainadmin.AuditLogRecord{{ID: "e1", Action: "price.update", ResourceType: "product", ResourceID: "p1"}}}
+	h := admin.NewAuditLogAdminHandler(plain, adminapp.NewAuditor(logger.New("error")))
+	rec := httptest.NewRecorder()
+	h.List().ServeHTTP(rec, testhelper.AdminRequest(httptest.NewRequest(http.MethodGet, "/api/v1/admin/audit", nil), "admin-1"))
+	b := decodeAuditGrid(t, rec)
+	if b.Data.Entries[0]["action_label"] != "Price changed" || b.Data.Entries[0]["resource_exists"] != nil || plain.askedRefs != nil {
+		t.Fatalf("without the grid: %+v", b.Data.Entries[0])
+	}
+}
+
+func TestAuditLogAdmin_FacetLabels(t *testing.T) {
+	repo := &auditGridRepo{facets: domainadmin.AuditFacets{Actions: []string{"cache.clear", "plugin.thing"}, ResourceTypes: []string{}}}
+	rec := auditGridGET(t, repo, auditConfig{}, "/api/v1/admin/audit/facets")
+	var body struct {
+		Data struct {
+			ActionLabels map[string]string `json:"action_labels"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || len(body.Data.ActionLabels) != 1 || body.Data.ActionLabels["cache.clear"] != "Cache cleared" {
+		t.Fatalf("labels = %s %v", rec.Body.String(), err)
 	}
 }

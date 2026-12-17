@@ -28,6 +28,13 @@ type AuditLogFilter struct {
 	ResourceID   string
 	From         *time.Time
 	To           *time.Time
+	// ActionSearch keeps entries whose action code contains it, or whose
+	// code is one of ActionCodes (the codes whose name matched; PR-1918i2).
+	ActionSearch string
+	ActionCodes  []string
+	// Resource keeps entries whose resource id is it, or whose resource
+	// (of a type in NamedResourceTypes) has a name containing it.
+	Resource string
 	// Admin keeps entries whose admin id, or that admin's email or name,
 	// contains it, case ignored (PR-1918i).
 	Admin string

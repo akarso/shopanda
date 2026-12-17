@@ -33,6 +33,13 @@ func auditLogWhere(f domainadmin.AuditLogFilter, args *gridArgs) string {
 	if f.To != nil {
 		conds = append(conds, "a.created_at <= "+args.add(f.To.UTC()))
 	}
+	if v := strings.TrimSpace(f.ActionSearch); v != "" {
+		conds = append(conds, "(a.action ILIKE "+args.add("%"+escapeLike(v)+"%")+` ESCAPE '\'`+
+			" OR a.action = ANY("+args.add(f.ActionCodes)+"::text[]))")
+	}
+	if v := strings.TrimSpace(f.Resource); v != "" {
+		conds = append(conds, auditResourceWhere(v, args))
+	}
 	if v := strings.TrimSpace(f.Admin); v != "" {
 		p := args.add("%" + escapeLike(v) + "%")
 		conds = append(conds, "(a.admin_id ILIKE "+p+` ESCAPE '\'`+
@@ -156,6 +163,85 @@ func (r *AuditLogRepo) AdminNames(ctx context.Context, ids []string) (map[string
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("audit_log_repo: admin names rows: %w", err)
+	}
+	return out, nil
+}
+
+// auditResourceTable is where the objects of one resource type live
+// (PR-1918i2): the table, the name column ("" = none) and whether the id
+// is a UUID.
+type auditResourceTable struct {
+	table string
+	name  string
+	uuid  bool
+}
+
+// auditResourceTables holds domainadmin.LinkedResourceTypes; the types
+// with a name are domainadmin.NamedResourceTypes (TestAuditResourceTables).
+var auditResourceTables = map[string]auditResourceTable{
+	"product":       {"products", "name", true},
+	"category":      {"categories", "name", false},
+	"order":         {"orders", "", true},
+	"page":          {"pages", "title", true},
+	"promotion":     {"promotions", "name", true},
+	"coupon":        {"coupons", "code", true},
+	"content_block": {"content_blocks", "title", true},
+	"return":        {"order_returns", "", true},
+	"customer":      {"customers", "", true},
+	"job":           {"jobs", "", true},
+}
+
+// auditResourceWhere keeps entries whose resource id is v, or whose
+// resource of a named type has a name containing v (case ignored).
+func auditResourceWhere(v string, args *gridArgs) string {
+	or := []string{"a.resource_id = " + args.add(v)}
+	p := args.add("%" + escapeLike(v) + "%")
+	for _, typ := range domainadmin.NamedResourceTypes {
+		t := auditResourceTables[typ]
+		or = append(or, "(a.resource_type = '"+typ+"' AND a.resource_id IN (SELECT id::text FROM "+t.table+
+			" WHERE "+t.name+" ILIKE "+p+` ESCAPE '\'))`)
+	}
+	return "(" + strings.Join(or, " OR ") + ")"
+}
+
+// ResourceNames returns the objects of LinkedResourceTypes that still
+// exist, with their names; one query per type on the page.
+func (r *AuditLogRepo) ResourceNames(ctx context.Context, refs []domainadmin.ResourceRef) (map[domainadmin.ResourceRef]string, error) {
+	out := map[domainadmin.ResourceRef]string{}
+	byType := map[string][]string{}
+	for _, ref := range refs {
+		t, ok := auditResourceTables[ref.Type]
+		if !ok || (t.uuid && !id.IsUUID(ref.ID)) {
+			continue
+		}
+		byType[ref.Type] = append(byType[ref.Type], ref.ID)
+	}
+	for typ, ids := range byType {
+		t := auditResourceTables[typ]
+		name, cast := "''", "::text[]"
+		if t.name != "" {
+			name = t.name
+		}
+		if t.uuid {
+			cast = "::uuid[]"
+		}
+		rows, err := r.db.QueryContext(ctx, "SELECT id::text, "+name+" FROM "+t.table+" WHERE id = ANY($1"+cast+")", ids)
+		if err != nil {
+			return nil, fmt.Errorf("audit_log_repo: %s names: %w", typ, err)
+		}
+		for rows.Next() {
+			var key, label string
+			if err := rows.Scan(&key, &label); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("audit_log_repo: %s names scan: %w", typ, err)
+			}
+			out[domainadmin.ResourceRef{Type: typ, ID: key}] = label
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, fmt.Errorf("audit_log_repo: %s names rows: %w", typ, err)
+		}
 	}
 	return out, nil
 }

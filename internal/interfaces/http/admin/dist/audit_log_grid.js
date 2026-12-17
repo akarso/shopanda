@@ -1,11 +1,13 @@
-// audit_log_grid.js: Settings → Audit Log as a paged grid (PR-1918i).
-// GET /admin/audit serves the page with a total, the admins' names, the
-// shop time zone and the retention. Filters: Action and Resource type
-// selects (values from GET /admin/audit/facets), Resource ID and Admin as
-// you type (two characters minimum), Result (all or errors only), a date
-// range (days in the shop time zone) and Hide views, on by default. Sort:
-// time (newest first by default), action, admin and result. Each row opens
-// a detail row with the error and the stored details, with Copy as JSON.
+// audit_log_grid.js: Settings → Audit Log as a paged grid (PR-1918i,
+// PR-1918i2). GET /admin/audit serves the page with a total, the admins'
+// names, readable action names, the changed objects' names and links, the
+// shop time zone and the retention. Filters: Action (name or code, with
+// suggestions from GET /admin/audit/facets), Resource (ID or name) and
+// Admin as you type (two characters minimum), a Resource type select,
+// Result (all or errors only), a date range (days in the shop time zone)
+// and Hide views, on by default. Sort: time (newest first by default),
+// action, admin and result. Each row opens a detail row with the error,
+// the request id and the stored details, with Copy as JSON.
 // The view lives in the screen's query string (opts.query in,
 // opts.onState out), except the admin filter, which can hold an email or
 // a name (the PR-1918c2 rule). Uses ShopandaProductGridPicker's page sizes
@@ -14,13 +16,27 @@
     "use strict";
 
     var SORTS = { created_at: "Time", admin: "Admin", action: "Action", result: "Result" };
-    var TEXT = ["resource_id", "admin"];
-    var SELECTS = ["action", "resource_type", "result"];
+    var TEXT = ["action_search", "resource", "admin"];
+    var SELECTS = ["resource_type", "result"];
     var DATES = ["from", "to"];
     var RESULTS = [["", "All"], ["error", "Errors only"]];
     var MIN_TEXT = 2;
     var COLS = 7;
     var DAY = /^\d{4}-\d{2}-\d{2}$/;
+    // LINKS are the admin screens of the objects an entry can link to
+    // (domain LinkedResourceTypes; the server says whether it still exists).
+    var LINKS = {
+        product: "/admin/products/",
+        category: "/admin/categories/",
+        order: "/admin/orders/",
+        page: "/admin/content/pages/",
+        promotion: "/admin/marketing/promotions/",
+        coupon: "/admin/marketing/coupons/",
+        content_block: "/admin/content/blocks/",
+        "return": "/admin/sales/returns/",
+        customer: "/admin/customers/",
+        job: "/admin/operations/jobs/"
+    };
 
     function esc(value) {
         return String(value == null ? "" : value)
@@ -40,7 +56,7 @@
 
     function createState() {
         return {
-            offset: 0, limit: 20, resource_id: "", admin: "", action: "", resource_type: "", result: "",
+            offset: 0, limit: 20, action_search: "", resource: "", admin: "", resource_type: "", result: "",
             from: "", to: "", hideViews: true, sort: "created_at", desc: true
         };
     }
@@ -87,12 +103,13 @@
 
     // stateFromQuery reads the screen's query string (anything with
     // get(name), such as URLSearchParams); unknown values keep the default.
-    // The admin filter is never read from it.
+    // The admin filter is never read from it; action and resource_id
+    // (PR-1918i links) fill the action and resource searches.
     function stateFromQuery(query) {
         var get = function (k) { return String(query.get(k) || ""); };
         var state = createState();
-        state.resource_id = get("resource_id");
-        state.action = get("action");
+        state.action_search = get("action_search") || get("action");
+        state.resource = get("resource") || get("resource_id");
         state.resource_type = get("resource_type");
         if (get("result") === "error") {
             state.result = "error";
@@ -126,9 +143,11 @@
                 add(k, state[k]);
             }
         });
-        if (state.resource_id.trim()) {
-            add("resource_id", state.resource_id.trim());
-        }
+        ["action_search", "resource"].forEach(function (k) {
+            if (state[k].trim()) {
+                add(k, state[k].trim());
+            }
+        });
         DATES.forEach(function (k) {
             if (state[k]) {
                 add(k, state[k]);
@@ -195,9 +214,23 @@
         return '<span class="admin-muted">' + esc(entry.admin_id || "—") + "</span>";
     }
 
-    function resourceText(entry) {
+    function actionHTML(entry) {
+        if (entry.action_label) {
+            return esc(entry.action_label) + '<br><code class="admin-muted">' + esc(entry.action) + "</code>";
+        }
+        return "<code>" + esc(entry.action) + "</code>";
+    }
+
+    // resourceHTML links an object that still exists to its screen, by
+    // name when it has one.
+    function resourceHTML(entry) {
         var text = (entry.resource_type || "") + (entry.resource_id ? " #" + entry.resource_id : "");
-        return text || "—";
+        var base = LINKS.hasOwnProperty(entry.resource_type) ? LINKS[entry.resource_type] : "";
+        if (entry.resource_exists && base && entry.resource_id) {
+            var link = '<a href="' + base + encodeURIComponent(entry.resource_id) + '" data-link>' + esc(entry.resource_name || text) + "</a>";
+            return entry.resource_name ? link + '<br><span class="admin-muted">' + esc(text) + "</span>" : link;
+        }
+        return esc(text || "—");
     }
 
     function resultHTML(result) {
@@ -221,14 +254,17 @@
             html += '<p><strong>Error:</strong> ' + esc(entry.error) + "</p>";
         }
         var meta = entry.metadata && typeof entry.metadata === "object" ? entry.metadata : {};
-        var keys = Object.keys(meta).sort();
+        if (meta.request_id) {
+            html += '<p><strong>Request ID:</strong> <code>' + esc(meta.request_id) + "</code></p>";
+        }
+        var keys = Object.keys(meta).filter(function (k) { return k !== "request_id"; }).sort();
         if (keys.length) {
             html += '<dl class="admin-dl">';
             keys.forEach(function (k) {
                 html += "<dt>" + esc(k) + "</dt><dd>" + esc(detailValue(meta[k])) + "</dd>";
             });
             html += "</dl>";
-        } else if (!entry.error) {
+        } else if (!entry.error && !meta.request_id) {
             html += '<p class="admin-muted">No details were recorded.</p>';
         }
         html += '<p><button type="button" class="secondary" data-audit-copy="' + esc(entry.id) + '">Copy as JSON</button> ' +
@@ -241,8 +277,8 @@
         var scope = [entry.store_id, entry.language, entry.currency].filter(Boolean).join(" / ");
         var html = "<tr><td>" + esc(view.formatTime(entry.created_at)) + "</td>" +
             "<td>" + adminHTML(entry) + "</td>" +
-            "<td><code>" + esc(entry.action) + "</code></td>" +
-            "<td>" + esc(resourceText(entry)) + "</td>" +
+            "<td>" + actionHTML(entry) + "</td>" +
+            "<td>" + resourceHTML(entry) + "</td>" +
             "<td>" + esc(scope || "—") + "</td>" +
             "<td>" + resultHTML(entry.result) + "</td>" +
             '<td><button type="button" class="secondary outline" data-audit-open="' + esc(entry.id) + '" aria-expanded="' + open +
@@ -278,8 +314,21 @@
         return html + "</select></label>";
     }
 
-    function textHTML(label, key, value) {
-        return "<label>" + label + '<input type="search" data-audit-filter="' + key + '" value="' + esc(value) + '" autocomplete="off"></label>';
+    function textHTML(label, key, value, list) {
+        return "<label>" + label + '<input type="search" data-audit-filter="' + key + '" value="' + esc(value) + '" autocomplete="off"' +
+            (list ? ' list="' + list + '"' : "") + "></label>";
+    }
+
+    // actionList suggests the logged actions by name (the code where
+    // there is no name).
+    function actionList(facets) {
+        var labels = facets.action_labels || {};
+        var html = '<datalist id="audit-action-list">';
+        (Array.isArray(facets.actions) ? facets.actions : []).forEach(function (code) {
+            var name = labels.hasOwnProperty(code) ? String(labels[code]) : "";
+            html += '<option value="' + esc(name || code) + '">' + (name ? esc(code) : "") + "</option>";
+        });
+        return html + "</datalist>";
     }
 
     function dateHTML(label, key, value) {
@@ -292,9 +341,9 @@
     function gridHTML(state, rows, total, view) {
         var facets = view.facets || {};
         var html = '<div class="product-grid-picker-filters">' +
-            selectHTML("Action", "action", options(facets.actions, state.action), state.action) +
+            textHTML("Action (name or code)", "action_search", state.action_search, "audit-action-list") + actionList(facets) +
             selectHTML("Resource type", "resource_type", options(facets.resource_types, state.resource_type), state.resource_type) +
-            textHTML("Resource ID", "resource_id", state.resource_id) +
+            textHTML("Resource (ID or name)", "resource", state.resource) +
             textHTML("Admin (name or email)", "admin", state.admin) +
             selectHTML("Result", "result", RESULTS, state.result) +
             dateHTML("From", "from", state.from) +
@@ -404,8 +453,9 @@
             });
         }
 
-        // loadFacets fills the Action and Resource type selects once;
-        // without them each offers All (and a value from the address).
+        // loadFacets fills the action suggestions and the Resource type
+        // select once; without them the select offers All (and a value
+        // from the address).
         function loadFacets() {
             return opts.api("/admin/audit/facets").then(function (body) {
                 var data = body && body.data;
@@ -529,6 +579,7 @@
         formatTime: formatTime,
         retentionText: retentionText,
         gridHTML: gridHTML,
+        LINKS: LINKS,
         mount: mount
     };
 

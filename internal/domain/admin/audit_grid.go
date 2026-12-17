@@ -71,6 +71,21 @@ type AuditFacets struct {
 	ResourceTypes []string
 }
 
+// ResourceRef names one object an entry is about.
+type ResourceRef struct {
+	Type string
+	ID   string
+}
+
+// LinkedResourceTypes are the resource types the grid can link to an admin
+// page (PR-1918i2): the reader says whether each object still exists, with
+// its name for the types in NamedResourceTypes.
+var LinkedResourceTypes = []string{"product", "category", "order", "page", "promotion", "coupon", "content_block", "return", "customer", "job"}
+
+// NamedResourceTypes have a name to show and to search by. Customers have
+// none here: the log does not show or search shoppers' names.
+var NamedResourceTypes = []string{"product", "category", "page", "promotion", "coupon", "content_block"}
+
 // AuditLogGridReader serves the grid beyond List: the total, the select
 // values and the admins' names (joined when read, not stored).
 type AuditLogGridReader interface {
@@ -79,4 +94,8 @@ type AuditLogGridReader interface {
 	// AdminNames returns the names of the given admin ids; ids that are
 	// not a known account are left out.
 	AdminNames(ctx context.Context, ids []string) (map[string]AdminName, error)
+	// ResourceNames returns the objects that still exist, with their name
+	// ("" for a type without one); other types and missing objects are
+	// left out.
+	ResourceNames(ctx context.Context, refs []ResourceRef) (map[ResourceRef]string, error)
 }
