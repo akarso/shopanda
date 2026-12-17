@@ -671,6 +671,13 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 			}
 			*f.dest = v
 		}
+		// PR-1983d: stock state.
+		stock := catalog.StockFilter(strings.TrimSpace(r.URL.Query().Get("stock")))
+		if !stock.IsValid() {
+			refuse("stock", string(stock), catalog.InvalidStockFilterMessage)
+			return
+		}
+		filter.Stock = stock
 		includeTotal, ok := parseQueryFlag(r.URL.Query().Get("include_total"))
 		if !ok {
 			refuse("include_total", r.URL.Query().Get("include_total"), "include_total must be true, false, 1 or 0")
@@ -696,6 +703,9 @@ func (h *ProductAdminHandler) List() http.HandlerFunc {
 			}
 			if filter.Search != "" {
 				details["search"] = filter.Search
+			}
+			if filter.Stock != "" {
+				details["stock"] = string(filter.Stock)
 			}
 			for k, v := range map[string]string{"sku": filter.SKU, "name": filter.Name, "category_id": filter.CategoryID, "not_in_category_id": filter.NotInCategoryID} {
 				if v != "" {

@@ -455,7 +455,7 @@
         document.getElementById("new-product-btn").addEventListener("click", function() { navigateTo("/admin/products/new"); });
         var paging = ShopandaProductListPaging;
         // Selection outlives a page change so bulk edit reaches past page 1 (PR-2111).
-        var state = { offset: 0, weightMissing: false, selection: paging.createSelection() };
+        var state = { offset: 0, weightMissing: false, stock: "", selection: paging.createSelection() };
         bindProductsFilters(document.getElementById("products-filters"), state);
         loadProductsGridPage(state);
     }
@@ -465,6 +465,12 @@
         var toggle = box.querySelector('[data-products-filter="weight_missing"]');
         toggle.addEventListener("change", function () {
             state.weightMissing = toggle.checked;
+            state.offset = 0;
+            loadProductsGridPage(state);
+        });
+        var stock = box.querySelector('[data-products-filter="stock"]');
+        stock.addEventListener("change", function () {
+            state.stock = ShopandaProductListPaging.stockValue(stock.value);
             state.offset = 0;
             loadProductsGridPage(state);
         });

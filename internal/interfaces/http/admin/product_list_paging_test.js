@@ -96,3 +96,21 @@ test("SKU cell: one, several, none and not loaded (PR-1958)", () => {
     assert.equal(paging.skuCellHTML(undefined, undefined, href), "<td></td>");
     assert.ok(paging.skuCellHTML(['<b>"x"</b>'], 1, href).includes("&lt;b&gt;&quot;x&quot;&lt;/b&gt;"));
 });
+
+test("Stock filter: select, URL and empty text (PR-1983d)", () => {
+    const html = paging.filterHTML({});
+    assert.match(html, /<select data-products-filter="stock"><option value="" selected>All<\/option><option value="in_stock">In stock<\/option><option value="out">Out of stock<\/option><option value="backorder">On backorder<\/option><option value="untracked">Not tracked<\/option><\/select>/);
+    assert.match(paging.filterHTML({ stock: "backorder" }), /<option value="backorder" selected>On backorder/);
+    assert.match(paging.filterHTML({ stock: "low" }), /<option value="" selected>All/);
+    assert.match(html, /Grouped products have no stock of their own/);
+    assert.equal(paging.pageURL(0, 20, { stock: "out" }), "/admin/products?offset=0&limit=21&stock=out");
+    assert.equal(paging.pageURL(0, 20, { weightMissing: true, stock: "untracked" }), "/admin/products?offset=0&limit=21&weight_missing=true&stock=untracked");
+    assert.equal(paging.pageURL(0, 20, { stock: "low" }), "/admin/products?offset=0&limit=21");
+    for (const v of ["in_stock", "out", "backorder", "untracked"]) {
+        assert.equal(paging.stockValue(v), v);
+    }
+    assert.equal(paging.stockValue(""), "");
+    assert.equal(paging.stockValue(undefined), "");
+    assert.equal(paging.emptyText({ stock: "in_stock", weightMissing: true }), "No products in this stock state.");
+    assert.equal(paging.emptyText({ stock: "bogus" }), "No products.");
+});

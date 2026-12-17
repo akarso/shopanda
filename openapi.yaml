@@ -1937,6 +1937,20 @@ paths:
           schema:
             type: string
             enum: ["true", "false", "1", "0"]
+        - name: stock
+          in: query
+          required: false
+          description: >-
+            Stock state (PR-1983d), one per product: in_stock (stock tracked and
+            something to sell now, as search in_stock: stock above zero, or a
+            dynamic bundle that can be made), out (tracked, nothing to sell, no
+            backorders), backorder (tracked, nothing in stock, a variant still sells
+            on backorder within its limit), untracked (stock not counted). Grouped
+            products match none. Product rule, then the shop setting. Empty = no
+            filter; other values → 422. include_total counts the same filter.
+          schema:
+            type: string
+            enum: ["in_stock", "out", "backorder", "untracked"]
         - name: q
           in: query
           required: false
