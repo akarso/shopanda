@@ -6,6 +6,7 @@ import (
 
 	domainadmin "github.com/akarso/shopanda/internal/domain/admin"
 	"github.com/akarso/shopanda/internal/platform/logger"
+	"github.com/akarso/shopanda/internal/platform/requestctx"
 )
 
 // AuditAction represents an admin action that should be logged for compliance and security.
@@ -327,6 +328,12 @@ func (a *Auditor) LogAction(ctx context.Context, entry AuditEntry) {
 	if entry.Error != "" {
 		logFields["error"] = entry.Error
 	}
+	// The request id ties the entry to the server log lines of the same
+	// request (PR-1918i2).
+	requestID := requestctx.RequestID(ctx)
+	if requestID != "" {
+		logFields["request_id"] = requestID
+	}
 	details := make(map[string]interface{}, len(entry.Details))
 	for k, v := range entry.Details {
 		details[k] = v
@@ -342,14 +349,17 @@ func (a *Auditor) LogAction(ctx context.Context, entry AuditEntry) {
 		a.log.Info("admin.action", logFields)
 	}
 
-	a.persistEntry(ctx, entry)
+	a.persistEntry(ctx, entry, requestID)
 }
 
-func (a *Auditor) persistEntry(ctx context.Context, entry AuditEntry) {
+func (a *Auditor) persistEntry(ctx context.Context, entry AuditEntry, requestID string) {
 	if a == nil || a.repo == nil {
 		return
 	}
 	record := auditRecordFromEntry(entry)
+	if _, set := record.Metadata["request_id"]; requestID != "" && !set {
+		record.Metadata["request_id"] = requestID
+	}
 	if err := a.repo.Insert(ctx, record); err != nil {
 		a.log.Warn("admin.audit.persist_failed", map[string]interface{}{
 			"admin_id":      record.AdminID,

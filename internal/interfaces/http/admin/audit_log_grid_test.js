@@ -23,12 +23,13 @@ test("queryURL and exportURL: hide views by default; filters; text from two char
     const s = grid.createState();
     assert.equal(grid.queryURL(s), "/admin/audit?offset=0&limit=20&exclude_reads=true&sort=-created_at");
     assert.equal(grid.exportURL(s, "csv"), "/admin/audit/export?format=csv&exclude_reads=true");
-    Object.assign(s, { action: "price.update", resource_type: "a&b", result: "error", resource_id: " p 1 ", admin: " zoe@ex ", from: "2026-12-01", to: "2026-12-02", hideViews: false, offset: 40 });
-    assert.equal(grid.queryURL(s), "/admin/audit?offset=40&limit=20&action=price.update&resource_type=a%26b&result=error&resource_id=p%201&admin=zoe%40ex&from=2026-12-01&to=2026-12-02&sort=-created_at");
-    assert.equal(grid.exportURL(s, "json"), "/admin/audit/export?format=json&action=price.update&resource_type=a%26b&result=error&resource_id=p%201&admin=zoe%40ex&from=2026-12-01&to=2026-12-02");
+    Object.assign(s, { action_search: " price & ", resource_type: "a&b", result: "error", resource: " p 1 ", admin: " zoe@ex ", from: "2026-12-01", to: "2026-12-02", hideViews: false, offset: 40 });
+    assert.equal(grid.queryURL(s), "/admin/audit?offset=40&limit=20&resource_type=a%26b&result=error&action_search=price%20%26&resource=p%201&admin=zoe%40ex&from=2026-12-01&to=2026-12-02&sort=-created_at");
+    assert.equal(grid.exportURL(s, "json"), "/admin/audit/export?format=json&resource_type=a%26b&result=error&action_search=price%20%26&resource=p%201&admin=zoe%40ex&from=2026-12-01&to=2026-12-02");
     s.admin = " z ";
-    s.resource_id = "p";
-    assert.doesNotMatch(grid.queryURL(s), /admin=|resource_id=/, "text filters start at two characters");
+    s.resource = "p";
+    s.action_search = "c ";
+    assert.doesNotMatch(grid.queryURL(s), /admin=|resource=|action_search=/, "text filters start at two characters");
 });
 
 test("sortBy: time newest first, the others A to Z; a second click reverses", () => {
@@ -50,15 +51,22 @@ test("sortBy: time newest first, the others A to Z; a second click reverses", ()
 test("stateQuery and stateFromQuery: the view round-trips; the admin filter stays out", () => {
     const q = (s) => new URLSearchParams(s);
     assert.equal(grid.stateQuery(grid.createState()), "");
-    const s = grid.stateFromQuery(q("action=a.b&resource_type=price&resource_id=p1&result=error&from=2026-12-01&to=2026-12-31&views=1&sort=admin&size=50&page=3&admin=zoe"));
-    assert.deepEqual([s.action, s.resource_type, s.resource_id, s.result, s.from, s.to, s.hideViews, s.sort, s.desc, s.limit, s.offset, s.admin],
-        ["a.b", "price", "p1", "error", "2026-12-01", "2026-12-31", false, "admin", false, 50, 100, ""]);
-    assert.equal(grid.stateQuery(s), "?action=a.b&resource_type=price&result=error&resource_id=p1&from=2026-12-01&to=2026-12-31&views=1&sort=admin&size=50&page=3");
+    const s = grid.stateFromQuery(q("action_search=price&resource_type=price&resource=Red%20kettle&result=error&from=2026-12-01&to=2026-12-31&views=1&sort=admin&size=50&page=3&admin=zoe"));
+    assert.deepEqual([s.action_search, s.resource_type, s.resource, s.result, s.from, s.to, s.hideViews, s.sort, s.desc, s.limit, s.offset, s.admin],
+        ["price", "price", "Red kettle", "error", "2026-12-01", "2026-12-31", false, "admin", false, 50, 100, ""]);
+    assert.equal(grid.stateQuery(s), "?resource_type=price&result=error&action_search=price&resource=Red%20kettle&from=2026-12-01&to=2026-12-31&views=1&sort=admin&size=50&page=3");
     s.admin = "zoe@ex.test";
-    s.resource_id = "  ";
-    assert.doesNotMatch(grid.stateQuery(s), /admin=|zoe|resource_id/);
-    s.resource_id = " p 2 ";
-    assert.match(grid.stateQuery(s), /resource_id=p%202/);
+    s.resource = "  ";
+    s.action_search = " ";
+    assert.doesNotMatch(grid.stateQuery(s), /admin=|zoe|resource=|action_search=/);
+    s.resource = " p 2 ";
+    s.action_search = " a.b ";
+    assert.match(grid.stateQuery(s), /action_search=a\.b&resource=p%202&/);
+    const old = grid.stateFromQuery(q("action=a.b&resource_id=p1"));
+    assert.deepEqual([old.action_search, old.resource], ["a.b", "p1"], "PR-1918i links still open their view");
+    assert.equal(grid.stateQuery(old), "?action_search=a.b&resource=p1");
+    const both = grid.stateFromQuery(q("action=a.b&action_search=c.d&resource_id=p1&resource=p2"));
+    assert.deepEqual([both.action_search, both.resource], ["c.d", "p2"], "the new names win");
     assert.equal(grid.stateQuery(grid.stateFromQuery(q("sort=-created_at"))), "");
     assert.equal(grid.stateQuery(grid.stateFromQuery(q("sort=created_at"))), "?sort=created_at");
     assert.equal(grid.stateQuery(grid.stateFromQuery(q("sort=-result"))), "?sort=-result");
@@ -87,13 +95,14 @@ test("formatTime and retentionText", () => {
 
 test("gridHTML: columns, admin names, escaping, the detail row, selects, sort heads, pager, states", () => {
     const s = grid.createState();
-    s.action = "old.action";
+    s.resource_type = "old";
     const html = grid.gridHTML(s, entries(), 45, baseView({ facets: { actions: ["cache.clear", "price.update"], resource_types: ["price"] }, timeZone: "Europe/Warsaw" }));
     assert.match(html, /<tr><td>T:c1<\/td><td>Zoe &lt;A&gt;<br><span class="admin-muted">zoe@ex\.test<\/span><\/td><td><code>price\.update<\/code><\/td><td>price #p1<\/td><td>eu \/ en \/ EUR<\/td><td><span class="badge badge-danger">error<\/span><\/td><td><button type="button" class="secondary outline" data-audit-open="e1" aria-expanded="false" aria-controls="audit-detail-e1">Details<\/button><\/td><\/tr>/);
     assert.match(html, /<tr><td>T:c2<\/td><td><span class="admin-muted">system<\/span><\/td><td><code>cache\.clear<\/code><\/td><td>—<\/td><td>—<\/td><td><span class="badge badge-success">success<\/span><\/td>/);
     assert.doesNotMatch(html, /admin-audit-detail/, "details are closed");
-    assert.match(html, /<select data-audit-select="action"><option value="">All<\/option><option value="cache\.clear">cache\.clear<\/option><option value="price\.update">price\.update<\/option><option value="old\.action" selected>old\.action<\/option><\/select>/);
-    assert.match(html, /<select data-audit-select="resource_type"><option value="" selected>All<\/option><option value="price">price<\/option><\/select>/);
+    assert.match(html, /<label>Action \(name or code\)<input type="search" data-audit-filter="action_search" value="" autocomplete="off" list="audit-action-list"><\/label><datalist id="audit-action-list"><option value="cache\.clear"><\/option><option value="price\.update"><\/option><\/datalist>/);
+    assert.match(html, /<select data-audit-select="resource_type"><option value="">All<\/option><option value="price">price<\/option><option value="old" selected>old<\/option><\/select>/);
+    assert.match(html, /<label>Resource \(ID or name\)<input type="search" data-audit-filter="resource" value="" autocomplete="off"><\/label>/);
     assert.match(html, /<select data-audit-select="result"><option value="" selected>All<\/option><option value="error">Errors only<\/option><\/select>/);
     assert.match(html, /<input type="checkbox" data-audit-views checked> Hide views/);
     assert.match(html, /<input type="date" data-audit-date="from" value="">/);
@@ -117,9 +126,14 @@ test("gridHTML: columns, admin names, escaping, the detail row, selects, sort he
     assert.match(grid.gridHTML(s, [{ id: "a", metadata: "text" }], 1, baseView({ open: { a: true } })), /No details were recorded\./, "details that are not an object are not listed");
     assert.match(grid.gridHTML(s, [{ id: "a", metadata: { gone: null, n: 0, b: false } }], 1, baseView({ open: { a: true } })), /<dt>b<\/dt><dd>false<\/dd><dt>gone<\/dt><dd>null<\/dd><dt>n<\/dt><dd>0<\/dd>/);
     const kept = grid.createState();
-    kept.action = "price.update";
-    assert.equal((grid.gridHTML(kept, [], 0, baseView({ facets: { actions: ["price.update"], resource_types: [] } })).match(/value="price\.update"/g) || []).length, 1, "a value in the log is listed once");
-    assert.match(grid.gridHTML(kept, [], 0, baseView({ facets: { actions: ['a"<b>'], resource_types: [] } })), /<option value="a&quot;&lt;b&gt;">a&quot;&lt;b&gt;<\/option>/);
+    kept.resource_type = "price";
+    assert.equal((grid.gridHTML(kept, [], 0, baseView({ facets: { actions: [], resource_types: ["price"] } })).match(/value="price"/g) || []).length, 1, "a value in the log is listed once");
+    assert.match(grid.gridHTML(kept, [], 0, baseView({ facets: { actions: [], resource_types: ['a"<b>'] } })), /<option value="a&quot;&lt;b&gt;">a&quot;&lt;b&gt;<\/option>/);
+    const named = grid.gridHTML(kept, [], 0, baseView({ facets: { actions: ["cache.clear", "a<b", "x.y", "toString"], resource_types: [], action_labels: { "cache.clear": "Cache cleared", "a<b": "A & <B>", "z.z": "Unused" } } }));
+    assert.match(named, /<datalist id="audit-action-list"><option value="Cache cleared">cache\.clear<\/option><option value="A &amp; &lt;B&gt;">a&lt;b<\/option><option value="x\.y"><\/option><option value="toString"><\/option><\/datalist>/, "names suggested, the code beside; the code where there is none");
+    assert.doesNotMatch(named, /Unused/, "only logged actions are suggested");
+    assert.match(grid.gridHTML(kept, [], 0, baseView({ facets: { actions: ["a.b"], resource_types: [], action_labels: "x" } })), /<option value="a\.b"><\/option>/, "labels that are not an object are ignored");
+    assert.match(grid.gridHTML(kept, [], 0, baseView({ facets: { actions: ["a.b"], resource_types: [], action_labels: null } })), /<option value="a\.b"><\/option>/);
     assert.match(grid.gridHTML(kept, [], 0, baseView({ timeZone: "<z>" })), /shop time zone \(&lt;z&gt;\)/);
     assert.match(grid.gridHTML(s, [{ id: "a", admin_name: "Ann", admin_id: "u" }], 1, baseView()), /<td>Ann<\/td>/);
     assert.match(grid.gridHTML(s, [{ id: "a", resource_type: "cache" }], 1, baseView()), /<td>cache<\/td>/);
@@ -132,23 +146,67 @@ test("gridHTML: columns, admin names, escaping, the detail row, selects, sort he
     s.desc = false;
     s.offset = 20;
     s.admin = 'x"y&z';
+    s.action_search = "<a>";
+    s.resource = '"r"';
     s.from = "2026-12-01";
     s.hideViews = false;
     s.result = "error";
     const other = grid.gridHTML(s, [], 45, baseView());
     assert.match(other, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-audit-sort="action">Action ↑/);
     assert.match(other, /data-audit-filter="admin" value="x&quot;y&amp;z"/);
+    assert.match(other, /data-audit-filter="action_search" value="&lt;a&gt;"/);
+    assert.match(other, /data-audit-filter="resource" value="&quot;r&quot;"/);
     assert.match(other, /data-audit-date="from" value="2026-12-01"/);
     assert.match(other, /<input type="checkbox" data-audit-views> Hide views/);
     assert.match(other, /<option value="error" selected>Errors only/);
-    assert.match(other, /<option value="old\.action" selected>/, "a value from the address stays without facets");
+    assert.match(other, /<option value="old" selected>/, "a value from the address stays without facets");
+    assert.match(other, /<datalist id="audit-action-list"><\/datalist>/, "no facets, no suggestions");
     assert.match(other, /colspan="7" class="admin-muted">No audit entries found\.<\/td>/);
     assert.match(other, /Entries 21–40 of 45/);
     s.hideViews = true;
+    s.resource_type = "";
     assert.match(grid.gridHTML(s, [], 0, baseView()), /No audit entries found\. Views are hidden; untick Hide views to see them\./);
     assert.match(grid.gridHTML(s, [], 0, baseView({ loading: true })), /colspan="7">Loading…/);
     assert.match(grid.gridHTML(s, [], 0, baseView({ loading: true, error: "x<y" })), /colspan="7" role="alert">x&lt;y</, "an error beats loading");
     assert.match(grid.gridHTML(s, [], 0, baseView({ facets: { actions: "x", resource_types: null } })), /<select data-audit-select="resource_type"><option value="" selected>All<\/option><\/select>/);
+});
+
+test("gridHTML: action names, links to objects that exist, the request id", () => {
+    const s = grid.createState();
+    const cell = (entry) => {
+        const html = grid.gridHTML(s, [Object.assign({ id: "a", result: "success" }, entry)], 1, baseView());
+        return html.split("<tbody><tr>")[1].split("</td>").slice(2, 4).map((c) => c.replace(/^<td>/, ""));
+    };
+    assert.deepEqual(cell({ action: "price.update", action_label: "Price <changed>" }), ['Price &lt;changed&gt;<br><code class="admin-muted">price.update</code>', "—"]);
+    assert.deepEqual(cell({ action: "x.y" })[0], "<code>x.y</code>", "no name, the code alone");
+    assert.equal(cell({ action: "a<b", action_label: "A" })[0], 'A<br><code class="admin-muted">a&lt;b</code>');
+    assert.equal(cell({ resource_type: "page", resource_id: "<i>", resource_exists: true, resource_name: "P" })[1],
+        '<a href="/admin/content/pages/%3Ci%3E" data-link>P</a><br><span class="admin-muted">page #&lt;i&gt;</span>');
+    assert.equal(cell({ resource_type: "product", resource_id: "p 1/2", resource_exists: true, resource_name: "Red <kettle>" })[1],
+        '<a href="/admin/products/p%201%2F2" data-link>Red &lt;kettle&gt;</a><br><span class="admin-muted">product #p 1/2</span>');
+    assert.equal(cell({ resource_type: "customer", resource_id: "c1", resource_exists: true })[1], '<a href="/admin/customers/c1" data-link>customer #c1</a>', "no name, the type and id");
+    assert.equal(cell({ resource_type: "product", resource_id: "p1", resource_name: "Gone" })[1], "product #p1", "a deleted object is not linked");
+    assert.equal(cell({ resource_type: "price", resource_id: "p1", resource_exists: true })[1], "price #p1", "a type without a screen is not linked");
+    assert.equal(cell({ resource_type: "toString", resource_id: "p1", resource_exists: true })[1], "toString #p1");
+    assert.equal(cell({ resource_type: "product", resource_id: "", resource_exists: true })[1], "product", "no id, no link");
+    assert.equal(cell({ resource_type: "", resource_id: "", resource_exists: true })[1], "—");
+    const want = { product: "/admin/products/", category: "/admin/categories/", order: "/admin/orders/", page: "/admin/content/pages/",
+        promotion: "/admin/marketing/promotions/", coupon: "/admin/marketing/coupons/", content_block: "/admin/content/blocks/",
+        "return": "/admin/sales/returns/", customer: "/admin/customers/", job: "/admin/operations/jobs/" };
+    assert.deepEqual(grid.LINKS, want);
+    Object.keys(want).forEach((typ) => {
+        assert.match(cell({ resource_type: typ, resource_id: "i", resource_exists: true })[1], new RegExp('^<a href="' + want[typ] + 'i" data-link>'), typ);
+    });
+
+    const detail = (meta, extra) => grid.gridHTML(s, [Object.assign({ id: "a", result: "success", metadata: meta }, extra)], 1, baseView({ open: { a: true } }));
+    const req = detail({ request_id: "r<1>", amount: 2 });
+    assert.match(req, /id="audit-detail-a"><p><strong>Request ID:<\/strong> <code>r&lt;1&gt;<\/code><\/p><dl class="admin-dl"><dt>amount<\/dt><dd>2<\/dd><\/dl>/);
+    assert.doesNotMatch(req, /<dt>request_id/, "the request id is not listed twice");
+    const only = detail({ request_id: "r1" });
+    assert.match(only, /<code>r1<\/code><\/p><p><button/, "a request id alone");
+    assert.doesNotMatch(only, /admin-dl|No details were recorded/);
+    assert.match(detail({ request_id: "" }), /No details were recorded/, "an empty request id is no detail");
+    assert.match(detail({ request_id: "r1" }, { error: "boom" }), /<p><strong>Error:<\/strong> boom<\/p><p><strong>Request ID:/, "the error first");
 });
 
 function fakeAPI() {
@@ -183,7 +241,7 @@ test("mount: loads the page and the facets; filters, dates, views, sort, page an
     const metas = [];
     const { host, ui } = mountGrid(fake, { onMeta: (m) => metas.push(m) });
     assert.match(host.innerHTML, /Loading…/);
-    assert.ok(await waitFor(() => /price must be/.test(host.innerHTML) === false && /Zoe/.test(host.innerHTML) && /cache\.clear<\/option>/.test(host.innerHTML)));
+    assert.ok(await waitFor(() => /price must be/.test(host.innerHTML) === false && /Zoe/.test(host.innerHTML) && /<option value="cache\.clear">/.test(host.innerHTML)));
     assert.deepEqual(fake.calls.slice(0, 2).sort(), ["/admin/audit/facets", "/admin/audit?offset=0&limit=20&exclude_reads=true&sort=-created_at"].sort());
     assert.deepEqual(metas, [{ retentionDays: 30, timeZone: "UTC" }]);
     assert.match(host.innerHTML, /shop time zone \(UTC\)/);
@@ -191,11 +249,11 @@ test("mount: loads the page and the facets; filters, dates, views, sort, page an
     at('[data-pager-page="2"]').dispatchEvent({ type: "click" });
     assert.ok(await waitFor(() => /page\.update/.test(host.innerHTML)));
     assert.match(lists(fake)[1], /offset=20&limit=20/);
-    const sel = at('[data-audit-select="action"]');
-    sel.value = "price.update";
+    const sel = at('[data-audit-select="resource_type"]');
+    sel.value = "price";
     sel.dispatchEvent({ type: "change" });
     assert.ok(await waitFor(() => lists(fake).length === 3));
-    assert.equal(lists(fake)[2], "/admin/audit?offset=0&limit=20&action=price.update&exclude_reads=true&sort=-created_at");
+    assert.equal(lists(fake)[2], "/admin/audit?offset=0&limit=20&resource_type=price&exclude_reads=true&sort=-created_at");
     await waitFor(() => /Zoe/.test(host.innerHTML));
     at('[data-pager-page="2"]').dispatchEvent({ type: "click" });
     assert.ok(await waitFor(() => lists(fake).length === 4));
@@ -239,7 +297,7 @@ test("mount: loads the page and the facets; filters, dates, views, sort, page an
     size.dispatchEvent({ type: "change" });
     assert.ok(await waitFor(() => lists(fake).length === 12));
     assert.match(lists(fake)[11], /offset=0&limit=50/);
-    assert.equal(ui.exportURL("csv"), "/admin/audit/export?format=csv&action=price.update&admin=zo&from=2026-12-01");
+    assert.equal(ui.exportURL("csv"), "/admin/audit/export?format=csv&resource_type=price&admin=zo&from=2026-12-01");
     assert.equal(fake.calls.filter((u) => u === "/admin/audit/facets").length, 1, "facets load once");
 });
 
@@ -289,7 +347,7 @@ test("mount: typing again restarts the wait; one request", async () => {
     const cancelled = [];
     const { host } = mountGrid(fake, { setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout: (id) => cancelled.push(id) });
     assert.ok(await waitFor(() => lists(fake).length === 1 && host.querySelector("[data-audit-filter]")));
-    const input = host.querySelector('[data-audit-filter="resource_id"]');
+    const input = host.querySelector('[data-audit-filter="resource"]');
     input.value = "p";
     input.dispatchEvent({ type: "input" });
     input.value = "p1";
@@ -298,7 +356,7 @@ test("mount: typing again restarts the wait; one request", async () => {
     assert.equal(lists(fake).length, 1, "nothing is asked before the wait ends");
     timers[1]();
     assert.ok(await waitFor(() => lists(fake).length === 2));
-    assert.match(lists(fake)[1], /&resource_id=p1&/);
+    assert.match(lists(fake)[1], /&resource=p1&/);
 });
 
 test("mount: reads the view from the query and reports it; a page past the end goes to the last page", async () => {
@@ -364,7 +422,7 @@ test("mount: errors; stale answers are dropped; facets that fail or are not list
     pending[11].resolve({ data: { entries: entries(), total: "x" } });
     assert.ok(await waitFor(() => /Zoe/.test(host.innerHTML)));
     assert.doesNotMatch(host.innerHTML, /of x|NaN/);
-    assert.match(host.innerHTML, /<select data-audit-select="action"><option value="" selected>All<\/option><\/select>/, "failed facets leave All");
+    assert.match(host.innerHTML, /<datalist id="audit-action-list"><\/datalist><label>Resource type<select data-audit-select="resource_type"><option value="" selected>All<\/option><\/select>/, "failed facets leave All");
 
     const fake = fakeAPI();
     fake.facets = { data: { actions: ["a"] } };
@@ -392,7 +450,7 @@ test("mount: errors; stale answers are dropped; facets that fail or are not list
     assert.ok(await waitFor(() => /Zoe/.test(order.host.innerHTML)));
     order.host.querySelector('[data-audit-open="e1"]').dispatchEvent({ type: "click" });
     release();
-    assert.ok(await waitFor(() => /late\.action<\/option>/.test(order.host.innerHTML)));
+    assert.ok(await waitFor(() => /<option value="late\.action">/.test(order.host.innerHTML)));
     assert.match(order.host.innerHTML, /id="audit-detail-e1"/, "facets arriving keep the rows and open details");
 });
 

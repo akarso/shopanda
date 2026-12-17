@@ -7,6 +7,7 @@ import (
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
+	adminapp "github.com/akarso/shopanda/internal/application/admin"
 	domainadmin "github.com/akarso/shopanda/internal/domain/admin"
 	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/platform/apperror"
@@ -39,6 +40,7 @@ func (h *AuditLogAdminHandler) timeZone(r *http.Request) (*time.Location, error)
 type auditGridPage struct {
 	total         int
 	names         map[string]domainadmin.AdminName
+	resources     map[domainadmin.ResourceRef]string
 	retentionDays int
 }
 
@@ -55,19 +57,30 @@ func (h *AuditLogAdminHandler) gridPage(r *http.Request, filter domainadmin.Audi
 		return page, err
 	}
 	seen := map[string]bool{}
+	seenRef := map[domainadmin.ResourceRef]bool{}
 	var ids []string
+	var refs []domainadmin.ResourceRef
 	for _, e := range entries {
 		if !seen[e.AdminID] {
 			seen[e.AdminID] = true
 			ids = append(ids, e.AdminID)
+		}
+		ref := domainadmin.ResourceRef{Type: e.ResourceType, ID: e.ResourceID}
+		if ref.ID != "" && !seenRef[ref] {
+			seenRef[ref] = true
+			refs = append(refs, ref)
 		}
 	}
 	names, err := h.grid.AdminNames(r.Context(), ids)
 	if err != nil {
 		return page, err
 	}
+	resources, err := h.grid.ResourceNames(r.Context(), refs)
+	if err != nil {
+		return page, err
+	}
 	days, _ := domainadmin.RetentionDays(r.Context(), h.config)
-	return auditGridPage{total: total, names: names, retentionDays: days}, nil
+	return auditGridPage{total: total, names: names, resources: resources, retentionDays: days}, nil
 }
 
 // auditListDetails is the audit of a list read: paging and the filters
@@ -76,7 +89,7 @@ func (h *AuditLogAdminHandler) gridPage(r *http.Request, filter domainadmin.Audi
 func auditListDetails(r *http.Request, offset, limit, count int) map[string]interface{} {
 	q := r.URL.Query()
 	d := map[string]interface{}{"offset": offset, "limit": limit, "count": count, "admin_filter": strings.TrimSpace(q.Get("admin")) != ""}
-	for _, k := range []string{"action", "resource_type", "resource_id", "result", "exclude_reads", "sort", "from", "to"} {
+	for _, k := range []string{"action", "action_search", "resource_type", "resource_id", "resource", "result", "exclude_reads", "sort", "from", "to"} {
 		if v := q.Get(k); v != "" {
 			d[k] = v
 		}
@@ -97,8 +110,15 @@ func (h *AuditLogAdminHandler) Facets() http.HandlerFunc {
 			httpshared.JSONError(w, apperror.Wrap(apperror.CodeInternal, "list audit facets failed", err))
 			return
 		}
+		labels := map[string]string{}
+		for _, code := range f.Actions {
+			if label := adminapp.AuditActionLabel(code); label != "" {
+				labels[code] = label
+			}
+		}
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
 			"actions":        f.Actions,
+			"action_labels":  labels,
 			"resource_types": f.ResourceTypes,
 		})
 	}

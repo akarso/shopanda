@@ -678,7 +678,7 @@ WHERE country = 'FR' AND class = 'digital' AND store_id = '' AND rate = 0;
 - **Idempotency:** send an `Idempotency-Key` header on issuance requests. A retried request with the same key (e.g. after a client timeout with an ambiguous response) is a no-op instead of crediting twice; requests without the header are unprotected, matching pre-existing behavior. Uniqueness is per-customer, enforced by a DB constraint (migration `064_store_credit_idempotency.sql`), not just an in-process check.
 - Every issuance (success or failure) is written to the admin audit log (`AuditStoreCreditIssue`), same as payments/returns.
 
-## Admin audit log (PR-1918i)
+## Admin audit log (PR-1918i, PR-1918i2)
 
 - **Settings → Audit Log** is a paged grid with a total. It filters by action, resource type, resource id, admin (id, email or name), result and dates, and hides views (`*.read`, `*.list`, `*.get`, `*.stats`) by default. Exports (`GET /api/v1/admin/audit/export`) take the same filters and hold every matching entry.
 - **Dates:** a `from` / `to` given as `YYYY-MM-DD` is now a day in the shop time zone (`locale.time_zone`, default `Europe/Warsaw`), as on the dashboard (PR-2212). Before PR-1918i it was a UTC day. RFC 3339 values with an offset are unchanged. The list answers `time_zone`.
@@ -686,6 +686,8 @@ WHERE country = 'FR' AND class = 'digital' AND store_id = '' AND rate = 0;
 - **Admin names** are read from the account when the page is shown, not stored. A deleted admin shows the stored id. The admin search text is not written to the audit entry of the list view (only `admin_filter: true`).
 - **Migration 161** adds `idx_admin_audit_log_errors` (errors only, newest first) and `idx_admin_audit_log_admin` (`admin_id, created_at`). It runs in a transaction, so each build blocks writes to `admin_audit_log`, and with them every audited admin action, until it ends. On a large log, create both by hand first with `CREATE INDEX CONCURRENTLY IF NOT EXISTS …` (same definitions as in `migrations/161_add_admin_audit_log_grid_indexes.sql`); the migration then skips them.
 - **Slow total:** the total is a `count(*)` over the filtered rows. With no retention and many years of entries, set `audit.retention_days` or narrow the dates.
+- **Request id (PR-1918i2):** each new entry stores the request id of the call that made it (`metadata.request_id`; the `X-Request-ID` the client sent when it is safe, else a generated one, echoed in the response header). The detail row shows it as **Request ID**. To read what the server logged for that save, search the server log (journald, `docker logs` or the log file) for `"request_id":"<id>"`. The `admin.action` / `admin.action.failed` lines carry `request_id` too. Entries from before PR-1918i2 and CLI actions have none.
+- **Action names and links (PR-1918i2):** core actions show a name; plugin actions show their code. The resource links to the object while it exists (looked up per page, one query per type). Searching **Resource** by name scans products, categories, pages, promotions, coupons and content blocks by name (`ILIKE`); on a very large catalog narrow by type or dates. Customers are linked but not shown or searched by name.
 
 ## Admin jobs (retry/cancel)
 

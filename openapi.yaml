@@ -5000,7 +5000,12 @@ paths:
         id) or `result`, prefix `-` for descending; ties go newest first.
         Date-only `from` / `to` are days in the shop time zone (before
         PR-1918i, UTC days), returned as `time_zone`. `retention_days` is
-        present when entries are deleted after that many days. Needs
+        present when entries are deleted after that many days. Since
+        PR-1918i2 an entry carries `action_label` (the action's name, for
+        core actions) and, when the object still exists and has an admin
+        screen, `resource_exists: true` and its `resource_name` (empty for
+        orders, returns, customers and jobs); `metadata.request_id` is the
+        request id of the call that made it (new entries only). Needs
         `audit.read`.
       security:
         - bearerAuth: []
@@ -5024,6 +5029,26 @@ paths:
           schema:
             type: string
           description: Exact resource id.
+        - name: action_search
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: >-
+            Part of the action code or of its name ("price changed"), case
+            ignored, trimmed (PR-1918i2).
+        - name: resource
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: >-
+            The exact resource id, or part of the name of a product,
+            category, page, promotion, content block or the coupon code,
+            case ignored, trimmed (PR-1918i2). Customers are found by id
+            only.
         - name: admin
           in: query
           required: false
@@ -5077,11 +5102,12 @@ paths:
                       admin_name: Zoe Adams
                       admin_email: zoe@example.com
                       action: price.update
+                      action_label: Price changed
                       resource_type: price
                       resource_id: "9f3e2b1a-2222-4c3e-8b1a-000000000002"
                       result: error
                       error: "validation: amount must be positive"
-                      metadata: { currency: EUR }
+                      metadata: { currency: EUR, request_id: 4b2f0c7e9a1d4e8f }
                   total: 1
                   offset: 0
                   limit: 20
@@ -5128,6 +5154,26 @@ paths:
           schema:
             type: string
           description: Exact resource id.
+        - name: action_search
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: >-
+            Part of the action code or of its name ("price changed"), case
+            ignored, trimmed (PR-1918i2).
+        - name: resource
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: >-
+            The exact resource id, or part of the name of a product,
+            category, page, promotion, content block or the coupon code,
+            case ignored, trimmed (PR-1918i2). Customers are found by id
+            only.
         - name: admin
           in: query
           required: false
@@ -5175,7 +5221,9 @@ paths:
       summary: Actions and resource types in the audit log (admin)
       description: >-
         The distinct actions and resource types in the log, in order, at
-        most 500 each, for the grid selects (PR-1918i). Needs `audit.read`.
+        most 500 each, for the grid selects (PR-1918i), and
+        `action_labels`, the names of the listed actions that have one
+        (PR-1918i2). Needs `audit.read`.
       security:
         - bearerAuth: []
       responses:
@@ -5188,6 +5236,7 @@ paths:
               example:
                 data:
                   actions: [cache.clear, price.update, product.update]
+                  action_labels: { cache.clear: Cache cleared, price.update: Price changed, product.update: Product changed }
                   resource_types: [cache, price, product]
                 error: null
         "401":

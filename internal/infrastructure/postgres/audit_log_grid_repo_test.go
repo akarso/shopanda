@@ -175,3 +175,146 @@ func TestAuditLogRepo_Grid(t *testing.T) {
 	eq("time ties by id, descending", list(F{Sort: admin.AuditSortCreatedAt, Desc: true, Admin: "tie"}), hi+lo)
 	eq("default ties by id descending", list(F{Admin: "tie"}), hi+lo)
 }
+
+// PR-1918i2: action search by code or label codes, resource search by id
+// or name, and the names of the objects that still exist.
+func TestAuditLogRepo_GridResources(t *testing.T) {
+	db := testDB(t)
+	if _, err := migrate.Run(db, "../../../migrations"); err != nil {
+		t.Fatalf("run migrations: %v", err)
+	}
+	if _, err := db.Exec("DELETE FROM admin_audit_log"); err != nil {
+		t.Fatalf("clean: %v", err)
+	}
+	t.Cleanup(func() { _, _ = db.Exec("DELETE FROM admin_audit_log") })
+	repo, err := postgres.NewAuditLogRepo(db)
+	if err != nil {
+		t.Fatalf("NewAuditLogRepo: %v", err)
+	}
+	ctx := context.Background()
+	tag := strings.ReplaceAll(id.New()[:8], "-", "")
+	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	prod, page, promo, coupon, block, cust, order := id.New(), id.New(), id.New(), id.New(), id.New(), id.New(), id.New()
+	cat := "cat-" + tag
+	code := "SAVE" + strings.ToUpper(tag)
+	exec := func(q string, args ...interface{}) {
+		t.Helper()
+		if _, err := db.Exec(q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	exec(`INSERT INTO products (id, name, slug) VALUES ($1, $2, $3)`, prod, "Red Kettle "+tag, "kettle-"+tag)
+	exec(`INSERT INTO categories (id, parent_id, name, slug, position, meta, created_at, updated_at) VALUES ($1, NULL, $2, $3, 0, '{}'::jsonb, now(), now())`, cat, "Kitchen "+tag, "kitchen-"+tag)
+	exec(`INSERT INTO pages (id, slug, title, content, language, is_active, created_at, updated_at) VALUES ($1, $2, $3, '<p>x</p>', 'en', true, $4, $4)`, page, "about-"+tag, "About 100% "+tag, now)
+	exec(`INSERT INTO promotions (id, name, type, active, start_at, end_at, created_at, updated_at) VALUES ($1, $2, 'cart', true, NULL, NULL, $3, $3)`, promo, "Winter "+tag, now)
+	exec(`INSERT INTO coupons (id, code, promotion_id, usage_limit, usage_count, active, created_at, updated_at) VALUES ($1, $2, $3, 10, 0, true, $4, $4)`, coupon, code, promo, now)
+	exec(`INSERT INTO content_blocks (id, title, block_type, config, is_active, created_at, updated_at) VALUES ($1, $2, 'hero', '{"headline":"x"}', true, $3, $3)`, block, "Banner "+tag, now)
+	exec(`INSERT INTO customers (id, email, first_name, last_name) VALUES ($1, $2, 'Ann', $3)`, cust, "ann-"+tag+"@ex.test", "Kettle"+tag)
+	exec(`INSERT INTO orders (id, customer_id, currency, total_currency) VALUES ($1, $2, 'EUR', 'EUR')`, order, cust)
+	t.Cleanup(func() {
+		_, _ = db.Exec(`DELETE FROM orders WHERE id = $1`, order)
+		_, _ = db.Exec(`DELETE FROM customers WHERE id = $1`, cust)
+		_, _ = db.Exec(`DELETE FROM content_blocks WHERE id = $1`, block)
+		_, _ = db.Exec(`DELETE FROM coupons WHERE id = $1`, coupon)
+		_, _ = db.Exec(`DELETE FROM promotions WHERE id = $1`, promo)
+		_, _ = db.Exec(`DELETE FROM pages WHERE id = $1`, page)
+		_, _ = db.Exec(`DELETE FROM categories WHERE id = $1`, cat)
+		_, _ = db.Exec(`DELETE FROM products WHERE id = $1`, prod)
+	})
+
+	label := map[string]string{}
+	add := func(n, action, resType, resID string) {
+		t.Helper()
+		rec := admin.AuditLogRecord{ID: id.New(), AdminID: "system", Action: action, ResourceType: resType, ResourceID: resID,
+			Result: "success", CreatedAt: now.Add(time.Duration(len(label)+1) * time.Hour)}
+		if err := repo.Insert(ctx, rec); err != nil {
+			t.Fatalf("insert %s: %v", n, err)
+		}
+		label[rec.ID] = n
+	}
+	add("1", "product.update", "product", prod)
+	add("2", "category.update", "category", cat)
+	add("3", "page.update", "page", page)
+	add("4", "promotion.update", "promotion", promo)
+	add("5", "coupon.update", "coupon", coupon)
+	add("6", "content_block.update", "content_block", block)
+	add("7", "customer.update", "customer", cust)
+	add("8", "order.read", "order", order)
+	add("9", "cache.clear", "", "")
+	add("a", "product.update", "category", prod) // a product id under another type
+
+	list := func(f admin.AuditLogFilter) string {
+		t.Helper()
+		f.Limit = 50
+		rows, err := repo.List(ctx, f)
+		if err != nil {
+			t.Fatalf("List(%+v): %v", f, err)
+		}
+		var b strings.Builder
+		for _, r := range rows {
+			b.WriteString(label[r.ID])
+		}
+		n, err := repo.CountAuditLog(ctx, f)
+		if err != nil || n != len(rows) {
+			t.Fatalf("CountAuditLog(%+v) = %d, %v; rows %d", f, n, err, len(rows))
+		}
+		return b.String()
+	}
+	eq := func(name, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Fatalf("%s = %q, want %q", name, got, want)
+		}
+	}
+	type F = admin.AuditLogFilter
+	eq("action code part", list(F{ActionSearch: "UPDATE"}), "a7654321")
+	eq("action code part, trimmed", list(F{ActionSearch: " cache. "}), "9")
+	eq("label codes", list(F{ActionSearch: "price changed", ActionCodes: []string{"order.read", "cache.clear"}}), "98")
+	eq("label codes and code part", list(F{ActionSearch: "coupon", ActionCodes: []string{"cache.clear"}}), "95")
+	eq("action % is literal", list(F{ActionSearch: "%"}), "")
+	eq("action _ is literal", list(F{ActionSearch: "page_"}), "")
+	eq("blank action search is off", list(F{ActionSearch: " ", ActionCodes: []string{"cache.clear"}}), "a987654321")
+
+	eq("resource by exact id", list(F{Resource: prod}), "a1")
+	eq("resource id is not a part match", list(F{Resource: prod[:8]}), "")
+	eq("resource id is matched exactly, case and all", list(F{Resource: strings.ToUpper(prod)}), "")
+	eq("resource by product name, case ignored", list(F{Resource: "red KETTLE " + tag}), "1")
+	eq("resource by category name", list(F{Resource: "kitchen " + tag}), "2")
+	eq("resource by category id", list(F{Resource: cat}), "2")
+	eq("resource by page title", list(F{Resource: "about"}), "3")
+	eq("resource % is literal", list(F{Resource: "100%"}), "3")
+	eq("resource _ is literal", list(F{Resource: "about_"}), "")
+	eq("resource by promotion name", list(F{Resource: "winter " + tag}), "4")
+	eq("resource by coupon code", list(F{Resource: strings.ToLower(code)}), "5")
+	eq("resource by block title", list(F{Resource: "banner " + tag}), "6")
+	eq("customers are not searched by name", list(F{Resource: "kettle" + tag}), "")
+	eq("customer by id", list(F{Resource: " " + cust + " "}), "7")
+	eq("tag matches every named type", list(F{Resource: tag}), "654321")
+
+	R := func(typ, ref string) admin.ResourceRef { return admin.ResourceRef{Type: typ, ID: ref} }
+	gone := "ffffffff-ffff-4fff-bfff-ffffffffffff"
+	names, err := repo.ResourceNames(ctx, []admin.ResourceRef{
+		R("product", prod), R("category", cat), R("page", page), R("promotion", promo), R("coupon", coupon),
+		R("content_block", block), R("customer", cust), R("order", order),
+		R("product", gone), R("product", "not-a-uuid"), R("category", "missing-"+tag), R("cache", "x"), R("order", ""), R("job", gone),
+	})
+	if err != nil {
+		t.Fatalf("ResourceNames: %v", err)
+	}
+	want := map[admin.ResourceRef]string{
+		R("product", prod): "Red Kettle " + tag, R("category", cat): "Kitchen " + tag, R("page", page): "About 100% " + tag,
+		R("promotion", promo): "Winter " + tag, R("coupon", coupon): code, R("content_block", block): "Banner " + tag,
+		R("customer", cust): "", R("order", order): "",
+	}
+	if len(names) != len(want) {
+		t.Fatalf("names = %+v", names)
+	}
+	for k, v := range want {
+		if got, ok := names[k]; !ok || got != v {
+			t.Fatalf("names[%v] = %q, %v; want %q", k, got, ok, v)
+		}
+	}
+	if names, err = repo.ResourceNames(ctx, nil); err != nil || names == nil || len(names) != 0 {
+		t.Fatalf("no refs: %+v %v", names, err)
+	}
+}
