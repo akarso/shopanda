@@ -284,6 +284,9 @@ func productListWhere(ctx context.Context, filter catalog.ListFilter) ([]string,
 	if filter.Type != "" && !filter.Type.IsValid() {
 		return nil, nil, apperror.Validation(catalog.InvalidTypeMessage(filter.Type))
 	}
+	if !filter.Stock.IsValid() {
+		return nil, nil, apperror.Validation(catalog.InvalidStockFilterMessage)
+	}
 	types := make([]string, 0, len(filter.Types))
 	for _, t := range filter.Types {
 		if !t.IsValid() {
@@ -323,6 +326,9 @@ func productListWhere(ctx context.Context, filter catalog.ListFilter) ([]string,
 	}
 	if c := strings.TrimSpace(filter.NotInCategoryID); c != "" {
 		where = append(where, "NOT "+fmt.Sprintf(productInCategorySQL, next(c)))
+	}
+	if filter.Stock != "" {
+		where = append(where, productStockFilterSQL("products", filter.Stock))
 	}
 	return where, args, nil
 }

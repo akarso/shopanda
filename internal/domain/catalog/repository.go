@@ -33,6 +33,39 @@ type ListFilter struct {
 	// pickers pass the leaf types, PR-1947). Empty = no filter; combines
 	// with Type like every other field.
 	Types []Type
+	// Stock keeps products in one stock state (PR-1983d, admin product
+	// list). Empty = no filter.
+	Stock StockFilter
+}
+
+// StockFilter is a product's stock state for the admin product list
+// (PR-1983d). The names match the Inventory screen's statuses. Grouped
+// products have no stock of their own and match none.
+type StockFilter string
+
+const (
+	// StockFilterInStock: tracked, with something to sell now (search
+	// in_stock: stock above zero, or a dynamic bundle that can be made).
+	StockFilterInStock StockFilter = "in_stock"
+	// StockFilterOut: tracked, nothing to sell, no backorders.
+	StockFilterOut StockFilter = "out"
+	// StockFilterBackorder: tracked, nothing in stock, but a variant still
+	// sells on backorder.
+	StockFilterBackorder StockFilter = "backorder"
+	// StockFilterUntracked: stock not tracked (PR-1982b).
+	StockFilterUntracked StockFilter = "untracked"
+)
+
+// InvalidStockFilterMessage is the error for an unknown StockFilter.
+const InvalidStockFilterMessage = "stock must be one of in_stock, out, backorder, untracked"
+
+// IsValid reports whether f is empty or a known state.
+func (f StockFilter) IsValid() bool {
+	switch f {
+	case "", StockFilterInStock, StockFilterOut, StockFilterBackorder, StockFilterUntracked:
+		return true
+	}
+	return false
 }
 
 // ProductCounter counts the products a ListFilter matches, ignoring Offset

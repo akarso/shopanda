@@ -3,6 +3,7 @@ package postgres
 import (
 	"fmt"
 
+	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/inventory"
 )
 
@@ -81,4 +82,34 @@ func zeroStockHiddenSQL(alias string) string {
 		inventory.ConfigKeyZeroStockDisplay, inventory.ZeroStockOutOfStock, inventory.ZeroStockHide,
 		inventory.ConfigKeyBackorders, inventory.BackorderRefuse, inventory.BackorderAllow,
 		searchInStockSQL(alias))
+}
+
+// productStockFilterSQL is the WHERE term of a product list stock filter
+// (PR-1983d) for the product row alias (needs alias.id, alias.type,
+// alias.stock_mode). The states do not overlap: untracked first (the
+// Inventory screen's rule), then search's in_stock, then backorder (a
+// variant with own stock that variantSellableSQL still sells; a missing
+// stock row counts as 0), else out. Grouped products match none: they
+// have no stock of their own. An untracked product with a variant is in
+// stock for search, so backorder needs no untracked check.
+func productStockFilterSQL(alias string, f catalog.StockFilter) string {
+	untracked := variantStockUntrackedSQL(alias)
+	own := fmt.Sprintf(`%s.type <> 'grouped'`, alias)
+	inStock := searchInStockSQL(alias)
+	backorder := fmt.Sprintf(`(NOT (%[1]s.type = 'bundle' AND %[1]s.stock_mode = 'dynamic') AND EXISTS (
+			SELECT 1 FROM variants bv
+			LEFT JOIN stock bs ON bs.variant_id = bv.id
+			WHERE bv.product_id = %[1]s.id AND %[2]s))`,
+		alias, variantSellableSQL(alias+".id", "COALESCE(bs.quantity, 0)"))
+	switch f {
+	case catalog.StockFilterUntracked:
+		return untracked
+	case catalog.StockFilterInStock:
+		return fmt.Sprintf(`(%s AND NOT %s AND %s)`, own, untracked, inStock)
+	case catalog.StockFilterBackorder:
+		return fmt.Sprintf(`(%s AND NOT %s AND %s)`, own, inStock, backorder)
+	case catalog.StockFilterOut:
+		return fmt.Sprintf(`(%s AND NOT %s AND NOT %s AND NOT %s)`, own, untracked, inStock, backorder)
+	}
+	return ""
 }

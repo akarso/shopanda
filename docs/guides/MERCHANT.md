@@ -562,6 +562,17 @@ Each product can follow the shop or choose its own in **Stock rules → When out
 
 Products that sell only on backorder count as not in stock for this filter. Cached listing pages are refreshed when you save.
 
+### Finding products by stock
+
+The **Stock** select above **Catalog → Products** (PR-1983d) lists products in one state, drafts included:
+
+- *In stock*: something to sell now (a bundle with dynamic stock when its parts make at least one).
+- *Out of stock*: nothing to sell, and backorders refused or at their limit.
+- *On backorder*: nothing in stock, but still for sale on backorder.
+- *Not tracked*: stock is not counted (see **Products without stock tracking**).
+
+Each product's own **Stock rules** come first, then **Settings → Inventory**. Grouped products have no stock of their own, so they appear only under *All*. It combines with **Only products missing a weight**. For quantities per variant, use **Operations → Inventory**.
+
 ### Back-in-stock alerts
 
 Turn on **Settings → Inventory → Back-in-stock alerts** (off by default). A product with no stock that does not sell on backorder then shows a **Notify me** form on its page:

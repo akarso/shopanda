@@ -133,7 +133,7 @@
 | [PR-1962c3](PR-1962c3.md) | done | Product documents in product CSV |
 | [PR-1983b](PR-1983b.md) | done | "In stock only" filter on storefront listings |
 | [PR-1983c](PR-1983c.md) | done | Shop setting for the "In stock only" filter (show, hide, on by default) |
-| [PR-1983d](PR-1983d.md) | planned | Stock filter in the admin product list |
+| [PR-1983d](PR-1983d.md) | done | Stock filter in the admin product list |
 | [PR-1982b](PR-1982b.md) | done | "Don't track stock" for a product: the setting and every sell path |
 | [PR-1982c](PR-1982c.md) | done | Untracked stock on the merchant screens (inventory grid, low stock) |
 | [PR-1982d](PR-1982d.md) | done | `track_stock` column in product CSV |
