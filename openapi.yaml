@@ -5773,6 +5773,63 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/v1/admin/cache/catalog:
+    get:
+      operationId: adminCacheCatalog
+      tags: ["Admin: Cache"]
+      summary: Tags and key prefixes to clear (admin)
+      description: >-
+        The tag families and key prefixes the core writes, for the clear
+        form (PR-1906c). A fixed entry has `value`. An entry built from an
+        id has `picker` (`product`, `category`, `page`, `content_block`,
+        `store` or `language`), and its value is `prefix` + id + `suffix`,
+        with the id trimmed and lower-cased when `lower_case_id`. Plugin
+        tags and keys are not listed; send them as free text to
+        `/admin/cache/clear`. The answer is static and not audit-logged.
+        Needs `cache.read`.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  tags:
+                    - code: product
+                      label: Product
+                      description: "Pages showing one product: its page, and listings and blocks that show it."
+                      prefix: "product:"
+                      picker: product
+                    - code: lang
+                      label: Language
+                      description: Pages in one language, and in its regional variants (pl also clears pl-PL).
+                      prefix: "lang:"
+                      picker: language
+                      lower_case_id: true
+                    - code: listing
+                      label: Listings and search
+                      description: Category listings and search results.
+                      value: "fpc:listing"
+                  prefixes:
+                    - code: pages
+                      label: Full pages
+                      description: Every stored shop page, in every store and language.
+                      value: "fpc:v1:"
+                    - code: product
+                      label: Product entries
+                      description: Entries a plugin stored for one product.
+                      prefix: "product:"
+                      suffix: ":"
+                      picker: product
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/admin/cache/clear:
     post:
       operationId: adminCacheClear

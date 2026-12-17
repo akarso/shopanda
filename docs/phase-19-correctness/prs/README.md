@@ -141,7 +141,8 @@
 | [PR-1913h](PR-1913h.md) | done | Listing and search cards: gross price and tax rate note |
 | [PR-1913i](PR-1913i.md) | done | Cart and checkout: gross lines and a Net / VAT / products total summary |
 | [PR-1906b](PR-1906b.md) | done | Admin hints that name another screen link to it |
-| [PR-1906c](PR-1906c.md) | planned | Cache clear: pick tags, prefixes and keys from what exists |
+| [PR-1906c](PR-1906c.md) | done | Cache clear: pick tags and prefixes from what the shop writes, with lookups for the id |
+| [PR-1906c2](PR-1906c2.md) | planned | Cache clear: search stored keys, and a count before clearing |
 | [PR-1906d](PR-1906d.md) | done | Admin wording for merchants, not developers |
 | [PR-1918i](PR-1918i.md) | done | Audit log: purpose and retention, filters with Hide views, sort, paging with a total, admin names, error and details per entry, filtered exports |
 | [PR-1918i2](PR-1918i2.md) | done | Audit log: readable action names and search by name, links to the changed object, request id per entry |

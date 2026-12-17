@@ -84,6 +84,15 @@ func (h *CacheAdminHandler) Stats() http.HandlerFunc {
 	}
 }
 
+// Catalog handles GET /api/v1/admin/cache/catalog (PR-1906c): the tag
+// families and key prefixes the core writes, for the clear form's
+// choices. The answer is static, so it is not audit-logged.
+func (h *CacheAdminHandler) Catalog() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		httpshared.JSON(w, http.StatusOK, cacheapp.ClearCatalog())
+	}
+}
+
 type cacheClearBody struct {
 	Prefix *string `json:"prefix"`
 	Tag    *string `json:"tag"`
