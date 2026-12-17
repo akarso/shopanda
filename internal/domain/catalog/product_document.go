@@ -121,3 +121,10 @@ func (d ProductDocument) TitleFor(lang string) string {
 	}
 	return d.Title
 }
+
+// CSVDocumentTitle is a title as the product CSV documents cell carries it
+// (PR-1962c3): "|" separates entries there, so it becomes "/". Export writes
+// titles so, and import compares an existing product's list so.
+func CSVDocumentTitle(title string) string {
+	return strings.ReplaceAll(title, "|", "/")
+}

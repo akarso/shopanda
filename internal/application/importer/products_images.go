@@ -8,8 +8,9 @@ import (
 	"github.com/akarso/shopanda/internal/domain/catalog"
 )
 
-// resolvedImage caches one ImageResolver answer per URL for an import run.
-type resolvedImage struct {
+// resolvedAsset caches one image or document resolver answer per URL for an
+// import run.
+type resolvedAsset struct {
 	assetID string
 	err     error
 }
@@ -78,7 +79,7 @@ func galleryURLs(images []catalog.GalleryImage) string {
 
 // applyImportImages sets the featured image and gallery of a new product,
 // matching each URL to its media library asset.
-func (imp *ProductImporter) applyImportImages(ctx context.Context, p *catalog.Product, image, gallery string, cache map[string]resolvedImage) []string {
+func (imp *ProductImporter) applyImportImages(ctx context.Context, p *catalog.Product, image, gallery string, cache map[string]resolvedAsset) []string {
 	if image == "" && gallery == "" {
 		return nil
 	}
