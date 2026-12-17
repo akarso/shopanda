@@ -103,7 +103,7 @@ func TestStorefrontCartExtensionFields_OmitsPluginOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := &StorefrontHandler{extensions: extensionapp.NewValueService(reg, storefrontFormTestValueRepo{})}
-	fields := h.storefrontCartExtensionFields()
+	fields := h.storefrontCartExtensionFields("")
 	if len(fields) != 1 || fields[0].Code != "acme.gift.message" {
 		t.Fatalf("fields = %+v, want only the customer-writable field", fields)
 	}

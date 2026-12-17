@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/akarso/shopanda/internal/domain/translation"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -118,7 +119,17 @@ type StorefrontCartExtensionField struct {
 	Label    string
 	Type     string
 	Required bool
-	Options  []string
+	// Options are the enum values, kept for themes written before PR-1957.
+	Options []string
+	// Choices pair each enum value with its label in the request language
+	// (else the default label, else the value).
+	Choices []StorefrontCartExtensionChoice
+}
+
+// StorefrontCartExtensionChoice is one enum option of a cart form field.
+type StorefrontCartExtensionChoice struct {
+	Value string
+	Label string
 }
 
 type StorefrontCartItem struct {
@@ -531,7 +542,7 @@ func (h *StorefrontHandler) resolveCartForm(r *http.Request, productID string) *
 		VariantID:       variants[0].ID,
 		Quantity:        1,
 		RedirectTo:      r.URL.Path,
-		ExtensionFields: h.storefrontCartExtensionFields(),
+		ExtensionFields: h.storefrontCartExtensionFields(translation.LanguageFromContext(r.Context())),
 	}
 }
 
@@ -782,7 +793,7 @@ func (h *StorefrontHandler) configurableVariantHasSellPrice(r *http.Request, var
 	return prices[variantID] != nil, nil
 }
 
-func (h *StorefrontHandler) storefrontCartExtensionFields() []StorefrontCartExtensionField {
+func (h *StorefrontHandler) storefrontCartExtensionFields(lang string) []StorefrontCartExtensionField {
 	if h.extensions == nil {
 		return nil
 	}
@@ -801,7 +812,19 @@ func (h *StorefrontHandler) storefrontCartExtensionFields() []StorefrontCartExte
 			Type:     string(field.Type),
 			Required: field.Validation.Required,
 			Options:  field.Validation.Options,
+			Choices:  storefrontExtensionChoices(field.Validation, lang),
 		})
+	}
+	return out
+}
+
+func storefrontExtensionChoices(v domainext.Validation, lang string) []StorefrontCartExtensionChoice {
+	if len(v.Options) == 0 {
+		return nil
+	}
+	out := make([]StorefrontCartExtensionChoice, len(v.Options))
+	for i, value := range v.Options {
+		out[i] = StorefrontCartExtensionChoice{Value: value, Label: v.OptionText(value, lang)}
 	}
 	return out
 }

@@ -37,7 +37,7 @@
         {{ else if eq .Type "enum" }}
         <select name="{{ .FormName }}" {{ if .Required }}required{{ end }}>
             <option value="">—</option>
-            {{ range .Options }}<option value="{{ . }}">{{ . }}</option>{{ end }}
+            {{ range .Choices }}<option value="{{ .Value }}">{{ .Label }}</option>{{ end }}
         </select>
         {{ else if or (eq .Type "int") (eq .Type "money") }}
         <input type="number" step="1" name="{{ .FormName }}" {{ if .Required }}required{{ end }}>

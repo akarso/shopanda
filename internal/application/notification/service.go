@@ -672,17 +672,19 @@ func (s *Service) orderConfirmedItems(ctx context.Context, o *order.Order, lang 
 	}
 	// Language is sealed into order.line.display only when hooks are wired.
 	// Caller resolves lang once for template locale + enrich (PR-1212).
+	// Enum option labels use lang either way (PR-1957).
+	hookLang := lang
 	if s.hooks == nil {
-		lang = ""
+		hookLang = ""
 	}
 	for i, it := range items {
 		apiItems := byVariant[it.VariantID]
 		extMap := extensionapp.ExtensionMapFromAPIItems(apiItems)
-		rows := extensionapp.ExtensionDisplayRows(reg, apiItems)
+		rows := extensionapp.ExtensionDisplayRows(reg, apiItems, lang)
 		baseLen := len(rows)
 		// Hook gets a clone so handlers cannot mutate the template map.
 		hookExt := extensionapp.CloneExtensionMap(extMap)
-		rows = extensionapp.EnrichOrderLineDisplayRows(ctx, s.hooks, o.ID, it.VariantID, lang, hookExt, rows,
+		rows = extensionapp.EnrichOrderLineDisplayRows(ctx, s.hooks, o.ID, it.VariantID, hookLang, hookExt, rows,
 			func(registrant string, hookErr error) {
 				s.log.Error("HandleOrderPaid.order_line_display_failed", hookErr, map[string]interface{}{
 					"order_id":   o.ID,

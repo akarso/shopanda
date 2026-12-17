@@ -210,6 +210,14 @@ For general `429`/`rate_limited` (not login-specific): with `rate_limit.driver=m
 
 **Fix:** wait 30 s; if `extension.field_reload.failed` repeats, fix database access for that process (or restart it, which loads definitions at boot).
 
+### A list (enum) field shows its value instead of the label
+
+**Symptom:** the add-to-cart form, an account or confirmation page, or the order email shows an option's value (`gold_matte`) where the merchant set a label (PR-1957).
+
+**Check:** the option needs a label for the shopper's language or a default label (Settings → Extension Fields → the field); without one, the value is shown by design. Labels are part of the field definition, so other instances pick them up on the 30 s reload above. Product pages in the full-page cache show the new texts once the cache is cleared or the entry expires. A line saved with a value that was later renamed shows the old value: renaming a value does not change saved lines. The order JSON and the admin order view show the value until PR-1957b.
+
+**Fix:** add the label and save; clear the page cache if product pages must change at once.
+
 ### A shopper reports seeing someone else's data
 
 **Symptom:** a storefront page (PDP, category, search, CMS, home) shows another customer's name, cart, order, or a CSRF token that isn't theirs. Treat this as the same severity class as SSRF/lockout — shared HTML was served from the full-page cache (PR-1044).

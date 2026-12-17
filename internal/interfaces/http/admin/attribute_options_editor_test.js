@@ -192,3 +192,35 @@ test("a language named like an object property shows its own label only", () => 
     const html = ed.renderEditor(ed.rowsFromOptions(["a"]), ["toString"]);
     assert.match(html, /data-lang="toString" data-row="0" value=""/);
 });
+
+// PR-1957: extension enum fields keep values and labels side by side.
+test("enum validation becomes editor options and back", () => {
+    const validation = {
+        options: ["red", "gold, matte", "none", "__proto__"],
+        option_labels: { red: { label: "Red", labels: { pl: "Czerwony" } }, none: { labels: { pl: "Brak" } } },
+    };
+    const options = ed.optionsFromEnum(validation);
+    assert.deepEqual(options, [
+        { value: "red", label: "Red", labels: { pl: "Czerwony" } },
+        { value: "gold, matte", label: "", labels: null },
+        { value: "none", label: "", labels: { pl: "Brak" } },
+        { value: "__proto__", label: "", labels: null },
+    ]);
+    assert.deepEqual(ed.rowsFromOptions(options)[0], { value: "red", label: "Red", labels: { pl: "Czerwony" } });
+    assert.deepEqual(ed.optionsFromEnum(null), []);
+    assert.deepEqual(ed.optionsFromEnum({ options: ["a"], option_labels: "x" }), [{ value: "a", label: "", labels: null }]);
+    assert.deepEqual(ed.optionsFromEnum({ options: ["a"], option_labels: { a: null } }), [{ value: "a", label: "", labels: null }]);
+
+    const built = ed.optionsBody(ed.rowsFromOptions(options));
+    assert.ok(built.ok);
+    const back = ed.enumFromOptions(built.options);
+    assert.deepEqual(back.options, ["red", "gold, matte", "none", "__proto__"]);
+    assert.deepEqual(JSON.parse(JSON.stringify(back.option_labels)), {
+        red: { label: "Red", labels: { pl: "Czerwony" } },
+        none: { labels: { pl: "Brak" } },
+    });
+    const json = (v) => JSON.parse(JSON.stringify(v));
+    assert.deepEqual(json(ed.enumFromOptions([{ value: "x", label: "X" }])), { options: ["x"], option_labels: { x: { label: "X" } } });
+    assert.deepEqual(json(ed.enumFromOptions([])), { options: [], option_labels: {} });
+    assert.equal(JSON.stringify(ed.enumFromOptions([{ value: "__proto__", label: "Proto" }]).option_labels), '{"__proto__":{"label":"Proto"}}');
+});
