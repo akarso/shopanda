@@ -27,6 +27,10 @@ func (s *Storage) PublicPathPrefix() string {
 // SVGContentSecurityPolicy is sent with every public SVG (PR-1962b).
 const SVGContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
+// PDFContentSecurityPolicy is sent with every public PDF (PR-1962c). The
+// browser's PDF viewer still shows it.
+const PDFContentSecurityPolicy = "sandbox"
+
 // PublicHandler serves GET {PublicPathPrefix}/{key} for non-private objects.
 // private/downloads and private/blobs stay on the signed route. Callers must
 // mount this handler only at PublicPathPrefix; do not FileServer basePath.
@@ -67,6 +71,12 @@ func (s *Storage) PublicHandler() http.Handler {
 			// run script or load anything in the shop's origin.
 			w.Header().Set("Content-Type", "image/svg+xml")
 			w.Header().Set("Content-Security-Policy", SVGContentSecurityPolicy)
+		case ".pdf":
+			// Shown in the browser's viewer (PR-1962c), sandboxed so it cannot
+			// run script in the shop's origin.
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Header().Set("Content-Security-Policy", PDFContentSecurityPolicy)
+			w.Header().Set("Content-Disposition", media.ContentDispositionInline(st.Name()))
 		}
 		http.ServeContent(w, r, st.Name(), st.ModTime(), f)
 	})

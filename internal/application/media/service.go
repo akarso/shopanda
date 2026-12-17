@@ -22,14 +22,17 @@ import (
 
 // AllowedMimeTypes lists the file types accepted for public media uploads.
 // image/x-icon is a favicon: it is stored as-is and not thumbnailed.
+// application/pdf (PR-1962c) is a document: stored as-is, not thumbnailed,
+// served inline in a sandbox.
 // SVG is not listed: sniffing never reports it. It is found by parsing
 // (svgCandidate, svg.go) and stored sanitised (PR-1962b), not thumbnailed.
 var AllowedMimeTypes = map[string]bool{
-	"image/jpeg":   true,
-	"image/png":    true,
-	"image/gif":    true,
-	"image/webp":   true,
-	"image/x-icon": true,
+	"image/jpeg":      true,
+	"image/png":       true,
+	"image/gif":       true,
+	"image/webp":      true,
+	"image/x-icon":    true,
+	"application/pdf": true,
 }
 
 // svgCandidate reports sniffed types an SVG can come in as: XML with a
@@ -131,6 +134,15 @@ type Service struct {
 	presets          []domainMedia.ThumbnailPreset
 	webpEnabled      bool
 	webpQuality      int
+	maxFileBytes     int64 // 0 = no limit here (the HTTP body cap applies)
+	maxPDFBytes      int64
+}
+
+// SetFileLimits holds each upload to its type's size (PR-1962c): a PDF to
+// maxPDF, any other file to maxFile. Zero leaves that type unchecked.
+func (s *Service) SetFileLimits(maxFile, maxPDF int64) {
+	s.maxFileBytes = maxFile
+	s.maxPDFBytes = maxPDF
 }
 
 // NewService creates a media application service.
@@ -313,8 +325,19 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (*UploadResult,
 	} else if ext := strings.ToLower(filepath.Ext(safeFilename)); ext == ".svg" || ext == ".svgz" {
 		// Served by extension: a non-SVG named .svg would be sent as SVG.
 		return nil, apperror.Validation("the file is named " + ext + " but is not an SVG image")
+	} else if detected == "application/pdf" {
+		// Served by extension: a PDF keeps a .pdf name (PR-1962c).
+		safeFilename = strings.TrimSuffix(safeFilename, filepath.Ext(safeFilename)) + ".pdf"
+	} else if ext == ".pdf" {
+		return nil, apperror.Validation("the file is named .pdf but is not a PDF")
 	}
 	fileSize := int64(len(fileBytes))
+	if detected == "application/pdf" && s.maxPDFBytes > 0 && fileSize > s.maxPDFBytes {
+		return nil, apperror.Validation(fmt.Sprintf("PDF files may be at most %d bytes", s.maxPDFBytes))
+	}
+	if detected != "application/pdf" && s.maxFileBytes > 0 && fileSize > s.maxFileBytes {
+		return nil, apperror.Validation(fmt.Sprintf("file exceeds maximum upload size of %d bytes", s.maxFileBytes))
+	}
 
 	assetID := id.New()
 	dir := "uploads/" + assetID
@@ -484,9 +507,11 @@ func (s *Service) List(ctx context.Context, f domainMedia.ListFilter) ([]AssetVi
 	return views, nil
 }
 
-// PublicURL returns the permanent public URL for an asset id.
-// Private-download / private-blob assets are rejected (site branding must be public).
-func (s *Service) PublicURL(ctx context.Context, assetID string) (string, error) {
+// PublicImageURL returns the permanent public URL for an image asset id.
+// Private-download / private-blob assets are rejected (site branding must be
+// public), and so are public files that are not images, such as a PDF
+// (PR-1962c).
+func (s *Service) PublicImageURL(ctx context.Context, assetID string) (string, error) {
 	assetID = strings.TrimSpace(assetID)
 	if assetID == "" {
 		return "", apperror.Validation("media asset id must not be empty")
@@ -500,6 +525,9 @@ func (s *Service) PublicURL(ctx context.Context, assetID string) (string, error)
 	}
 	if domainMedia.IsPrivatePath(asset.Path) {
 		return "", apperror.Validation("media asset is not publicly addressable")
+	}
+	if !strings.HasPrefix(asset.MimeType, "image/") {
+		return "", apperror.Validation("media asset is not an image")
 	}
 	return s.storage.URL(asset.Path), nil
 }

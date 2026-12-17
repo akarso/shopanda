@@ -21,7 +21,7 @@ func TestImportImageResolver(t *testing.T) {
 	cfg := &config.Config{Media: config.MediaConfig{Storage: "local", Local: config.LocalStorageConfig{
 		BasePath: t.TempDir(), BaseURL: "https://shop.example/media", SignSecret: "0123456789abcdef0123456789abcdef",
 	}}}
-	assets := pathAssets{"uploads/a1/mug.png": {ID: "a1", Path: "uploads/a1/mug.png"}}
+	assets := pathAssets{"uploads/a1/mug.png": {ID: "a1", Path: "uploads/a1/mug.png", MimeType: "image/png"}}
 	log := &memLogger{}
 	r := importImageResolver(&plugin.App{Config: cfg}, cfg, assets, log)
 	if r == nil {

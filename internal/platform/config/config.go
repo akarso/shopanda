@@ -227,7 +227,11 @@ type HTTPConfig struct {
 	// MaxBodyBytes is the default request body cap for non-media routes (bytes).
 	MaxBodyBytes int64 `yaml:"max_body_bytes"`
 	// MediaMaxBodyBytes is the body cap for admin media upload routes (bytes).
+	// Since PR-1962c it is the limit for every file but a PDF.
 	MediaMaxBodyBytes int64 `yaml:"media_max_body_bytes"`
+	// MediaPDFMaxBytes is the largest PDF a media upload takes (bytes,
+	// PR-1962c). The upload routes accept MediaUploadBodyBytes.
+	MediaPDFMaxBytes int64 `yaml:"media_pdf_max_bytes"`
 	// CORS allowlist for browser storefronts on another origin. Empty = no CORS headers.
 	CORS CORSConfig `yaml:"cors"`
 }
@@ -241,7 +245,22 @@ type CORSConfig struct {
 const (
 	DefaultHTTPMaxBodyBytes      int64 = 1 << 20  // 1 MiB
 	DefaultHTTPMediaMaxBodyBytes int64 = 10 << 20 // 10 MiB
+	DefaultHTTPMediaPDFMaxBytes  int64 = 20 << 20 // 20 MiB
+	// mediaMultipartOverhead is room for the multipart framing around the
+	// file, so a file of exactly the limit still fits the body cap.
+	mediaMultipartOverhead int64 = 64 << 10
 )
+
+// MediaUploadBodyBytes is the body cap of the media upload routes: room
+// for the larger of the two file limits. Each file is then held to its
+// own limit by the media service.
+func (h HTTPConfig) MediaUploadBodyBytes() int64 {
+	n := h.MediaMaxBodyBytes
+	if h.MediaPDFMaxBytes > n {
+		n = h.MediaPDFMaxBytes
+	}
+	return n + mediaMultipartOverhead
+}
 
 // DefaultStoreCreditMaxIssueAmount caps a single admin store-credit issuance
 // at 100000 minor units (e.g. $1,000.00) absent an explicit operator
@@ -893,6 +912,7 @@ func defaults() Config {
 		HTTP: HTTPConfig{
 			MaxBodyBytes:      DefaultHTTPMaxBodyBytes,
 			MediaMaxBodyBytes: DefaultHTTPMediaMaxBodyBytes,
+			MediaPDFMaxBytes:  DefaultHTTPMediaPDFMaxBytes,
 		},
 		Database: DatabaseConfig{
 			Host:    "localhost",
@@ -1070,6 +1090,11 @@ func applyEnv(cfg *Config) error {
 	if v := os.Getenv("SHOPANDA_HTTP_MEDIA_MAX_BODY_BYTES"); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
 			cfg.HTTP.MediaMaxBodyBytes = n
+		}
+	}
+	if v := os.Getenv("SHOPANDA_HTTP_MEDIA_PDF_MAX_BYTES"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			cfg.HTTP.MediaPDFMaxBytes = n
 		}
 	}
 	if v := os.Getenv("SHOPANDA_DATABASE_HOST"); v != "" {
@@ -1557,6 +1582,7 @@ func flattenWith(cfg *Config, redact func(string) string) map[string]string {
 	m["server.public_base_url"] = cfg.Server.PublicBaseURL
 	m["http.max_body_bytes"] = strconv.FormatInt(cfg.HTTP.MaxBodyBytes, 10)
 	m["http.media_max_body_bytes"] = strconv.FormatInt(cfg.HTTP.MediaMaxBodyBytes, 10)
+	m["http.media_pdf_max_bytes"] = strconv.FormatInt(cfg.HTTP.MediaPDFMaxBytes, 10)
 	m["http.cors.allowed_origins"] = strings.Join(cfg.HTTP.CORS.AllowedOrigins, ",")
 	m["http.cors.allow_credentials"] = strconv.FormatBool(cfg.HTTP.CORS.AllowCredentials)
 	m["database.host"] = cfg.Database.Host

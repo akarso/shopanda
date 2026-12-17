@@ -656,8 +656,11 @@ func TestSave_ContentType(t *testing.T) {
 			t.Errorf("Save(%q) Content-Type = %q, want %q", tc.path, mock.putCT[0], tc.want)
 		}
 		wantCD := ""
-		if tc.want == "image/svg+xml" {
+		switch tc.want {
+		case "image/svg+xml":
 			wantCD = "attachment"
+		case "application/pdf":
+			wantCD = `inline; filename="doc.pdf"`
 		}
 		if mock.putCD[0] != wantCD {
 			t.Errorf("Save(%q) Content-Disposition = %q, want %q", tc.path, mock.putCD[0], wantCD)
@@ -667,6 +670,12 @@ func TestSave_ContentType(t *testing.T) {
 	st := newWithClient(mock, "bucket", "https://cdn.example.com")
 	if err := st.SaveWithContentType("uploads/a/x.bin", bytes.NewReader(nil), "image/svg+xml"); err != nil || mock.putCD[0] != "attachment" {
 		t.Errorf("SaveWithContentType svg: %v %q", err, mock.putCD)
+	}
+	if err := st.Save("uploads/a/Manuál.pdf", bytes.NewReader(nil)); err != nil || mock.putCD[1] != `inline; filename="Manul.pdf"; filename*=UTF-8''Manu%C3%A1l.pdf` {
+		t.Errorf("Save pdf: %v %q", err, mock.putCD)
+	}
+	if err := st.Save("private/downloads/a/guide.pdf", bytes.NewReader(nil)); err != nil || mock.putCD[2] != "" {
+		t.Errorf("a private PDF keeps no stored disposition: %v %q", err, mock.putCD)
 	}
 }
 

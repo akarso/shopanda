@@ -100,6 +100,41 @@ http:
 	}
 }
 
+// PR-1962c: the PDF limit, its env override, and the upload body cap.
+func TestHTTPConfig_MediaPDFMaxBytes(t *testing.T) {
+	withTestBaseURL(t)
+	cfg, err := loadCfg(t, writeYAML(t, "http: {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HTTP.MediaPDFMaxBytes != 20<<20 || DefaultHTTPMediaPDFMaxBytes != 20<<20 {
+		t.Fatalf("default = %d", cfg.HTTP.MediaPDFMaxBytes)
+	}
+	if got := cfg.HTTP.MediaUploadBodyBytes(); got != 20<<20+64<<10 {
+		t.Fatalf("body cap = %d", got)
+	}
+	if got := Flatten(cfg)["http.media_pdf_max_bytes"]; got != "20971520" {
+		t.Fatalf("flatten = %q", got)
+	}
+	cfg, err = loadCfg(t, writeYAML(t, "http:\n  media_max_body_bytes: 50000000\n  media_pdf_max_bytes: 3000000\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HTTP.MediaPDFMaxBytes != 3000000 || cfg.HTTP.MediaUploadBodyBytes() != 50000000+64<<10 {
+		t.Fatalf("yaml = %d, cap %d", cfg.HTTP.MediaPDFMaxBytes, cfg.HTTP.MediaUploadBodyBytes())
+	}
+	t.Setenv("SHOPANDA_HTTP_MEDIA_PDF_MAX_BYTES", "1234")
+	cfg, err = loadCfg(t, writeYAML(t, "http:\n  media_pdf_max_bytes: 3000000\n"))
+	if err != nil || cfg.HTTP.MediaPDFMaxBytes != 1234 {
+		t.Fatalf("env = %d %v", cfg.HTTP.MediaPDFMaxBytes, err)
+	}
+	t.Setenv("SHOPANDA_HTTP_MEDIA_PDF_MAX_BYTES", "-5")
+	cfg, err = loadCfg(t, writeYAML(t, "http:\n  media_pdf_max_bytes: 0\n"))
+	if err != nil || cfg.HTTP.MediaPDFMaxBytes != DefaultHTTPMediaPDFMaxBytes {
+		t.Fatalf("bad env and zero fall back to the default: %d %v", cfg.HTTP.MediaPDFMaxBytes, err)
+	}
+}
+
 func TestLoad_YAMLOverridesDefaults(t *testing.T) {
 	withTestBaseURL(t)
 	yaml := `

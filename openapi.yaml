@@ -4441,15 +4441,20 @@ paths:
     post:
       operationId: adminUploadMedia
       tags: ["Admin: Media"]
-      summary: Upload a media file (10 MB max)
+      summary: Upload a media file (10 MB max, a PDF 20 MB)
       description: >-
         Types are detected from the content, not the name or the sent type:
-        JPEG, PNG, GIF, WebP and ICO, and SVG (PR-1962b, at most 1 MiB).
+        JPEG, PNG, GIF, WebP and ICO, SVG (PR-1962b, at most 1 MiB) and PDF
+        (PR-1962c, at most `http.media_pdf_max_bytes`, 20 MiB by default;
+        other files at most `http.media_max_body_bytes`, 10 MiB).
         An SVG is stored as a sanitised copy renamed to `.svg` (no
         scripts, external references, embedded content, `<style>`
         elements or DTDs; see RUNBOOK), with `meta.width` / `meta.height`
         from its `viewBox`, and no thumbnails. A file named `.svg` that is
-        not an SVG is refused (422).
+        not an SVG is refused (422). A PDF is stored as uploaded, renamed
+        to `.pdf`, with no thumbnails; a file named `.pdf` that is not a PDF
+        is refused (422). It is served inline under its name, sandboxed. A
+        PDF cannot be a logo, favicon or CSV product image.
       security:
         - bearerAuth: []
       requestBody:

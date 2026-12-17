@@ -1449,7 +1449,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		}
 	}
 	mediaHandler := admin.NewMediaHandlerWithAuditor(mediaService, sharedAuditor).WithGrid(repos.assetRepo)
-	mediaHandler.SetMaxUploadBytes(cfg.HTTP.MediaMaxBodyBytes)
+	mediaHandler.SetMaxUploadBytes(cfg.HTTP.MediaUploadBodyBytes())
+	mediaService.SetFileLimits(cfg.HTTP.MediaMaxBodyBytes, cfg.HTTP.MediaPDFMaxBytes)
 
 	siteIdentitySvc := siteidentity.NewService(
 		repos.siteIdentityRepo,

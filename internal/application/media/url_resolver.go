@@ -35,7 +35,8 @@ func NewURLResolver(storage domainMedia.Storage, assets AssetPathFinder) *URLRes
 
 // ResolveImageURL returns the id of the public asset whose storage URL is
 // exactly rawURL (surrounding spaces ignored). Unknown, foreign or private
-// URLs return ErrImageNotInLibrary.
+// URLs, and public files that are not images (a PDF, PR-1962c), return
+// ErrImageNotInLibrary.
 func (r *URLResolver) ResolveImageURL(ctx context.Context, rawURL string) (string, error) {
 	u := strings.TrimSpace(rawURL)
 	prefix := strings.TrimSuffix(r.storage.URL("x"), "x")
@@ -46,7 +47,8 @@ func (r *URLResolver) ResolveImageURL(ctx context.Context, rawURL string) (strin
 	if err != nil {
 		return "", fmt.Errorf("media: resolve image url: %w", err)
 	}
-	if asset == nil || domainMedia.IsPrivatePath(asset.Path) || r.storage.URL(asset.Path) != u {
+	if asset == nil || domainMedia.IsPrivatePath(asset.Path) || r.storage.URL(asset.Path) != u ||
+		!strings.HasPrefix(asset.MimeType, "image/") {
 		return "", ErrImageNotInLibrary
 	}
 	return asset.ID, nil

@@ -77,3 +77,25 @@ func TestMediaHandler_Upload_SVG(t *testing.T) {
 		}
 	}
 }
+
+// PR-1962c: a public PDF is accepted by the upload route.
+func TestMediaHandler_Upload_PDF(t *testing.T) {
+	handler := admin.NewMediaHandler(newTestMediaService()).Upload()
+	rec := uploadFile(t, handler, "Manual.PDF", []byte("%PDF-1.7\n"))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Data struct {
+			MimeType string `json:"mime_type"`
+			Filename string `json:"filename"`
+			Path     string `json:"path"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Data.MimeType != "application/pdf" || got.Data.Filename != "Manual.pdf" {
+		t.Fatalf("asset = %+v %v", got.Data, err)
+	}
+	if rec := uploadFile(t, handler, "photo.pdf", []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("renamed JPEG: %d", rec.Code)
+	}
+}

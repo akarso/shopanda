@@ -26,8 +26,9 @@ func (baseURLStorage) URL(path string) string { return "https://cdn.example/medi
 
 func TestURLResolverResolveImageURL(t *testing.T) {
 	assets := pathFinder{byPath: map[string]*domainMedia.Asset{
-		"uploads/a1/mug.png":              {ID: "a1", Path: "uploads/a1/mug.png"},
-		"private/downloads/p1/manual.pdf": {ID: "p1", Path: "private/downloads/p1/manual.pdf"},
+		"uploads/a1/mug.png":              {ID: "a1", Path: "uploads/a1/mug.png", MimeType: "image/png"},
+		"uploads/d1/guide.pdf":            {ID: "d1", Path: "uploads/d1/guide.pdf", MimeType: "application/pdf"},
+		"private/downloads/p1/manual.pdf": {ID: "p1", Path: "private/downloads/p1/manual.pdf", MimeType: "application/pdf"},
 	}}
 	r := NewURLResolver(baseURLStorage{&mockStorage{}}, assets)
 	ctx := context.Background()
@@ -42,6 +43,7 @@ func TestURLResolverResolveImageURL(t *testing.T) {
 		"https://evil.example/media/uploads/a1/mug.png",
 		"https://cdn.example/media/uploads/a1/./mug.png",
 		"https://cdn.example/media/private/downloads/p1/manual.pdf",
+		"https://cdn.example/media/uploads/d1/guide.pdf",
 	} {
 		if _, err := r.ResolveImageURL(ctx, raw); !errors.Is(err, ErrImageNotInLibrary) {
 			t.Errorf("ResolveImageURL(%q) err = %v; want ErrImageNotInLibrary", raw, err)

@@ -9,6 +9,9 @@ const paging = require("./dist/media_picker_paging.js");
 test("listURL asks one file more than a page and sends the trimmed search", () => {
     assert.equal(paging.listURL("", 0, 24), "/admin/media?offset=0&limit=25");
     assert.equal(paging.listURL("  boot red&1 ", 48, 24), "/admin/media?offset=48&limit=25&q=boot%20red%261");
+    assert.equal(paging.listURL("mug", 0, 24, "image"), "/admin/media?offset=0&limit=25&type=image&q=mug");
+    assert.equal(paging.listURL("", 24, 24, "pdf"), "/admin/media?offset=24&limit=25&type=pdf");
+    assert.equal(paging.listURL("", 0, 24, "a&b"), "/admin/media?offset=0&limit=25&type=a%26b");
 });
 
 test("searchHTML keeps the term, caps its length and has no inline handlers", () => {
@@ -44,6 +47,6 @@ test("the picker uses the module; index.html loads it before admin.js", () => {
     const admin = fs.readFileSync(path.join(__dirname, "dist", "admin.js"), "utf8");
     const picker = admin.slice(admin.indexOf("function openMediaPicker("), admin.indexOf("function mountMediaPickerUpload("));
     assert.match(picker, /var paging = ShopandaMediaPickerPaging;/);
-    assert.match(picker, /paging\.listURL\(state\.search, state\.offset, MEDIA_PICKER_PAGE_SIZE\)/);
+    assert.match(picker, /paging\.listURL\(state\.search, state\.offset, MEDIA_PICKER_PAGE_SIZE, "image"\)/);
     assert.doesNotMatch(picker, /limit=100/);
 });
