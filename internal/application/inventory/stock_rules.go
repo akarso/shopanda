@@ -28,6 +28,10 @@ type ShopStockSettings struct {
 	// TrackStock is the shop default for counting stock (PR-1982b),
 	// default on.
 	TrackStock bool
+	// InStockFilter is how listings offer "In stock only" (PR-1983c).
+	// Never empty once read (missing = show). On save, empty keeps the
+	// stored value.
+	InStockFilter inventory.InStockFilterMode
 }
 
 // ConfigKeyTrackStock is the shop default for counting stock (PR-1982b).
@@ -106,12 +110,28 @@ func (s *StockRules) Shop(ctx context.Context) (ShopStockSettings, error) {
 		return ShopStockSettings{}, fmt.Errorf("stock rules: read %s: %w", ConfigKeyTrackStock, err)
 	}
 	track, _ := rawTrack.(string)
+	filter, err := s.InStockFilter(ctx)
+	if err != nil {
+		return ShopStockSettings{}, err
+	}
 	return ShopStockSettings{
 		Backorders:       strings.TrimSpace(mode) == string(inventory.BackorderAllow),
 		ZeroStockDisplay: inventory.ResolveZeroStockDisplay(inventory.ZeroStockDisplay(strings.TrimSpace(display)), ""),
 		BackInStock:      configTrue(rawBIS),
 		TrackStock:       strings.TrimSpace(track) != string(inventory.TrackStockOff),
+		InStockFilter:    filter,
 	}, nil
+}
+
+// InStockFilter returns how storefront listings offer the "In stock only"
+// filter (PR-1983c).
+func (s *StockRules) InStockFilter(ctx context.Context) (inventory.InStockFilterMode, error) {
+	raw, err := s.config.Get(ctx, inventory.ConfigKeyInStockFilter)
+	if err != nil {
+		return "", fmt.Errorf("stock rules: read %s: %w", inventory.ConfigKeyInStockFilter, err)
+	}
+	stored, _ := raw.(string)
+	return inventory.ResolveInStockFilter(strings.TrimSpace(stored)), nil
 }
 
 // configTrue reads a stored boolean (JSON true or the string "true").
@@ -145,6 +165,12 @@ func (s *StockRules) SaveShop(ctx context.Context, shop ShopStockSettings) error
 			return err
 		}
 		values[ConfigKeyZeroStockDisplay] = string(shop.ZeroStockDisplay)
+	}
+	if shop.InStockFilter != "" {
+		if err := inventory.ValidateInStockFilter(shop.InStockFilter); err != nil {
+			return err
+		}
+		values[inventory.ConfigKeyInStockFilter] = string(shop.InStockFilter)
 	}
 	if err := s.config.SetMany(ctx, values); err != nil {
 		return err

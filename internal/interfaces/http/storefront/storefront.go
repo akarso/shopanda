@@ -57,6 +57,7 @@ import (
 type StorefrontHandler struct {
 	wordingOverrides     wordingOverrides       // PR-2239, storefront_i18n.go
 	stockRules           storefrontStockRules   // PR-1982, storefront_stock_rules.go
+	inStockFilter        inStockFilterReader    // PR-1983c, storefront_in_stock_filter.go
 	backInStock          backInStockService     // PR-1984, storefront_back_in_stock.go
 	engine               *theme.Engine          // default store's theme; stores without their own use it
 	storeEngines         map[string]storeEngine // PR-2220: stores with their own active theme
@@ -394,6 +395,12 @@ type storefrontListingParams struct {
 	RangeFilters     map[string]storefrontRangeBound
 	// InStockOnly is the "In stock only" filter (PR-1983b), in_stock=1.
 	InStockOnly bool
+	// inStockRaw is the in_stock URL value; InStockDefaultOn and
+	// InStockHidden come from the shop setting (PR-1983c, see
+	// applyInStockFilterMode).
+	inStockRaw       string
+	InStockDefaultOn bool
+	InStockHidden    bool
 }
 
 var storefrontSortOptions = []struct {
@@ -1290,6 +1297,7 @@ func (h *StorefrontHandler) renderListing(searchMode bool) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		h.applyInStockFilterMode(r.Context(), &params)
 
 		result := search.SearchResult{Products: []search.Product{}, Facets: map[string][]search.FacetValue{}}
 		allCategories, catErr := h.cachedCategories(r.Context())
@@ -1378,6 +1386,7 @@ func (h *StorefrontHandler) renderCategory(root bool) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		h.applyInStockFilterMode(r.Context(), &params)
 
 		allCategories, err := h.cachedCategories(r.Context())
 		if err != nil {
@@ -2056,6 +2065,7 @@ func parseStorefrontListingParams(r *http.Request) (storefrontListingParams, err
 		AttributeFilters: parseStorefrontAttributeFilters(q),
 		RangeFilters:     parseStorefrontRangeFilters(q),
 		InStockOnly:      search.FilterBoolTrue(q.Get(storefrontInStockParam)),
+		inStockRaw:       strings.TrimSpace(q.Get(storefrontInStockParam)),
 	}
 	applyStorefrontPriceParams(&params, q, storefrontCurrency(r))
 	return params, nil
@@ -2416,8 +2426,8 @@ func storefrontListingQuery(params storefrontListingParams) url.Values {
 		}
 		q.Set(storefrontAttributeQueryPrefix+code, value)
 	}
-	if params.InStockOnly {
-		q.Set(storefrontInStockParam, "1")
+	if v := inStockURLValue(params.InStockOnly, params.InStockDefaultOn); v != "" {
+		q.Set(storefrontInStockParam, v)
 	}
 	if params.PriceMinSet && params.PriceMin != "" {
 		q.Set("price_min", params.PriceMin)

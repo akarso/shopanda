@@ -181,3 +181,29 @@ func TestStockSettingsAdmin_TrackStock(t *testing.T) {
 		t.Fatalf("omitted: status %d, saved %+v; want use shop", rec.Code, rules.product["p1"])
 	}
 }
+
+// PR-1983c: in_stock_filter is read back, set, refused when unknown, and
+// omitted keeps it (empty to the service).
+func TestStockSettingsAdmin_InStockFilter(t *testing.T) {
+	rules := &fakeStockRules{shop: appinventory.ShopStockSettings{InStockFilter: inventory.InStockFilterHide}, product: map[string]inventory.ProductStockSettings{}}
+	h := stockSettingsHandler(rules)
+	rec := httptest.NewRecorder()
+	h.GetShop()(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/stock-settings", nil))
+	if !strings.Contains(rec.Body.String(), `"in_stock_filter":"hide"`) {
+		t.Fatalf("get body = %s", rec.Body.String())
+	}
+	putShop := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.UpdateShop()(rec, httptest.NewRequest(http.MethodPut, "/api/v1/admin/stock-settings", strings.NewReader(body)))
+		return rec
+	}
+	if rec := putShop(`{"backorders":"refuse","in_stock_filter":"off"}`); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `in stock filter must be`) || rules.shop.InStockFilter != inventory.InStockFilterHide {
+		t.Fatalf("unknown: status %d, body %s, saved %+v", rec.Code, rec.Body.String(), rules.shop)
+	}
+	if rec := putShop(`{"backorders":"refuse","in_stock_filter":" on "}`); rec.Code != http.StatusOK || rules.shop.InStockFilter != inventory.InStockFilterOn || !strings.Contains(rec.Body.String(), `"in_stock_filter":"on"`) {
+		t.Fatalf("on: status %d, saved %+v", rec.Code, rules.shop)
+	}
+	if rec := putShop(`{"backorders":"refuse"}`); rec.Code != http.StatusOK || rules.shop.InStockFilter != "" {
+		t.Fatalf("omitted: status %d, saved %+v; want empty (keep)", rec.Code, rules.shop)
+	}
+}
