@@ -157,3 +157,26 @@ func TestAttributeRegistry_DeepCopiesOptionLabels(t *testing.T) {
 		t.Fatalf("nil labels became %v", again.Options[1].Labels)
 	}
 }
+
+func TestResolveOptionLanguages(t *testing.T) {
+	prev := []catalog.AttributeOption{{Value: "a", Labels: map[string]string{"en-GB": "old"}}, {Value: "b", Labels: map[string]string{"fr": "x"}}}
+	opts := []catalog.AttributeOption{
+		{Value: "a", Labels: map[string]string{"PL": "P", "EN-gb": "new"}},
+		{Value: "c"},
+	}
+	if err := catalog.ResolveOptionLanguages(opts, []string{"pl", "de"}, prev); err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if !reflect.DeepEqual(opts[0].Labels, map[string]string{"pl": "P", "en-GB": "new"}) || opts[1].Labels != nil {
+		t.Fatalf("opts = %#v", opts)
+	}
+	bad := []catalog.AttributeOption{{Value: "a", Labels: map[string]string{"fr": "x"}}}
+	err := catalog.ResolveOptionLanguages(bad, []string{"pl"}, prev)
+	if err == nil || err.Error() != `option "a" has a label for "fr", which no store offers` {
+		t.Fatalf("err = %v", err)
+	}
+	one := []catalog.AttributeOption{{Value: "x"}, {Value: "y", Labels: map[string]string{"pl": "Y"}}}
+	if catalog.AttributeOptionsHaveLanguageLabels(opts[1:]) || !catalog.AttributeOptionsHaveLanguageLabels(one) {
+		t.Fatal("AttributeOptionsHaveLanguageLabels")
+	}
+}

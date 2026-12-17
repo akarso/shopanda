@@ -15,6 +15,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/exporter"
 	"github.com/akarso/shopanda/internal/application/importer"
 	"github.com/akarso/shopanda/internal/application/rewrite"
+	wordingApp "github.com/akarso/shopanda/internal/application/wording"
 	"github.com/akarso/shopanda/internal/domain/download"
 	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/routing"
@@ -512,8 +513,13 @@ func runImportAttributes(cfg *config.Config, log logger.Logger) error {
 		defer tx.Rollback() //nolint:errcheck // rollback after commit is a no-op
 
 		configRepo := postgres.NewConfigRepo(tx)
+		storeRepo, err := postgres.NewStoreRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("import attributes: store repo: %w", err)
+		}
 		result, err := importer.NewAttributeImporter(configRepo).
 			WithRowHooks(regs.Import).
+			WithLanguages(wordingApp.StoreLanguages{Stores: storeRepo}). // PR-1948c
 			Import(ctx, f)
 		if err != nil {
 			return nil, fmt.Errorf("import attributes: %w", err)

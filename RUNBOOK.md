@@ -831,13 +831,15 @@ Runs every 5 minutes (`*/5 * * * *`) via the scheduler → job queue → worker,
 - Existing products, variants and categories are not changed. Plugin import row hooks do not run (they run on `import:products`, `import:stock`, `import:categories`).
 - One search reindex is triggered for the products of written rows (`import.catalog.reindex_service_unavailable` when it cannot be; then run `search:reindex`). Product URLs are written as in `import:products`.
 
-## Attribute CSV group flag (`import:attributes`, PR-2133)
+## Attribute CSV group flag and options (`import:attributes`, PR-2133, PR-1948c)
 
+- `import:attributes` replaces every attribute and group definition with the file: an attribute or group that is not in the file is removed (its product values stay on the products). Export first and edit that file.
 - `export:attributes` writes `group_hidden` (the group's **Hide on product form**) after `group_label`: `true` / `false` on rows with a group, empty without one.
 - `import:attributes` sets the flag from `group_hidden`. A missing column (older files) or blank cells keep each group's stored flag; a new group is shown. Before PR-2133 every import reset all groups to shown.
 - Errors (nothing is saved, as for any attribute row error): `line N: invalid group_hidden "…" (use true or false)`; `group "x": conflicting group_hidden values (true, false)` when rows of one group disagree.
 - `group_label` still defaults to the group code when the column or cell is empty (unchanged; keep the column in the file to keep labels).
-- **Option labels (PR-1948):** the `options` cell still holds values joined by commas, so a value containing a comma is split on import (PR-1948c changes the format). An import keeps the stored label and store-language labels of each value it lists; a value it drops loses them.
+- **Options cell (PR-1948c):** options are separated by `|`; each is its value, optionally `::` and the default label, then `::lang=label` per store language: `vinyl|books, magazines::Books and magazines::pl=Książki i czasopisma`. A `\` makes the next character plain (`\|`, `\:`, `\\`), so a value may hold `|` or `::`. A cell without `|`, `::` or `\` is the old format (values separated by commas); a single value with a comma is exported with a trailing `|` (`books, magazines|`). An option written with `::` takes its labels from the file (`film::` clears them); a bare value keeps the labels it has in the shop.
+- Options errors skip the row and fail the import, so nothing is saved: `line N: options: option value "a" is used twice`, `… has a label for "fr", which no store offers` (a label the option already had for a language a store has since dropped is kept), `… "pl" is not language=label`, `… an option has labels but no value`, `… has two labels for "pl"`, and the 200-character limits. If the stores cannot be read, the import stops with `attribute import: store languages: …`.
 - **Select options in `catalog.attributes`:** stored as `{"value", "label", "labels"}` objects since PR-1948; older plain-string lists are read as value = label and rewritten on the next save. A save with a new label for a language no store offers is refused (422); a label the option already had for a language a store has since dropped is kept (PR-1948b). The admin editor reads its language columns from `GET /api/v1/admin/attribute-languages` (`categories.read`); if that fails it shows only the default label and keeps the language labels.
 
 ## Liveness vs readiness

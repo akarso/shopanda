@@ -25,8 +25,23 @@ type AttributeResult struct {
 
 // AttributeImporter imports attribute and group definitions from CSV.
 type AttributeImporter struct {
-	config   config.Repository
-	rowHooks *RowHookRunner
+	config    config.Repository
+	rowHooks  *RowHookRunner
+	languages AttributeLanguages
+}
+
+// AttributeLanguages lists the store languages option labels may use.
+// wording.StoreLanguages implements it.
+type AttributeLanguages interface {
+	Languages(ctx context.Context) ([]string, error)
+}
+
+// WithLanguages makes the import refuse option labels for a language no
+// store offers (keeping ones the option already had) and spell each key as
+// the store does, like the admin (PR-1948c). Without it, keys are kept.
+func (imp *AttributeImporter) WithLanguages(l AttributeLanguages) *AttributeImporter {
+	imp.languages = l
+	return imp
 }
 
 // NewAttributeImporter creates an AttributeImporter.
@@ -98,6 +113,20 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	}
 	groups := make(map[string]*groupInfo) // group code → info
 
+	storedOpts, err := imp.storedOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var langs []string
+	if imp.languages != nil {
+		if langs, err = imp.languages.Languages(ctx); err != nil {
+			return nil, fmt.Errorf("attribute import: store languages: %w", err)
+		}
+		if langs == nil {
+			langs = []string{} // no store: every language label is refused
+		}
+	}
+
 	result := &AttributeResult{}
 	lineNum := 1 // header is line 1
 
@@ -165,17 +194,14 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 		}
 
 		if hasOptions {
-			raw := colValRow(rowMap, "options")
-			if raw != "" {
-				opts := strings.Split(raw, ",")
-				cleaned := make([]string, 0, len(opts))
-				for _, o := range opts {
-					o = strings.TrimSpace(o)
-					if o != "" {
-						cleaned = append(cleaned, o)
-					}
+			if raw := colValRow(rowMap, "options"); raw != "" {
+				opts, err := importOptions(raw, storedOpts[code], langs)
+				if err != nil {
+					result.Errors = append(result.Errors, fmt.Sprintf("line %d: options: %v", lineNum, err))
+					result.Skipped++
+					continue
 				}
-				attr.Options = catalog.AttributeOptionsFromValues(cleaned...)
+				attr.Options = opts
 			}
 		}
 
@@ -238,13 +264,8 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	}
 
 	// Build domain objects.
-	storedOpts, err := imp.storedOptions(ctx)
-	if err != nil {
-		return nil, err
-	}
 	attrSlice := make([]catalog.Attribute, 0, len(attrs))
 	for _, a := range attrs {
-		a.Options = keepStoredOptionLabels(a.Options, storedOpts[a.Code])
 		attrSlice = append(attrSlice, a)
 	}
 	sort.Slice(attrSlice, func(i, j int) bool { return attrSlice[i].Code < attrSlice[j].Code })
@@ -327,15 +348,15 @@ func (imp *AttributeImporter) storedGroupHidden(ctx context.Context) (map[string
 	return out, nil
 }
 
-// storedOptions is each stored attribute's options by value, so an import
-// keeps the labels (PR-1948) of the values it lists. The CSV carries values
-// only until PR-1948c.
-func (imp *AttributeImporter) storedOptions(ctx context.Context) (map[string]map[string]catalog.AttributeOption, error) {
+// storedOptions is each stored attribute's options: an option the file
+// gives as a bare value keeps its stored labels, and labels of languages a
+// store has dropped stay allowed (PR-1948b).
+func (imp *AttributeImporter) storedOptions(ctx context.Context) (map[string][]catalog.AttributeOption, error) {
 	val, err := imp.config.Get(ctx, "catalog.attributes")
 	if err != nil {
 		return nil, fmt.Errorf("attribute import: read attributes: %w", err)
 	}
-	out := map[string]map[string]catalog.AttributeOption{}
+	out := map[string][]catalog.AttributeOption{}
 	if val == nil {
 		return out, nil
 	}
@@ -348,22 +369,42 @@ func (imp *AttributeImporter) storedOptions(ctx context.Context) (map[string]map
 		return nil, fmt.Errorf("attribute import: decode attributes: %w", err)
 	}
 	for _, a := range attrs {
-		byValue := make(map[string]catalog.AttributeOption, len(a.Options))
-		for _, o := range a.Options {
-			byValue[o.Value] = o
-		}
-		out[a.Code] = byValue
+		out[a.Code] = a.Options
 	}
 	return out, nil
 }
 
-func keepStoredOptionLabels(opts []catalog.AttributeOption, stored map[string]catalog.AttributeOption) []catalog.AttributeOption {
-	for i, o := range opts {
-		if prev, ok := stored[o.Value]; ok {
-			opts[i] = prev
+// importOptions reads an options cell (catalog.ParseAttributeOptionsCell,
+// PR-1948c). An option with "::" takes its labels from the file; a bare
+// value keeps the stored option's labels. Values must be unique; with store
+// languages, label languages are checked like on the admin screen.
+func importOptions(raw string, stored []catalog.AttributeOption, langs []string) ([]catalog.AttributeOption, error) {
+	cells, err := catalog.ParseAttributeOptionsCell(raw)
+	if err != nil {
+		return nil, err
+	}
+	opts := make([]catalog.AttributeOption, 0, len(cells))
+	for _, c := range cells {
+		o := c.Option
+		if !c.Labeled {
+			for _, prev := range stored {
+				if prev.Value == o.Value {
+					o = prev
+				}
+			}
+		}
+		opts = append(opts, o)
+	}
+	opts = catalog.NormalizeAttributeOptions(opts)
+	if err := catalog.ValidateAttributeOptions(opts); err != nil {
+		return nil, err
+	}
+	if langs != nil {
+		if err := catalog.ResolveOptionLanguages(opts, langs, stored); err != nil {
+			return nil, err
 		}
 	}
-	return opts
+	return opts, nil
 }
 
 func parseAttributeCSVBool(raw string) bool {

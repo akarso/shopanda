@@ -162,6 +162,68 @@ func ValidateAttributeOptions(opts []AttributeOption) error {
 	return nil
 }
 
+// AttributeOptionsHaveLanguageLabels reports whether any option has a
+// label for a language.
+func AttributeOptionsHaveLanguageLabels(opts []AttributeOption) bool {
+	for _, o := range opts {
+		if len(o.Labels) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// ResolveOptionLanguages spells each label language key of opts as in langs
+// (the store languages, matched case-insensitively). A key no store offers
+// is kept in its stored spelling when the option with the same value in
+// prev already had a label for it (PR-1948b), so removing a store language
+// does not make the attribute unsavable; otherwise it is an error.
+func ResolveOptionLanguages(opts []AttributeOption, langs []string, prev []AttributeOption) error {
+	for i := range opts {
+		if len(opts[i].Labels) == 0 {
+			continue
+		}
+		labels := make(map[string]string, len(opts[i].Labels))
+		for key, text := range opts[i].Labels {
+			lang, ok := matchLanguage(langs, key)
+			if !ok {
+				lang, ok = storedLabelLanguage(prev, opts[i].Value, key)
+			}
+			if !ok {
+				return errors.New("option " + quote(opts[i].Value) + " has a label for " + quote(key) + ", which no store offers")
+			}
+			labels[lang] = text
+		}
+		opts[i].Labels = labels
+	}
+	return nil
+}
+
+func matchLanguage(langs []string, key string) (string, bool) {
+	for _, l := range langs {
+		if strings.EqualFold(l, key) {
+			return l, true
+		}
+	}
+	return "", false
+}
+
+// storedLabelLanguage is the stored spelling of key when the option with
+// value already had a label for it.
+func storedLabelLanguage(prev []AttributeOption, value, key string) (string, bool) {
+	for _, o := range prev {
+		if o.Value != value {
+			continue
+		}
+		for k := range o.Labels {
+			if strings.EqualFold(k, key) {
+				return k, true
+			}
+		}
+	}
+	return "", false
+}
+
 func tooLong(s string) bool {
 	return len([]rune(s)) > MaxAttributeOptionLabelLen
 }
