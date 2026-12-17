@@ -407,7 +407,8 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 - Search `in_stock`, visibility `QuantityPositive` and *Hide* at zero stock treat an untracked product with at least one variant as in stock. Postgres search checks this live. **Meilisearch**: after changing the shop default run `search:reindex`; a product's own change reindexes it through the stock event.
 - Turning tracking off makes the back-in-stock sweep notify waiting shoppers. Turning it back on starts from the stored `stock.quantity`, which nothing changed meanwhile.
 - A switch during a checkout in progress: the reserve and order steps each read the rule. An order with an itemised bundle can then fail its hold check, and the shopper retries; otherwise a hold taken just before the switch stays with the order.
-- Not yet: the inventory grid, low-stock counts and stock reports still include untracked variants (PR-1982c); no CSV column (PR-1982d).
+- Inventory grid (PR-1982c): `GET /api/v1/admin/inventory` gives untracked variants `status: untracked` and `low_stock: false`; `status=untracked` lists only them and the other status filters leave them out; the status sort puts them last. On hand stays editable. The dashboard `low_stock_count` skips them. The rule is the search one (`variantStockUntrackedSQL`: never grouped or dynamic-stock bundles). The plain inventory list without the grid and the single-variant reads still report the stock status only.
+- Not yet: no CSV column (PR-1982d).
 
 ## Changing a store currency with checkout method limits
 

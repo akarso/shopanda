@@ -124,7 +124,8 @@ type adminInventoryItemResponse struct {
 	Reserved    int    `json:"reserved"`
 	Available   int    `json:"available"`
 	LowStock    bool   `json:"low_stock"`
-	// Status is in_stock, low, out or backorder (PR-1972c).
+	// Status is in_stock, low, out or backorder (PR-1972c), or untracked
+	// when the product's stock is not counted (PR-1982b, grid only).
 	Status    string `json:"status"`
 	UpdatedAt string `json:"updated_at,omitempty"`
 }
@@ -201,7 +202,7 @@ func (h *InventoryAdminHandler) adjustStock(ctx context.Context, variant *catalo
 
 func toInventoryItemResponse(item inventory.InventoryListItem) adminInventoryItemResponse {
 	available := item.Available()
-	lowStock := available > 0 && available < admin.LowStockThreshold
+	status := item.Status(admin.LowStockThreshold)
 	resp := adminInventoryItemResponse{
 		VariantID:   item.VariantID,
 		ProductID:   item.ProductID,
@@ -211,8 +212,8 @@ func toInventoryItemResponse(item inventory.InventoryListItem) adminInventoryIte
 		Quantity:    item.Quantity,
 		Reserved:    item.Reserved,
 		Available:   available,
-		LowStock:    lowStock,
-		Status:      string(inventory.StatusOf(available, admin.LowStockThreshold)),
+		LowStock:    status == inventory.StockStatusLow,
+		Status:      string(status),
 	}
 	if !item.UpdatedAt.IsZero() {
 		resp.UpdatedAt = item.UpdatedAt.UTC().Format(time.RFC3339)

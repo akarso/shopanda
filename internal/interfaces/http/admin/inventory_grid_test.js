@@ -222,3 +222,15 @@ test("admin.js mounts the grid with a leave guard and has no per-row Save", () =
     assert.doesNotMatch(render, /\/admin\/inventory\/" \+ encodeURIComponent/, "no per-row stock request");
     assert.doesNotMatch(render, /window\.alert/);
 });
+
+test("untracked rows (PR-1982b/c): a Not tracked filter and a badge linking to the product", () => {
+    assert.deepEqual(grid.STATUS_OPTIONS[grid.STATUS_OPTIONS.length - 1], ["untracked", "Not tracked"]);
+    const html = grid.statusHTML("untracked", "p 1");
+    assert.match(html, /^<a href="\/admin\/products\/p%201" data-link><span class="badge" title="[^"]*kept for when tracking is turned back on\.">not tracked<\/span><\/a>$/);
+    assert.equal(grid.statusHTML("untracked", ""), grid.statusHTML("untracked"), "no product id: no link");
+    assert.doesNotMatch(grid.statusHTML("untracked"), /<a /);
+    const cells = cfg.cellsHTML({ variant_id: "v9", product_id: "p9", sku: "FREE", quantity: 3, reserved: 0, available: 3, status: "untracked" }, "<input>");
+    assert.match(cells[6], /href="\/admin\/products\/p9"/);
+    assert.equal(cells[3], '<td class="num"><input></td>', "on hand stays editable");
+    assert.doesNotMatch(grid.statusHTML("low", "p9"), /href/);
+});

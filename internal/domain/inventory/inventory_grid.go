@@ -17,6 +17,8 @@ const (
 	StockStatusLow       StockStatus = "low"
 	StockStatusOut       StockStatus = "out"
 	StockStatusBackorder StockStatus = "backorder"
+	// StockStatusUntracked: the product's stock is not counted (PR-1982b).
+	StockStatusUntracked StockStatus = "untracked"
 )
 
 // StatusOf names a row's status from its available quantity: below 0 is
@@ -38,10 +40,10 @@ func StatusOf(available, lowThreshold int) StockStatus {
 // ParseStockStatus accepts a status name; "" means no status filter.
 func ParseStockStatus(s string) (StockStatus, error) {
 	switch StockStatus(s) {
-	case "", StockStatusInStock, StockStatusLow, StockStatusOut, StockStatusBackorder:
+	case "", StockStatusInStock, StockStatusLow, StockStatusOut, StockStatusBackorder, StockStatusUntracked:
 		return StockStatus(s), nil
 	}
-	return "", fmt.Errorf("status must be one of in_stock, low, out, backorder")
+	return "", fmt.Errorf("status must be one of in_stock, low, out, backorder, untracked")
 }
 
 // InventorySort is a sortable column of the admin inventory grid.
@@ -79,9 +81,10 @@ func ParseInventorySort(s string) (InventorySort, bool, error) {
 // InventoryGridFilter selects one page of the admin inventory grid
 // (PR-1972c). Search matches SKU, product or variant name; SKU the SKU;
 // Product the product or variant name (case-insensitive substrings, empty =
-// no filter). Status keeps one status, judged with LowThreshold. Rows are
-// ordered by Sort (Desc reverses it), then by variant id. Status sorts by
-// urgency: backorder, out, low, in stock.
+// no filter). Status keeps one status, judged with LowThreshold; a variant
+// whose stock is not tracked (PR-1982b) has only the untracked status. Rows
+// are ordered by Sort (Desc reverses it), then by variant id. Status sorts
+// by urgency: backorder, out, low, in stock, untracked.
 type InventoryGridFilter struct {
 	Search       string
 	SKU          string
