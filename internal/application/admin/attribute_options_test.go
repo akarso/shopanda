@@ -169,3 +169,40 @@ func TestAttributeToFormField_OptionLabels(t *testing.T) {
 		t.Fatalf("options = %+v", field.Options)
 	}
 }
+
+// PR-1948b: a label kept from before a store dropped its language stays;
+// a new one for that language is still refused.
+func TestAttributeStore_KeepsStoredLabelOfDroppedLanguage(t *testing.T) {
+	repo := newMockConfigRepo()
+	langs := &fakeLanguages{langs: []string{"pl", "de-AT"}}
+	store := adminApp.NewAttributeStore(repo).WithLanguages(langs)
+	ctx := context.Background()
+	attr := catalog.Attribute{Code: "color", Label: "Color", Type: catalog.AttributeTypeSelect,
+		Options: []catalog.AttributeOption{
+			{Value: "red", Labels: map[string]string{"pl": "Czerwony", "de-AT": "Rot"}},
+			{Value: "blue", Labels: map[string]string{"pl": "Niebieski"}},
+		}}
+	if err := store.CreateAttribute(ctx, attr); err != nil {
+		t.Fatalf("CreateAttribute: %v", err)
+	}
+	langs.langs = []string{"pl"}
+	attr.Options[0].Labels = map[string]string{"pl": "Czerwony", "DE-at": "Rot neu"}
+	if err := store.UpdateAttribute(ctx, "color", attr); err != nil {
+		t.Fatalf("UpdateAttribute keeping de-AT: %v", err)
+	}
+	got, _ := store.GetAttribute(ctx, "color")
+	if got.Options[0].Labels["de-AT"] != "Rot neu" || len(got.Options[0].Labels) != 2 {
+		t.Fatalf("labels = %v", got.Options[0].Labels)
+	}
+	attr.Options[1].Labels = map[string]string{"de-AT": "Blau"}
+	if err := store.UpdateAttribute(ctx, "color", attr); !adminApp.IsValidationError(err) {
+		t.Fatalf("new label for dropped language: err = %v, want validation error", err)
+	}
+	if got, _ := store.Languages(ctx); !reflect.DeepEqual(got, []string{"pl"}) {
+		t.Fatalf("Languages = %v", got)
+	}
+	langs.err = errors.New("stores down")
+	if _, err := store.Languages(ctx); err == nil || !strings.Contains(err.Error(), "stores down") {
+		t.Fatalf("Languages err = %v", err)
+	}
+}

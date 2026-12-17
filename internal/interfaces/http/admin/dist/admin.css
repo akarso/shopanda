@@ -2476,3 +2476,23 @@ button.password-toggle[aria-pressed="true"] {
     gap: 0.25rem;
     margin-top: 0.25rem;
 }
+
+/* Attribute option rows (PR-1948b). */
+.attribute-options-table input {
+    width: 100%;
+    min-width: 8rem;
+    margin: 0;
+}
+
+.attribute-options-table input[aria-invalid="true"] {
+    border-color: var(--danger);
+}
+
+.attribute-option-actions {
+    white-space: nowrap;
+}
+
+.attribute-option-error {
+    display: block;
+    color: var(--danger);
+}
