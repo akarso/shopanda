@@ -179,6 +179,8 @@ type serveRuntime struct {
 	linkedEligibilityAdmin         *admin.LinkedEligibilityAdminHandler
 	productRelations               *catalogApp.ProductRelations
 	productRelationsAdmin          *admin.ProductRelationsAdminHandler
+	productDocuments               *catalogApp.ProductDocuments
+	productDocumentsAdmin          *admin.ProductDocumentsAdminHandler
 	downloadableFileAdmin          *admin.DownloadableFileAdminHandler
 	downloadGrantAdmin             *admin.DownloadGrantAdminHandler
 	voucherAdmin                   *admin.VoucherAdminHandler
@@ -1422,6 +1424,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithProductImages(repos.productRepo).
 		WithAssetUses(repos.mediaUsageRepo).
 		WithTxStarter(conn)
+	productDocuments := catalogApp.NewProductDocuments(repos.productDocumentRepo, repos.productRepo, mediaService)
+	productDocumentsAdmin := admin.NewProductDocumentsAdminHandler(productDocuments, repos.productRepo, bus, sharedAuditor)
 	if thumbCfg := cfg.Media.Thumbnails; len(thumbCfg) > 0 {
 		names := make([]string, 0, len(thumbCfg))
 		for name := range thumbCfg {
@@ -1712,6 +1716,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		linkedEligibilityAdmin:         linkedEligibilityAdmin,
 		productRelations:               productRelations,
 		productRelationsAdmin:          productRelationsAdmin,
+		productDocuments:               productDocuments,
+		productDocumentsAdmin:          productDocumentsAdmin,
 		downloadableFileAdmin:          downloadableFileAdmin,
 		downloadGrantAdmin:             downloadGrantAdmin,
 		voucherAdmin:                   voucherAdmin,

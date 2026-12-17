@@ -210,6 +210,7 @@ Start from the smallest file. A child theme copies only what it changes; everyth
 | Show product details as tabs | `_product_details.html` | `pdp.details`, section heading ids, the `pdp-reviews.js` tag |
 | Rebuild the whole product page | `product.html` | `pdp.gallery`, `pdp.info`, `pdp.actions`, `pdp.details`, `layout.yaml` block names |
 | Move or restyle similar products | `product.html` (`.SimilarProducts`, a list of product cards; empty when the shop switch is off or nothing qualifies) | `#similar-products-title`, `.product-recommendations` |
+| Move, restyle or hide product documents | `_product_details.html` (`.Documents`: `Title`, `URL`, `Size`; empty when the product lists none, PR-1962c2) | `#product-documents-label`, `.product-documents` |
 | Move or restyle upsells / cross-sells | `product.html` (`.Upsells`), `cart.html` (`.CrossSells`); product cards, empty when the switch is off or nothing qualifies | `#upsell-products-title`, `#cross-sell-products-title`, `.product-recommendations` |
 | Change cart, checkout, or account pages | The page template (`cart.html`, `checkout_*.html`, `account_*.html`) | Their slot containers, form field names, the `checkout-draft.js` tag on checkout steps, and the `password-toggle.js` tag on account pages with a password field |
 | Ship your own page script | `static/js/<name>.js`, loaded with `static_url` | CSP nonce on the tag |
@@ -239,7 +240,7 @@ Default theme split:
 | `_breadcrumbs.html` | Breadcrumb trail from `.Breadcrumbs` | — |
 | `_product_offer.html` | Product name, price, stock | inside `pdp.info` |
 | `_product_buy_form.html` | Add-to-cart form, options, linked-card choice | inside `pdp.actions` |
-| `_product_details.html` | Product description, specifications, reviews | `pdp.details` (container) |
+| `_product_details.html` | Product description, specifications, documents, reviews | `pdp.details` (container) |
 
 `layout.html` includes partials with:
 

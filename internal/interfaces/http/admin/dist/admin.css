@@ -2461,3 +2461,18 @@ button.password-toggle[aria-pressed="true"] {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
 }
+
+/* Product documents (PR-1962c2) */
+.product-documents {
+    padding-left: 1.25rem;
+}
+
+.product-documents > li {
+    margin-bottom: 1rem;
+}
+
+.product-documents__actions {
+    display: flex;
+    gap: 0.25rem;
+    margin-top: 0.25rem;
+}

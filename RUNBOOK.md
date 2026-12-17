@@ -69,6 +69,12 @@ pg_isready -h <host> -p <port>                                    # or: psql "$D
 
 **Serving:** local storage sends a PDF with `Content-Type: application/pdf`, `nosniff`, `Content-Security-Policy: sandbox` and `Content-Disposition: inline; filename="…"`, so the browser's viewer shows it and script in it cannot run in the shop's origin. S3 stores public PDFs with the same inline disposition (no CSP). A CDN or a custom storage plugin should keep `inline` (or the file downloads) and may add the CSP. Private download PDFs keep their signed-URL behaviour.
 
+### Product documents (PR-1962c2)
+
+**Symptom:** a PDF listed on a product does not show under **Documents** on the product page, saving the list is refused, or a media delete is refused with `product document (…)`.
+
+**Check:** the list lives in `product_documents` (`GET /api/v1/admin/products/{id}/documents`). A save is refused when a file is not a public PDF of the media library (`not a public PDF in the media library: <id>`), is listed twice, a title passes 200 characters, or a `titles` key is not a language tag. The page leaves out a row whose file is no longer a public PDF; a failed read is logged as `storefront.product_documents.failed` and hides the section. A save publishes `catalog.product.updated`, which purges the cached product page. Media delete names each product that lists the file; the table also refuses the row delete (`asset is listed as a product document`). Audit actions: `product.documents.read`, `product.documents.replace`.
+
 ### Media delete refused: used as a product image (PR-2124)
 
 **Symptom:** deleting in `/admin/media` (`DELETE /api/v1/admin/media/{assetId}`) returns 409 `media file is used as a product image: Mug (mug), …; remove it from those products first` (at most 10 products, then `and more`). Before PR-2124 the delete went through and the product page showed a broken image.

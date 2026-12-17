@@ -9,8 +9,8 @@ import (
 )
 
 // MediaUsageRepo finds where a media file is used as a store logo or
-// favicon, or as a hero block image (PR-1918f3). Media delete refuses such a
-// file.
+// favicon, as a hero block image (PR-1918f3), or as a product document
+// (PR-1962c2). Media delete refuses such a file.
 type MediaUsageRepo struct {
 	db *sql.DB
 }
@@ -25,7 +25,8 @@ func NewMediaUsageRepo(db *sql.DB) (*MediaUsageRepo, error) {
 
 // ListAssetUses returns up to limit uses of the asset: store logos and
 // favicons by media id, hero blocks by image_asset_id or, when url is not
-// empty, by image_url. Ordered by kind, then name.
+// empty, by image_url; products whose documents list it, named
+// "Name (slug)". Ordered by kind, then name.
 func (r *MediaUsageRepo) ListAssetUses(ctx context.Context, assetID, url string, limit int) ([]media.AssetUse, error) {
 	if assetID == "" || limit <= 0 {
 		return nil, nil
@@ -37,6 +38,8 @@ func (r *MediaUsageRepo) ListAssetUses(ctx context.Context, assetID, url string,
 			UNION ALL
 			SELECT 3, 'hero_block', b.title FROM content_blocks b
 			WHERE b.block_type = 'hero' AND (b.config->>'image_asset_id' = $1 OR ($2 <> '' AND b.config->>'image_url' = $2))
+			UNION ALL
+			SELECT 4, 'product_document', p.name || ' (' || p.slug || ')' FROM product_documents d JOIN products p ON p.id = d.product_id WHERE d.asset_id = $1
 		) u ORDER BY ord, name LIMIT $3`
 	rows, err := r.db.QueryContext(ctx, q, assetID, url, limit)
 	if err != nil {

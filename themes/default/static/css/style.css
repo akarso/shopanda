@@ -1275,6 +1275,21 @@ input {
     margin: 0;
 }
 
+/* Product documents (PR-1962c2) */
+.product-documents__list {
+    margin: 0;
+    padding-left: 1.25rem;
+}
+
+.product-documents__list li + li {
+    margin-top: 0.5rem;
+}
+
+.product-documents__meta {
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
 .product-reviews__list {
     list-style: none;
     margin: 0;

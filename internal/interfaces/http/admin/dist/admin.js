@@ -1365,6 +1365,7 @@
                 setupProductDownloadableSection(typeSectionsHost, product, productID, form);
                 setupProductVoucherSettings(typeSectionsHost, product, productID);
                 setupProductRelationsSection(typeSectionsHost, productID);
+                setupProductDocumentsSection(typeSectionsHost, productID);
             }
             setupProductStockRules(container, productID);
             setupProductTypeSectionSwitch(form, container, {
@@ -1648,6 +1649,33 @@
             productID: productID,
             api: api,
             canWrite: userHasPermission("products.write")
+        });
+    }
+
+    // setupProductDocumentsSection mounts the PDF documents list (PR-1962c2).
+    function setupProductDocumentsSection(typeSectionsHost, productID) {
+        var sectionAPI = (typeof ShopandaProductDocumentsSection !== "undefined") ? ShopandaProductDocumentsSection : null;
+        if (!sectionAPI || !typeSectionsHost) {
+            return;
+        }
+        var host = typeSectionsHost.querySelector("[data-product-documents-host]");
+        if (!host) {
+            host = document.createElement("div");
+            host.setAttribute("data-product-documents-host", "");
+            typeSectionsHost.appendChild(host);
+        }
+        if (!productID) {
+            host.innerHTML = '<h3>Documents</h3><p class="settings-scope-note">Save the product to add PDF documents.</p>';
+            return;
+        }
+        sectionAPI.bindDocumentsSection(host, {
+            productID: productID,
+            api: api,
+            canWrite: userHasPermission("products.write"),
+            languages: sectionAPI.storeLanguages(adminScopeStores),
+            pickFile: function (done) {
+                openMediaPicker(done, { kind: "pdf" });
+            }
         });
     }
 
@@ -14587,13 +14615,17 @@
 
     var MEDIA_PICKER_PAGE_SIZE = 24;
 
-    function openMediaPicker(onSelect) {
+    // openMediaPicker lists the media library to pick one file. opts.kind
+    // "pdf" picks a PDF (product documents, PR-1962c2); the default is an
+    // image.
+    function openMediaPicker(onSelect, opts) {
+        var kind = (opts && opts.kind === "pdf") ? "pdf" : "image";
         var paging = ShopandaMediaPickerPaging;
         var overlay = document.createElement("div");
         overlay.className = "media-modal-overlay";
         overlay.innerHTML = '' +
             '<div class="media-modal">' +
-            '<header><h3>Select Image</h3><button type="button" id="close-media-modal" class="secondary">Close</button></header>' +
+            '<header><h3>' + (kind === "pdf" ? 'Select Document' : 'Select Image') + '</h3><button type="button" id="close-media-modal" class="secondary">Close</button></header>' +
             '<div id="media-picker-upload"></div>' +
             '<div id="media-picker-search"></div>' +
             '<div id="media-picker-msg"></div>' +
@@ -14628,7 +14660,7 @@
             msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
         }
 
-        mountMediaPickerUpload(document.getElementById("media-picker-upload"), msg, choose);
+        mountMediaPickerUpload(document.getElementById("media-picker-upload"), msg, choose, kind);
 
         searchBox.innerHTML = paging.searchHTML(state.search);
         var searchForm = searchBox.querySelector("[data-media-picker-search]");
@@ -14642,7 +14674,7 @@
 
         function load() {
             pager.innerHTML = "";
-            api(paging.listURL(state.search, state.offset, MEDIA_PICKER_PAGE_SIZE, "image")).then(function (body) {
+            api(paging.listURL(state.search, state.offset, MEDIA_PICKER_PAGE_SIZE, kind)).then(function (body) {
                 if (body && body.error) {
                     grid.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to load media library.') + '</p>';
                     return;
@@ -14676,11 +14708,11 @@
 
     // mountMediaPickerUpload adds "Upload new" to the media picker (PR-1974).
     // The uploaded file is selected right away, as if picked from the list.
-    function mountMediaPickerUpload(host, msg, onUploaded) {
+    function mountMediaPickerUpload(host, msg, onUploaded, kind) {
         if (!host || typeof ShopandaMediaPickerUpload === "undefined") {
             return;
         }
-        host.innerHTML = ShopandaMediaPickerUpload.controlsHTML();
+        host.innerHTML = ShopandaMediaPickerUpload.controlsHTML(kind);
         ShopandaMediaPickerUpload.bind(
             document.getElementById("media-picker-upload-input"),
             document.getElementById("media-picker-upload-progress"),
@@ -14693,7 +14725,8 @@
                 showMessage: function (text, isError) {
                     msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
                 },
-                errorMessage: extractErrorMessage
+                errorMessage: extractErrorMessage,
+                kind: kind
             }
         );
     }
