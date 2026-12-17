@@ -2089,7 +2089,10 @@ paths:
       summary: Attributes offered by the batch attribute edit
       description: >-
         Lists attribute definitions (code, label, type, required, options),
-        the product tax classes the batch may set (`tax_classes`, PR-1913j)
+        where each select option is `{value, label, labels}` (PR-1948):
+        `value` is what products store, `label` the default text (omitted
+        when it is the value), `labels` the text per store language. The
+        product tax classes the batch may set (`tax_classes`, PR-1913j)
         and `max_products` (500). Needs `products.write` (PR-1985).
       security:
         - bearerAuth: []
@@ -2107,7 +2110,11 @@ paths:
                       label: Color
                       type: select
                       required: false
-                      options: [red, blue]
+                      options:
+                        - value: red
+                          label: Red
+                          labels: { pl: Czerwony }
+                        - value: blue
                   tax_classes: [standard, reduced, zero, digital]
                   max_products: 500
                 error: null

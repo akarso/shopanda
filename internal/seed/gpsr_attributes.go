@@ -40,13 +40,13 @@ func (s *GpsrAttributesSeeder) Seed(ctx context.Context, deps Deps) error {
 			Code:    legal.AttrGpsrAgeRestriction,
 			Label:   "Age restriction",
 			Type:    catalog.AttributeTypeSelect,
-			Options: legal.GpsrAgeRestrictionOptions(),
+			Options: catalog.AttributeOptionsFromValues(legal.GpsrAgeRestrictionOptions()...),
 		},
 		{
 			Code:    legal.AttrGpsrConformityMark,
 			Label:   "Conformity marking",
 			Type:    catalog.AttributeTypeSelect,
-			Options: legal.GpsrConformityMarkOptions(),
+			Options: catalog.AttributeOptionsFromValues(legal.GpsrConformityMarkOptions()...),
 		},
 	}
 	for _, attr := range definitions {

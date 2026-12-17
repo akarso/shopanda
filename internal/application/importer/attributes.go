@@ -175,7 +175,7 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 						cleaned = append(cleaned, o)
 					}
 				}
-				attr.Options = cleaned
+				attr.Options = catalog.AttributeOptionsFromValues(cleaned...)
 			}
 		}
 
@@ -238,8 +238,13 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	}
 
 	// Build domain objects.
+	storedOpts, err := imp.storedOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
 	attrSlice := make([]catalog.Attribute, 0, len(attrs))
 	for _, a := range attrs {
+		a.Options = keepStoredOptionLabels(a.Options, storedOpts[a.Code])
 		attrSlice = append(attrSlice, a)
 	}
 	sort.Slice(attrSlice, func(i, j int) bool { return attrSlice[i].Code < attrSlice[j].Code })
@@ -320,6 +325,45 @@ func (imp *AttributeImporter) storedGroupHidden(ctx context.Context) (map[string
 		out[g.Code] = g.Hidden
 	}
 	return out, nil
+}
+
+// storedOptions is each stored attribute's options by value, so an import
+// keeps the labels (PR-1948) of the values it lists. The CSV carries values
+// only until PR-1948c.
+func (imp *AttributeImporter) storedOptions(ctx context.Context) (map[string]map[string]catalog.AttributeOption, error) {
+	val, err := imp.config.Get(ctx, "catalog.attributes")
+	if err != nil {
+		return nil, fmt.Errorf("attribute import: read attributes: %w", err)
+	}
+	out := map[string]map[string]catalog.AttributeOption{}
+	if val == nil {
+		return out, nil
+	}
+	raw, err := json.Marshal(val)
+	if err != nil {
+		return nil, fmt.Errorf("attribute import: marshal attributes: %w", err)
+	}
+	var attrs []catalog.Attribute
+	if err := json.Unmarshal(raw, &attrs); err != nil {
+		return nil, fmt.Errorf("attribute import: decode attributes: %w", err)
+	}
+	for _, a := range attrs {
+		byValue := make(map[string]catalog.AttributeOption, len(a.Options))
+		for _, o := range a.Options {
+			byValue[o.Value] = o
+		}
+		out[a.Code] = byValue
+	}
+	return out, nil
+}
+
+func keepStoredOptionLabels(opts []catalog.AttributeOption, stored map[string]catalog.AttributeOption) []catalog.AttributeOption {
+	for i, o := range opts {
+		if prev, ok := stored[o.Value]; ok {
+			opts[i] = prev
+		}
+	}
+	return opts
 }
 
 func parseAttributeCSVBool(raw string) bool {

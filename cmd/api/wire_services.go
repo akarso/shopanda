@@ -1212,7 +1212,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, fmt.Errorf("register downloadable form section: %w", err)
 	}
 
-	attributeStore := adminApp.NewAttributeStore(repos.configRepo)
+	// Option labels may only use store languages (PR-1948).
+	attributeStore := adminApp.NewAttributeStore(repos.configRepo).WithLanguages(wordingSvc)
 
 	discoveryFacetSync := newDiscoveryFacetSyncer(attributeStore, searchEngine)
 	if err := discoveryFacetSync.Sync(context.Background()); err != nil {

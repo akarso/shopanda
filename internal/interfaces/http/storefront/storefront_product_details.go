@@ -44,6 +44,7 @@ func storefrontProductProperties(tx storefrontText, attrs map[string]interface{}
 		return nil
 	}
 	labels := make(map[string]string, len(defs))
+	selects := make(map[string]catalog.Attribute, len(defs))
 	order := make([]string, 0, len(defs))
 	for _, def := range defs {
 		code := strings.TrimSpace(def.Code)
@@ -54,6 +55,9 @@ func storefrontProductProperties(tx storefrontText, attrs map[string]interface{}
 			continue
 		}
 		labels[code] = def.Label
+		if def.Type == catalog.AttributeTypeSelect {
+			selects[code] = def
+		}
 		order = append(order, code)
 	}
 	seen := map[string]struct{}{}
@@ -68,6 +72,9 @@ func storefrontProductProperties(tx storefrontText, attrs map[string]interface{}
 		value, ok := storefrontPropertyValue(tx, attrs[code])
 		if !ok {
 			return
+		}
+		if def, isSelect := selects[code]; isSelect {
+			value = def.OptionLabel(value, tx.language())
 		}
 		seen[code] = struct{}{}
 		label := strings.TrimSpace(labels[code])

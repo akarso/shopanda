@@ -34,7 +34,7 @@ func (s *WeeeAttributesSeeder) Seed(ctx context.Context, deps Deps) error {
 			Code:    legal.AttrWeeeCategory,
 			Label:   "WEEE category",
 			Type:    catalog.AttributeTypeSelect,
-			Options: legal.WeeeCategoryOptions(),
+			Options: catalog.AttributeOptionsFromValues(legal.WeeeCategoryOptions()...),
 		},
 		{
 			Code:  legal.AttrWeeeProducerRegistration,

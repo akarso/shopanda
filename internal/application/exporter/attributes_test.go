@@ -56,7 +56,7 @@ func (m *mockConfigRepoForAttrExport) All(_ context.Context) ([]config.Entry, er
 func TestAttrExport_Basic(t *testing.T) {
 	repo := newMockConfigRepoForAttrExport()
 	repo.store["catalog.attributes"] = []catalog.Attribute{
-		{Code: "color", Label: "Color", Type: catalog.AttributeTypeSelect, Required: true, Options: []string{"red", "blue"}},
+		{Code: "color", Label: "Color", Type: catalog.AttributeTypeSelect, Required: true, Options: catalog.AttributeOptionsFromValues("red", "blue")},
 		{Code: "weight", Label: "Weight", Type: catalog.AttributeTypeNumber},
 	}
 	repo.store["catalog.attribute_groups"] = []catalog.AttributeGroup{
@@ -124,7 +124,7 @@ func TestAttrExport_Empty(t *testing.T) {
 func TestAttrExport_MultiGroup(t *testing.T) {
 	repo := newMockConfigRepoForAttrExport()
 	repo.store["catalog.attributes"] = []catalog.Attribute{
-		{Code: "color", Label: "Color", Type: catalog.AttributeTypeSelect, Options: []string{"red"}},
+		{Code: "color", Label: "Color", Type: catalog.AttributeTypeSelect, Options: catalog.AttributeOptionsFromValues("red")},
 	}
 	repo.store["catalog.attribute_groups"] = []catalog.AttributeGroup{
 		{Code: "apparel", Label: "Apparel", Attributes: []string{"color"}},
@@ -169,7 +169,7 @@ func TestAttrExport_ConfigError(t *testing.T) {
 func TestAttrExport_FormulaInjection(t *testing.T) {
 	repo := newMockConfigRepoForAttrExport()
 	repo.store["catalog.attributes"] = []catalog.Attribute{
-		{Code: "=cmd", Label: "+Inject", Type: catalog.AttributeTypeSelect, Options: []string{"=evil"}},
+		{Code: "=cmd", Label: "+Inject", Type: catalog.AttributeTypeSelect, Options: catalog.AttributeOptionsFromValues("=evil")},
 	}
 
 	exp := exporter.NewAttributeExporter(repo)

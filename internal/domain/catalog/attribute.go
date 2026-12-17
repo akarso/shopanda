@@ -24,14 +24,14 @@ func (t AttributeType) IsValid() bool {
 // Attribute describes a named, typed attribute that can be assigned to products
 // and variants via attribute groups.
 type Attribute struct {
-	Code                string        // unique identifier, e.g. "color", "weight"
-	Label               string        // human-readable label
-	Type                AttributeType // value type
-	Required            bool          // whether a value must be provided
-	Options             []string      // allowed values when Type == AttributeTypeSelect
-	UseInAdvancedSearch bool          // expose in storefront advanced search filters
-	UseInLayeredNav     bool          // expose as PLP layered navigation facet
-	UseInPromoRules     bool          // allow referencing in promotion rule conditions
+	Code                string            // unique identifier, e.g. "color", "weight"
+	Label               string            // human-readable label
+	Type                AttributeType     // value type
+	Required            bool              // whether a value must be provided
+	Options             []AttributeOption // allowed values when Type == AttributeTypeSelect
+	UseInAdvancedSearch bool              // expose in storefront advanced search filters
+	UseInLayeredNav     bool              // expose as PLP layered navigation facet
+	UseInPromoRules     bool              // allow referencing in promotion rule conditions
 }
 
 // NewAttribute creates an Attribute with the required fields.
@@ -89,14 +89,7 @@ func (a Attribute) Validate(value interface{}) error {
 		if !ok {
 			return errors.New("attribute " + a.Code + " must be a string")
 		}
-		found := false
-		for _, opt := range a.Options {
-			if opt == s {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if _, found := a.Option(s); !found {
 			return errors.New("attribute " + a.Code + " value not in allowed options")
 		}
 	}

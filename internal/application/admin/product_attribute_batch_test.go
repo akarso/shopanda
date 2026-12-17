@@ -36,7 +36,7 @@ func (w *fakeBatchWriter) SetBatch(_ context.Context, ids []string, change catal
 
 func batchDefs() fakeAttrDefs {
 	return fakeAttrDefs{attrs: []catalog.Attribute{
-		{Code: "color", Label: "Color", Type: catalog.AttributeTypeSelect, Options: []string{"red", "blue"}},
+		{Code: "color", Label: "Color", Type: catalog.AttributeTypeSelect, Options: catalog.AttributeOptionsFromValues("red", "blue")},
 		{Code: "weight", Label: "Weight", Type: catalog.AttributeTypeNumber},
 		{Code: "eco", Label: "Eco", Type: catalog.AttributeTypeBoolean},
 		{Code: "brand", Label: "Brand", Type: catalog.AttributeTypeText, Required: true},
