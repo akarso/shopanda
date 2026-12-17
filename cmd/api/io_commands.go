@@ -78,8 +78,14 @@ func runImportProducts(cfg *config.Config, log logger.Logger) error {
 		if err != nil {
 			return nil, fmt.Errorf("asset repo: %w", err)
 		}
-		if images := importImageResolver(regs.ImportApp, cfg, assetRepo, log); images != nil {
-			imp = imp.WithImageResolver(images)
+		documentRepo, err := postgres.NewProductDocumentRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("product document repo: %w", err)
+		}
+		if urls := importMediaResolver(regs.ImportApp, cfg, assetRepo, log); urls != nil {
+			imp = imp.WithImageResolver(urls).WithDocuments(documentRepo, urls)
+		} else {
+			imp = imp.WithDocuments(documentRepo, nil)
 		}
 		if reindexSvc, _, reindexConn, err := newSearchReindexService(cfg, log); err == nil {
 			defer reindexConn.Close()
@@ -141,6 +147,10 @@ func runExportProducts(cfg *config.Config, log logger.Logger) error {
 		if err != nil {
 			return nil, fmt.Errorf("product relation repo: %w", err)
 		}
+		documents, err := exportDocumentLister(regs.ExportApp, cfg, conn, productRepo, log)
+		if err != nil {
+			return nil, fmt.Errorf("export: documents: %w", err)
+		}
 		unit, err := shopWeightUnit(ctx, conn)
 		if err != nil {
 			return nil, fmt.Errorf("export: weight unit: %w", err)
@@ -148,6 +158,7 @@ func runExportProducts(cfg *config.Config, log logger.Logger) error {
 		result, err := exporter.NewProductExporter(productRepo, variantRepo).
 			WithRowHooks(regs.Export).
 			WithRelations(relationRepo).
+			WithDocuments(documents).
 			WithWeightUnit(unit).
 			Export(ctx, f)
 		if err != nil {

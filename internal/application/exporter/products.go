@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	catalogapp "github.com/akarso/shopanda/internal/application/catalog"
 	exportctx "github.com/akarso/shopanda/internal/application/exportctx"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 )
@@ -21,7 +22,7 @@ var productCSVBaseHeader = []string{
 	"pricing_mode", "stock_mode", "explode_order_lines", "requires_linked_parent",
 	"visibility_catalog", "visibility_search", "visibility_individually", "visibility_purchasable",
 	"has_weight", "weight_kg", "tax_class", "image_url", "gallery_images", "upsells", "cross_sells",
-	"variant_name", "variant_weight_kg",
+	"documents", "variant_name", "variant_weight_kg",
 }
 
 // productCSVLbColumns are the pound weight columns (PR-2215). They replace
@@ -57,6 +58,7 @@ type ProductExporter struct {
 	variants   catalog.VariantRepository
 	rowHooks   *RowHookRunner
 	relations  RelationLister
+	documents  DocumentLister
 	weightUnit string
 }
 
@@ -102,7 +104,8 @@ const pageSize = 100
 // individually/purchasable, has_weight, weight_kg, tax_class (empty = shop
 // default, PR-1913j), image_url, gallery_images
 // ("|"-separated URLs), upsells, cross_sells ("|"-separated related product
-// slugs), variant_name, variant_weight_kg (kg with a dot, empty = none;
+// slugs), documents (PR-1962c3: "|"-separated PDF URLs, each with
+// "::Title" when it has a default title), variant_name, variant_weight_kg (kg with a dot, empty = none;
 // weight_lb / variant_weight_lb instead WithWeightUnit("lb")), plus
 // any attribute keys found across all
 // variants. Attribute columns are sorted alphabetically. Mode columns export
@@ -156,6 +159,10 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 	}
 
 	related, err := exp.relationCells(ctx, listed)
+	if err != nil {
+		return nil, err
+	}
+	documents, err := exp.documentCells(ctx, listed)
 	if err != nil {
 		return nil, err
 	}
@@ -237,6 +244,7 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 			"gallery_images":          exportGalleryURLs(r.product.Attributes),
 			"upsells":                 related[r.product.ID][0],
 			"cross_sells":             related[r.product.ID][1],
+			"documents":               documents[r.product.ID],
 			"variant_name":            r.variant.Name,
 			"variant_weight_kg":       exportWeightKg(r.variant.WeightGrams),
 		}
@@ -326,6 +334,48 @@ func (exp *ProductExporter) relationCells(ctx context.Context, products []catalo
 			cells[i] = strings.Join(slugs, "|")
 			out[productID] = cells
 		}
+	}
+	return out, nil
+}
+
+// DocumentLister reads a product's documents with their file URLs.
+// *catalog.ProductDocuments (application) implements it.
+type DocumentLister interface {
+	List(ctx context.Context, productID string) ([]catalogapp.ProductDocumentView, error)
+}
+
+// WithDocuments fills the documents column (PR-1962c3). Without it the
+// column stays empty.
+func (exp *ProductExporter) WithDocuments(documents DocumentLister) *ProductExporter {
+	exp.documents = documents
+	return exp
+}
+
+// documentCells returns the documents cell of each product that lists any:
+// URLs in order, "URL::Title" when the default title is set ("|" in a
+// title becomes "/"). A file without a public URL is left out.
+func (exp *ProductExporter) documentCells(ctx context.Context, products []catalog.Product) (map[string]string, error) {
+	out := map[string]string{}
+	if exp.documents == nil {
+		return out, nil
+	}
+	for _, p := range products {
+		views, err := exp.documents.List(ctx, p.ID)
+		if err != nil {
+			return nil, fmt.Errorf("export: list documents of %s: %w", p.Slug, err)
+		}
+		parts := make([]string, 0, len(views))
+		for _, v := range views {
+			if v.URL == "" {
+				continue
+			}
+			part := v.URL
+			if v.Title != "" {
+				part += "::" + catalog.CSVDocumentTitle(v.Title)
+			}
+			parts = append(parts, part)
+		}
+		out[p.ID] = strings.Join(parts, "|")
 	}
 	return out, nil
 }

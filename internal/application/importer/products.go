@@ -62,6 +62,9 @@ type ProductImporter struct {
 	reindex   *searchApp.ReindexService
 	images    ImageResolver
 	relations RelationStore
+	// documents and documentURLs back the documents column (PR-1962c3).
+	documents    DocumentStore
+	documentURLs DocumentResolver
 	// sourceLines is set by CatalogImporter (see sourceLine).
 	sourceLines []int
 }
@@ -149,6 +152,9 @@ var requiredColumns = []string{"name", "slug", "sku"}
 // upsells and cross_sells are the related products (PR-2132): product slugs
 // separated by "|", in order, create-only the same way and saved after every
 // product of the file is created.
+// documents are the product's PDF documents (PR-1962c3): public media library
+// PDF URLs separated by "|", each optionally followed by "::" and a title,
+// create-only the same way and saved after every product is created.
 // A CSV that previously used a free-form attribute column with one of these
 // names must rename that attribute; values in the reserved columns are never
 // stored in variant.Attributes.
@@ -160,6 +166,7 @@ var knownColumns = map[string]struct{}{
 	"has_weight": {}, "weight_kg": {}, "variant_weight_kg": {}, "weight_lb": {}, "variant_weight_lb": {},
 	"image_url": {}, "gallery_images": {},
 	"upsells": {}, "cross_sells": {},
+	"documents": {},
 	"tax_class": {},
 }
 
@@ -185,6 +192,7 @@ var knownColumns = map[string]struct{}{
 //	image_url    — featured image, a media library URL (optional; create-only)
 //	gallery_images — extra images, media library URLs separated by | (optional; at most 19; create-only)
 //	upsells, cross_sells — related product slugs separated by | (optional; at most 20 each; create-only)
+//	documents    — PDF URLs of the media library separated by |, each optionally URL::Title (optional; at most 20; create-only)
 //	sku          — variant SKU (required)
 //	variant_name — variant display name (optional)
 //
@@ -295,6 +303,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 		row.parseWeights()
 		row.parseTaxClass(colValRow(rowMap, "tax_class"))
 		row.parseGallery(colValRow(rowMap, "gallery_images"))
+		row.parseDocuments(colValRow(rowMap, "documents"))
 		for i, rc := range relationColumns {
 			row.related[i] = row.parseRelated(rc.column, colValRow(rowMap, rc.column))
 		}
@@ -366,7 +375,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, e))
 			rowFailed = true
 		}
-		for _, e := range row.galleryErrs {
+		for _, e := range append(row.galleryErrs, row.documentErrs...) {
 			result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, e))
 			rowFailed = true
 		}
@@ -390,10 +399,12 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 	}
 
 	// 3. For each group, validate and write in a transaction
-	resolvedImages := map[string]resolvedImage{}
+	resolvedImages := map[string]resolvedAsset{}
+	resolvedDocuments := map[string]resolvedAsset{} // document URL → asset id
 	slugs := &slugLookup{products: imp.products, cache: map[string]*catalog.Product{}}
 	createdBySlug := map[string]string{}
 	var relationsToSave []pendingRelations
+	var documentsToSave []pendingDocuments
 	for slug, rows := range groups {
 		if skipSlugGroupSiblings(slug, rows, failedLines, result) {
 			continue
@@ -518,6 +529,12 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			relationErrs = imp.checkRelationRefs(ctx, groupRelated, groups, slugs)
 		}
 		weightErrs = append(weightErrs, relationErrs...)
+		groupDocsKey, docErrs := groupDocuments(slug, rows)
+		var groupDocs []catalog.ProductDocument
+		if len(docErrs) == 0 {
+			groupDocs, docErrs = imp.resolveDocuments(ctx, groupDocsKey, resolvedDocuments)
+		}
+		weightErrs = append(weightErrs, docErrs...)
 		if len(weightErrs) > 0 {
 			for _, row := range rows {
 				for _, msg := range weightErrs {
@@ -597,6 +614,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			mismatch = append(mismatch, existingImageMismatches(existing, groupImage, groupGallery)...)
 			mismatch = append(mismatch, existingTaxClassMismatches(existing, groupTax)...)
 			mismatch = append(mismatch, imp.existingRelationMismatches(ctx, existing, groupRelated, slugs)...)
+			mismatch = append(mismatch, imp.existingDocumentMismatches(ctx, existing, groupDocs)...)
 			if len(mismatch) > 0 {
 				for _, row := range rows {
 					for _, msg := range mismatch {
@@ -726,6 +744,13 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 				lines[i] = pv.lineNum
 			}
 			relationsToSave = append(relationsToSave, pendingRelations{slug: slug, lines: lines, lists: groupRelated})
+		}
+		if existing == nil && len(groupDocs) > 0 {
+			lines := make([]int, len(pvs))
+			for i, pv := range pvs {
+				lines[i] = pv.lineNum
+			}
+			documentsToSave = append(documentsToSave, pendingDocuments{slug: slug, lines: lines, docs: groupDocs})
 		}
 
 		// 4. Write in transaction (when txStarter available), else direct writes
@@ -863,6 +888,7 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 	}
 
 	imp.saveRelations(ctx, relationsToSave, createdBySlug, slugs, result)
+	imp.saveDocuments(ctx, documentsToSave, createdBySlug, result)
 
 	if err := imp.triggerCreatedReindex(createdProductIDs); err != nil {
 		return result, err
@@ -949,6 +975,8 @@ type productImportRow struct {
 	galleryErrs       []string
 	related           [2][]string // per relationColumns
 	relationErrs      []string
+	documents         []csvDocument
+	documentErrs      []string
 	taxClass          string // normalized; "" = shop default
 	taxClassErr       string
 }

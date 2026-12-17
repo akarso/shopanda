@@ -51,6 +51,14 @@ pg_isready -h <host> -p <port>                                    # or: psql "$D
 
 **Fix:** upload the picture in `/admin/media` and copy its URL, or fix the base URL in the CSV. For the storage warning, fix the media config the import CLI reads (same keys as `serve`: `media.storage`, `media.local.*` / S3 plugin). Image columns are create-only: an existing product with other images skips the slug (`image_url updates via CSV are not supported`); change them in the admin. `image_url` and `gallery_images` are reserved headers — an attribute column with one of those names is no longer imported as an attribute.
 
+### Product CSV documents refused (PR-1962c3)
+
+**Symptom:** `import:products` reports `line N: documents "…": document URL is not a public PDF in the media library`, `documents repeats …`, `documents has N files (at most 20)`, `documents has a title without a URL`, `documents: a document title may be at most 200 characters`, or `documents need the media library (media storage is not available to this import)` with the log `import.products.media_storage_unavailable`, and skips that product. `documents updates via CSV are not supported` skips an existing product whose list differs.
+
+**Check:** each part of the cell is a URL, optionally `::Title`, parts separated by `|`. The URL must be the exact public URL of a PDF in the active storage, as for images above. An existing product's list is compared by files in order and default titles (`|` in a stored title compares as `/`, as export writes it).
+
+**Fix:** upload the PDF in `/admin/media` and copy its URL; drop the column (or match the stored list) for existing products and change their documents on the product page. `line N: documents: save: …` means the product was created but its list was not saved: set it on the product page. `export:products` leaves `documents` empty and logs `export.products.media_storage_unavailable` when it cannot read the media storage.
+
 ### SVG upload refused or looks different (PR-1962b)
 
 **Symptom:** an SVG upload in `/admin/media` returns 422, or the stored logo lacks colours or parts.
