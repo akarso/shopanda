@@ -162,60 +162,24 @@ func normalizeAttribute(attr catalog.Attribute) catalog.Attribute {
 }
 
 // checkOptions validates normalized options and maps label languages to
-// the stores' spelling. A label the option already had for a language no
-// store offers any more is kept as stored (PR-1948b), so removing a store
-// language does not make the attribute unsavable; a new one is refused.
+// the stores' spelling (catalog.ResolveOptionLanguages): a label the option
+// already had for a language no store offers any more is kept (PR-1948b); a
+// new one is refused.
 func (s *AttributeStore) checkOptions(ctx context.Context, attr *catalog.Attribute, prev []catalog.AttributeOption) error {
 	if err := catalog.ValidateAttributeOptions(attr.Options); err != nil {
 		return validationErr("%s", err.Error())
 	}
-	if s.languages == nil || !attributeHasLanguageLabels(attr.Options) {
+	if s.languages == nil || !catalog.AttributeOptionsHaveLanguageLabels(attr.Options) {
 		return nil
 	}
 	langs, err := s.languages.Languages(ctx)
 	if err != nil {
 		return fmt.Errorf("attribute options: store languages: %w", err)
 	}
-	for i := range attr.Options {
-		labels := make(map[string]string, len(attr.Options[i].Labels))
-		for key, text := range attr.Options[i].Labels {
-			lang, ok := storeLanguageSpelling(langs, key)
-			if !ok {
-				lang, ok = storedLabelLanguage(prev, attr.Options[i].Value, key)
-			}
-			if !ok {
-				return validationErr("option %q has a label for %q, which no store offers", attr.Options[i].Value, key)
-			}
-			labels[lang] = text
-		}
-		attr.Options[i].Labels = labels
+	if err := catalog.ResolveOptionLanguages(attr.Options, langs, prev); err != nil {
+		return validationErr("%s", err.Error())
 	}
 	return nil
-}
-
-func attributeHasLanguageLabels(opts []catalog.AttributeOption) bool {
-	for _, o := range opts {
-		if len(o.Labels) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// storedLabelLanguage is the stored spelling of key when the option with
-// value already had a label for it.
-func storedLabelLanguage(prev []catalog.AttributeOption, value, key string) (string, bool) {
-	for _, o := range prev {
-		if o.Value != value {
-			continue
-		}
-		for k := range o.Labels {
-			if strings.EqualFold(k, key) {
-				return k, true
-			}
-		}
-	}
-	return "", false
 }
 
 // Languages are the store languages option labels may use; none without a
@@ -232,15 +196,6 @@ func (s *AttributeStore) Languages(ctx context.Context) ([]string, error) {
 		langs = []string{}
 	}
 	return langs, nil
-}
-
-func storeLanguageSpelling(langs []string, key string) (string, bool) {
-	for _, l := range langs {
-		if strings.EqualFold(l, key) {
-			return l, true
-		}
-	}
-	return "", false
 }
 
 func normalizeGroup(group catalog.AttributeGroup) catalog.AttributeGroup {

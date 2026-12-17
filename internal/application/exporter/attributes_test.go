@@ -193,3 +193,22 @@ func TestAttrExport_FormulaInjection(t *testing.T) {
 		t.Errorf("options = %q, expected formula injection prefix", records[1][4])
 	}
 }
+
+// PR-1948c: options are "|" rows with their labels.
+func TestAttrExport_OptionRows(t *testing.T) {
+	repo := newMockConfigRepoForAttrExport()
+	repo.store["catalog.attributes"] = []catalog.Attribute{
+		{Code: "genre", Label: "Genre", Type: catalog.AttributeTypeSelect, Options: []catalog.AttributeOption{
+			{Value: "vinyl"},
+			{Value: "books, magazines", Label: "Books", Labels: map[string]string{"pl": "Książki"}},
+		}},
+	}
+	var buf bytes.Buffer
+	if _, err := exporter.NewAttributeExporter(repo).Export(context.Background(), &buf); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	records := parseCSV(t, &buf)
+	if got := records[1][4]; got != "vinyl|books, magazines::Books::pl=Książki" {
+		t.Fatalf("options = %q", got)
+	}
+}

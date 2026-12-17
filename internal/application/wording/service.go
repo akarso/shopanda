@@ -86,7 +86,19 @@ func (s *Service) Has(lang, msgid string) bool {
 // Languages are the languages the stores offer (primary and extra), each
 // once, sorted.
 func (s *Service) Languages(ctx context.Context) ([]string, error) {
-	stores, err := s.cfg.Stores.FindAll(ctx)
+	return StoreLanguages{Stores: s.cfg.Stores}.Languages(ctx)
+}
+
+// StoreLanguages lists the languages the stores offer without a whole
+// Service: the attribute CSV import checks option labels with it (PR-1948c).
+type StoreLanguages struct {
+	Stores store.StoreRepository
+}
+
+// Languages are the stores' languages (primary and extra), each once,
+// sorted, in the BCP 47 spelling translations use.
+func (l StoreLanguages) Languages(ctx context.Context) ([]string, error) {
+	stores, err := l.Stores.FindAll(ctx)
 	if err != nil {
 		return nil, err
 	}

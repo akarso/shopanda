@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"sort"
-	"strings"
 
 	exportctx "github.com/akarso/shopanda/internal/application/exportctx"
 	"github.com/akarso/shopanda/internal/domain/catalog"
@@ -92,7 +91,7 @@ func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*Attribu
 		advStr := boolCSV(a.UseInAdvancedSearch)
 		navStr := boolCSV(a.UseInLayeredNav)
 		promoStr := boolCSV(a.UseInPromoRules)
-		optStr := strings.Join(a.OptionValues(), ",")
+		optStr := catalog.FormatAttributeOptionsCell(a.Options) // PR-1948c: "|" rows with labels
 
 		refs := attrGroups[a.Code]
 		writeRow := func(ref groupRef) error {
