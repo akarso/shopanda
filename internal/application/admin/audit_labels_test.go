@@ -12,7 +12,7 @@ import (
 func TestAuditActionLabels(t *testing.T) {
 	re := regexp.MustCompile(`AuditAction = "([^"]+)"`)
 	codes := map[string]bool{}
-	for _, f := range []string{"audit.go", "../../interfaces/http/admin/product_relations_admin.go"} {
+	for _, f := range []string{"audit.go", "../../interfaces/http/admin/product_relations_admin.go", "../../interfaces/http/admin/product_documents_admin.go"} {
 		src, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatalf("read %s: %v", f, err)

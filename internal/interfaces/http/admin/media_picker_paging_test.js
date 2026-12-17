@@ -47,6 +47,10 @@ test("the picker uses the module; index.html loads it before admin.js", () => {
     const admin = fs.readFileSync(path.join(__dirname, "dist", "admin.js"), "utf8");
     const picker = admin.slice(admin.indexOf("function openMediaPicker("), admin.indexOf("function mountMediaPickerUpload("));
     assert.match(picker, /var paging = ShopandaMediaPickerPaging;/);
-    assert.match(picker, /paging\.listURL\(state\.search, state\.offset, MEDIA_PICKER_PAGE_SIZE, "image"\)/);
+    // Images by default; opts.kind "pdf" lists PDFs (PR-1962c2).
+    assert.match(picker, /var kind = \(opts && opts\.kind === "pdf"\) \? "pdf" : "image";/);
+    assert.match(picker, /paging\.listURL\(state\.search, state\.offset, MEDIA_PICKER_PAGE_SIZE, kind\)/);
+    assert.match(picker, /kind === "pdf" \? 'Select Document' : 'Select Image'/);
+    assert.match(picker, /mountMediaPickerUpload\(document\.getElementById\("media-picker-upload"\), msg, choose, kind\)/);
     assert.doesNotMatch(picker, /limit=100/);
 });

@@ -38,6 +38,7 @@ type serveRepos struct {
 	bundleComponentRepo            *postgres.BundleComponentRepo
 	groupedMemberRepo              *postgres.GroupedMemberRepo
 	productRelationRepo            *postgres.ProductRelationRepo
+	productDocumentRepo            *postgres.ProductDocumentRepo
 	configurableOptionRepo         *postgres.ConfigurableOptionRepo
 	configurableVariantBindingRepo *postgres.ConfigurableVariantBindingRepo
 	linkedEligibilityRepo          *postgres.LinkedEligibilityRepo
@@ -209,6 +210,10 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	repos.productRelationRepo, err = postgres.NewProductRelationRepo(conn)
 	if err != nil {
 		return nil, wrapRepoOpen("productRelationRepo", err)
+	}
+	repos.productDocumentRepo, err = postgres.NewProductDocumentRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("productDocumentRepo", err)
 	}
 
 	repos.configurableOptionRepo, err = postgres.NewConfigurableOptionRepo(conn)

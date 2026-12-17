@@ -1,16 +1,31 @@
 // media_picker_upload.js — "Upload new" in the media picker dialog (PR-1974).
 // The picker calls bind with the admin upload function; the uploaded file
-// comes back through onUploaded so the picker can select it. File types
-// are images (PR-1962c: PDFs go through the Media screen); the server checks
-// the file as it does there.
+// comes back through onUploaded so the picker can select it. The picker
+// kind sets the file types: images (the default), or PDF for product
+// documents (PR-1962c2). The server checks the file as on the Media screen.
 (function (root) {
     "use strict";
 
-    var ACCEPT = "image/*,.ico,image/x-icon,.svg,image/svg+xml";
+    var KINDS = {
+        image: {
+            accept: "image/*,.ico,image/x-icon,.svg,image/svg+xml",
+            fits: function (mime) { return mime.indexOf("image/") === 0; },
+            refused: "The file was saved to the media library, but it is not an image, so it cannot be used here."
+        },
+        pdf: {
+            accept: ".pdf,application/pdf",
+            fits: function (mime) { return mime === "application/pdf"; },
+            refused: "The file was saved to the media library, but it is not a PDF, so it cannot be used here."
+        }
+    };
 
-    function controlsHTML() {
+    function kindOf(name) {
+        return KINDS[name] || KINDS.image;
+    }
+
+    function controlsHTML(kind) {
         return '<div class="media-picker-upload">' +
-            '<label>Upload new <input type="file" id="media-picker-upload-input" accept="' + ACCEPT + '"></label>' +
+            '<label>Upload new <input type="file" id="media-picker-upload-input" accept="' + kindOf(kind).accept + '"></label>' +
             '<progress id="media-picker-upload-progress" value="0" max="100" hidden></progress>' +
             '</div>';
     }
@@ -29,8 +44,10 @@
     // bind uploads the file chosen in input. deps: upload(file, onProgress)
     // → Promise of the answer body, normalize(assets) → assets,
     // onUploaded(asset), showMessage(text, isError), errorMessage(err,
-    // fallback). The change handler returns its promise (tests wait on it).
+    // fallback), kind ("image" or "pdf"; a file of another type is saved but
+    // not selected). The change handler returns its promise (tests wait on it).
     function bind(input, progress, deps) {
+        var kind = kindOf(deps.kind);
         function done() {
             input.disabled = false;
             input.value = "";
@@ -56,9 +73,9 @@
                     return;
                 }
                 var picked = deps.normalize([asset])[0];
-                if (String(picked.mime_type || "").indexOf("image/") !== 0) {
-                    // Saved, but not an image: do not select it (PR-1962c).
-                    deps.showMessage("The file was saved to the media library, but it is not an image, so it cannot be used here.", true);
+                if (!kind.fits(String(picked.mime_type || ""))) {
+                    // Saved, but not what this picker selects (PR-1962c).
+                    deps.showMessage(kind.refused, true);
                     return;
                 }
                 deps.onUploaded(picked);

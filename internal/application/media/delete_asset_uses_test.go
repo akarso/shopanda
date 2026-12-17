@@ -29,17 +29,19 @@ func (f *fakeAssetUses) ListAssetUses(_ context.Context, assetID, url string, li
 }
 
 // PR-1918f3: a file used as a store logo or favicon, or as a hero block
-// image, cannot be deleted; the error names each use.
+// image, cannot be deleted; the error names each use. PR-1962c2: so is a
+// file a product lists as a document.
 func TestDelete_UsedAsLogoOrHeroRejected(t *testing.T) {
 	uses := &fakeAssetUses{uses: []domainMedia.AssetUse{
 		{Kind: domainMedia.UseStoreLogo, Name: "Main"},
 		{Kind: domainMedia.UseStoreFavicon, Name: "Main"},
 		{Kind: domainMedia.UseHeroBlock, Name: "Summer"},
+		{Kind: domainMedia.UseProductDocument, Name: "Boot (boot)"},
 	}}
 	svc, storage, repo := deleteSvc(t, &fakeProductImages{})
 	svc.WithAssetUses(uses)
 	err := svc.Delete(context.Background(), "asset-1")
-	want := "media file is in use: store logo (Main), store favicon (Main), hero block (Summer); choose another file there first"
+	want := "media file is in use: store logo (Main), store favicon (Main), hero block (Summer), product document (Boot (boot)); choose another file there first"
 	var appErr *apperror.Error
 	if !errors.As(err, &appErr) || appErr.Code != apperror.CodeConflict || appErr.Message != want {
 		t.Fatalf("err = %v, want conflict %q", err, want)

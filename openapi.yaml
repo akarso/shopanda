@@ -2542,6 +2542,85 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Validation"
+  /api/v1/admin/products/{id}/documents:
+    get:
+      operationId: adminGetProductDocuments
+      tags: ["Admin: Products"]
+      summary: List a product's PDF documents
+      description: >-
+        Ordered documents the product page lists (PR-1962c2):
+        `{documents: [{asset_id, title, titles, filename, url, size}]}`.
+        `title` is the default title (empty shows the file name), `titles` a
+        title per language tag. A file that is no longer a public PDF has no
+        `url`. `products.read`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      operationId: adminReplaceProductDocuments
+      tags: ["Admin: Products"]
+      summary: Replace a product's PDF documents
+      description: >-
+        Body `{documents: [{asset_id, title?, titles?}]}` in display order;
+        an empty list removes every document. At most 20; each file must be
+        a public PDF of the media library and listed once; titles at most 200
+        characters, `titles` keys valid BCP 47 tags (empty titles dropped).
+        Errors are 422; an unknown product is 404. Publishes
+        `catalog.product.updated` for the product. `products.write`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [documents]
+              additionalProperties: false
+              properties:
+                documents:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [asset_id]
+                    properties:
+                      asset_id: { type: string }
+                      title: { type: string, maxLength: 200 }
+                      titles:
+                        type: object
+                        additionalProperties: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: OK (same shape as GET)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Validation"
   /api/v1/admin/products/{id}/linked-eligible-parents:
     get:
       operationId: adminListLinkedEligibleParents
@@ -4356,8 +4435,8 @@ paths:
         Requires `media.write`. 1..100 file ids, each listed once. Every
         file is checked first, as a single delete checks it. When any is
         missing or in use (a downloadable product, a featured or gallery
-        image, a store logo or favicon, a hero block image, a live download
-        grant), nothing is deleted: 422, and `error.details.rows` names each
+        image, a store logo or favicon, a hero block image, a product
+        document, a live download grant), nothing is deleted: 422, and `error.details.rows` names each
         one (`asset_id`, `message`). Then the files are deleted one by one.
         A file that fails there (it came into use in between) does not stop
         the others: 409, with `error.details.rows` and
@@ -4408,7 +4487,8 @@ paths:
       description: >-
         Requires `media.write`. Refused while a downloadable product, a
         featured or gallery image, a store logo or favicon, a hero block
-        image (by file id or URL) or a live download grant uses the file; the
+        image (by file id or URL), a product document or a live download
+        grant uses the file; the
         message names up to 10 uses. Images inside page and block HTML are
         not checked.
       security:

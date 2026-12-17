@@ -267,6 +267,10 @@ func (r *AssetRepo) Delete(ctx context.Context, id string) error {
 			if strings.Contains(pgErr.ConstraintName, "download_grants") {
 				return apperror.Validation("asset is referenced by a download grant")
 			}
+			if strings.Contains(pgErr.ConstraintName, "product_documents") {
+				// A product listed it after media delete checked (PR-1962c2).
+				return apperror.Validation("asset is listed as a product document")
+			}
 			return apperror.Validation("asset is still attached to a downloadable product")
 		}
 		return fmt.Errorf("asset_repo: delete: %w", err)

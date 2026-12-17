@@ -183,6 +183,8 @@ var auditActionLabels = map[AuditAction]string{
 	AuditCachePurgeURL:                "Cached page purged",
 	"product.relations.read":          "Related products viewed",
 	"product.relations.replace":       "Related products replaced",
+	"product.documents.read":          "Product documents viewed",
+	"product.documents.replace":       "Product documents replaced",
 }
 
 // AuditActionLabel is the readable name of an action code, "" when it has

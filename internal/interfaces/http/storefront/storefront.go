@@ -124,6 +124,8 @@ type StorefrontHandler struct {
 	similar *catalogapp.SimilarProducts
 	// relations is nil when upsells and cross-sells are not wired (PR-1980).
 	relations *catalogapp.ProductRelations
+	// documents is nil when product documents are not wired (PR-1962c2).
+	documents *catalogapp.ProductDocuments
 }
 
 // categoryCacheKey is the sole entry catNav ever holds — one category
@@ -250,9 +252,10 @@ type StorefrontProductPageData struct {
 	AssignmentAssignLaterOnly bool
 	AssignmentLeaves          []StorefrontAssignmentLeaf
 	Properties                []StorefrontProductProperty
-	TaxDetails                StorefrontPriceTaxDetails // PR-1913d: VAT note under the price; empty fields are hidden
-	SimilarProducts           []StorefrontProductCard   // empty hides the block (PR-1979)
-	Upsells                   []StorefrontProductCard   // empty hides the block (PR-1980)
+	TaxDetails                StorefrontPriceTaxDetails   // PR-1913d: VAT note under the price; empty fields are hidden
+	SimilarProducts           []StorefrontProductCard     // empty hides the block (PR-1979)
+	Upsells                   []StorefrontProductCard     // empty hides the block (PR-1980)
+	Documents                 []StorefrontProductDocument // empty hides the section (PR-1962c2)
 }
 
 // StorefrontAssignmentLeaf is one required ticket on an exploded kit page.
@@ -972,6 +975,7 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		h.addProductCategoryTags(r.Context(), product.ID)
 		page.SimilarProducts = h.similarProductCards(r, product)
 		page.Upsells = h.upsellCards(r, product)
+		page.Documents = h.productDocuments(r, product)
 		h.renderPage(w, r, "product", page)
 	})
 }

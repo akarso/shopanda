@@ -40,6 +40,29 @@ function deps(overrides) {
     return { d, calls };
 }
 
+test("the PDF picker accepts PDF only; an unknown kind means images", () => {
+    const ui = load();
+    assert.match(ui.controlsHTML("pdf"), /accept="\.pdf,application\/pdf"/);
+    assert.match(ui.controlsHTML("zip"), /accept="image\/\*,\.ico,image\/x-icon,\.svg,image\/svg\+xml"/);
+});
+
+test("the PDF picker selects a PDF and refuses an image", async () => {
+    const ui = load();
+    for (const [mime, selected] of [["application/pdf", 1], ["image/png", 0], ["application/pdfx", 0]]) {
+        const input = fakeInput([{ name: "manual.pdf" }]);
+        const { d, calls } = deps({
+            kind: "pdf",
+            upload() { return Promise.resolve({ data: { id: "d1", filename: "manual.pdf", mime_type: mime } }); },
+        });
+        ui.bind(input, fakeProgress(), d);
+        await input.fire("change");
+        assert.equal(calls.uploaded.length, selected, mime);
+        if (!selected) {
+            assert.match(calls.messages[calls.messages.length - 1].text, /saved to the media library, but it is not a PDF/);
+        }
+    }
+});
+
 test("controls use the same file types as the Media screen, one file", () => {
     const ui = load();
     const html = ui.controlsHTML();

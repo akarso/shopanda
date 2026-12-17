@@ -655,13 +655,15 @@ func (s *Service) checkProductImages(ctx context.Context, asset *domainMedia.Ass
 
 // useLabels names each kind of use in the in-use error.
 var useLabels = map[domainMedia.AssetUseKind]string{
-	domainMedia.UseStoreLogo:    "store logo",
-	domainMedia.UseStoreFavicon: "store favicon",
-	domainMedia.UseHeroBlock:    "hero block",
+	domainMedia.UseStoreLogo:       "store logo",
+	domainMedia.UseStoreFavicon:    "store favicon",
+	domainMedia.UseHeroBlock:       "hero block",
+	domainMedia.UseProductDocument: "product document",
 }
 
 // checkAssetUses refuses to delete an asset that a store shows as its logo
-// or favicon, or a hero block shows as its image, naming up to
+// or favicon, a hero block shows as its image, or a product lists as a
+// document (PR-1962c2), naming up to
 // assetUsesListed of them. Without it the logo would silently go (the
 // site identity row keeps ON DELETE SET NULL) and the hero would lose its
 // image.
