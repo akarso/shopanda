@@ -810,6 +810,14 @@ Confirm-UX for the GUI lives in `internal/interfaces/http/admin/cache_admin_ui_t
 
 A custom `Cache` implementation must implement `Stats` and `FlushAll` in addition to the PR-1039 tag methods.
 
+`GET /api/v1/admin/cache/keys?prefix=…` and `GET /api/v1/admin/cache/count?tag=…|prefix=…` (`cache.write`, PR-1906c2) back the clear form's key search and entry count. They use three **optional** ports in `internal/domain/cache`, found by type assertion on the configured backend:
+
+- `KeyLister.ListKeys(ctx, prefix, limit) (keys, more, err)` — unexpired value keys starting with the literal prefix, in byte order, at most `limit`; `more` when there may be more. The store's own index entries are not listed. The service asks for 50 and refuses a prefix under 3 or over 512 characters.
+- `TagCounter.CountTag(ctx, tag) (n, approximate, err)` — `approximate` when `n` may include expired entries.
+- `PrefixCounter.CountPrefix(ctx, prefix, limit) (n, err)` — capped at `limit` (10000); `n == limit` reads as "that many or more".
+
+Postgres implements all three (through `idx_cache_key_pattern`, migration 162); Redis implements `KeyLister` (SCAN with a 1 s limit) and `TagCounter` (`SCARD`, approximate). A backend without a port answers `supported: false` (keys) or `known: false` (count), and the form falls back to typed values. A count that takes over 1.5 s is unknown. Both endpoints audit-log failures only.
+
 ## Full-page cache
 
 The storefront (when `frontend.enabled`) can store fully rendered HTML in `cache.Cache` after `html/template` execution (PR-1044). This is **opt-in per route template**, not opt-out per path.

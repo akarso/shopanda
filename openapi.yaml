@@ -5830,6 +5830,97 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/cache/keys:
+    get:
+      operationId: adminCacheKeys
+      tags: ["Admin: Cache"]
+      summary: Search stored cache keys by their start (admin)
+      description: >-
+        Unexpired value keys starting with `prefix` (literal, not trimmed),
+        in byte order, at most 50, for the clear form's Key mode
+        (PR-1906c2). `more` is true when there may be more keys: type
+        more of the key. On Redis the search is a SCAN that stops after
+        1 s, so `more` can also mean the scan was cut short. The
+        store's own index entries are not listed. `supported: false` (with
+        no keys) means the cache backend cannot list keys; type the key.
+        Full-page keys hold `\u001f` separators (route, path, query,
+        store, language, currency, guest or authenticated, visibility).
+        Needs `cache.write`;
+        only failures are audit-logged (`cache.keys`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: prefix
+          in: query
+          required: true
+          description: Start of the key, 3 to 512 characters.
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 512
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  supported: true
+                  keys:
+                    - "fpc:v1:product\u001f/products/mug\u001f\u001fdefault\u001fen\u001fEUR\u001fguest\u001f0"
+                    - "fpc:v1:product\u001f/products/mug-set\u001f\u001fdefault\u001fen\u001fEUR\u001fguest\u001f0"
+                  more: false
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+  /api/v1/admin/cache/count:
+    get:
+      operationId: adminCacheCount
+      tags: ["Admin: Cache"]
+      summary: Count the entries a tag or prefix clear would remove (admin)
+      description: >-
+        Exactly one of `tag` or `prefix` (PR-1906c2). `known: false`
+        means the backend cannot count it cheaply (a prefix on Redis, or a
+        backend without the counting ports) or the count took over 1.5 s.
+        `approximate` marks a count that may include expired entries (a
+        Redis tag set). `at_least` marks a prefix count stopped at its cap
+        of 10000. Needs `cache.write`; only failures are audit-logged
+        (`cache.count`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: tag
+          in: query
+          schema:
+            type: string
+        - name: prefix
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  known: true
+                  count: 12
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
   /api/v1/admin/cache/clear:
     post:
       operationId: adminCacheClear

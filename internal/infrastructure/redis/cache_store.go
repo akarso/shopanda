@@ -118,6 +118,9 @@ type CacheStore struct {
 	// beforeFlushDel is a test-only hook, scoped to this instance, run
 	// immediately before each FlushAll DEL batch.
 	beforeFlushDel func()
+	// now is the clock ListKeys checks its time limit against; nil is
+	// time.Now (a test hook).
+	now func() time.Time
 }
 
 // Config holds Redis cache connection settings.

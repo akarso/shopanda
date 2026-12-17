@@ -74,6 +74,8 @@ function fakeAPI() {
     const fake = {
         calls,
         catalog: { data: CATALOG },
+        counts: {},
+        keys: {},
         answers: {
             "/admin/categories": { data: { categories: [{ id: "c1", name: "Kitchen", children: [{ id: "c2", name: "Mugs" }] }] } },
             "/admin/stores": { data: { stores: [{ ID: "s1", Name: "EU", Code: "eu", Language: "pl", ExtraLanguages: ["en"] }] } }
@@ -82,6 +84,12 @@ function fakeAPI() {
             calls.push(url);
             if (url === "/admin/cache/catalog") {
                 return fake.catalog;
+            }
+            if (url.startsWith("/admin/cache/count?")) {
+                return url in fake.counts ? fake.counts[url] : { data: { known: true, count: 2 } };
+            }
+            if (url.startsWith("/admin/cache/keys?")) {
+                return fake.keys[url];
             }
             if (url.startsWith("/admin/products?") && url.includes("&name=")) {
                 return { data: { products: [{ id: "p1", name: "Mug <big>", skus: ["M-1"] }, { id: "p2", name: "Cup" }] } };
@@ -129,7 +137,7 @@ test("mount: tag mode lists the families and Other value; a fixed tag is the val
     choose(host, "listing");
     assert.equal(valueInput.value, "fpc:listing");
     assert.match(host.innerHTML, /<option value="listing" selected>/);
-    assert.match(host.innerHTML, /<p class="admin-muted">Listings &amp; search\.<\/p><p data-cache-preview>Will clear tag <code>fpc:listing<\/code>\.<\/p>$/);
+    assert.match(host.innerHTML, /<p class="admin-muted">Listings &amp; search\.<\/p><p data-cache-preview>Will clear tag <code>fpc:listing<\/code>\.<\/p><p class="admin-muted" data-cache-count>Counting entries…<\/p>$/);
     document.activeElement = null;
     choose(host, "listing");
     assert.equal(document.activeElement, null, "a fixed choice leaves focus alone");
@@ -150,8 +158,8 @@ test("mount: tag mode lists the families and Other value; a fixed tag is the val
     assert.equal(valueInput.value, "fpc:v1:");
     assert.match(host.innerHTML, /Will clear prefix <code>fpc:v1:<\/code>/);
     ui.setMode("key");
-    assert.equal(host.innerHTML, "");
-    assert.equal(otherField.hidden, false, "a key is typed");
+    assert.match(host.innerHTML, /^<label>Find stored keys /);
+    assert.equal(otherField.hidden, true, "a key is searched first");
     assert.equal(valueInput.value, "");
     ui.setMode("all");
     assert.equal(host.innerHTML, "");
@@ -188,14 +196,15 @@ test("mount: a product is searched by name and SKU, picked, and changed", async 
     assert.equal(valueInput.value, "");
     assert.match(host.innerHTML, /data-cache-search value="mu"/, "the search is kept");
     assert.match(host.innerHTML, /data-cache-pick="2">Mugs set/);
-    assert.equal(fake.calls.length, 3, "Change asks nothing new for a search");
+    const lookups = () => fake.calls.filter((u) => !u.startsWith("/admin/cache/count?")).length;
+    assert.equal(lookups(), 3, "Change asks nothing new for a search");
 
     const short = host.querySelector("[data-cache-search]");
     short.value = " a ";
     short.dispatchEvent({ type: "input" });
     timers[timers.length - 1]();
     assert.match(host.innerHTML, /Type at least 2 characters/);
-    assert.equal(fake.calls.length, 3, "one character asks nothing");
+    assert.equal(lookups(), 3, "one character asks nothing");
 
     ui.setMode("prefix");
     choose(host, "product");
@@ -370,7 +379,7 @@ test("mount: without the catalog the value is typed; reset starts over", async (
         assert.equal(otherField.hidden, false);
         assert.equal(host.innerHTML, '<p class="admin-muted">The list of tags did not load; type the value.</p>');
         ui.setMode("key");
-        assert.equal(host.innerHTML, "", "keys need no list");
+        assert.match(host.innerHTML, /^<label>Find stored keys /, "keys need no catalog");
     }
     const fake = fakeAPI();
     let resolve;
@@ -388,6 +397,258 @@ test("mount: without the catalog the value is typed; reset starts over", async (
     assert.match(host.innerHTML, /<option value="" selected>|<option value="">Choose…<\/option><option value="product">/);
     assert.doesNotMatch(host.innerHTML, /selected/);
     assert.equal(otherField.hidden, true);
+});
+
+test("readableKey, keyItems and countText", () => {
+    assert.equal(chooser.readableKey("fpc:v1:\x1fGET\x1f/p/mug\x1f\x1fen"), "fpc:v1: · GET · /p/mug ·  · en");
+    assert.equal(chooser.readableKey("plain"), "plain");
+    assert.deepEqual(chooser.keyItems({ supported: true, keys: ["a\x1fb", "c"] }), [{ id: "a\x1fb", label: "a · b" }, { id: "c", label: "c" }]);
+    assert.equal(chooser.keyItems({ keys: "x" }), null);
+    assert.equal(chooser.keyItems(null), null);
+    assert.equal(chooser.countText({ known: true, count: 0 }), "0 entries.");
+    assert.equal(chooser.countText({ known: true, count: 1 }), "1 entry.");
+    assert.equal(chooser.countText({ known: true, count: 2 }), "2 entries.");
+    assert.equal(chooser.countText({ known: true, count: 7, approximate: true }), "About 7 entries.");
+    assert.equal(chooser.countText({ known: true, count: 10000, at_least: true }), "10000 or more entries.");
+    assert.equal(chooser.countText({ known: true, count: 1, at_least: true }), "1 or more entry.");
+    assert.equal(chooser.countText({ known: false, count: 0 }), "Number of entries unknown.");
+    assert.equal(chooser.countText({ known: true }), "Number of entries unknown.");
+    assert.equal(chooser.countText({ known: true, count: "3" }), "Number of entries unknown.");
+    assert.equal(chooser.countText(null), "Number of entries unknown.");
+});
+
+test("mount: Key mode searches stored keys, shows them readably and picks the raw key", async () => {
+    const fake = fakeAPI();
+    const timers = [];
+    const page = "fpc:v1:\x1fGET\x1f/p/<mug>";
+    fake.keys["/admin/cache/keys?prefix=fpc%3Av1%3A"] = { data: { supported: true, keys: [page, "fpc:v1:x"], more: true } };
+    fake.keys["/admin/cache/keys?prefix=fpc%3Av1%3Ax"] = { data: { supported: true, keys: ["fpc:v1:x"], more: false } };
+    fake.keys["/admin/cache/keys?prefix=%20%E2%82%AC%20"] = { data: { supported: true, keys: [], more: false } };
+    const { host, otherField, valueInput, ui } = mountChooser(fake, { setTimeout: (fn) => { timers.push(fn); return timers.length; } });
+    await ui.ready;
+    ui.setMode("key");
+    assert.equal(otherField.hidden, true);
+    assert.equal(host.innerHTML, '<label>Find stored keys <input type="search" data-cache-search value="" autocomplete="off"></label><p class="admin-muted">Type at least 3 characters from the start of the key.</p><p><button type="button" class="secondary outline" data-cache-key-type>Type the key instead</button></p>');
+    const input = host.querySelector("[data-cache-search]");
+    input.value = "fp";
+    input.dispatchEvent({ type: "input" });
+    timers[timers.length - 1]();
+    assert.equal(fake.calls.length, 1, "two characters ask nothing");
+    assert.match(host.innerHTML, /data-cache-search value="fp"/);
+    const two = host.querySelector("[data-cache-search]");
+    two.value = "\u{1F600}\u{1F600}";
+    two.dispatchEvent({ type: "input" });
+    timers[timers.length - 1]();
+    assert.equal(fake.calls.length, 1, "characters are counted, not UTF-16 units");
+    const q = host.querySelector("[data-cache-search]");
+    q.value = "fpc:v1:";
+    q.dispatchEvent({ type: "input" });
+    timers[timers.length - 1]();
+    assert.ok(await waitFor(() => /data-cache-pick=/.test(host.innerHTML)));
+    assert.deepEqual(fake.calls.slice(1), ["/admin/cache/keys?prefix=fpc%3Av1%3A"]);
+    assert.equal(host.innerHTML, '<label>Find stored keys <input type="search" data-cache-search value="fpc:v1:" autocomplete="off"></label>' +
+        '<ul class="cache-clear-results"><li><button type="button" class="secondary outline" data-cache-pick="0">fpc:v1: · GET · /p/&lt;mug&gt;</button></li><li><button type="button" class="secondary outline" data-cache-pick="1">fpc:v1:x</button></li></ul>' +
+        '<p class="admin-muted">Showing the first 2; type more of the key.</p><p><button type="button" class="secondary outline" data-cache-key-type>Type the key instead</button></p>');
+    assert.equal(document.activeElement, host.querySelector("[data-cache-search]"), "focus stays in the search");
+    host.querySelector('[data-cache-pick="0"]').dispatchEvent({ type: "click" });
+    assert.equal(valueInput.value, page, "the raw key is sent");
+    assert.equal(host.innerHTML, '<p>Selected: <strong>fpc:v1: · GET · /p/&lt;mug&gt;</strong> <button type="button" class="secondary outline" data-cache-change>Change</button></p><p data-cache-preview>Will clear key <code>fpc:v1: · GET · /p/&lt;mug&gt;</code>.</p>');
+    assert.equal(fake.calls.length, 2, "a key is not counted");
+    host.querySelector("[data-cache-change]").dispatchEvent({ type: "click" });
+    assert.equal(valueInput.value, "");
+    assert.match(host.innerHTML, /data-cache-search value="fpc:v1:"/, "the search is kept");
+    assert.match(host.innerHTML, /data-cache-pick="1">fpc:v1:x/);
+    assert.equal(fake.calls.length, 2);
+    const all = host.querySelector("[data-cache-search]");
+    all.value = "fpc:v1:x";
+    all.dispatchEvent({ type: "input" });
+    timers[timers.length - 1]();
+    assert.ok(await waitFor(() => /data-cache-search value="fpc:v1:x"/.test(host.innerHTML)));
+    assert.match(host.innerHTML, /<\/ul><p><button type="button" class="secondary outline" data-cache-key-type>/, "every match shown, no hint to type more");
+
+    const none = host.querySelector("[data-cache-search]");
+    none.value = " € ";
+    none.dispatchEvent({ type: "input" });
+    timers[timers.length - 1]();
+    assert.ok(await waitFor(() => /No stored keys start with that\./.test(host.innerHTML)));
+    assert.equal(fake.calls[fake.calls.length - 1], "/admin/cache/keys?prefix=%20%E2%82%AC%20", "the text is sent as typed");
+    assert.doesNotMatch(host.innerHTML, /Showing the first|Type at least/);
+    const back = host.querySelector("[data-cache-search]");
+    back.value = "ab";
+    back.dispatchEvent({ type: "input" });
+    timers[timers.length - 1]();
+    assert.match(host.innerHTML, /Type at least 3/, "a short search clears the results");
+    assert.doesNotMatch(host.innerHTML, /No stored keys/);
+
+    // Type the key instead keeps what was searched; Search stored keys goes back.
+    host.querySelector("[data-cache-key-type]").dispatchEvent({ type: "click" });
+    assert.equal(otherField.hidden, false);
+    assert.equal(valueInput.value, "ab");
+    assert.equal(document.activeElement, valueInput);
+    assert.equal(host.innerHTML, '<p><button type="button" class="secondary outline" data-cache-key-find>Search stored keys</button></p>');
+    host.querySelector("[data-cache-key-find]").dispatchEvent({ type: "click" });
+    assert.equal(otherField.hidden, true);
+    assert.equal(valueInput.value, "");
+    assert.match(host.innerHTML, /data-cache-search value=""/, "the search starts over");
+    const third = host.querySelector("[data-cache-search]");
+    third.value = "fpc:v1:x";
+    third.dispatchEvent({ type: "input" });
+    timers[timers.length - 1]();
+    assert.ok(await waitFor(() => /data-cache-pick="0">fpc:v1:x/.test(host.innerHTML)));
+    host.querySelector("[data-cache-key-type]").dispatchEvent({ type: "click" });
+    valueInput.value = "typed";
+    host.querySelector("[data-cache-key-find]").dispatchEvent({ type: "click" });
+    assert.doesNotMatch(host.innerHTML, /data-cache-pick|role="alert"/, "old results go too");
+    const fourth = host.querySelector("[data-cache-search]");
+    fourth.value = "ab";
+    fourth.dispatchEvent({ type: "input" });
+    timers[timers.length - 1]();
+    host.querySelector("[data-cache-key-type]").dispatchEvent({ type: "click" });
+    assert.equal(valueInput.value, "ab");
+    valueInput.value = "kept";
+    ui.reset();
+    assert.match(host.innerHTML, /^<label>Find stored keys .*value=""/, "reset goes back to the search");
+    host.querySelector("[data-cache-key-type]").dispatchEvent({ type: "click" });
+    assert.equal(valueInput.value, "kept", "a typed value is not overwritten");
+});
+
+const rejected = () => {
+    const p = Promise.reject(new Error("down"));
+    p.catch(() => {});
+    return p;
+};
+
+test("mount: Key mode without a key list, refused or failing, a stale answer dropped", async () => {
+    const timers = [];
+    const later = { setTimeout: (fn) => { timers.push(fn); return timers.length; } };
+    const search = (host, text) => {
+        const q = host.querySelector("[data-cache-search]");
+        q.value = text;
+        q.dispatchEvent({ type: "input" });
+        timers[timers.length - 1]();
+    };
+    const fake = fakeAPI();
+    fake.keys["/admin/cache/keys?prefix=sho"] = { data: { supported: false, keys: [], more: false } };
+    const a = mountChooser(fake, later);
+    a.ui.setMode("key");
+    search(a.host, "sho");
+    assert.ok(await waitFor(() => /cannot list/.test(a.host.innerHTML)));
+    assert.equal(a.host.innerHTML, '<p class="admin-muted">This cache cannot list its keys; type the key.</p>');
+    assert.equal(a.otherField.hidden, false);
+    assert.equal(a.valueInput.value, "sho", "what was searched is kept");
+    a.ui.reset();
+    a.ui.setMode("key");
+    assert.equal(a.otherField.hidden, false, "the shop's cache is not asked again");
+    assert.match(a.host.innerHTML, /cannot list/);
+
+    for (const [answer, text] of [
+        [{ error: { code: "forbidden" } }, "Your account cannot search stored keys. Choose Type the key instead."],
+        [{ error: { code: "validation" } }, "Could not search stored keys. Choose Type the key instead."],
+        [{ data: { supported: true } }, "Could not search stored keys. Choose Type the key instead."],
+        [{ data: {} }, "Could not search stored keys. Choose Type the key instead."],
+        [rejected(), "Could not search stored keys. Choose Type the key instead."]
+    ]) {
+        const f = fakeAPI();
+        f.keys["/admin/cache/keys?prefix=abc"] = answer;
+        const b = mountChooser(f, later);
+        b.ui.setMode("key");
+        search(b.host, "abc");
+        assert.ok(await waitFor(() => /role="alert"/.test(b.host.innerHTML)));
+        assert.match(b.host.innerHTML, new RegExp('<p role="alert">' + text.replace(/\./g, "\\.") + '</p><p><button type="button" class="secondary outline" data-cache-key-type>'));
+        assert.doesNotMatch(b.host.innerHTML, /Type at least|No stored keys/);
+        assert.equal(b.otherField.hidden, true);
+        b.host.querySelector("[data-cache-key-type]").dispatchEvent({ type: "click" });
+        b.host.querySelector("[data-cache-key-find]").dispatchEvent({ type: "click" });
+        assert.doesNotMatch(b.host.innerHTML, /role="alert"/, "searching again starts without the message");
+        search(b.host, "abc");
+        assert.ok(await waitFor(() => /role="alert"/.test(b.host.innerHTML)));
+        search(b.host, "ab");
+        assert.doesNotMatch(b.host.innerHTML, /role="alert"/, "a short search clears the message");
+        assert.match(b.host.innerHTML, /Type at least 3/);
+    }
+
+    // A search answer that comes after a newer search, or after Type the
+    // key instead, is dropped.
+    const slowKeys = () => {
+        const f = fakeAPI();
+        const releases = [];
+        f.keys["/admin/cache/keys?prefix=abc"] = new Promise((r) => { releases.push(() => r({ data: { supported: true, keys: ["abc-late"] } })); });
+        f.keys["/admin/cache/keys?prefix=abd"] = { data: { supported: true, keys: ["abd-now"] } };
+        return { f, release: () => releases.forEach((fn) => fn()) };
+    };
+    const c1 = slowKeys();
+    const c = mountChooser(c1.f, later);
+    c.ui.setMode("key");
+    search(c.host, "abc");
+    search(c.host, "abd");
+    assert.ok(await waitFor(() => /abd-now/.test(c.host.innerHTML)));
+    c1.release();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.doesNotMatch(c.host.innerHTML, /abc-late/);
+    assert.match(c.host.innerHTML, /abd-now/);
+    const d1 = slowKeys();
+    const d = mountChooser(d1.f, later);
+    d.ui.setMode("key");
+    search(d.host, "abc");
+    d.host.querySelector("[data-cache-key-type]").dispatchEvent({ type: "click" });
+    d.host.querySelector("[data-cache-key-find]").dispatchEvent({ type: "click" });
+    d1.release();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.doesNotMatch(d.host.innerHTML, /abc-late/);
+    assert.match(d.host.innerHTML, /Type at least 3/);
+});
+
+test("mount: a tag or prefix chosen from the list shows its count", async () => {
+    const fake = fakeAPI();
+    fake.counts["/admin/cache/count?tag=fpc%3Alisting"] = { data: { known: true, count: 12 } };
+    fake.counts["/admin/cache/count?prefix=fpc%3Av1%3A"] = { data: { known: true, count: 10000, at_least: true } };
+    fake.counts["/admin/cache/count?tag=category%3Ac1"] = { error: { code: "internal" } };
+    const { host, valueInput, ui } = mountChooser(fake);
+    ui.setMode("tag");
+    await ui.ready;
+    choose(host, "listing");
+    assert.match(host.innerHTML, /<p data-cache-preview>Will clear tag <code>fpc:listing<\/code>\.<\/p><p class="admin-muted" data-cache-count>Counting entries…<\/p>$/);
+    assert.ok(await waitFor(() => /12 entries\./.test(host.innerHTML)));
+    assert.equal(fake.calls[fake.calls.length - 1], "/admin/cache/count?tag=fpc%3Alisting");
+    assert.match(host.innerHTML, /<p class="admin-muted" data-cache-count>12 entries\.<\/p>$/);
+    choose(host, "product");
+    assert.doesNotMatch(host.innerHTML, /data-cache-count/, "no value, no count");
+    choose(host, "__other");
+    assert.doesNotMatch(host.innerHTML, /data-cache-count/);
+
+    choose(host, "category");
+    assert.ok(await waitFor(() => /data-cache-pick-select/.test(host.innerHTML)));
+    const sel = host.querySelector("[data-cache-pick-select]");
+    sel.value = "c1";
+    sel.dispatchEvent({ type: "change" });
+    assert.ok(await waitFor(() => /Number of entries unknown\./.test(host.innerHTML)), "a failed count reads as unknown");
+    fake.counts["/admin/cache/count?tag=category%3Ac1"] = rejected();
+    host.querySelector("[data-cache-change]").dispatchEvent({ type: "click" });
+    assert.doesNotMatch(host.innerHTML, /data-cache-count/, "Change drops the count");
+    assert.ok(await waitFor(() => /data-cache-pick-select/.test(host.innerHTML)));
+    const again = host.querySelector("[data-cache-pick-select]");
+    again.value = "c1";
+    again.dispatchEvent({ type: "change" });
+    assert.ok(await waitFor(() => /Number of entries unknown\./.test(host.innerHTML)), "a rejected count too");
+
+    ui.setMode("prefix");
+    choose(host, "pages");
+    assert.ok(await waitFor(() => /10000 or more entries\./.test(host.innerHTML)));
+    assert.equal(fake.calls[fake.calls.length - 1], "/admin/cache/count?prefix=fpc%3Av1%3A");
+
+    // A count that comes after another choice is dropped.
+    let release;
+    fake.counts["/admin/cache/count?prefix=fpc%3Av1%3A"] = new Promise((r) => { release = () => r({ data: { known: true, count: 99 } }); });
+    choose(host, "product");
+    choose(host, "pages");
+    choose(host, "product");
+    release();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.doesNotMatch(host.innerHTML, /99|data-cache-count/);
+    ui.setMode("key");
+    assert.equal(valueInput.value, "");
+    ui.setMode("all");
+    assert.equal(host.innerHTML, "");
 });
 
 test("admin.js mounts the chooser in the clear form and resets it after a clear", () => {

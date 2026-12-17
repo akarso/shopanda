@@ -177,6 +177,8 @@ var auditActionLabels = map[AuditAction]string{
 	AuditSearchReindexRead:            "Search reindex run viewed",
 	AuditSearchReindexList:            "Search reindex runs listed",
 	AuditCacheStats:                   "Cache statistics viewed",
+	AuditCacheKeys:                    "Cache keys searched",
+	AuditCacheCount:                   "Cache entries counted",
 	AuditCacheClear:                   "Cache cleared",
 	AuditCachePurgeURL:                "Cached page purged",
 	"product.relations.read":          "Related products viewed",

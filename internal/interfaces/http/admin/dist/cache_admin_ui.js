@@ -125,7 +125,7 @@
             }
             var built = buildPayload(mode, els.valueInput.value);
             if (!built.ok) {
-                deps.onMessage("error", mode === "key" ? "Enter a key." : "Choose a " + mode + " or enter one under Other value….");
+                deps.onMessage("error", mode === "key" ? "Choose a stored key or type it." : "Choose a " + mode + " or enter one under Other value….");
                 return;
             }
             if (els.submitBtn.disabled) {

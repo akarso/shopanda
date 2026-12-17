@@ -47,7 +47,7 @@ func TestAuditActionLabels(t *testing.T) {
 }
 
 func TestAuditActionsLabelled(t *testing.T) {
-	if got := strings.Join(AuditActionsLabelled(" CACHE "), ","); got != "cache.clear,cache.purge_url,cache.stats" {
+	if got := strings.Join(AuditActionsLabelled(" CACHE "), ","); got != "cache.clear,cache.count,cache.keys,cache.purge_url,cache.stats" {
 		t.Fatalf("cache = %s", got)
 	}
 	if got := strings.Join(AuditActionsLabelled("settled by"), ","); got != "payment.mark_paid" {

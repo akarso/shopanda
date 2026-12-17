@@ -98,6 +98,9 @@ func newCacheAdminRouterWithCheck(h *admin.CacheAdminHandler, has func(identity.
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/v1/admin/cache/stats", withAdminContext(requireRead(h.Stats())))
 	mux.Handle("GET /api/v1/admin/cache/catalog", withAdminContext(requireRead(h.Catalog())))
+	requireWrite := admin.RequirePermissionUsing(has, rbac.CacheWrite)
+	mux.Handle("GET /api/v1/admin/cache/keys", withAdminContext(requireWrite(h.Keys())))
+	mux.Handle("GET /api/v1/admin/cache/count", withAdminContext(requireWrite(h.Count())))
 	mux.Handle("POST /api/v1/admin/cache/clear", withAdminContext(requireClear(h.Clear())))
 	mux.Handle("POST /api/v1/admin/cache/purge-url", withAdminContext(requirePurgeURL(h.PurgeURL())))
 	return mux
