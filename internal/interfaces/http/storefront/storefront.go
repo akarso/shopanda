@@ -392,6 +392,8 @@ type storefrontListingParams struct {
 	PriceMaxSet      bool
 	PriceMaxMinor    int64
 	RangeFilters     map[string]storefrontRangeBound
+	// InStockOnly is the "In stock only" filter (PR-1983b), in_stock=1.
+	InStockOnly bool
 }
 
 var storefrontSortOptions = []struct {
@@ -2053,6 +2055,7 @@ func parseStorefrontListingParams(r *http.Request) (storefrontListingParams, err
 		CategoryID:       strings.TrimSpace(q.Get("category")),
 		AttributeFilters: parseStorefrontAttributeFilters(q),
 		RangeFilters:     parseStorefrontRangeFilters(q),
+		InStockOnly:      search.FilterBoolTrue(q.Get(storefrontInStockParam)),
 	}
 	applyStorefrontPriceParams(&params, q, storefrontCurrency(r))
 	return params, nil
@@ -2262,6 +2265,9 @@ func listingCurrency(r *http.Request, ctx *composition.ListingContext) string {
 
 func storefrontInteractiveFilters(tx storefrontText, r *http.Request, params storefrontListingParams, result search.SearchResult, allCategories []catalog.Category, activeCategory *catalog.Category, layeredNavAttrs []catalog.Attribute, searchMode bool, advancedSearchAttrs []catalog.Attribute, currency string) []StorefrontFilterGroup {
 	var groups []StorefrontFilterGroup
+	if stockGroup := storefrontInStockFilterGroup(tx, r, params, result); stockGroup != nil {
+		groups = append(groups, *stockGroup)
+	}
 	if priceGroup := storefrontPriceFilterGroup(tx, r, params, result, currency); priceGroup != nil {
 		groups = append(groups, *priceGroup)
 	}
@@ -2409,6 +2415,9 @@ func storefrontListingQuery(params storefrontListingParams) url.Values {
 			continue
 		}
 		q.Set(storefrontAttributeQueryPrefix+code, value)
+	}
+	if params.InStockOnly {
+		q.Set(storefrontInStockParam, "1")
 	}
 	if params.PriceMinSet && params.PriceMin != "" {
 		q.Set("price_min", params.PriceMin)

@@ -18,6 +18,11 @@ const (
 	// zero stock display is "hide" and that have nothing to sell.
 	// Storefront listings, search and suggest always set it.
 	FilterHideZeroStock = "hide_zero_stock"
+	// FilterInStock (PR-1983b), when true, keeps only products whose
+	// Product.InStock is true: stock above zero, or stock not tracked.
+	// Products only on backorder are left out. The storefront "In stock
+	// only" filter sets it.
+	FilterInStock = "in_stock"
 )
 
 // Visibility axis strings for ApplyVisibilityAxisFilter — kept in the search

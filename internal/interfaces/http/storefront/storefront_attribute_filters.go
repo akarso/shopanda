@@ -46,6 +46,9 @@ func storefrontBuildSearchQuery(params storefrontListingParams, filterAttrs []ca
 		Filters: map[string]interface{}{},
 	}
 	search.HideZeroStock(&query) // PR-1983
+	if params.InStockOnly {
+		query.Filters[search.FilterInStock] = true
+	}
 	if params.CategoryID != "" {
 		query.Filters["category"] = params.CategoryID
 	}

@@ -681,3 +681,13 @@ func TestBuildFilterExpression_HideZeroStock(t *testing.T) {
 		t.Fatalf("doc hidden_zero_stock = %v, want true", doc["hidden_zero_stock"])
 	}
 }
+
+// PR-1983b: in_stock filters only when true; false is no filter.
+func TestBuildFilterExpression_InStock(t *testing.T) {
+	for v, want := range map[interface{}]bool{true: true, "1": true, false: false, "0": false} {
+		got := buildFilterExpression(map[string]interface{}{search.FilterInStock: v}, false)
+		if strings.Contains(got, "in_stock = true") != want || strings.Contains(got, "in_stock = false") {
+			t.Errorf("%v: filter = %q", v, got)
+		}
+	}
+}

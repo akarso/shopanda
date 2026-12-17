@@ -202,7 +202,7 @@ Start from the smallest file. A child theme copies only what it changes; everyth
 | Change the home category tiles | `_home_categories.html` | `home.categories`, `id="home-categories-label"` |
 | Restyle product cards | `_product_card.html` (used by listings and carousels) | Product link, price, badges |
 | Change the listing sort / view controls | `_listing_toolbar.html` | `plp.toolbar`, the sort and view URLs |
-| Change the filter column | `_listing_filters.html` | `plp.filters`, `data-range-filter` hooks, the `range-filter.js` tag |
+| Change the filter column | `_listing_filters.html` (`.Filters`: groups with `Name` and chip `Values` — `Label`, `Count`, `URL`, `Selected` — or a `Range` form; a chip with `Count` 0 has no count to print, such as the **In stock only** chip while off, PR-1983b) | `plp.filters`, `data-range-filter` hooks, the `range-filter.js` tag |
 | Rebuild a listing page | `product_list.html`, `category.html` | `.listing-layout` inside `main#content`, `data-listing-summary` on the result count, the `listing-filters.js` tag; the `.listing-filters`, `.listing-toolbar`, `.pagination`, `.category-subnav` classes on the controls that update in place |
 | Change pagination or breadcrumbs | `_pagination.html`, `_breadcrumbs.html` | `aria-current` on the current item |
 | Change price and stock on the product page | `_product_offer.html` | `.product-detail-card__price` for Omnibus tests and plugins |

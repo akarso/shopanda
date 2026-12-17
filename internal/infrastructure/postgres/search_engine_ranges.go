@@ -42,6 +42,10 @@ func compileProductFilter(query search.SearchQuery, skipPrice bool, skipRange st
 		wheres = append(wheres, fmt.Sprintf("p.search_vector @@ %s", tsQueryRef))
 	}
 	appendSharedProductFilters(query.Filters, nextArg, &joins, &wheres)
+	// PR-1983b: the same live rule as the in_stock column of the results.
+	if search.FilterBoolTrue(query.Filters[search.FilterInStock]) {
+		wheres = append(wheres, searchInStockSQL("p"))
+	}
 	if !skipPrice {
 		appendPriceFilter(query.Filters, nextArg, &joins, &wheres)
 	}
