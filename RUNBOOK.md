@@ -387,6 +387,7 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 - *Hide* applies when the product has nothing in stock (search `in_stock` false) and does not allow backorders; grouped, virtual and downloadable products are never hidden. Storefront listings, search, suggest and product carousels leave it out; the product URL still opens.
 - Postgres search checks this live. **Meilisearch** stores `hidden_zero_stock` on the document (filterable): after changing the shop setting, or after the upgrade, run `search:reindex`. A product's own change and its stock changes reindex that product through the stock event. Documents without the field are shown (fail-open).
 - Page cache: listings and carousel pages carry `fpc:stock-rules` (purged on shop save and when a product's display changes). A stock change of a product set to *Hide* also purges `fpc:listing`.
+- **In stock only** (PR-1983b): storefront listings (`/products`, `/search`, category pages) take `in_stock=1` (also `true`/`yes`; anything else is off) and pass search filter `in_stock: true`. It keeps the search `in_stock` rule: stock above zero, untracked with a variant, or a dynamic bundle that can be assembled; backorder-only products are left out. Postgres checks it live in the result, total, facet and range queries; Meilisearch filters the indexed `in_stock` field (`search:reindex` after the upgrade only if documents predate PR-1955). The JSON search API (`GET /api/v1/search`) does not take it.
 
 ## Back-in-stock alerts (PR-1984)
 
