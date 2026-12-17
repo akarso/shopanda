@@ -22,7 +22,7 @@ var productCSVBaseHeader = []string{
 	"pricing_mode", "stock_mode", "explode_order_lines", "requires_linked_parent",
 	"visibility_catalog", "visibility_search", "visibility_individually", "visibility_purchasable",
 	"has_weight", "weight_kg", "tax_class", "image_url", "gallery_images", "upsells", "cross_sells",
-	"documents", "variant_name", "variant_weight_kg",
+	"documents", "track_stock", "variant_name", "variant_weight_kg",
 }
 
 // productCSVLbColumns are the pound weight columns (PR-2215). They replace
@@ -59,6 +59,7 @@ type ProductExporter struct {
 	rowHooks   *RowHookRunner
 	relations  RelationLister
 	documents  DocumentLister
+	stock      StockSettingsLister
 	weightUnit string
 }
 
@@ -105,7 +106,8 @@ const pageSize = 100
 // default, PR-1913j), image_url, gallery_images
 // ("|"-separated URLs), upsells, cross_sells ("|"-separated related product
 // slugs), documents (PR-1962c3: "|"-separated PDF URLs, each with
-// "::Title" when it has a default title), variant_name, variant_weight_kg (kg with a dot, empty = none;
+// "::Title" when it has a default title), track_stock (PR-1982d: on, off or
+// empty when the product follows the shop), variant_name, variant_weight_kg (kg with a dot, empty = none;
 // weight_lb / variant_weight_lb instead WithWeightUnit("lb")), plus
 // any attribute keys found across all
 // variants. Attribute columns are sorted alphabetically. Mode columns export
@@ -163,6 +165,10 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 		return nil, err
 	}
 	documents, err := exp.documentCells(ctx, listed)
+	if err != nil {
+		return nil, err
+	}
+	trackStock, err := exp.trackStockCells(ctx, listed)
 	if err != nil {
 		return nil, err
 	}
@@ -245,6 +251,7 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 			"upsells":                 related[r.product.ID][0],
 			"cross_sells":             related[r.product.ID][1],
 			"documents":               documents[r.product.ID],
+			"track_stock":             trackStock[r.product.ID],
 			"variant_name":            r.variant.Name,
 			"variant_weight_kg":       exportWeightKg(r.variant.WeightGrams),
 		}

@@ -70,10 +70,15 @@ func runImportProducts(cfg *config.Config, log logger.Logger) error {
 		if err != nil {
 			return nil, fmt.Errorf("product relation repo: %w", err)
 		}
+		stockSettingsRepo, err := postgres.NewProductStockSettingsRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("product stock settings repo: %w", err)
+		}
 		imp := importer.NewProductImporter(productRepo, variantRepo, conn).
 			WithRowHooks(regs.Import).
 			WithBus(bus).
-			WithRelations(relationRepo)
+			WithRelations(relationRepo).
+			WithStockSettings(stockSettingsRepo)
 		assetRepo, err := postgres.NewAssetRepo(conn)
 		if err != nil {
 			return nil, fmt.Errorf("asset repo: %w", err)
@@ -151,6 +156,10 @@ func runExportProducts(cfg *config.Config, log logger.Logger) error {
 		if err != nil {
 			return nil, fmt.Errorf("export: documents: %w", err)
 		}
+		stockSettingsRepo, err := postgres.NewProductStockSettingsRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("product stock settings repo: %w", err)
+		}
 		unit, err := shopWeightUnit(ctx, conn)
 		if err != nil {
 			return nil, fmt.Errorf("export: weight unit: %w", err)
@@ -159,6 +168,7 @@ func runExportProducts(cfg *config.Config, log logger.Logger) error {
 			WithRowHooks(regs.Export).
 			WithRelations(relationRepo).
 			WithDocuments(documents).
+			WithStockSettings(stockSettingsRepo).
 			WithWeightUnit(unit).
 			Export(ctx, f)
 		if err != nil {
