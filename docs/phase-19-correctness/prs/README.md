@@ -132,7 +132,9 @@
 | [PR-1962c2](PR-1962c2.md) | done | Product documents (PDF manuals) on the product page |
 | [PR-1962c3](PR-1962c3.md) | done | Product documents in product CSV |
 | [PR-1983b](PR-1983b.md) | planned | "In stock only" filter on the storefront and in the admin product list |
-| [PR-1982b](PR-1982b.md) | planned | "Don't track stock" for a product |
+| [PR-1982b](PR-1982b.md) | done | "Don't track stock" for a product: the setting and every sell path |
+| [PR-1982c](PR-1982c.md) | planned | Untracked stock on the merchant screens (inventory grid, low stock) |
+| [PR-1982d](PR-1982d.md) | planned | `track_stock` column in product CSV |
 | [PR-1913b](PR-1913b.md) | done | Orders, invoices, refunds and OSS handle tax already inside the price |
 | [PR-1913c](PR-1913c.md) | done | Tax class select with rate hints, used by pricing; tax rules moved to Settings → Tax |
 | [PR-1913e](PR-1913e.md) | done | Product tax class on the product form, used by pricing and the storefront |

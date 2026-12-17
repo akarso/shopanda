@@ -532,6 +532,17 @@ By default a product with no stock cannot be bought. To keep selling at zero sto
 - Listing and search cards show the same **Available on backorder** badge.
 - Not covered: bundles with dynamic stock (their components are never backordered).
 
+### Products without stock tracking
+
+Some products have no practical stock limit: made to order, drop-shipped, or vouchers and downloads you never run out of. Set **Stock rules → Track stock** on the product page to *Don't track stock* (or *Use shop setting* and untick **Settings → Inventory → Track stock** to make that the default; ticked by default). Any product with its own stock can use it: simple, virtual, downloadable, configurable and bundles with fixed stock. Grouped products and bundles with dynamic stock follow their parts.
+
+- The product is always for sale: shoppers see it in stock on its page, in listings and in search, with no backorder note and no **Notify me** form. Shoppers who were waiting get their back-in-stock email.
+- Checkout does not reserve or reduce its stock, and a return does not add it back. The backorder and *When out of stock* settings do not apply.
+- In a bundle with dynamic stock, a part without tracking does not limit how many bundles can be sold.
+- The stock quantity stays as it was. Before you turn tracking back on, set the real quantity in **Operations → Inventory**.
+- **Operations → Inventory** still lists these variants with their stored quantity, and low-stock warnings can still include them (they are marked separately in a later update).
+- With Meilisearch search, run a search reindex after changing the shop setting. A product's own change updates search by itself.
+
 ### Products with no stock
 
 **Settings → Inventory → Products with no stock** chooses how a product with nothing to sell is shown:

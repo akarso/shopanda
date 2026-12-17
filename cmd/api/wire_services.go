@@ -1065,7 +1065,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithStockEventPublishing(bus, log).
 		WithAssignmentFlow(assignmentFlow, conn).
 		WithCouponUsage(repos.couponRepo, conn).
-		WithVoucherSettings(repos.voucherSettingsRepo)
+		WithVoucherSettings(repos.voucherSettingsRepo).
+		WithBackorders(stockRules)
 	selectShippingStep := checkoutApp.NewSelectShippingStep(shippingReg, repos.shippingRepo)
 	// Settled money marks the order paid (pending/confirmed → paid) and
 	// publishes order.paid; shared by checkout and payment webhooks.

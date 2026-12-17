@@ -31,7 +31,8 @@ const (
 // A nil Amount means this currency has no price. Zero is a real price.
 // VariantID is set only when Amount is set. InStock is on-hand quantity > 0
 // for a fixed product (checkout reservations already reduced that quantity),
-// or a dynamic-stock bundle rollup. It is not the cart purchasable-axis gate.
+// always true for a product whose stock is not tracked (PR-1982b), or a
+// dynamic-stock bundle rollup. It is not the cart purchasable-axis gate.
 //
 // Backorder is true when nothing is on hand but the product's backorder rule
 // still sells it (PR-1982). It is never set together with InStock.
@@ -154,6 +155,9 @@ func (s OfferSources) ProductOffers(ctx context.Context, products []*catalog.Pro
 			out[product.ID] = PublicOffer{}
 			continue
 		}
+		if len(byProduct[product.ID]) > 0 && untrackedOwnStock(product, policies[product.ID]) {
+			offer.InStock = true
+		}
 		offer.Backorder = offerOnBackorder(product, byProduct[product.ID], stocks, policies[product.ID], offer.InStock)
 		out[product.ID] = offer
 	}
@@ -242,7 +246,7 @@ func (s OfferSources) VariantOffers(ctx context.Context, product *catalog.Produc
 		if dynamicStock {
 			offer.InStock = sharedInStock
 		} else {
-			offer.InStock = stocks[variant.ID].Quantity > 0
+			offer.InStock = stocks[variant.ID].Quantity > 0 || untrackedOwnStock(product, policies[product.ID])
 			offer.Backorder = !offer.InStock && policies[product.ID].OnBackorder(stocks[variant.ID].Quantity)
 		}
 		out[variant.ID] = offer
@@ -325,6 +329,7 @@ func (s OfferSources) dynamicInStock(ctx context.Context, productID string) (boo
 		Variants:   s.Variants,
 		Products:   s.Products,
 		Components: s.Components,
+		Backorders: s.Backorders,
 	}, productID, "")
 	if err != nil {
 		if softOfferErr(err) {
@@ -396,6 +401,17 @@ func (s OfferSources) loadBackorderPolicies(ctx context.Context, productIDs []st
 		return nil, apperror.Wrap(apperror.CodeInternal, "catalog offer", err)
 	}
 	return policies, nil
+}
+
+// untrackedOwnStock reports a product sold from its own stock rows whose
+// stock is not counted (PR-1982b): it is always in stock. Dynamic-stock
+// bundles have no stock of their own; grouped products never reach here
+// (both offer paths return early for them).
+func untrackedOwnStock(product *catalog.Product, policy inventory.BackorderPolicy) bool {
+	if !policy.Untracked {
+		return false
+	}
+	return product.Type != catalog.TypeBundle || product.StockMode != catalog.StockModeDynamic
 }
 
 // offerOnBackorder reports a card that has nothing on hand but sells on

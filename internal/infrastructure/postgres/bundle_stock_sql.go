@@ -11,8 +11,9 @@ import (
 // bundle product id SQL expression (p.id in visibility facts, sub.id in
 // search).
 //
-// Virtual and downloadable required components pass without a stock row.
-// Simple components still need a stock row whose floor(quantity / component
+// Virtual and downloadable required components pass without a stock row,
+// and so do simple components whose stock is not tracked (PR-1982b).
+// Other simple components still need a stock row whose floor(quantity / component
 // quantity) is greater than 0. Optional components are ignored. An empty
 // required set, more than catalog.MaxBundleRequiredComponents required rows,
 // a non-leaf, an inactive component, or more than one variant is false.
@@ -24,11 +25,11 @@ import (
 // row). A digital-only kit is still in stock here because the boolean is
 // "at least one"; the numeric line cap is catalog.MaxDigitalBundleLineQty.
 func dynamicBundleQuantityPositiveSQL(productIDExpr string) string {
-	return fmt.Sprintf(`(SELECT COUNT(*) FROM bundle_components bc WHERE bc.bundle_product_id = %s AND bc.required) BETWEEN 1 AND %d
+	return fmt.Sprintf(`(SELECT COUNT(*) FROM bundle_components bc WHERE bc.bundle_product_id = %[1]s AND bc.required) BETWEEN 1 AND %[2]d
 					AND NOT EXISTS (
 						SELECT 1
 						FROM bundle_components bc
-						WHERE bc.bundle_product_id = %s
+						WHERE bc.bundle_product_id = %[1]s
 							AND bc.required
 							AND NOT (
 								(SELECT COUNT(*) FROM variants v WHERE v.product_id = bc.component_product_id) = 1
@@ -43,15 +44,18 @@ func dynamicBundleQuantityPositiveSQL(productIDExpr string) string {
 											cp.type IN ('virtual', 'downloadable')
 											OR (
 												cp.type = 'simple'
-												AND EXISTS (
-													SELECT 1
-													FROM stock s
-													WHERE s.variant_id = v.id
-														AND (s.quantity / bc.quantity) > 0
+												AND (
+													%[3]s
+													OR EXISTS (
+														SELECT 1
+														FROM stock s
+														WHERE s.variant_id = v.id
+															AND (s.quantity / bc.quantity) > 0
+													)
 												)
 											)
 										)
 								)
 							)
-					)`, productIDExpr, catalog.MaxBundleRequiredComponents, productIDExpr)
+					)`, productIDExpr, catalog.MaxBundleRequiredComponents, productUntrackedSQL("cp.id"))
 }

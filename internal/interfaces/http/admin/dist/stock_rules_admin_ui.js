@@ -1,5 +1,6 @@
 // stock_rules_admin_ui.js — shop and product stock rules (PR-1982:
-// backorders; PR-1983: zero stock display; PR-1984: back-in-stock alerts). Loaded before admin.js. CommonJS-exported for Node tests.
+// backorders; PR-1983: zero stock display; PR-1984: back-in-stock alerts;
+// PR-1982b: stock tracking). Loaded before admin.js. CommonJS-exported for Node tests.
 (function (root) {
     function esc(s) {
         return String(s == null ? "" : s)
@@ -40,6 +41,16 @@
         ["refuse", "Refuse"]
     ];
 
+    var PRODUCT_TRACK_STOCK_CHOICES = [
+        ["", "Use shop setting"],
+        ["on", "Track stock"],
+        ["off", "Don't track stock"]
+    ];
+
+    function trackStockValue(v) {
+        return v === "on" || v === "off" ? v : "";
+    }
+
     var SHOP_ZERO_STOCK_CHOICES = [
         ["out_of_stock", "Show as out of stock"],
         ["show_zero", "Show with quantity 0"],
@@ -70,6 +81,8 @@
         settings = settings || {};
         var mode = settings.backorders === "allow" ? "allow" : "refuse";
         return '' +
+            '<label><input type="checkbox" name="track_stock" value="1"' + (settings.track_stock === false ? "" : " checked") + "> Track stock</label>" +
+            '<small class="admin-form-hint">When off, products are always for sale: stock is not reserved or reduced, and backorder and out-of-stock settings do not apply. A product can follow this setting or choose its own on the product page. With Meilisearch search, run a search reindex after changing this.</small>' +
             '<label>Backorders<select name="backorders">' + optionsHTML(SHOP_BACKORDER_CHOICES, mode) + "</select></label>" +
             '<small class="admin-form-hint">When allowed, shoppers can buy a product at zero stock. Stock then goes below zero: a negative number is units you owe. A product can follow this setting or choose its own on the product page.</small>' +
             '<label>Products with no stock<select name="zero_stock_display">' + optionsHTML(SHOP_ZERO_STOCK_CHOICES, zeroStockValue(settings.zero_stock_display)) + "</select></label>" +
@@ -86,6 +99,9 @@
         }
         if (form.elements.back_in_stock) {
             out.back_in_stock = !!form.elements.back_in_stock.checked;
+        }
+        if (form.elements.track_stock) {
+            out.track_stock = !!form.elements.track_stock.checked;
         }
         return out;
     }
@@ -117,6 +133,7 @@
         var shopDisplay = settings.shop && settings.shop.zero_stock_display;
         return '' +
             '<form data-stock-rules-form>' +
+            trackStockHTML(settings) +
             '<label>Backorders<select name="backorders">' + optionsHTML(PRODUCT_BACKORDER_CHOICES, mode) + "</select></label>" +
             '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop>' + esc(shopLabel(shopMode)) + "</strong>. Allowed means the product stays on sale at zero stock and shows “Available on backorder”.</small>" +
             '<label>Backorder limit<input name="backorder_limit" type="number" min="0" max="1000000" step="1" value="' + esc(limit) + '" placeholder="No limit"></label>' +
@@ -126,6 +143,15 @@
             backInStockHTML(settings) +
             '<button type="submit">Save stock rules</button>' +
             "</form>";
+    }
+
+    // trackStockHTML is the stock tracking part of the product section.
+    function trackStockHTML(settings) {
+        var shopOn = !(settings.shop && settings.shop.track_stock === false);
+        return '<label>Track stock<select name="track_stock">' + optionsHTML(PRODUCT_TRACK_STOCK_CHOICES, trackStockValue(settings.track_stock)) + "</select></label>" +
+            '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop-track>' + (shopOn ? "Track stock" : "Don't track stock") + "</strong>. " +
+            "Not tracked means the product is always for sale (made to order, drop-shipped): stock is not reserved or reduced, and the backorder and out-of-stock rules below do not apply. " +
+            "The stock quantity stays as it was; set it before you turn tracking back on.</small>";
     }
 
     var PRODUCT_BACK_IN_STOCK_CHOICES = [
@@ -163,7 +189,8 @@
             display = "";
         }
         var bis = form.elements.back_in_stock && form.elements.back_in_stock.value === "off" ? "off" : "";
-        return { payload: { backorders: mode, backorder_limit: limit.value, zero_stock_display: display, back_in_stock: bis } };
+        var track = form.elements.track_stock ? trackStockValue(form.elements.track_stock.value) : "";
+        return { payload: { backorders: mode, backorder_limit: limit.value, zero_stock_display: display, back_in_stock: bis, track_stock: track } };
     }
 
     function messageHTML(text, isError) {
