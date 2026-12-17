@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path"
 	"strings"
 	"time"
 
@@ -245,11 +246,16 @@ func (s *Storage) putObject(ctx context.Context, key string, file io.Reader, con
 		Body:        file,
 		ContentType: aws.String(contentType),
 	}
-	if contentType == "image/svg+xml" {
+	switch {
+	case contentType == "image/svg+xml":
 		// S3 cannot send a Content-Security-Policy: an SVG opened directly
 		// is downloaded instead of shown, so it never runs in a page
 		// (PR-1962b). <img> ignores Content-Disposition.
 		input.ContentDisposition = aws.String("attachment")
+	case contentType == "application/pdf" && !private:
+		// A public PDF opens in the browser's viewer under its own name
+		// (PR-1962c). Private downloads keep their signed-URL disposition.
+		input.ContentDisposition = aws.String(domainMedia.ContentDispositionInline(path.Base(key)))
 	}
 	if private {
 		input.CacheControl = aws.String(privateCacheControl)

@@ -24,6 +24,9 @@ func TestPublicHandler_ServesUploadAndHidesPrivate(t *testing.T) {
 	if err := s.Save("uploads/a/logo.svg", strings.NewReader("<svg/>")); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Save("uploads/a/Manual v2.pdf", strings.NewReader("%PDF-1.4")); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Save("private/downloads/secret.bin", strings.NewReader("secret-bytes")); err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +67,17 @@ func TestPublicHandler_ServesUploadAndHidesPrivate(t *testing.T) {
 	}
 	if ok.Header().Get("Content-Security-Policy") != "" || ico.Header().Get("Content-Security-Policy") != "" {
 		t.Fatal("the SVG policy is for SVG only")
+	}
+	pdf := httptest.NewRecorder()
+	mux.ServeHTTP(pdf, httptest.NewRequest(http.MethodGet, "/media/uploads/a/Manual%20v2.pdf", nil))
+	if pdf.Code != http.StatusOK || pdf.Header().Get("Content-Type") != "application/pdf" ||
+		pdf.Header().Get("Content-Security-Policy") != "sandbox" ||
+		pdf.Header().Get("Content-Disposition") != `inline; filename="Manual v2.pdf"` ||
+		pdf.Header().Get("X-Content-Type-Options") != "nosniff" || pdf.Body.String() != "%PDF-1.4" {
+		t.Fatalf("pdf = %d %v", pdf.Code, pdf.Header())
+	}
+	if ok.Header().Get("Content-Disposition") != "" || svg.Header().Get("Content-Disposition") != "" {
+		t.Fatal("inline disposition is for PDF only")
 	}
 
 	for _, u := range []string{

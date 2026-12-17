@@ -187,7 +187,9 @@ To delete many files, tick them (the ticks stay when you change page or filter; 
 
 **SVG files** (logos, icons; PR-1962b) are accepted up to 1 MB. The shop keeps a cleaned copy, not your file: scripts, links to other sites, embedded pictures and pages, animations, `<style>` blocks and editor data (Inkscape, Illustrator) are taken out, and the file is renamed to `.svg`. Shapes, gradients, clip paths, masks, simple filters, text and inline `style="…"` colours stay. A file that would have nothing left to show, or that declares a DOCTYPE, is refused with a message. Colours set through a `<style>` block with classes are lost: in Illustrator export with **Styling: Presentation Attributes** (Figma and Inkscape write attributes already). SVG files get no thumbnails; they scale to any size. Most email programs cannot show SVG, so emails show the store name instead of an SVG logo: pick a PNG logo if you want it in emails. A file that is not an SVG but is named `.svg` is refused.
 
-You do not have to visit `/admin/media` first. The **Select Image** dialog (opened by **Choose From Library** on products and categories, and **Choose from media** on Site Identity) has **Upload new**: pick one file, and after the upload it is selected right away. It accepts the same file types as the Media screen and the server checks it the same way. Files uploaded there also appear in the media library.
+**PDF documents** (manuals, size charts, certificates; PR-1962c) are accepted up to 20 MB (your host can change this). They are kept as uploaded, renamed to `.pdf`, and get no thumbnail. **Copy URL** gives a link that opens the PDF in the browser under its file name; paste it into a page or block link. A PDF cannot be a product image, logo or favicon: the **Select Image** dialog lists only images. A file that is not a PDF but is named `.pdf` is refused.
+
+You do not have to visit `/admin/media` first. The **Select Image** dialog (opened by **Choose From Library** on products and categories, and **Choose from media** on Site Identity) has **Upload new**: pick one file, and after the upload it is selected right away. It accepts the image types of the Media screen and the server checks it the same way; a PDF uploaded there is saved to the library but not selected. Files uploaded there also appear in the media library.
 
 The dialog shows 24 files at a time, newest first, with **Previous** / **Next** to reach older ones. Type part of a file name in **Search file names** and press Enter (or **Search**) to narrow the list; capital letters do not matter. Clear the box and search again to see all files.
 
@@ -645,7 +647,7 @@ Legal name, phone, opening hours, sales/support/general emails, and tax IDs are 
 ### Appearance
 
 - **Themes** (`/admin/appearance/themes`): activate a theme for the store chosen in the admin scope. That store's storefront (its own domain) switches to the theme at once; other stores keep theirs (PR-2220). A store that never had a theme activated shows the default store's theme. With several running servers, the others pick the change up on restart.
-- **Site Identity** (`/admin/appearance/site-identity`): title, tagline, logo, and favicon. An empty title keeps the store name. Logo and favicon come from the media library. The library accepts JPEG, PNG, GIF, WebP, ICO (`image/x-icon`) and SVG. A missing logo leaves the “S” mark.
+- **Site Identity** (`/admin/appearance/site-identity`): title, tagline, logo, and favicon. An empty title keeps the store name. Logo and favicon come from the media library. The library accepts JPEG, PNG, GIF, WebP, ICO (`image/x-icon`), SVG and PDF; logo and favicon must be images. A missing logo leaves the “S” mark.
 
 ### Localization
 

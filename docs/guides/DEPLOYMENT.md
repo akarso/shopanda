@@ -168,7 +168,8 @@ Logs go to stdout for `serve`, `dev`, `worker` and `scheduler`. Every other comm
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `SHOPANDA_HTTP_MAX_BODY_BYTES` | No | `1048576` (1 MiB) | Default max request body for non-media routes |
-| `SHOPANDA_HTTP_MEDIA_MAX_BODY_BYTES` | No | `10485760` (10 MiB) | Max body for admin media upload routes |
+| `SHOPANDA_HTTP_MEDIA_MAX_BODY_BYTES` | No | `10485760` (10 MiB) | Largest media upload other than a PDF |
+| `SHOPANDA_HTTP_MEDIA_PDF_MAX_BYTES` | No | `20971520` (20 MiB) | Largest PDF a media upload takes (PR-1962c); the upload routes accept the larger limit plus 64 KiB |
 | `SHOPANDA_HTTP_CORS_ALLOWED_ORIGINS` | No | empty | Comma-separated origins for storefront API prefixes. `*` is anonymous (no credentials) |
 | `SHOPANDA_HTTP_CORS_ALLOW_CREDENTIALS` | No | `false` | Reflect credentials only with an explicit origin list (never with `*`) |
 

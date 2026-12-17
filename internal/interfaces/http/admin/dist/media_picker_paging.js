@@ -15,10 +15,11 @@
     }
 
     // listURL asks for limit+1 files: the extra one only tells whether a next
-    // page exists.
-    function listURL(search, offset, limit) {
+    // page exists. type keeps one group (image, pdf); the image picker asks
+    // for images, so documents do not show up as pictures (PR-1962c).
+    function listURL(search, offset, limit, type) {
         var q = String(search || "").trim();
-        return "/admin/media?offset=" + offset + "&limit=" + (limit + 1) + (q ? "&q=" + encodeURIComponent(q) : "");
+        return "/admin/media?offset=" + offset + "&limit=" + (limit + 1) + (type ? "&type=" + encodeURIComponent(type) : "") + (q ? "&q=" + encodeURIComponent(q) : "");
     }
 
     function searchHTML(search) {

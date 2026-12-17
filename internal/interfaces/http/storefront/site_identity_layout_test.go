@@ -111,7 +111,7 @@ type layoutAssets struct {
 	urls map[string]string
 }
 
-func (m layoutAssets) PublicURL(_ context.Context, id string) (string, error) {
+func (m layoutAssets) PublicImageURL(_ context.Context, id string) (string, error) {
 	u, ok := m.urls[id]
 	if !ok {
 		return "", apperror.Validation("media asset not found")

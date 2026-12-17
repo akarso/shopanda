@@ -1,7 +1,8 @@
 // media_picker_upload.js — "Upload new" in the media picker dialog (PR-1974).
 // The picker calls bind with the admin upload function; the uploaded file
 // comes back through onUploaded so the picker can select it. File types
-// match the Media screen; the server checks the file as it does there.
+// are images (PR-1962c: PDFs go through the Media screen); the server checks
+// the file as it does there.
 (function (root) {
     "use strict";
 
@@ -54,7 +55,13 @@
                     deps.showMessage("Upload finished, but the answer has no file id. Find the file in the list.", true);
                     return;
                 }
-                deps.onUploaded(deps.normalize([asset])[0]);
+                var picked = deps.normalize([asset])[0];
+                if (String(picked.mime_type || "").indexOf("image/") !== 0) {
+                    // Saved, but not an image: do not select it (PR-1962c).
+                    deps.showMessage("The file was saved to the media library, but it is not an image, so it cannot be used here.", true);
+                    return;
+                }
+                deps.onUploaded(picked);
             }, function (err) {
                 done();
                 deps.showMessage(deps.errorMessage(err, "Upload failed."), true);

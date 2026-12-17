@@ -61,6 +61,14 @@ pg_isready -h <host> -p <port>                                    # or: psql "$D
 
 **Serving:** local storage sends SVG with `Content-Type: image/svg+xml`, `nosniff` and `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`. S3 cannot send that header, so SVG objects are stored with `Content-Disposition: attachment` (opened directly they download; `<img>` shows them). A CDN or proxy in front of `media.local.base_url`, or a custom storage plugin, should pass or add the same headers for `.svg`. Emails leave out an SVG logo and show the store name (most mail clients do not show SVG).
 
+### PDF in the media library (PR-1962c)
+
+**Symptom:** a PDF upload returns 422, or a PDF link downloads instead of opening.
+
+**Check:** `PDF files may be at most … bytes` (raise `http.media_pdf_max_bytes` / `SHOPANDA_HTTP_MEDIA_PDF_MAX_BYTES`), `the file is named .pdf but is not a PDF` (the content is something else; a PDF file starts with `%PDF-`), or 413 when the body passes the route cap. A PDF cannot be chosen as a logo, favicon or CSV `image_url` / `gallery_images`: those return `media asset is not an image` or the CSV image error.
+
+**Serving:** local storage sends a PDF with `Content-Type: application/pdf`, `nosniff`, `Content-Security-Policy: sandbox` and `Content-Disposition: inline; filename="…"`, so the browser's viewer shows it and script in it cannot run in the shop's origin. S3 stores public PDFs with the same inline disposition (no CSP). A CDN or a custom storage plugin should keep `inline` (or the file downloads) and may add the CSP. Private download PDFs keep their signed-URL behaviour.
+
 ### Media delete refused: used as a product image (PR-2124)
 
 **Symptom:** deleting in `/admin/media` (`DELETE /api/v1/admin/media/{assetId}`) returns 409 `media file is used as a product image: Mug (mug), …; remove it from those products first` (at most 10 products, then `and more`). Before PR-2124 the delete went through and the product page showed a broken image.
@@ -910,7 +918,7 @@ The `sha-<commit>` tag is never overwritten: the Release workflow refuses to re-
 ## HTTP body limits and security headers
 
 - Default request body cap is **1 MiB** (`http.max_body_bytes` / `SHOPANDA_HTTP_MAX_BODY_BYTES`). Oversized JSON/API bodies return **413** with `error.code=payload_too_large`.
-- Admin media uploads (`POST /api/v1/admin/media`, `.../upload`) use **10 MiB** by default (`http.media_max_body_bytes`). The media cap is independent of the JSON default (raising `max_body_bytes` does not raise media).
+- Admin media uploads (`POST /api/v1/admin/media`, `.../upload`): a file may be **10 MiB** by default (`http.media_max_body_bytes`), a PDF **20 MiB** (`http.media_pdf_max_bytes`, PR-1962c). The upload routes accept a body of the larger of the two plus 64 KiB for the form framing; a file over its own limit is refused with 422 and the limit in the message. The media caps are independent of the JSON default (raising `max_body_bytes` does not raise media).
 - Every response sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`. HSTS is added only on TLS or trusted-proxy HTTPS.
 
 ## No shipping methods at checkout

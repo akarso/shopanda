@@ -18,9 +18,9 @@ const brandCacheTTL = 45 * time.Second
 
 const brandCacheMaxEntries = 64
 
-// PublicAssetURL resolves a media asset id to a permanent public URL.
+// PublicAssetURL resolves a media image asset id to a permanent public URL.
 type PublicAssetURL interface {
-	PublicURL(ctx context.Context, assetID string) (string, error)
+	PublicImageURL(ctx context.Context, assetID string) (string, error)
 }
 
 // Service orchestrates store branding (title, tagline, logo/favicon media).
@@ -327,7 +327,7 @@ func (s *Service) toView(ctx context.Context, storeID string, row *store.SiteIde
 // missing-asset fallback). Skips the config reads when a media id resolves.
 func (s *Service) resolveLogoURL(ctx context.Context, storeID, mediaID string, cleared bool) string {
 	if mediaID != "" {
-		u, err := s.assets.PublicURL(ctx, mediaID)
+		u, err := s.assets.PublicImageURL(ctx, mediaID)
 		if err != nil {
 			if isMissingAsset(err) && !cleared {
 				return legacyLogoURL(ctx, s.config, storeID)
@@ -347,7 +347,7 @@ func (s *Service) resolveFaviconURL(ctx context.Context, mediaID string, cleared
 	if mediaID == "" || cleared {
 		return ""
 	}
-	u, err := s.assets.PublicURL(ctx, mediaID)
+	u, err := s.assets.PublicImageURL(ctx, mediaID)
 	if err != nil {
 		return ""
 	}
@@ -371,7 +371,7 @@ func isMissingAsset(err error) bool {
 }
 
 func (s *Service) requirePublicAsset(ctx context.Context, assetID string) error {
-	_, err := s.assets.PublicURL(ctx, assetID)
+	_, err := s.assets.PublicImageURL(ctx, assetID)
 	return err
 }
 

@@ -411,6 +411,6 @@ test("admin.js mounts the media grid; uploads reload it", () => {
 
 test("admin.js media page accepts SVG and says so", () => {
     const src = require("fs").readFileSync(require("path").join(__dirname, "dist/admin.js"), "utf8");
-    assert.match(src, /<input type="file" id="media-upload-input" accept="image\/\*,\.ico,image\/x-icon,\.svg,image\/svg\+xml" multiple>/);
-    assert.match(src, /<div id="media-dropzone" class="media-dropzone">Drop images, an \.svg logo or an \.ico favicon here, or use the file picker\.<\/div>/);
+    assert.match(src, /<input type="file" id="media-upload-input" accept="image\/\*,\.ico,image\/x-icon,\.svg,image\/svg\+xml,\.pdf,application\/pdf" multiple>/);
+    assert.match(src, /<div id="media-dropzone" class="media-dropzone">Drop images, PDF documents, an \.svg logo or an \.ico favicon here, or use the file picker\.<\/div>/);
 });

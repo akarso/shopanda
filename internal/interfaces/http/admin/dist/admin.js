@@ -9778,11 +9778,11 @@
         container.innerHTML =
             '<div class="media-toolbar">' +
             '<h2>Media Library</h2>' +
-            '<input type="file" id="media-upload-input" accept="image/*,.ico,image/x-icon,.svg,image/svg+xml" multiple>' +
+            '<input type="file" id="media-upload-input" accept="image/*,.ico,image/x-icon,.svg,image/svg+xml,.pdf,application/pdf" multiple>' +
             '</div>' +
             '<label class="media-private-download"><input type="checkbox" id="media-private-download"> Private download (store under private/downloads/ for downloadable products)</label>' +
             '<div id="media-msg"></div>' +
-            '<div id="media-dropzone" class="media-dropzone">Drop images, an .svg logo or an .ico favicon here, or use the file picker.</div>' +
+            '<div id="media-dropzone" class="media-dropzone">Drop images, PDF documents, an .svg logo or an .ico favicon here, or use the file picker.</div>' +
             '<progress id="media-upload-progress" value="0" max="100" style="display:none"></progress>' +
             '<div id="media-grid"></div>';
 
@@ -14642,7 +14642,7 @@
 
         function load() {
             pager.innerHTML = "";
-            api(paging.listURL(state.search, state.offset, MEDIA_PICKER_PAGE_SIZE)).then(function (body) {
+            api(paging.listURL(state.search, state.offset, MEDIA_PICKER_PAGE_SIZE, "image")).then(function (body) {
                 if (body && body.error) {
                     grid.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to load media library.') + '</p>';
                     return;

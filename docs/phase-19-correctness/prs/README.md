@@ -128,7 +128,9 @@
 | [PR-1960b](PR-1960b.md) | done | Allow-list filter for CMS HTML (hotfix to main) |
 | [PR-1960c](PR-1960c.md) | planned | Squire rich text editor for pages and blocks |
 | [PR-1962b](PR-1962b.md) | done | SVG in the media library, sanitised on upload |
-| [PR-1962c](PR-1962c.md) | planned | Product documents (PDF manuals) on the product page |
+| [PR-1962c](PR-1962c.md) | done | PDF documents in the media library |
+| [PR-1962c2](PR-1962c2.md) | planned | Product documents (PDF manuals) on the product page |
+| [PR-1962c3](PR-1962c3.md) | planned | Product documents in product CSV |
 | [PR-1983b](PR-1983b.md) | planned | "In stock only" filter on the storefront and in the admin product list |
 | [PR-1982b](PR-1982b.md) | planned | "Don't track stock" for a product |
 | [PR-1913b](PR-1913b.md) | done | Orders, invoices, refunds and OSS handle tax already inside the price |
