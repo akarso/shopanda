@@ -408,7 +408,7 @@ See [HEADLESS.md](docs/guides/HEADLESS.md).
 - Turning tracking off makes the back-in-stock sweep notify waiting shoppers. Turning it back on starts from the stored `stock.quantity`, which nothing changed meanwhile.
 - A switch during a checkout in progress: the reserve and order steps each read the rule. An order with an itemised bundle can then fail its hold check, and the shopper retries; otherwise a hold taken just before the switch stays with the order.
 - Inventory grid (PR-1982c): `GET /api/v1/admin/inventory` gives untracked variants `status: untracked` and `low_stock: false`; `status=untracked` lists only them and the other status filters leave them out; the status sort puts them last. On hand stays editable. The dashboard `low_stock_count` skips them. The rule is the search one (`variantStockUntrackedSQL`: never grouped or dynamic-stock bundles). The plain inventory list without the grid and the single-variant reads still report the stock status only.
-- Not yet: no CSV column (PR-1982d).
+- Product CSV (PR-1982d): `track_stock` (`on`, `off`, any case; empty = use shop) sets the choice of products the import creates, written after every product of the file, before the search reindex; it keeps other stored stock rules. An existing product with another stored value is a row error and its slug is skipped. Export writes the stored value (empty = use shop). Backorder and zero-stock settings are not in CSV.
 
 ## Changing a store currency with checkout method limits
 
