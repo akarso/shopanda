@@ -515,7 +515,7 @@ The default theme follows the shopper’s system light or dark setting. Shoppers
 
 Open **Operations → Inventory** at `/admin/operations/inventory` to view and set stock per variant in a grid (PR-1972c):
 
-- **On hand** is every unit not yet sold, including reserved ones; **Reserved** is the units held by open checkouts and unpaid orders; **Available** is what customers can buy. **Status** is *in stock*, *low stock* (below the low stock threshold shown under the grid), *out of stock* or *backorder*.
+- **On hand** is every unit not yet sold, including reserved ones; **Reserved** is the units held by open checkouts and unpaid orders; **Available** is what customers can buy. **Status** is *in stock*, *low stock* (below the low stock threshold shown under the grid), *out of stock*, *backorder*, or *not tracked* for a product whose stock is not counted (see [Products without stock tracking](#products-without-stock-tracking)).
 - Type in the **SKU** or **Product** filter to narrow the list (it updates as you type; Product also matches the variant name), or pick a **Status**. Click a column header to sort by it; click it again to reverse. Use **Previous**, **Next** and **Per page** (20, 50 or 100) to page.
 - Change the on hand of any rows on the page. A changed number is highlighted and marked **Unsaved**; **↺** or Escape puts back the number that was loaded, and so does leaving it empty. The number must be a whole number, 0 or more.
 - **Save changes** saves them all at once; **Discard** drops them. If a row cannot be saved, nothing is saved and that row shows why.
@@ -540,7 +540,7 @@ Some products have no practical stock limit: made to order, drop-shipped, or vou
 - Checkout does not reserve or reduce its stock, and a return does not add it back. The backorder and *When out of stock* settings do not apply.
 - In a bundle with dynamic stock, a part without tracking does not limit how many bundles can be sold.
 - The stock quantity stays as it was. Before you turn tracking back on, set the real quantity in **Operations → Inventory**.
-- **Operations → Inventory** still lists these variants with their stored quantity, and low-stock warnings can still include them (they are marked separately in a later update).
+- In **Operations → Inventory** these variants show **not tracked** as their status, linked to the product. Pick **Not tracked** in the Status filter to list them; *Low stock*, *Out of stock*, *Backorder* and *In stock* leave them out. The dashboard's low-stock count skips them too. Their on hand can still be edited, so you can set the real quantity before tracking is back on.
 - With Meilisearch search, run a search reindex after changing the shop setting. A product's own change updates search by itself.
 
 ### Products with no stock

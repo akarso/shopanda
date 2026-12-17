@@ -33,6 +33,16 @@ func variantSellableSQL(productIDExpr, qtyExpr string) string {
 		productUntrackedSQL(productIDExpr))
 }
 
+// variantStockUntrackedSQL is true when the stock rows of the product at
+// alias (needs alias.id, alias.type, alias.stock_mode) are not counted
+// (PR-1982b). Grouped products and dynamic-stock bundles have no stock of
+// their own, so they are never untracked. The inventory grid and the
+// dashboard low-stock count use it (PR-1982c).
+func variantStockUntrackedSQL(alias string) string {
+	return fmt.Sprintf(`(%[1]s.type <> 'grouped' AND NOT (%[1]s.type = 'bundle' AND %[1]s.stock_mode = 'dynamic') AND %[2]s)`,
+		alias, productUntrackedSQL(alias+".id"))
+}
+
 // productUntrackedSQL is true when the stock of product productIDExpr is
 // not counted (PR-1982b): product_stock_settings.track_stock, then the shop
 // setting inventory.track_stock, then on. Keep it in line with

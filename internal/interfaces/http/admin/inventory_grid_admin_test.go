@@ -66,6 +66,7 @@ func TestInventoryAdminHandler_GridList(t *testing.T) {
 		{VariantID: "v2", SKU: "B", Quantity: 3},
 		{VariantID: "v3", SKU: "C"},
 		{VariantID: "v4", SKU: "D", Quantity: -2},
+		{VariantID: "v5", SKU: "E", Quantity: 3, Untracked: true},
 	}}
 	mux, audits := newInventoryGridMux(t, grid, nil)
 	rec := httptest.NewRecorder()
@@ -83,6 +84,7 @@ func TestInventoryAdminHandler_GridList(t *testing.T) {
 			Items []struct {
 				Status    string `json:"status"`
 				Available int    `json:"available"`
+				LowStock  bool   `json:"low_stock"`
 			} `json:"items"`
 			Total int `json:"total"`
 		} `json:"data"`
@@ -94,8 +96,11 @@ func TestInventoryAdminHandler_GridList(t *testing.T) {
 	for _, it := range body.Data.Items {
 		statuses = append(statuses, it.Status)
 	}
-	if body.Data.Total != 57 || strings.Join(statuses, ",") != "in_stock,low,out,backorder" {
+	if body.Data.Total != 57 || strings.Join(statuses, ",") != "in_stock,low,out,backorder,untracked" {
 		t.Fatalf("total %d statuses %v", body.Data.Total, statuses)
+	}
+	if !body.Data.Items[1].LowStock || body.Data.Items[4].LowStock || body.Data.Items[4].Available != 3 {
+		t.Fatalf("low_stock: %+v", body.Data.Items)
 	}
 	if len(audits.inserted) != 1 || audits.inserted[0].Action != string(adminapp.AuditStockRead) {
 		t.Fatalf("audit = %+v", audits.inserted)

@@ -10,7 +10,7 @@
 (function (root) {
     "use strict";
 
-    var STATUS_OPTIONS = [["", "All"], ["in_stock", "In stock"], ["low", "Low stock"], ["out", "Out of stock"], ["backorder", "Backorder"]];
+    var STATUS_OPTIONS = [["", "All"], ["in_stock", "In stock"], ["low", "Low stock"], ["out", "Out of stock"], ["backorder", "Backorder"], ["untracked", "Not tracked"]];
 
     function edit() {
         return root.ShopandaAdminEditGrid;
@@ -26,7 +26,13 @@
         return ui ? ui.quantityCellHTML(n) : esc(String(Number(n) || 0));
     }
 
-    function statusHTML(status) {
+    // statusHTML is the status cell; an untracked row (PR-1982b) links to
+    // the product, where tracking is switched.
+    function statusHTML(status, productID) {
+        if (status === "untracked") {
+            var label = '<span class="badge" title="Stock is not counted for this product. The on hand number is kept for when tracking is turned back on.">not tracked</span>';
+            return productID ? '<a href="/admin/products/' + encodeURIComponent(productID) + '" data-link>' + label + "</a>" : label;
+        }
         var badges = {
             in_stock: ["in-stock", "in stock"],
             low: ["low-stock", "low stock"],
@@ -97,7 +103,7 @@
                     '<td class="num">' + input + "</td>",
                     '<td class="num">' + esc(String(Number(row.reserved) || 0)) + "</td>",
                     '<td class="num">' + quantityHTML(row.available) + "</td>",
-                    "<td>" + statusHTML(row.status) + "</td>"];
+                    "<td>" + statusHTML(row.status, row.product_id) + "</td>"];
             },
             readPage: function (data) {
                 if (!Array.isArray(data.items)) {

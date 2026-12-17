@@ -15,6 +15,18 @@ type InventoryListItem struct {
 	Quantity    int
 	Reserved    int
 	UpdatedAt   time.Time
+	// Untracked: the product's stock is not counted (PR-1982b). Set by the
+	// inventory grid only.
+	Untracked bool
+}
+
+// Status is the grid status: untracked, else StatusOf the available
+// quantity.
+func (i InventoryListItem) Status(lowThreshold int) StockStatus {
+	if i.Untracked {
+		return StockStatusUntracked
+	}
+	return StatusOf(i.Available(), lowThreshold)
 }
 
 // Available returns the sellable quantity: units not yet sold minus held

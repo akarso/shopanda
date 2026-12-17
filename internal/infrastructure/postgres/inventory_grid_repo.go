@@ -16,14 +16,16 @@ var (
 )
 
 // inventoryGridInner is one row per variant with the admin numbers: on hand
-// (stock plus held units), reserved (held units) and available (stock).
-// %s is the text filter clause.
-const inventoryGridInner = `SELECT v.id AS variant_id, v.product_id, v.sku, p.name AS product_name,
+// (stock plus held units), reserved (held units) and available (stock),
+// and whether the product's stock is tracked (PR-1982b). The first %s is the
+// untracked expression, the second the text filter clause.
+var inventoryGridInner = `SELECT v.id AS variant_id, v.product_id, v.sku, p.name AS product_name,
 		COALESCE(v.name, '') AS variant_name,
 		COALESCE(s.quantity, 0) + COALESCE(h.held, 0) AS on_hand,
 		COALESCE(h.held, 0) AS reserved,
 		COALESCE(s.quantity, 0) AS available,
-		s.updated_at
+		s.updated_at,
+		%s AS untracked
 	FROM variants v
 	INNER JOIN products p ON p.id = v.product_id
 	LEFT JOIN stock s ON s.variant_id = v.id
@@ -61,16 +63,18 @@ func inventoryGridQuery(f inventory.InventoryGridFilter, columns string, args *g
 	if len(text) > 0 {
 		where = " WHERE " + strings.Join(text, " AND ")
 	}
-	q := "SELECT " + columns + " FROM (" + fmt.Sprintf(inventoryGridInner, where) + ") g"
+	q := "SELECT " + columns + " FROM (" + fmt.Sprintf(inventoryGridInner, variantStockUntrackedSQL("p"), where) + ") g"
 	switch f.Status {
 	case inventory.StockStatusBackorder:
-		q += " WHERE g.available < 0"
+		q += " WHERE NOT g.untracked AND g.available < 0"
 	case inventory.StockStatusOut:
-		q += " WHERE g.available = 0"
+		q += " WHERE NOT g.untracked AND g.available = 0"
 	case inventory.StockStatusLow:
-		q += " WHERE g.available > 0 AND g.available < " + next(f.LowThreshold)
+		q += " WHERE NOT g.untracked AND g.available > 0 AND g.available < " + next(f.LowThreshold)
 	case inventory.StockStatusInStock:
-		q += " WHERE g.available >= " + next(f.LowThreshold)
+		q += " WHERE NOT g.untracked AND g.available >= " + next(f.LowThreshold)
+	case inventory.StockStatusUntracked:
+		q += " WHERE g.untracked"
 	}
 	return q
 }
@@ -85,7 +89,7 @@ func (r *StockRepo) ListInventoryGrid(ctx context.Context, f inventory.Inventory
 	}
 	args := &gridArgs{}
 	next := args.add
-	q := inventoryGridQuery(f, "g.variant_id, g.product_id, g.sku, g.product_name, g.variant_name, g.on_hand, g.reserved, g.updated_at", args)
+	q := inventoryGridQuery(f, "g.variant_id, g.product_id, g.sku, g.product_name, g.variant_name, g.on_hand, g.reserved, g.updated_at, g.untracked", args)
 	var order string
 	switch f.Sort {
 	case inventory.SortProduct:
@@ -99,7 +103,7 @@ func (r *StockRepo) ListInventoryGrid(ctx context.Context, f inventory.Inventory
 	case inventory.SortAvailable:
 		order = "g.available"
 	case inventory.SortStatus:
-		order = "CASE WHEN g.available < 0 THEN 0 WHEN g.available = 0 THEN 1 WHEN g.available < " + next(f.LowThreshold) + " THEN 2 ELSE 3 END"
+		order = "CASE WHEN g.untracked THEN 4 WHEN g.available < 0 THEN 0 WHEN g.available = 0 THEN 1 WHEN g.available < " + next(f.LowThreshold) + " THEN 2 ELSE 3 END"
 	default:
 		order = "g.sku"
 	}
@@ -115,16 +119,29 @@ func (r *StockRepo) ListInventoryGrid(ctx context.Context, f inventory.Inventory
 	defer rows.Close()
 	var out []inventory.InventoryListItem
 	for rows.Next() {
-		item, err := scanInventoryListItem(rows)
+		var untracked bool
+		item, err := scanInventoryListItem(withTrailingScan{rows, &untracked})
 		if err != nil {
 			return nil, fmt.Errorf("stock_repo: inventory grid: scan: %w", err)
 		}
+		item.Untracked = untracked
 		out = append(out, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("stock_repo: inventory grid: rows: %w", err)
 	}
 	return out, nil
+}
+
+// withTrailingScan adds destinations after the ones the wrapped scan names,
+// so a query with extra trailing columns reuses scanInventoryListItem.
+type withTrailingScan struct {
+	row   inventoryRowScanner
+	extra interface{}
+}
+
+func (w withTrailingScan) Scan(dest ...interface{}) error {
+	return w.row.Scan(append(dest, w.extra)...)
 }
 
 // CountInventoryGrid counts the rows the filter matches.

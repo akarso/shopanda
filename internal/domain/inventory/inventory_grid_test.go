@@ -60,3 +60,23 @@ func TestStockBatchRefusedError(t *testing.T) {
 		t.Fatalf("two = %q conflict=%v", two.Error(), two.Conflict())
 	}
 }
+
+// PR-1982c: an untracked variant has only the untracked status.
+func TestInventoryListItem_StatusUntracked(t *testing.T) {
+	if s, err := inventory.ParseStockStatus("untracked"); err != nil || s != inventory.StockStatusUntracked {
+		t.Fatalf("ParseStockStatus(untracked) = %q, %v", s, err)
+	}
+	for _, q := range []int{-2, 0, 3, 50} {
+		item := inventory.InventoryListItem{Quantity: q, Untracked: true}
+		if got := item.Status(10); got != inventory.StockStatusUntracked {
+			t.Errorf("untracked at %d: %q", q, got)
+		}
+		item.Untracked = false
+		if got := item.Status(10); got != inventory.StatusOf(q, 10) {
+			t.Errorf("tracked at %d: %q, want %q", q, got, inventory.StatusOf(q, 10))
+		}
+	}
+	if got := (inventory.InventoryListItem{Quantity: 5, Reserved: 5}).Status(10); got != inventory.StockStatusOut {
+		t.Errorf("held units: %q, want out", got)
+	}
+}

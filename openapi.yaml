@@ -1709,17 +1709,19 @@ paths:
           required: false
           description: >-
             Keeps one status: backorder (available below 0), out (0), low
-            (above 0 and below the low stock threshold) or in_stock.
+            (above 0 and below the low stock threshold), in_stock, or
+            untracked (the product's stock is not counted, PR-1982b; such a
+            variant has no other status).
           schema:
             type: string
-            enum: [in_stock, low, out, backorder]
+            enum: [in_stock, low, out, backorder, untracked]
         - name: sort
           in: query
           required: false
           description: >-
             Column to sort by; a leading - sorts descending. Default sku. Ties
             are broken by variant id in the same direction. status sorts by
-            urgency: backorder, out, low, in stock.
+            urgency: backorder, out, low, in stock, untracked.
           schema:
             type: string
             enum: [sku, -sku, product, -product, variant, -variant, on_hand, -on_hand, reserved, -reserved, available, -available, status, -status]
@@ -1728,7 +1730,7 @@ paths:
           description: >-
             `data.items[]` has variant_id, product_id, sku, product_name,
             variant_name, quantity (on hand), reserved, available, low_stock,
-            status (in_stock, low, out or backorder) and updated_at.
+            status (in_stock, low, out, backorder or untracked) and updated_at.
             `data.total` counts the variants the filters match;
             `data.low_stock_threshold` is the low stock threshold.
           content:
