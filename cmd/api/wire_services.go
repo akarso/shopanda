@@ -1593,7 +1593,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, fmt.Errorf("back in stock: %w", err)
 	}
 	backinstock.NewStockSubscriber(backInStockRepo, jobQueue, log).Register(bus)
-	auditLogAdmin := admin.NewAuditLogAdminHandler(repos.auditLogRepo, sharedAuditor)
+	auditLogAdmin := admin.NewAuditLogAdminHandler(repos.auditLogRepo, sharedAuditor).WithGrid(repos.auditLogRepo, repos.configRepo)
 	webhookService := webhookApp.NewService(repos.webhookEndpointRepo)
 	webhookEndpointAdmin := admin.NewWebhookEndpointAdminHandler(webhookService)
 	integrationIdempotencyAdmin := admin.NewIntegrationIdempotencyAdminHandler(repos.integrationIdempotencyRepo)

@@ -13,7 +13,7 @@
         if (key === "pending" || key === "draft" || key === "low-stock" || key === "inactive" || key === "on-hold" || key === "refunded" || key === "expired") return "warning";
         if (key === "confirmed" || key === "processing" || key === "running" || key === "queued" || key === "issued") return "accent";
         if (key === "paid" || key === "done" || key === "completed" || key === "shipped" || key === "delivered" || key === "succeeded" || key === "success" || key === "active" || key === "approved" || key === "in-stock" || key === "enabled" || key === "redeemed" || key === "assigned" || key === "live") return "success";
-        if (key === "cancelled" || key === "canceled" || key === "failed" || key === "rejected" || key === "out-of-stock" || key === "disabled" || key === "void" || key === "revoked" || key === "exhausted") return "danger";
+        if (key === "cancelled" || key === "canceled" || key === "failed" || key === "rejected" || key === "out-of-stock" || key === "disabled" || key === "void" || key === "revoked" || key === "exhausted" || key === "error") return "danger";
         return "muted";
     }
 
