@@ -82,7 +82,8 @@ func (h *StorefrontHandler) showsZeroQuantity(ctx context.Context, productID str
 }
 
 // cartLineOnBackorder reports a cart line above stock on hand whose product
-// sells the rest on backorder. A read failure shows no note: the cart and
+// sells the rest on backorder. An untracked product (PR-1982b) never shows
+// it. A read failure shows no note: the cart and
 // checkout gates still decide whether the line can be bought.
 func (h *StorefrontHandler) cartLineOnBackorder(ctx context.Context, productID, variantID string, qty int) bool {
 	rules := h.stockRules
@@ -90,7 +91,7 @@ func (h *StorefrontHandler) cartLineOnBackorder(ctx context.Context, productID, 
 		return false
 	}
 	policy, err := rules.backorders.BackorderPolicy(ctx, productID)
-	if err != nil || !policy.Allowed {
+	if err != nil || !policy.Allowed || policy.Untracked {
 		return false
 	}
 	entry, err := rules.stock.GetStock(ctx, variantID)

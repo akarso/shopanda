@@ -316,14 +316,18 @@ func (s *ReserveInventoryStep) reserveTargets(ctx context.Context, cctx *Context
 	if err != nil {
 		return nil, fmt.Errorf("reserve_inventory: %w", err)
 	}
+	if policy.Untracked {
+		// PR-1982b: an untracked product is not reserved.
+		return nil, nil
+	}
 	return []reserveTarget{{variantID: item.VariantID, quantity: item.Quantity, floor: policy.Floor()}}, nil
 }
 
 // dynamicBundleTargets reserves each required simple leaf for
 // component.quantity * line quantity. Optional components are ignored.
-// Virtual and downloadable required leaves are skipped, matching
-// ResolveAvailableQty: they are not stock-gated and have no reservation
-// target. A required set that is only digital returns an empty list and
+// Virtual and downloadable required leaves, and untracked simple leaves
+// (PR-1982b), are skipped, matching ResolveAvailableQty: they are not
+// stock-gated and have no reservation target. A required set that is only digital returns an empty list and
 // does not reserve the bundle variant. The bundle variant itself is never
 // reserved. Leaf rules come from catalogapp.RequiredLeafVariants.
 // Customer-facing failures use catalog.BundleCannotBeReservedMessage; the
@@ -333,13 +337,18 @@ func (s *ReserveInventoryStep) dynamicBundleTargets(ctx context.Context, bundleP
 	if err != nil {
 		return nil, bundleReserveError(bundleProductID, err)
 	}
+	policies, err := appinventory.LeafPolicies(ctx, s.backorders, leaves)
+	if err != nil {
+		return nil, bundleReserveError(bundleProductID, err)
+	}
 	targets := make([]reserveTarget, 0, len(leaves))
 	for _, leaf := range leaves {
-		switch leaf.Product.Type {
-		case catalog.TypeVirtual, catalog.TypeDownloadable:
-			// Digital leaves are not stock-gated. They are not reserve targets.
+		switch appinventory.ClassifyLeaf(leaf.Product, policies) {
+		case appinventory.LeafNotGated:
+			// Digital and untracked leaves are not stock-gated. They are
+			// not reserve targets.
 			continue
-		case catalog.TypeSimple:
+		case appinventory.LeafGated:
 			need := leaf.Component.Quantity * itemQty
 			if itemQty < 1 || leaf.Component.Quantity < 1 || need/leaf.Component.Quantity != itemQty {
 				return nil, bundleReserveError(bundleProductID, apperror.Validation(fmt.Sprintf(
