@@ -570,6 +570,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithCart(rt.repos.variantRepo, rt.cartService).
 			WithStockRules(rt.repos.stockRepo, rt.stockRules).
 			WithZeroStockDisplay(rt.stockRules).
+			WithInStockFilter(rt.stockRules).
 			WithBackInStock(rt.backInStock).
 			WithBundleComponents(rt.repos.bundleComponentRepo).
 			WithConfigurable(rt.repos.configurableOptionRepo, rt.configurableBindingService).

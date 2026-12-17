@@ -64,6 +64,16 @@
         ["hide", "Hide"]
     ];
 
+    var SHOP_IN_STOCK_FILTER_CHOICES = [
+        ["show", "Show, off until the shopper turns it on"],
+        ["on", "Show, on until the shopper turns it off"],
+        ["hide", "Hide"]
+    ];
+
+    function inStockFilterValue(v) {
+        return v === "hide" || v === "on" ? v : "show";
+    }
+
     function zeroStockValue(v) {
         return v === "hide" || v === "show_zero" ? v : "out_of_stock";
     }
@@ -87,6 +97,8 @@
             '<small class="admin-form-hint">When allowed, shoppers can buy a product at zero stock. Stock then goes below zero: a negative number is units you owe. A product can follow this setting or choose its own on the product page.</small>' +
             '<label>Products with no stock<select name="zero_stock_display">' + optionsHTML(SHOP_ZERO_STOCK_CHOICES, zeroStockValue(settings.zero_stock_display)) + "</select></label>" +
             '<small class="admin-form-hint">Hide keeps the product out of listings, search and product blocks; its own page still opens and says “Out of stock”. Products that allow backorders are never hidden. With Meilisearch search, run a search reindex after changing this.</small>' +
+            '<label>“In stock only” filter<select name="in_stock_filter">' + optionsHTML(SHOP_IN_STOCK_FILTER_CHOICES, inStockFilterValue(settings.in_stock_filter)) + "</select></label>" +
+            '<small class="admin-form-hint">The filter on category, search and product list pages that lists only products shoppers can buy now. Products sold only on backorder are left out. When it starts on, a shopper who turns it off sees every product.</small>' +
             '<label><input type="checkbox" name="back_in_stock" value="1"' + (settings.back_in_stock === true ? " checked" : "") + "> Back-in-stock alerts</label>" +
             '<small class="admin-form-hint">A product with no stock shows a “Notify me” form. Guests confirm their address by email first. Each shopper gets one email when the product is back, then the alert ends. The email text is under ' + screenLink("/admin/content/email-templates", "Content → Email Templates", { subpath: "/back_in_stock", suffix: " (“Back in stock”)" }) + '.</small>' +
             '<button type="submit">Save</button>';
@@ -102,6 +114,9 @@
         }
         if (form.elements.track_stock) {
             out.track_stock = !!form.elements.track_stock.checked;
+        }
+        if (form.elements.in_stock_filter) {
+            out.in_stock_filter = inStockFilterValue(form.elements.in_stock_filter.value);
         }
         return out;
     }

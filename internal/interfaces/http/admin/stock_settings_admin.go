@@ -65,6 +65,9 @@ type shopStockSettingsBody struct {
 	// TrackStock is the shop default for counting stock (PR-1982b).
 	// Omitted on PUT keeps the stored value.
 	TrackStock *bool `json:"track_stock,omitempty"`
+	// InStockFilter is "show", "hide" or "on": the storefront "In stock
+	// only" filter (PR-1983c). Empty on PUT keeps the stored value.
+	InStockFilter string `json:"in_stock_filter,omitempty"`
 }
 
 type productStockSettingsBody struct {
@@ -87,7 +90,7 @@ func shopStockSettingsJSON(s appinventory.ShopStockSettings) shopStockSettingsBo
 	}
 	bis := s.BackInStock
 	track := s.TrackStock
-	return shopStockSettingsBody{Backorders: string(mode), ZeroStockDisplay: string(s.ZeroStockDisplay), BackInStock: &bis, TrackStock: &track}
+	return shopStockSettingsBody{Backorders: string(mode), ZeroStockDisplay: string(s.ZeroStockDisplay), BackInStock: &bis, TrackStock: &track, InStockFilter: string(s.InStockFilter)}
 }
 
 // GetShop handles GET /api/v1/admin/stock-settings.
@@ -124,6 +127,13 @@ func (h *StockSettingsAdminHandler) UpdateShop() http.HandlerFunc {
 				return
 			}
 		}
+		filter := inventory.InStockFilterMode(strings.TrimSpace(body.InStockFilter))
+		if filter != "" {
+			if err := inventory.ValidateInStockFilter(filter); err != nil {
+				httpshared.JSONError(w, apperror.Validation(err.Error()))
+				return
+			}
+		}
 		current, err := h.rules.Shop(r.Context())
 		if err != nil {
 			httpshared.JSONError(w, err)
@@ -134,6 +144,7 @@ func (h *StockSettingsAdminHandler) UpdateShop() http.HandlerFunc {
 			ZeroStockDisplay: display,
 			BackInStock:      current.BackInStock,
 			TrackStock:       current.TrackStock,
+			InStockFilter:    filter,
 		}
 		if body.BackInStock != nil {
 			shop.BackInStock = *body.BackInStock
@@ -147,6 +158,7 @@ func (h *StockSettingsAdminHandler) UpdateShop() http.HandlerFunc {
 			"zero_stock_display": string(display),
 			"back_in_stock":      shop.BackInStock,
 			"track_stock":        shop.TrackStock,
+			"in_stock_filter":    string(filter),
 		}, err)
 		if err != nil {
 			httpshared.JSONError(w, err)

@@ -100,3 +100,13 @@ test("track stock on the product section (PR-1982b)", () => {
         assert.equal(ui.productPayloadFromForm(fakeForm({ backorders: "", backorder_limit: "", track_stock: raw })).payload.track_stock, want);
     }
 });
+
+test("in stock filter setting on the shop form (PR-1983c)", () => {
+    assert.match(ui.shopFormHTML({}), /<select name="in_stock_filter"><option value="show" selected>/);
+    assert.match(ui.shopFormHTML({ in_stock_filter: "on" }), /<option value="on" selected>Show, on until the shopper turns it off/);
+    assert.match(ui.shopFormHTML({ in_stock_filter: "hide" }), /<option value="hide" selected>Hide/);
+    assert.match(ui.shopFormHTML({ in_stock_filter: "bogus" }), /<option value="show" selected>/);
+    for (const [v, want] of [["on", "on"], ["hide", "hide"], ["show", "show"], ["bogus", "show"]]) {
+        assert.deepEqual(ui.shopPayloadFromForm(fakeForm({ backorders: "refuse", in_stock_filter: v })), { backorders: "refuse", in_stock_filter: want });
+    }
+});
