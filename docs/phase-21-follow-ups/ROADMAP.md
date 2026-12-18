@@ -91,6 +91,8 @@ Reported by the shop owner on the live shop. No gap number; each PR fixes one re
 | PR-2150 | With Show tax rate and Show tax amount on, the product page reads "zawiera 23% VAT VAT 35,34 zł". | One phrase, "zawiera 23% VAT (35,34 zł)"; the amount alone stays "VAT 35,34 zł". | [done](prs/PR-2150.md) |
 | PR-2151 | Products and a few other lists page with Previous/Next only. | The shared pager (numbered pages, First, Last) on Products, Customers, Bulk prices, Inventory and the product and media pickers. | planned |
 | PR-2152 | Grids offer 20, 50 or 100 rows per page. | Add 200 to the page size choice; admin list endpoints accept a limit up to 200. | planned |
+| PR-2153 | Content → Navigation, menu edit page: the hint paragraph above the Menu structure list has no space below it again (a regression). | Restore the gap; check the other hints on the page. | planned |
+| PR-2154 | The "Categories" link in a menu cannot show the category tree, and a category item can mix its generated subcategories with ones added by hand. | A **Show category tree** checkbox on the Categories link (all categories as a tree under it) as well as on category items. A link shows either the generated tree or the items nested by hand, never both: with nested items the checkbox is disabled, and with it on nothing can be nested. Under a Categories link or a category item, only categories can be nested by hand; anything else is refused with an error message (in the editor and on save). | planned |
 
 ## Deferred (not planned)
 
@@ -121,4 +123,4 @@ Recorded so they are not found again. No PR unless something changes.
 3. Track E alongside Track A: it needs staging, not code.
 4. Tracks B, C and D in any order; each PR is independent. PR-2124 waits for Q3.
 5. Track F after the next promote to `main`.
-6. Track G in order: PR-2150, PR-2151, then PR-2152 (it adds the size to the pager PR-2151 puts on every list).
+6. Track G in order: PR-2150, PR-2151, then PR-2152 (it adds the size to the pager PR-2151 puts on every list). PR-2153 and PR-2154 are independent of them and of each other.

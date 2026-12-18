@@ -36,5 +36,7 @@
 | [PR-2150](PR-2150.md) | done | Product page tax note reads "incl. 23% VAT (23,00 zł)" with rate and amount on |
 | PR-2151 | planned | Numbered pages, First and Last on the lists still on Previous/Next |
 | PR-2152 | planned | 200 rows per page in admin grids |
+| PR-2153 | planned | Space under the hint above the menu structure list |
+| PR-2154 | planned | Category tree on the menu's Categories link; generated tree or hand-nested categories, not both |
 
 A PR spec (`PR-<id>.md`) is written when the PR is done.
