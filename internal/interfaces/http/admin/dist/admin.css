@@ -2496,3 +2496,87 @@ button.password-toggle[aria-pressed="true"] {
     display: block;
     color: var(--danger);
 }
+
+/* Rich text editor (PR-1960c): page body and rich text block body. */
+.rich-text-editor {
+    margin-bottom: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+}
+
+.rich-text-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.rich-text-button {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text);
+}
+
+.rich-text-button:hover:not(:disabled) {
+    background: var(--surface-wash);
+    border-color: var(--border);
+    color: var(--text);
+}
+
+.rich-text-button[aria-pressed="true"] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--text);
+}
+
+.rich-text-button:disabled {
+    opacity: 0.4;
+}
+
+.rich-text-content {
+    min-height: 12rem;
+    padding: var(--space-3);
+    overflow-wrap: anywhere;
+}
+
+.rich-text-content:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+.rich-text-content[aria-invalid="true"] {
+    outline: 2px solid var(--danger);
+    outline-offset: -2px;
+}
+
+.rich-text-content img {
+    max-width: 100%;
+    height: auto;
+}
+
+.rich-text-content blockquote {
+    margin: var(--space-2) 0;
+    padding-left: var(--space-3);
+    border-left: 3px solid var(--border);
+}
+
+.rich-text-error {
+    margin: 0;
+    padding: 0 var(--space-3) var(--space-2);
+    color: var(--danger);
+}
+
+.rich-text-dialog {
+    width: min(32rem, 100%);
+}
+
+.rich-text-dialog-preview {
+    max-width: 100%;
+    max-height: 12rem;
+}
+
+.rich-text-dialog-error {
+    color: var(--danger);
+}
