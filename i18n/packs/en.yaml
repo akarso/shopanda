@@ -525,6 +525,7 @@ messages:
   "Your vouchers": "Your vouchers"
   "Your vouchers for order {id}": "Your vouchers for order {id}"
   "incl. {rate}% VAT": "incl. {rate}% VAT"
+  "incl. {rate}% VAT ({amount})": "incl. {rate}% VAT ({amount})"
   "less than 1 second": "less than 1 second"
   "{amount} net": "{amount} net"
   "{count} hour":
