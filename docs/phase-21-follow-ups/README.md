@@ -9,7 +9,7 @@ Sources are the "Not done / risks" and "Known gaps" sections of the Phase 19 and
 
 ## Status
 
-**In progress.** Tracks A–D and F are done. Only Track E (PR-2140, checks against real Stripe, Meilisearch, SMTP and full-page cache) is left; it needs a staging install. Per-PR status: [`prs/README.md`](prs/README.md).
+**In progress.** Tracks A–D and F are done. In Track E, PR-2140 ran the Meilisearch, SMTP and full-page cache checks; its one failure is fixed in PR-2141. The Stripe checks (PR-2140b) need a Stripe test account. Per-PR status: [`prs/README.md`](prs/README.md).
 
 ## Relationship
 
