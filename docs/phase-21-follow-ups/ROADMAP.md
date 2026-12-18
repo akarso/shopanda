@@ -88,6 +88,7 @@ Track F runs after a promote to `main` has shipped the code that stopped reading
 | F39 | Phase 19 D3 | An admin without TOTP cannot log in while `security.admin_mfa_required` is on. Needs forced enrollment and an enrollment screen: a feature. Workaround in RUNBOOK. |
 | F40 | Phase 19 D16 | Kafka and RabbitMQ lose the attempt count when a worker dies mid-job. Needs quorum queues or a Kafka design. |
 | — | Phase 20 PLAN.md | Store pickup with addresses; secrets stored encrypted in the database. |
+| — | Phase 19 PR-1918b | Customer groups (b2b plugin) keep loading the first 100 groups with a filter in the browser, not the grid standard. Few groups per shop; the plugin can adopt the grid module when one shop has more. |
 
 ## Known and accepted
 
