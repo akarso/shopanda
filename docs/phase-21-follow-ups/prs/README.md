@@ -42,5 +42,6 @@
 | PR-2155 | planned | Shared admin form layout: fields in a grid, input widths by kind |
 | PR-2156 | planned | Product form in sections: basics, attributes, price and tax, variants, stock rules, … |
 | PR-2157 | planned | Attribute group per product, changed from a dropdown on the form |
+| [PR-2158](PR-2158.md) | done | Related products search on the product page no longer types backwards |
 
 A PR spec (`PR-<id>.md`) is written when the PR is done.
