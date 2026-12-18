@@ -34,9 +34,14 @@
 | [PR-2145](PR-2145.md) | done | Drop `variants.weight` (FU29) |
 | [PR-2146](PR-2146.md) | done | Drop zone free-shipping threshold and kg tier columns (FU30) |
 | [PR-2150](PR-2150.md) | done | Product page tax note reads "incl. 23% VAT (23,00 zł)" with rate and amount on |
-| PR-2151 | planned | Numbered pages, First and Last on the lists still on Previous/Next |
+| PR-2151 | planned | Shared pager layout: Per page left, range centre, pages right; none on an empty list |
+| PR-2151b | planned | Numbered pages, First and Last on the lists still on Previous/Next |
 | PR-2152 | planned | 200 rows per page in admin grids |
 | PR-2153 | planned | Space under hint paragraphs across admin (seen in the menu editor) |
 | PR-2154 | planned | Category tree on the menu's Categories link; generated tree or hand-nested categories, not both |
+| PR-2155 | planned | Shared admin form layout: fields in a grid, input widths by kind |
+| PR-2156 | planned | Product form in sections: basics, attributes, price and tax, variants, stock rules, … |
+| PR-2157 | planned | Attribute group per product, changed from a dropdown on the form |
+| [PR-2158](PR-2158.md) | done | Related products search on the product page no longer types backwards |
 
 A PR spec (`PR-<id>.md`) is written when the PR is done.

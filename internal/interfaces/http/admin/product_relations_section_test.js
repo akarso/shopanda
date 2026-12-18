@@ -153,3 +153,70 @@ test("sectionHTML escapes names and hides controls without write access", () => 
     assert.ok(writable.includes("data-relations-save"));
     assert.ok(writable.includes('data-relation-move="1"'));
 });
+
+// fakeNode is just enough DOM for bindRelationsSection: innerHTML is parsed
+// into flat elements (one level) that match [attr] / [attr="v"] selectors.
+function fakeNode(tag, attrs) {
+    const node = {
+        tag, attrs: attrs || {}, children: [], html: "", writes: 0, listeners: {}, focused: 0, value: "", disabled: false,
+        getAttribute(name) { return Object.prototype.hasOwnProperty.call(node.attrs, name) ? node.attrs[name] : null; },
+        addEventListener(type, fn) { (node.listeners[type] = node.listeners[type] || []).push(fn); },
+        fire(type) { (node.listeners[type] || []).forEach((fn) => fn({ target: node })); },
+        focus() { node.focused += 1; },
+        querySelectorAll(sel) {
+            const parts = [...sel.matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)];
+            return node.children.filter((el) => parts.every(([, name, want]) => el.getAttribute(name) !== null && (want === undefined || el.getAttribute(name) === want)));
+        },
+        querySelector(sel) { return node.querySelectorAll(sel)[0] || null; }
+    };
+    Object.defineProperty(node, "innerHTML", {
+        get() { return node.html; },
+        set(v) {
+            node.html = v;
+            node.writes += 1;
+            node.children = [...v.matchAll(/<([a-z0-9]+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>/g)].map(([, t, a]) => {
+                const at = {};
+                for (const [, name, val] of a.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) at[name] = val === undefined ? "" : val;
+                return fakeNode(t, at);
+            });
+        }
+    });
+    return node;
+}
+
+// PR-2158: typing redrew the whole section, so the search box was replaced
+// under the cursor and "dupa" came out as "apud". Only the results redraw now.
+test("bindRelationsSection: typing keeps the search box and redraws results only", async () => {
+    const host = fakeNode("div");
+    const calls = [];
+    const api = (url) => {
+        calls.push(url);
+        if (url.indexOf("/relations") >= 0) return Promise.resolve({ data: { upsell: [], cross_sell: [] } });
+        return Promise.resolve({ data: { products: [{ id: "a", name: "Dupa Boot", slug: "dupa-boot" }, { id: "b", name: "Dupa Hat" }] } });
+    };
+    await ui.bindRelationsSection(host, { productID: "main", api, canWrite: true, debounceMs: 0 });
+    const writes = host.writes;
+    const input = host.querySelector('[data-relation-search][data-kind="upsell"]');
+    const box = host.querySelector('[data-relation-results][data-kind="upsell"]');
+    assert.ok(input && box);
+    for (const text of ["d", "du", "dup", "dupa"]) {
+        input.value = text;
+        input.fire("input");
+    }
+    assert.equal(host.writes, writes, "typing must not redraw the section");
+    assert.match(box.innerHTML, /Searching…/);
+    await tick(); await tick(); await tick();
+    assert.equal(host.writes, writes, "an answer must not redraw the section");
+    assert.deepEqual(calls.slice(1), ["/admin/products?q=dupa&limit=" + calls[1].split("limit=")[1]]);
+    assert.match(box.innerHTML, /data-relation-add data-kind="upsell" data-id="a"/);
+    const cross = host.querySelector('[data-relation-results][data-kind="cross_sell"]');
+    assert.equal(cross.writes, 0, "the other kind is left alone");
+
+    box.querySelector('[data-relation-add][data-id="a"]').fire("click");
+    assert.equal(host.writes, writes + 1, "adding a product redraws the lists");
+    assert.match(host.innerHTML, /data-related-id="a"/);
+    const fresh = host.querySelector('[data-relation-search][data-kind="upsell"]');
+    assert.equal(fresh.getAttribute("value"), "", "the search is cleared after an add");
+    assert.equal(fresh.focused, 1, "focus returns to the search box after an add");
+    assert.doesNotMatch(host.innerHTML, /data-relation-add/, "the cleared search offers nothing");
+});
