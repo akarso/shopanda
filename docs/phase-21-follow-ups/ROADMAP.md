@@ -12,8 +12,8 @@ Asked before the PR that needs the answer starts.
 | --- | --- | --- |
 | Q1 | How long may a plugin payment stay pending before its order fails and its stock returns? Same 24 h as the payment window of Phase 19 D1, or a setting per method? **Answered:** the same 24 h for every method. | PR-2102 |
 | Q2 | Which time zone do promotion rules use: one shop setting (default `Europe/Warsaw`) or one per store? **Answered:** one shop setting, default `Europe/Warsaw`. | PR-2105 |
-| Q4 | When a product's attribute group is changed (PR-2156), what happens to values of attributes the new group does not have: keep them hidden (they come back if the group is changed back, and stay in CSV and the API), or clear them on save? | PR-2156 |
 | Q3 | Deleting a media file used in a product gallery: refuse with the list of products, or remove it from the galleries? **Answered:** refuse with the list of products. | PR-2124 |
+| Q4 | When a product's attribute group is changed (PR-2156), what happens to values of attributes the new group does not have: keep them hidden (they come back if the group is changed back, and stay in CSV and the API), or clear them on save? | PR-2156 |
 
 ## Track A — Money and orders (first)
 
