@@ -61,14 +61,15 @@ Asked before the PR that needs the answer starts.
 
 ## Track E — Checks against real services (no code)
 
-Phase 19 and 20 code that talks to an outside service was tested with fakes only. PR-2140 is a run log: each check, how it was run, and the result. A failure becomes its own fix PR.
+Phase 19 and 20 code that talks to an outside service was tested with fakes only. PR-2140 is a run log: each check, how it was run, and the result. A failure becomes its own fix PR. The Stripe checks (FU25) need a Stripe test account and webhook forwarding, so they are PR-2140b; PR-2140 ran FU26–FU28 against local containers.
 
 | PR | Gap | Source | Check | Status |
 | --- | --- | --- | --- | --- |
-| PR-2140 | FU25 | PR-1917, PR-1921, PR-1922, PR-1926, PR-1929 | Stripe test mode on staging: card payment, 3-D Secure return, webhook, late payment, return refund split between card and store credit, refund retry. | planned |
-| PR-2140 | FU26 | PR-1955, PR-1983 | Meilisearch: full reindex; price, in-stock and hidden zero-stock filters. | planned |
-| PR-2140 | FU27 | PR-1984 | SMTP: back-in-stock confirm, notify and unsubscribe emails delivered and their links working. | planned |
-| PR-2140 | FU28 | PR-1983, PR-1977 | Full-page cache on: purges after stock, product and menu changes. | planned |
+| PR-2140b | FU25 | PR-1917, PR-1921, PR-1922, PR-1926, PR-1929 | Stripe test mode on staging: card payment, 3-D Secure return, webhook, late payment, return refund split between card and store credit, refund retry. | planned |
+| PR-2140 | FU26 | PR-1955, PR-1983 | Meilisearch: full reindex; price, in-stock and hidden zero-stock filters. | [done](prs/PR-2140.md); "In stock only" fails with the full-page cache on (both engines) → PR-2141 |
+| PR-2140 | FU27 | PR-1984 | SMTP: back-in-stock confirm, notify and unsubscribe emails delivered and their links working. | [done](prs/PR-2140.md) |
+| PR-2140 | FU28 | PR-1983, PR-1977 | Full-page cache on: purges after stock, product and menu changes. | [done](prs/PR-2140.md) |
+| PR-2141 | — | PR-1983b, PR-2140 | With the full-page cache on, the cache drops `in_stock` from the request, so "In stock only" does nothing and a shop default of on cannot be turned off. Add it to the listing query allowlist. | planned |
 
 Kafka, RabbitMQ and SQS (PR-1941–PR-1943) are checked only by a shop that uses them.
 
