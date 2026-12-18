@@ -149,3 +149,15 @@ func TestStorefrontOrderLineItems_EnumOptionLabel(t *testing.T) {
 		}
 	}
 }
+
+// PR-1957b: cart page lines show an enum value's label.
+func TestStorefrontExtensionDisplays_UsesValueLabel(t *testing.T) {
+	got := storefrontExtensionDisplays(storefrontText{}, []cartItemExtensionResponse{
+		{FieldCode: "acme.gift.wrap", Label: "Wrap", Type: "enum", Value: "red", ValueLabel: "Czerwony"},
+		{FieldCode: "acme.gift.message", Type: "string", Value: "Hello"},
+	})
+	want := []StorefrontCartExtensionDisplay{{Label: "Wrap", Value: "Czerwony"}, {Label: "acme.gift.message", Value: "Hello"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("displays = %+v, want %+v", got, want)
+	}
+}

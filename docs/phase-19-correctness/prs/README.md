@@ -107,7 +107,7 @@
 | [PR-1948b](PR-1948b.md) | done | Option rows editor for select attributes (split from PR-1948) |
 | [PR-1948c](PR-1948c.md) | done | Attribute CSV with option labels and commas in values (split from PR-1948) |
 | [PR-1957](PR-1957.md) | done | Extension field enum options as rows: value, label, store-language labels (after PR-1948) |
-| [PR-1957b](PR-1957b.md) | planned | Enum option labels in the cart and order JSON and the admin order view (split from PR-1957) |
+| [PR-1957b](PR-1957b.md) | done | Enum option labels in the cart and order JSON and the admin order view (split from PR-1957) |
 | [PR-1958](PR-1958.md) | done | SKU column instead of ID in the admin product list |
 | [PR-1972b](PR-1972b.md) | done | Bulk Prices: paged grid, filters, undo, one Save |
 | [PR-1972c](PR-1972c.md) | done | Inventory: paged grid, SKU and name search, sort on every column, undo, one Save |

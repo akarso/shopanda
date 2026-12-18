@@ -522,6 +522,19 @@ func FormatExtensionDisplayValue(fieldType string, value interface{}) (string, b
 	}
 }
 
+// EnumValueLabel is the shopper text of an enum field's value in lang
+// (PR-1957b): its label for lang, else the default label, else the value.
+// It is "" for any other field type, an unknown field or a non-string
+// value, so JSON can leave value_label out.
+func EnumValueLabel(registry *Registry, code string, value interface{}, lang string) string {
+	text, _ := value.(string) // a non-string has no option, so its text is ""
+	field, _ := registry.Get(code)
+	if field.Type != domainext.FieldTypeEnum {
+		return ""
+	}
+	return field.Validation.OptionText(text, lang)
+}
+
 // enumOptionText is the option label for a stored value. Only enum fields
 // keep option labels, so any other field (or none) gives the value back.
 func enumOptionText(registry *Registry, code, value, lang string) string {

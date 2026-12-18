@@ -891,9 +891,13 @@ func storefrontExtensionDisplays(tx storefrontText, items []cartItemExtensionRes
 		if label == "" {
 			label = item.FieldCode
 		}
+		value := formatStorefrontExtensionValue(tx, item.Value)
+		if item.ValueLabel != "" {
+			value = item.ValueLabel
+		}
 		out = append(out, StorefrontCartExtensionDisplay{
 			Label: label,
-			Value: formatStorefrontExtensionValue(tx, item.Value),
+			Value: value,
 		})
 	}
 	return out

@@ -7388,6 +7388,40 @@ components:
           type: string
         assignment_deferred:
           type: boolean
+        extensions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtensionValue"
+
+    ExtensionValue:
+      type: object
+      description: >-
+        A public extension field value on a cart or order line. Order items
+        (`GET /api/v1/orders`, `GET /api/v1/orders/{orderId}`, the checkout
+        response and the admin order endpoints) carry the same objects.
+      properties:
+        field_code:
+          type: string
+        label:
+          type: string
+          description: The field's name.
+        type:
+          type: string
+          description: string, int, money, bool, enum, date, datetime or json.
+        value:
+          description: The stored value, as saved and as plugins read it.
+        value_label:
+          type: string
+          description: >-
+            Enum fields only (PR-1957b): the option's label in the request
+            language (`?lang=` or Accept-Language), else the store language,
+            else the default label, else the value. Absent for other types.
+      example:
+        field_code: acme.gift.wrap
+        label: Wrap
+        type: enum
+        value: red
+        value_label: Czerwony
 
   responses:
     Unauthorized:
