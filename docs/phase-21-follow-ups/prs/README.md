@@ -30,7 +30,7 @@
 | [PR-2133](PR-2133.md) | done | Attribute group Hidden flag in attribute CSV (FU24) |
 | [PR-2140](PR-2140.md) | done | Checks against real Meilisearch, SMTP and full-page cache (FU26–FU28): 48 of 49 pass; the failure is PR-2141 |
 | PR-2140b | planned | Checks against Stripe test mode (FU25) |
-| PR-2141 | planned | "In stock only" filter works with the full-page cache on (found by PR-2140) |
+| [PR-2141](PR-2141.md) | done | "In stock only" filter works with the full-page cache on (found by PR-2140) |
 | [PR-2145](PR-2145.md) | done | Drop `variants.weight` (FU29) |
 | [PR-2146](PR-2146.md) | done | Drop zone free-shipping threshold and kg tier columns (FU30) |
 

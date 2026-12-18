@@ -91,6 +91,24 @@ func TestFPC_FilterQueryDropsTrackingParams(t *testing.T) {
 	}
 }
 
+// PR-2141: "In stock only" changes the listing, so it is part of the key
+// on listing routes and nowhere else.
+func TestFPC_FilterQueryKeepsInStock(t *testing.T) {
+	for _, route := range []string{cacheapp.RoutePLP, cacheapp.RouteSearch, cacheapp.RouteCategory, cacheapp.RouteCategories} {
+		if got := cacheapp.FilterQuery(route, "in_stock=1&utm_source=x&page=2", nil); got != "in_stock=1&page=2" {
+			t.Fatalf("%s: FilterQuery = %q, want in_stock=1&page=2", route, got)
+		}
+	}
+	if got := cacheapp.FilterQuery(cacheapp.RoutePDP, "in_stock=1", nil); got != "" {
+		t.Fatalf("PDP keeps in_stock: %q", got)
+	}
+	v := cacheapp.Vary{Store: "s1", Language: "en", Currency: "EUR", AuthState: cacheapp.AuthGuest}
+	plain := cacheapp.Key(cacheapp.RoutePLP, "/products", "", v)
+	if plain == cacheapp.Key(cacheapp.RoutePLP, "/products", "in_stock=1", v) || plain == cacheapp.Key(cacheapp.RoutePLP, "/products", "in_stock=0", v) {
+		t.Fatal("in_stock must split the listing key")
+	}
+}
+
 func TestFPC_PageTagsBag(t *testing.T) {
 	ctx := cacheapp.ContextWithPageTagBag(context.Background())
 	cacheapp.AddPageTags(ctx, cacheapp.ProductTag("p1"), cacheapp.CategoryTag("c1"))
