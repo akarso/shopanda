@@ -1,4 +1,4 @@
-Lucide 0.468.0 (ISC). The symbols in icons.svg are copied from icons/<name>.svg at that tag. Navigation plus the menu, collapse (panel-left-close / panel-left-open), disclosure (chevron-down), tree move (arrow-up / arrow-down / arrow-right / arrow-left) and delete (x) controls.
+Lucide 0.468.0 (ISC). The symbols in icons.svg are copied from icons/<name>.svg at that tag. Navigation plus the menu, collapse (panel-left-close / panel-left-open), disclosure (chevron-down), tree move (arrow-up / arrow-down / arrow-right / arrow-left) and delete (x) controls, and the rich text toolbar (pilcrow, heading-2, heading-3, bold, italic, list-ordered, text-quote, link, remove-formatting, redo-2, code-xml; PR-1960c).
 Source: https://github.com/lucide-icons/lucide/tree/0.468.0
 
 Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.

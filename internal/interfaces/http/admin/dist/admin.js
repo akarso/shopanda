@@ -4504,6 +4504,29 @@
         }
         panel.innerHTML = renderBlockConfigFields(blockType, config || {});
         setupHeroImagePicker(form);
+        if (blockType === "rich_text" && form.elements.body) {
+            mountRichTextField(form.elements.body);
+        }
+    }
+
+    // mountRichTextField (PR-1960c) loads the editor engine and turns the
+    // textarea into the rich text editor; without the engine the textarea
+    // stays as it is.
+    function mountRichTextField(textarea) {
+        if (typeof ShopandaRichText === "undefined") {
+            return;
+        }
+        ShopandaRichText.load("/admin/vendor/squire.js").then(function (engine) {
+            if (!engine || !textarea.isConnected) {
+                return;
+            }
+            ShopandaRichText.mount(textarea, {
+                Squire: engine,
+                pickImage: function (done) {
+                    openMediaPicker(done, { kind: "image" });
+                }
+            });
+        });
     }
 
     function renderBlockForm(container, blockID) {
@@ -9366,6 +9389,7 @@
 
         function bindForm(page) {
             form.innerHTML = renderPageFormFields(page);
+            mountRichTextField(form.elements.content);
 
             form.addEventListener('submit', function (e) {
                 e.preventDefault();

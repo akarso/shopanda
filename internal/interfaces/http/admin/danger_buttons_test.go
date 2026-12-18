@@ -18,6 +18,7 @@ var dangerButtonExceptions = map[string]string{
 	"data-relation-remove":   "related lists are written by Save related products",
 	"data-gallery-remove":    "the gallery is written when the product is saved",
 	`data-act="remove"`:      "promotion rule editor rows, written when the promotion is saved",
+	"data-link-remove":       "unlinks text in the rich text editor; the page or block Save writes it",
 }
 
 var (

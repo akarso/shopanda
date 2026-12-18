@@ -129,7 +129,7 @@
 | [PR-1918g2](PR-1918g2.md) | done | Search reindex runs: run id search, scope and status, sort by started, finished and status, a total |
 | [PR-1918g3](PR-1918g3.md) | done | Inbound idempotency: key search, sort by created, pages without a total |
 | [PR-1960b](PR-1960b.md) | done | Allow-list filter for CMS HTML (hotfix to main) |
-| [PR-1960c](PR-1960c.md) | planned | Squire rich text editor for pages and blocks |
+| [PR-1960c](PR-1960c.md) | done | Squire rich text editor for pages and blocks |
 | [PR-1962b](PR-1962b.md) | done | SVG in the media library, sanitised on upload |
 | [PR-1962c](PR-1962c.md) | done | PDF documents in the media library |
 | [PR-1962c2](PR-1962c2.md) | done | Product documents (PDF manuals) on the product page |
