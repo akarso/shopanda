@@ -9,7 +9,7 @@ Sources are the "Not done / risks" and "Known gaps" sections of the Phase 19 and
 
 ## Status
 
-**In progress.** Tracks A–D and F are done. In Track E, PR-2140 ran the Meilisearch, SMTP and full-page cache checks; its one failure is fixed in PR-2141 (done). The Stripe checks (PR-2140b) need a Stripe test account. Track G holds the shop owner's pain points of 2026-12-18: PR-2150 (tax note wording) is done; PR-2151 (pager layout), PR-2151b (numbered pages on the remaining lists), PR-2152 (200 rows per page), PR-2153 (menu editor spacing) and PR-2154 (menu category tree) are planned. Per-PR status: [`prs/README.md`](prs/README.md).
+**In progress.** Tracks A–D and F are done. In Track E, PR-2140 ran the Meilisearch, SMTP and full-page cache checks; its one failure is fixed in PR-2141 (done). The Stripe checks (PR-2140b) need a Stripe test account. Track G holds the shop owner's pain points of 2026-12-18: PR-2150 (tax note wording) is done; PR-2151 (pager layout), PR-2151b (numbered pages on the remaining lists), PR-2152 (200 rows per page), PR-2153 (menu editor spacing) and PR-2154 (menu category tree), PR-2155 (admin form layout), PR-2156 (product form sections) and PR-2157 (attribute group per product) are planned. Per-PR status: [`prs/README.md`](prs/README.md).
 
 ## Relationship
 

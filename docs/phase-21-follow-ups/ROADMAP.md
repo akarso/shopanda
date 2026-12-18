@@ -12,6 +12,7 @@ Asked before the PR that needs the answer starts.
 | --- | --- | --- |
 | Q1 | How long may a plugin payment stay pending before its order fails and its stock returns? Same 24 h as the payment window of Phase 19 D1, or a setting per method? **Answered:** the same 24 h for every method. | PR-2102 |
 | Q2 | Which time zone do promotion rules use: one shop setting (default `Europe/Warsaw`) or one per store? **Answered:** one shop setting, default `Europe/Warsaw`. | PR-2105 |
+| Q4 | When a product's attribute group is changed (PR-2156), what happens to values of attributes the new group does not have: keep them hidden (they come back if the group is changed back, and stay in CSV and the API), or clear them on save? | PR-2156 |
 | Q3 | Deleting a media file used in a product gallery: refuse with the list of products, or remove it from the galleries? **Answered:** refuse with the list of products. | PR-2124 |
 
 ## Track A — Money and orders (first)
@@ -94,6 +95,9 @@ Reported by the shop owner on the live shop. No gap number; each PR fixes one re
 | PR-2152 | Grids offer 20, 50 or 100 rows per page. | Add 200 to the page size choice; admin list endpoints accept a limit up to 200. | planned |
 | PR-2153 | Content → Navigation, menu edit page: the hint paragraph in the Menu structure column has no space below it; other hints across admin have the same gap. | Cause: `.admin-form-hint` and `.hint` set `margin: 0`, and PR-1906e gave the gap back to `settings-scope-note` paragraphs only. One rule for every hint paragraph, whatever its hint class: a bottom margin, none when it is the last child; hints inside labels and table cells and the grid-form exceptions keep 0. | planned |
 | PR-2154 | The "Categories" link in a menu cannot show the category tree, and a category item can mix its generated subcategories with ones added by hand. | A **Show category tree** checkbox on the Categories link (all categories as a tree under it) as well as on category items. A link shows either the generated tree or the items nested by hand, never both: with nested items the checkbox is disabled, and with it on nothing can be nested. Under a Categories link or a category item, only categories can be nested by hand; anything else is refused with an error message (in the editor and on save). | planned |
+| PR-2155 | Admin forms put every input and dropdown at full page width, one after another, on the product page and elsewhere. | One shared form layout in the admin CSS: fields flow in a grid (columns with a minimum and maximum width that scale between them), and each input is capped by kind (short codes, numbers and prices narrow; names and URLs about 40 characters; long text about 75). Applied to the product form first, then the other admin forms screen by screen. | planned |
+| PR-2156 | The product form's order looks random. | Sections with headings and separators: Basics (type, SKU, name, status, the default attributes), Attributes (group and its attributes), Price and tax, Weight and shipping, Variants, Stock rules, Categories, Media, type sections (bundle, grouped, linked), Extensions, Reviews. Fields move; none change. Uses the PR-2155 layout. | planned |
+| PR-2157 | A product cannot be given its attribute group; every product shows the attributes of every group. | Each product stores its attribute group (database change). A dropdown in the Attributes section changes it on the fly, and the section shows the chosen group's attributes. Existing products keep showing all groups until a group is chosen. Bulk edit, CSV and the API carry the group. Waits for Q4. | planned |
 
 ## Deferred (not planned)
 
@@ -124,4 +128,4 @@ Recorded so they are not found again. No PR unless something changes.
 3. Track E alongside Track A: it needs staging, not code.
 4. Tracks B, C and D in any order; each PR is independent. PR-2124 waits for Q3.
 5. Track F after the next promote to `main`.
-6. Track G in order: PR-2150, PR-2151, PR-2151b, then PR-2152 (it adds the size to the pager PR-2151b puts on every list). PR-2153 and PR-2154 are independent of them and of each other.
+6. Track G in order: PR-2150, PR-2151, PR-2151b, then PR-2152 (it adds the size to the pager PR-2151b puts on every list). PR-2153 and PR-2154 are independent of them and of each other. PR-2155 (shared form layout), then PR-2156 (product form sections), then PR-2157 (attribute group per product, after Q4).
