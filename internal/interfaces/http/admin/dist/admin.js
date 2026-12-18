@@ -4948,7 +4948,8 @@
                 field_code: pick(ext, "field_code", "FieldCode"),
                 label: pick(ext, "label", "Label"),
                 type: pick(ext, "type", "Type"),
-                value: pick(ext, "value", "Value")
+                value: pick(ext, "value", "Value"),
+                value_label: pick(ext, "value_label", "ValueLabel")
             });
         }
         return out;
@@ -15618,6 +15619,17 @@
         });
     }
 
+    // orderExtensionValueText (PR-1957b): an enum line value shows its
+    // option label with the stored value after it when they differ.
+    function orderExtensionValueText(ext) {
+        var value = String(ext.value != null ? ext.value : "");
+        var label = ext.value_label ? String(ext.value_label) : "";
+        if (label === "" || label === value) {
+            return value;
+        }
+        return label + " (" + value + ")";
+    }
+
     function renderOrderDetail(container, orderID) {
         container.innerHTML =
             '<p class="admin-back"><a href="/admin/orders" data-link>Back to orders</a></p>' +
@@ -15667,7 +15679,7 @@
                             for (var k = 0; k < extList.length; k++) {
                                 var ext = extList[k] || {};
                                 var extLabel = ext.label || ext.field_code || "Extension";
-                                extHtml += '<li><strong>' + esc(extLabel) + ':</strong> ' + esc(String(ext.value != null ? ext.value : "")) + '</li>';
+                                extHtml += '<li><strong>' + esc(extLabel) + ':</strong> ' + esc(orderExtensionValueText(ext)) + '</li>';
                             }
                             extHtml += "</ul>";
                         }

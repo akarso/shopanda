@@ -212,9 +212,9 @@ For general `429`/`rate_limited` (not login-specific): with `rate_limit.driver=m
 
 ### A list (enum) field shows its value instead of the label
 
-**Symptom:** the add-to-cart form, an account or confirmation page, or the order email shows an option's value (`gold_matte`) where the merchant set a label (PR-1957).
+**Symptom:** the add-to-cart form, the cart page, an account or confirmation page, the order email or the admin order view shows an option's value (`gold_matte`) where the merchant set a label (PR-1957).
 
-**Check:** the option needs a label for the shopper's language or a default label (Settings → Extension Fields → the field); without one, the value is shown by design. Labels are part of the field definition, so other instances pick them up on the 30 s reload above. Product pages in the full-page cache show the new texts once the cache is cleared or the entry expires. A line saved with a value that was later renamed shows the old value: renaming a value does not change saved lines. The order JSON and the admin order view show the value until PR-1957b.
+**Check:** the option needs a label for the shopper's language or a default label (Settings → Extension Fields → the field); without one, the value is shown by design. Labels are part of the field definition, so other instances pick them up on the 30 s reload above. Product pages in the full-page cache show the new texts once the cache is cleared or the entry expires. A line saved with a value that was later renamed shows the old value: renaming a value does not change saved lines. The admin order view and the `value_label` in the cart and order JSON use the request language (`?lang=` or the browser's Accept-Language), else the store language (PR-1957b): a staff browser in another language shows the default label or the value.
 
 **Fix:** add the label and save; clear the page cache if product pages must change at once.
 
