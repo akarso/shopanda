@@ -82,6 +82,16 @@ Kafka, RabbitMQ and SQS (PR-1941–PR-1943) are checked only by a shop that uses
 
 Track F runs after a promote to `main` has shipped the code that stopped reading those columns.
 
+## Track G — Merchant pain points (2026-12-18)
+
+Reported by the shop owner on the live shop. No gap number; each PR fixes one report.
+
+| PR | Report | Change | Status |
+| --- | --- | --- | --- |
+| PR-2150 | With Show tax rate and Show tax amount on, the product page reads "zawiera 23% VAT VAT 35,34 zł". | One phrase, "zawiera 23% VAT (35,34 zł)"; the amount alone stays "VAT 35,34 zł". | [done](prs/PR-2150.md) |
+| PR-2151 | Products and a few other lists page with Previous/Next only. | The shared pager (numbered pages, First, Last) on Products, Customers, Bulk prices, Inventory and the product and media pickers. | planned |
+| PR-2152 | Grids offer 20, 50 or 100 rows per page. | Add 200 to the page size choice; admin list endpoints accept a limit up to 200. | planned |
+
 ## Deferred (not planned)
 
 | Gap | Source | Why not now |
@@ -111,3 +121,4 @@ Recorded so they are not found again. No PR unless something changes.
 3. Track E alongside Track A: it needs staging, not code.
 4. Tracks B, C and D in any order; each PR is independent. PR-2124 waits for Q3.
 5. Track F after the next promote to `main`.
+6. Track G in order: PR-2150, PR-2151, then PR-2152 (it adds the size to the pager PR-2151 puts on every list).

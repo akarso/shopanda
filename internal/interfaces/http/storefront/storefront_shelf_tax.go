@@ -32,9 +32,9 @@ func (h *StorefrontHandler) WithShelfTax(resolver shelfTaxResolver) *StorefrontH
 // Settings → Tax display switches. Themes lay the fields out; empty fields
 // are not shown.
 type StorefrontPriceTaxDetails struct {
-	TaxRateText   string // "incl. 23% VAT" (Show tax rate, default on)
+	TaxRateText   string // "incl. 23% VAT" (Show tax rate, default on); "incl. 23% VAT (23,00 zł)" with Show tax amount on too
 	PriceNetText  string // "100,00 zł net" (Show net price)
-	TaxAmountText string // "VAT 23,00 zł" (Show tax amount)
+	TaxAmountText string // "VAT 23,00 zł" (Show tax amount with Show tax rate off)
 }
 
 // productShelfTax resolves the PDP product's VAT for the request store and
@@ -185,7 +185,13 @@ func (h *StorefrontHandler) productTaxDetails(r *http.Request, form *StorefrontC
 		out.PriceNetText = h.T(r.Context(), "{amount} net", "amount", money.Money(split.Net))
 	}
 	if shelf.Display.TaxAmount {
-		out.TaxAmountText = h.T(r.Context(), "VAT {amount}", "amount", money.Money(split.VAT))
+		vat := money.Money(split.VAT)
+		if shelf.Display.TaxRate {
+			// One phrase, not "incl. 23% VAT VAT 23,00 zł" (PR-2150).
+			out.TaxRateText = h.T(r.Context(), "incl. {rate}% VAT ({amount})", "rate", money.Percent(shelf.RateBps), "amount", vat)
+		} else {
+			out.TaxAmountText = h.T(r.Context(), "VAT {amount}", "amount", vat)
+		}
 	}
 	return out
 }

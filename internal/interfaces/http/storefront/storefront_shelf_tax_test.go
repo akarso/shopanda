@@ -126,10 +126,20 @@ func TestStorefrontProduct_ShelfTax_IncludedStoreDetails(t *testing.T) {
 		t.Fatalf("JSON-LD price = %q, want 100.00", got)
 	}
 	note := taxNote(body)
-	for _, want := range []string{"incl. 23% VAT", "PLN 81.30 net", "VAT PLN 18.70"} {
-		if !strings.Contains(note, want) {
-			t.Fatalf("note %q missing %q", note, want)
-		}
+	// PR-2150: rate and amount read as one phrase, then the net price.
+	want := "<p class=\"product-detail-card__tax\"><span>incl. 23% VAT (PLN\u00a018.70)</span> <span>PLN\u00a081.30 net</span>"
+	if note != want {
+		t.Fatalf("note = %q, want %q", note, want)
+	}
+}
+
+// PR-2150: with the rate and the amount on (net off) the note is one phrase,
+// not "incl. 23% VAT VAT PLN 18.70".
+func TestStorefrontProduct_ShelfTax_RateWithAmount(t *testing.T) {
+	body, _ := shelfProductPage(t, shelfStub(2300, true, tax.DisplaySettings{TaxAmount: true, TaxRate: true}))
+	want := "<p class=\"product-detail-card__tax\"><span>incl. 23% VAT (PLN\u00a018.70)</span>"
+	if note := taxNote(body); note != want {
+		t.Fatalf("note = %q, want %q", note, want)
 	}
 }
 
@@ -144,8 +154,10 @@ func TestStorefrontProduct_ShelfTax_SwitchesOff(t *testing.T) {
 func TestStorefrontProduct_ShelfTax_NetDetailsOfGross(t *testing.T) {
 	body, _ := shelfProductPage(t, shelfStub(2300, false, tax.DisplaySettings{NetPrice: true, TaxAmount: true}))
 	note := taxNote(body)
-	if strings.Contains(note, "incl.") || !strings.Contains(note, "PLN 100.00 net") || !strings.Contains(note, "VAT PLN 23.00") {
-		t.Fatalf("note = %q", note)
+	// Amount without the rate keeps "VAT …" (PR-2150).
+	want := "<p class=\"product-detail-card__tax\"> <span>PLN\u00a0100.00 net</span> <span>VAT PLN\u00a023.00</span>"
+	if note != want {
+		t.Fatalf("note = %q, want %q", note, want)
 	}
 }
 

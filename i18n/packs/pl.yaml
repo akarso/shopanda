@@ -529,6 +529,7 @@ messages:
   "Your vouchers": "Twoje vouchery"
   "Your vouchers for order {id}": "Twoje vouchery do zamówienia {id}"
   "incl. {rate}% VAT": "zawiera {rate}% VAT"
+  "incl. {rate}% VAT ({amount})": "zawiera {rate}% VAT ({amount})"
   "less than 1 second": "niecałą sekundę"
   "{amount} net": "{amount} netto"
   "{count} hour":
