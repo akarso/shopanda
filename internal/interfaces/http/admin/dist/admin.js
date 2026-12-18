@@ -8786,7 +8786,9 @@
             for (var i = 0; i < options.length; i++) {
                 var opt = options[i];
                 var sel = String(value) === String(opt) ? " selected" : "";
-                html += '<option value="' + esc(String(opt)) + '"' + sel + '>' + esc(String(opt)) + '</option>';
+                var optLabels = field.validation.option_labels || {};
+                var optText = Object.prototype.hasOwnProperty.call(optLabels, opt) && optLabels[opt] && optLabels[opt].label ? optLabels[opt].label : String(opt);
+                html += '<option value="' + esc(String(opt)) + '"' + sel + '>' + esc(optText) + '</option>';
             }
             html += '</select></label>' + desc + '</div>';
             return html;
@@ -8997,9 +8999,6 @@
         var visibility = field ? (field.visibility || "public") : "public";
         var storageMode = field ? (field.storage_mode || "stored") : "stored";
         var required = field && field.validation ? !!field.validation.required : false;
-        var options = field && field.validation && Array.isArray(field.validation.options)
-            ? field.validation.options.join(", ")
-            : "";
 
         var html = "";
         if (!field) {
@@ -9035,19 +9034,16 @@
             "<option value=\"snapshot\"" + (storageMode === "snapshot" ? " selected" : "") + ">Snapshot</option>" +
             "</select></label>" +
             "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.storage + "</small>" +
-            "<label>Options for a list, comma-separated<input name=\"options\" value=\"" + esc(options) + "\"></label>" +
+            "<fieldset class=\"attribute-options\" data-extension-options-box" + (fieldType === "enum" ? "" : " hidden") + " style=\"border:0;padding:0\">" +
+            "<legend>Options</legend>" +
+            "<p class=\"settings-scope-note\">The value is what is saved and what plugins read; it may contain commas. Shoppers see the label in their language, else the default label, else the value.</p>" +
+            "<div data-extension-options><p>Loading…</p></div>" +
+            "</fieldset>" +
             "<label><input type=\"checkbox\" name=\"required\"" + (required ? " checked" : "") + "> Required</label>" +
             "<div style=\"margin-top:1rem\"><button type=\"submit\">Save</button>" +
             (field && userHasPermission("extensions.write") ? " <button type=\"button\" id=\"delete-extension-field-btn\" class=\"admin-button-danger\">Delete</button>" : "") +
             "</div>";
         return html;
-    }
-
-    function parseExtensionFieldOptions(raw) {
-        if (!raw) {
-            return [];
-        }
-        return raw.split(",").map(function (part) { return part.trim(); }).filter(function (part) { return part !== ""; });
     }
 
     function extensionFieldAccessPayload(existingField) {
@@ -9059,10 +9055,14 @@
         };
     }
 
-    function buildExtensionFieldPayload(form, fieldCode, existingField) {
+    // buildExtensionFieldPayload: options is the editor's body().options;
+    // values go to validation.options, labels to validation.option_labels.
+    function buildExtensionFieldPayload(form, fieldCode, existingField, options) {
+        var built = window.ShopandaAttributeOptions.enumFromOptions(options);
         var validation = {
             required: form.elements.required.checked,
-            options: parseExtensionFieldOptions(form.elements.options.value)
+            options: built.options,
+            option_labels: built.option_labels
         };
         if (existingField && existingField.validation) {
             if (existingField.validation.min != null) {
@@ -9121,7 +9121,38 @@
 
         function bindForm(field) {
             form.innerHTML = renderExtensionFieldFormFields(field);
-            if (fieldCode && !userHasPermission("extensions.write")) {
+            var readOnly = !!fieldCode && !userHasPermission("extensions.write");
+            var optionsEditor = null;
+            var optionsBox = form.querySelector("[data-extension-options-box]");
+            var optionsHost = form.querySelector("[data-extension-options]");
+            form.elements.type.addEventListener("change", function () {
+                optionsBox.hidden = form.elements.type.value !== "enum";
+            });
+            // PR-1957: option rows with one label column per store language.
+            api("/admin/extensions/option-languages").then(function (body) {
+                var langs = body && body.data && Array.isArray(body.data.languages) ? body.data.languages : null;
+                if (!langs) {
+                    throw body;
+                }
+                return langs;
+            }).catch(function () {
+                return null;
+            }).then(function (langs) {
+                optionsEditor = window.ShopandaAttributeOptions.mount(optionsHost, {
+                    options: window.ShopandaAttributeOptions.optionsFromEnum(field && field.validation),
+                    languages: langs || []
+                });
+                if (!langs) {
+                    optionsHost.insertAdjacentHTML("afterbegin", "<p role=\"alert\">Store languages could not be loaded, so only the default label can be edited. Language labels are kept.</p>");
+                }
+                if (readOnly) {
+                    var optionControls = optionsHost.querySelectorAll("input, button");
+                    for (var oi = 0; oi < optionControls.length; oi++) {
+                        optionControls[oi].disabled = true;
+                    }
+                }
+            });
+            if (readOnly) {
                 var controls = form.querySelectorAll("input, select, textarea, button");
                 for (var i = 0; i < controls.length; i++) {
                     controls[i].disabled = true;
@@ -9132,7 +9163,19 @@
 
             form.addEventListener("submit", function (e) {
                 e.preventDefault();
-                var payload = buildExtensionFieldPayload(form, fieldCode, field);
+                if (!optionsEditor) {
+                    return;
+                }
+                var options = [];
+                if (form.elements.type.value === "enum") {
+                    var builtOptions = optionsEditor.body();
+                    if (!builtOptions.ok) {
+                        msg.innerHTML = "<p role=\"alert\">" + esc(builtOptions.error) + "</p>";
+                        return;
+                    }
+                    options = builtOptions.options;
+                }
+                var payload = buildExtensionFieldPayload(form, fieldCode, field, options);
                 var method = fieldCode ? "PUT" : "POST";
                 var url = fieldCode
                     ? "/admin/extensions/fields/" + encodeURIComponent(fieldCode)

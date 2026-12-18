@@ -59,6 +59,8 @@ tags:
     description: Customer data (admin)
   - name: "Admin: Schemas"
     description: Form and grid schema registry (admin)
+  - name: "Admin: Extensions"
+    description: Extension field definitions (admin)
   - name: SEO
     description: Sitemap and robots.txt
 
@@ -2094,6 +2096,39 @@ paths:
         like the attribute endpoints. A label an option already has for a
         language no store offers any more is kept on save; a new one is
         refused (422).
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  languages: [en, pl]
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/admin/extensions/option-languages:
+    get:
+      operationId: adminListExtensionOptionLanguages
+      tags: ["Admin: Extensions"]
+      summary: Store languages for enum option labels
+      description: >-
+        The store languages (primary and extra, each once, sorted) an enum
+        extension field option may have a label for (PR-1957). Needs
+        `extensions.read`. Labels are saved in the field's
+        `validation.option_labels`, keyed by option value:
+        `{"red": {"label": "Red", "labels": {"pl": "Czerwony"}}}`;
+        `validation.options` stays the list of values. On an admin save a
+        value used twice, or a new label for a language no store offers, is
+        refused (422); a label the option already had for a removed language
+        is kept.
       security:
         - bearerAuth: []
       responses:

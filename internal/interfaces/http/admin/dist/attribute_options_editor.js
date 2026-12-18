@@ -258,7 +258,34 @@
         };
     }
 
+    // PR-1957: extension enum fields keep validation.options as the value
+    // list and validation.option_labels beside it, keyed by value.
+    function optionsFromEnum(validation) {
+        var v = validation || {};
+        var labels = v.option_labels || {};
+        return (Array.isArray(v.options) ? v.options : []).map(function (value) {
+            var entry = labels[value] || {};
+            return { value: value, label: entry.label || "", labels: entry.labels || null };
+        });
+    }
+
+    function enumFromOptions(options) {
+        var values = [];
+        // No prototype, so a value named like an object property is kept.
+        var labels = Object.create(null);
+        options.forEach(function (o) {
+            values.push(o.value);
+            if (o.label || o.labels) {
+                // optionsBody leaves out empty texts; JSON drops undefined.
+                labels[o.value] = { label: o.label, labels: o.labels };
+            }
+        });
+        return { options: values, option_labels: labels };
+    }
+
     var api = {
+        optionsFromEnum: optionsFromEnum,
+        enumFromOptions: enumFromOptions,
         rowsFromOptions: rowsFromOptions,
         moveRow: moveRow,
         removeRow: removeRow,

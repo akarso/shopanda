@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+
+	"github.com/akarso/shopanda/internal/domain/translation"
 )
 
 // MaxAttributeOptionLabelLen bounds an option's default and language labels.
@@ -47,34 +49,13 @@ func AttributeOptionsFromValues(values ...string) []AttributeOption {
 // DisplayLabel is the option text in lang: the label for that language (or
 // its base language, pl for pl-PL), else the default label, else the value.
 func (o AttributeOption) DisplayLabel(lang string) string {
-	if text, ok := o.languageLabel(lang); ok {
+	if text, ok := translation.LabelFor(o.Labels, lang); ok {
 		return text
 	}
 	if o.Label != "" {
 		return o.Label
 	}
 	return o.Value
-}
-
-func (o AttributeOption) languageLabel(lang string) (string, bool) {
-	lang = strings.TrimSpace(lang)
-	if len(o.Labels) == 0 {
-		return "", false
-	}
-	base, _, _ := strings.Cut(lang, "-")
-	var baseText string
-	for k, v := range o.Labels {
-		if v == "" {
-			continue
-		}
-		if strings.EqualFold(k, lang) {
-			return v, true
-		}
-		if strings.EqualFold(k, base) {
-			baseText = v
-		}
-	}
-	return baseText, baseText != ""
 }
 
 // OptionValues are the option values in order.

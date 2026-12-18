@@ -201,7 +201,10 @@ type ExtensionDisplayRow struct {
 // ExtensionDisplayRows builds labeled rows in registry registration order for
 // TargetOrderItem. Skips nil values and JSON objects/arrays (not safe for
 // default html/template bodies). Bools use Yes/No. Kind is always text.
-func ExtensionDisplayRows(registry *Registry, items []APIValueItem) []ExtensionDisplayRow {
+//
+// An enum value shows its option label in lang (PR-1957), else the default
+// label, else the value itself.
+func ExtensionDisplayRows(registry *Registry, items []APIValueItem, lang string) []ExtensionDisplayRow {
 	if len(items) == 0 {
 		return nil
 	}
@@ -230,6 +233,7 @@ func ExtensionDisplayRows(registry *Registry, items []APIValueItem) []ExtensionD
 		if !ok {
 			continue
 		}
+		text = enumOptionText(registry, item.FieldCode, text, lang)
 		label := item.Label
 		if label == "" {
 			label = item.FieldCode
@@ -516,4 +520,11 @@ func FormatExtensionDisplayValue(fieldType string, value interface{}) (string, b
 	default:
 		return fmt.Sprint(v), true
 	}
+}
+
+// enumOptionText is the option label for a stored value. Only enum fields
+// keep option labels, so any other field (or none) gives the value back.
+func enumOptionText(registry *Registry, code, value, lang string) string {
+	field, _ := registry.Get(code)
+	return field.Validation.OptionText(value, lang)
 }

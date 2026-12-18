@@ -3,11 +3,13 @@ package extension
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/akarso/shopanda/internal/domain/catalog"
 	domainext "github.com/akarso/shopanda/internal/domain/extension"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 	"github.com/akarso/shopanda/internal/platform/logger"
@@ -51,10 +53,80 @@ type FieldService struct {
 	// The reload reads the store outside mu (PR-1946); gen tells it whether
 	// a local write ran since the read started, so a stale read cannot undo
 	// that write.
-	mu       sync.Mutex
-	gen      atomic.Uint64
-	registry *Registry
-	repo     domainext.FieldRepository
+	mu        sync.Mutex
+	gen       atomic.Uint64
+	registry  *Registry
+	repo      domainext.FieldRepository
+	languages OptionLanguages
+}
+
+// OptionLanguages lists the store languages enum option labels may use.
+type OptionLanguages interface {
+	Languages(ctx context.Context) ([]string, error)
+}
+
+// WithLanguages makes admin saves refuse enum option labels for a language
+// no store offers (keeping ones the option already had) and spell each key
+// as the store does (PR-1957). Without it, keys are kept.
+func (s *FieldService) WithLanguages(l OptionLanguages) *FieldService {
+	s.languages = l
+	return s
+}
+
+// checkEnumOptions applies the select attribute option rules (PR-1948) to
+// an enum field saved from the admin: values unique, texts at most 200
+// characters, label languages from the stores. Plugin registrations do not
+// pass here, so they behave as before.
+func (s *FieldService) checkEnumOptions(ctx context.Context, field *domainext.ExtensionField, prev domainext.Validation) error {
+	if field.Type != domainext.FieldTypeEnum {
+		return nil
+	}
+	opts := enumAsAttributeOptions(field.Validation)
+	if err := catalog.ValidateAttributeOptions(opts); err != nil {
+		return domainext.ValidationErr("extension field " + field.Code + ": " + err.Error())
+	}
+	if s.languages == nil || !catalog.AttributeOptionsHaveLanguageLabels(opts) {
+		return nil
+	}
+	langs, err := s.languages.Languages(ctx)
+	if err != nil {
+		return fmt.Errorf("extension field options: store languages: %w", err)
+	}
+	if err := catalog.ResolveOptionLanguages(opts, langs, enumAsAttributeOptions(prev)); err != nil {
+		return domainext.ValidationErr("extension field " + field.Code + ": " + err.Error())
+	}
+	for _, o := range opts {
+		if ol, ok := field.Validation.OptionLabels[o.Value]; ok {
+			ol.Labels = o.Labels
+			field.Validation.OptionLabels[o.Value] = ol
+		}
+	}
+	return nil
+}
+
+// Languages are the store languages enum option labels may use; none
+// without a language source.
+func (s *FieldService) Languages(ctx context.Context) ([]string, error) {
+	if s.languages == nil {
+		return []string{}, nil
+	}
+	langs, err := s.languages.Languages(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("extension option languages: %w", err)
+	}
+	if langs == nil {
+		langs = []string{}
+	}
+	return langs, nil
+}
+
+func enumAsAttributeOptions(v domainext.Validation) []catalog.AttributeOption {
+	out := make([]catalog.AttributeOption, len(v.Options))
+	for i, value := range v.Options {
+		ol := v.OptionLabels[value]
+		out[i] = catalog.AttributeOption{Value: value, Label: ol.Label, Labels: ol.Labels}
+	}
+	return out
 }
 
 // NewFieldService creates a FieldService.
@@ -101,6 +173,9 @@ func (s *FieldService) Create(ctx context.Context, def domainext.FieldDef) (doma
 	if _, ok := s.registry.Get(field.Code); ok {
 		return domainext.ExtensionField{}, ErrFieldAlreadyExists
 	}
+	if err := s.checkEnumOptions(ctx, &field, domainext.Validation{}); err != nil {
+		return domainext.ExtensionField{}, err
+	}
 	if err := s.repo.Create(ctx, field); err != nil {
 		if apperror.Is(err, apperror.CodeConflict) {
 			return domainext.ExtensionField{}, ErrFieldAlreadyExists
@@ -130,13 +205,19 @@ func (s *FieldService) Update(ctx context.Context, code string, def domainext.Fi
 	if err != nil {
 		return domainext.ExtensionField{}, err
 	}
-	if _, ok := s.registry.Get(code); !ok {
-		if _, err := s.repo.FindByCode(ctx, code); err != nil {
+	prev, ok := s.registry.Get(code)
+	if !ok {
+		stored, err := s.repo.FindByCode(ctx, code)
+		if err != nil {
 			if apperror.Is(err, apperror.CodeNotFound) {
 				return domainext.ExtensionField{}, ErrFieldNotFound
 			}
 			return domainext.ExtensionField{}, err
 		}
+		prev = stored
+	}
+	if err := s.checkEnumOptions(ctx, &field, prev.Validation); err != nil {
+		return domainext.ExtensionField{}, err
 	}
 	// Refuse before persisting so the store and the registry cannot diverge.
 	if err := s.registry.ValidateReplace(field); err != nil {

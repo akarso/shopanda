@@ -408,6 +408,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("PUT /api/v1/admin/attribute-groups/{code}", requireCategoriesWrite(rt.attributeAdmin.UpdateGroup()))
 	router.Handle("DELETE /api/v1/admin/attribute-groups/{code}", requireCategoriesWrite(rt.attributeAdmin.DeleteGroup()))
 	router.Handle("GET /api/v1/admin/extensions/fields", requireExtensionsRead(rt.extensionFieldAdmin.ListFields()))
+	router.Handle("GET /api/v1/admin/extensions/option-languages", requireExtensionsRead(rt.extensionFieldAdmin.OptionLanguages()))
 	router.Handle("GET /api/v1/admin/extensions/fields/{code}", requireExtensionsRead(rt.extensionFieldAdmin.GetField()))
 	router.Handle("POST /api/v1/admin/extensions/fields", requireExtensionsWrite(rt.extensionFieldAdmin.CreateField()))
 	router.Handle("PUT /api/v1/admin/extensions/fields/{code}", requireExtensionsWrite(rt.extensionFieldAdmin.UpdateField()))

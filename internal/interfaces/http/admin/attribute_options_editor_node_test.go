@@ -47,3 +47,25 @@ func TestAdminShell_LoadsAttributeOptionsEditorBeforeAdminJS(t *testing.T) {
 		t.Fatal("the comma options input is still there")
 	}
 }
+
+// PR-1957: the extension field form uses the same editor for enum options.
+func TestAdminJS_ExtensionFieldFormUsesOptionRows(t *testing.T) {
+	admin := serveAdminAsset(t, "/admin/admin.js")
+	for _, want := range []string{
+		"/admin/extensions/option-languages",
+		"data-extension-options-box",
+		"ShopandaAttributeOptions.optionsFromEnum(field && field.validation)",
+		"ShopandaAttributeOptions.enumFromOptions(options)",
+		"option_labels: built.option_labels",
+		"optLabels[opt].label",
+	} {
+		if !strings.Contains(admin, want) {
+			t.Fatalf("admin.js extension field form: missing %q", want)
+		}
+	}
+	for _, gone := range []string{"parseExtensionFieldOptions", "Options for a list, comma-separated"} {
+		if strings.Contains(admin, gone) {
+			t.Fatalf("admin.js still has %q", gone)
+		}
+	}
+}

@@ -459,7 +459,9 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, fmt.Errorf("load extension fields: %w", err)
 	}
 	pluginApp.WarnUnownedPluginOnlyFields()
-	extensionFieldService := extensionApp.NewFieldService(extensionRegistry, repos.extensionFieldRepo)
+	// Enum option labels may only use store languages (PR-1957).
+	extensionFieldService := extensionApp.NewFieldService(extensionRegistry, repos.extensionFieldRepo).
+		WithLanguages(wordingapp.StoreLanguages{Stores: repos.storeRepo})
 	extensionValueService := extensionApp.NewValueService(extensionRegistry, repos.extensionValueRepo)
 	if ordersPort, ok := pluginApp.OrdersPort(); ok {
 		// Same Attach as runWorker (attachOrderLineExtensions); serve already

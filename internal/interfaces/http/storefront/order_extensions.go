@@ -108,7 +108,7 @@ func (h *StorefrontHandler) storefrontOrderLineItems(ctx context.Context, o *ord
 	for i := range items {
 		apiItems := byVariant[items[i].VariantID]
 		extMap := extensionapp.ExtensionMapFromAPIItems(apiItems)
-		rows := extensionapp.ExtensionDisplayRows(reg, apiItems)
+		rows := extensionapp.ExtensionDisplayRows(reg, apiItems, lang)
 		hookExt := extensionapp.CloneExtensionMap(extMap)
 		rows = extensionapp.EnrichOrderLineDisplayRows(ctx, h.orderLineHooks, o.ID, items[i].VariantID, lang, hookExt, rows,
 			func(registrant string, hookErr error) {
