@@ -67,6 +67,9 @@ var listingQueryKeys = map[string]struct{}{
 	"category":  {},
 	"price_min": {},
 	"price_max": {},
+	// "In stock only" (PR-1983b): kept so the handler sees it and
+	// in_stock=1 / in_stock=0 are their own entries (PR-2141).
+	"in_stock": {},
 }
 
 // Vary is the coarse cache dimension set. AuthState is guest vs
