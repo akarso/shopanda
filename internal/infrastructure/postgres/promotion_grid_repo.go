@@ -71,8 +71,8 @@ func promotionGridOrder(f promotion.GridFilter) string {
 
 // ListPromotionGrid returns one page of the admin promotions grid.
 func (r *PromotionRepo) ListPromotionGrid(ctx context.Context, f promotion.GridFilter) ([]promotion.Promotion, error) {
-	if f.Limit <= 0 || f.Limit > 100 {
-		return nil, fmt.Errorf("promotion_repo: grid: limit must be 1..100")
+	if f.Limit <= 0 || f.Limit > maxGridLimit {
+		return nil, fmt.Errorf("promotion_repo: grid: limit must be 1..%d", maxGridLimit)
 	}
 	args := &gridArgs{}
 	q := `SELECT ` + promotionGridColumns + ` FROM promotions` + promotionGridWhere(f, args) +

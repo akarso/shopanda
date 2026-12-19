@@ -38,8 +38,8 @@ func returnGridWhere(f domainReturns.GridFilter, args *gridArgs) string {
 // ListReturnGrid returns one page of the admin returns grid with items
 // (PR-1918d2).
 func (r *ReturnRepo) ListReturnGrid(ctx context.Context, f domainReturns.GridFilter) ([]domainReturns.GridRow, error) {
-	if f.Limit <= 0 || f.Limit > 100 {
-		return nil, fmt.Errorf("return_repo: grid: limit must be 1..100")
+	if f.Limit <= 0 || f.Limit > maxGridLimit {
+		return nil, fmt.Errorf("return_repo: grid: limit must be 1..%d", maxGridLimit)
 	}
 	args := &gridArgs{}
 	dir := " DESC"

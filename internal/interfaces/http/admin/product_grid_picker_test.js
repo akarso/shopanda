@@ -26,7 +26,9 @@ test("filters and page size go back to the first page", () => {
     assert.equal(s.offset, 0);
     grid.setPageSize(s, 7);
     assert.equal(s.limit, 50, "unknown sizes are ignored");
-    assert.deepEqual(grid.PAGE_SIZES, [20, 50, 100]);
+    grid.setPageSize(s, 200);
+    assert.equal(s.limit, 200, "200 a page (PR-2152)");
+    assert.deepEqual(grid.PAGE_SIZES, [20, 50, 100, 200]);
 });
 
 test("paging stays within the total", () => {

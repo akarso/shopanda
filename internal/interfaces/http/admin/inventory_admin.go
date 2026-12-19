@@ -224,7 +224,7 @@ func toInventoryItemResponse(item inventory.InventoryListItem) adminInventoryIte
 // List handles GET /api/v1/admin/inventory.
 func (h *InventoryAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			h.audit(r, admin.AuditStockRead, "", nil, err)
 			httpshared.JSONError(w, err)

@@ -96,8 +96,12 @@ func TestCustomerRepo_CustomerGrid(t *testing.T) {
 	eq("literal _", list(customer.CustomerGridFilter{Name: "ada_", Sort: customer.SortCreatedAt}), c)
 	eq("email", list(customer.CustomerGridFilter{Email: tag + "@SHOP", Sort: customer.SortCreatedAt}), lo, hi)
 	eq("page", list(customer.CustomerGridFilter{Sort: customer.SortCreatedAt, Offset: 1, Limit: 2}), b, lo)
-	if _, err := repo.ListCustomerGrid(ctx, customer.CustomerGridFilter{Limit: 101}); err == nil {
-		t.Fatal("limit over 100 must be refused")
+	if _, err := repo.ListCustomerGrid(ctx, customer.CustomerGridFilter{Limit: 201}); err == nil {
+		t.Fatal("limit over 200 must be refused")
+	}
+	// PR-2152: admin grids page up to 200.
+	if _, err := repo.ListCustomerGrid(ctx, customer.CustomerGridFilter{Limit: 200}); err != nil {
+		t.Fatalf("limit 200: %v", err)
 	}
 }
 

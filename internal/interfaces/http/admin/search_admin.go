@@ -368,7 +368,7 @@ func (h *SearchAdminHandler) Get() http.HandlerFunc {
 // this backs has no filter UI), Get returns one run's full detail by ID.
 func (h *SearchAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, apperror.Validation(err.Error()))
 			return

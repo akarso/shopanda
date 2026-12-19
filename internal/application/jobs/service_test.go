@@ -94,8 +94,8 @@ func TestService_List_CapsLimitAboveMax(t *testing.T) {
 	if _, err := svc.List(context.Background(), domainjobs.ListFilter{Limit: 500}); err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if r.listFilter.Limit != 100 {
-		t.Errorf("Limit = %d, want capped at 100", r.listFilter.Limit)
+	if r.listFilter.Limit != 200 {
+		t.Errorf("Limit = %d, want capped at 200 (PR-2152)", r.listFilter.Limit)
 	}
 }
 

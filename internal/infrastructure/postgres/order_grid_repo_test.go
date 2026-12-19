@@ -145,9 +145,13 @@ func TestOrderRepo_OrderGrid(t *testing.T) {
 	if len(rows) != 1 || rows[0].CustomerName != "" || rows[0].CustomerEmail != "" || rows[0].PaymentStatus != "" {
 		t.Fatalf("guest without payment = %+v", rows)
 	}
-	for _, f := range []order.GridFilter{{Limit: 0}, {Limit: 101}, {Limit: 1, Offset: -1}} {
+	for _, f := range []order.GridFilter{{Limit: 0}, {Limit: 201}, {Limit: 1, Offset: -1}} {
 		if _, err := repo.ListOrderGrid(ctx, f); err == nil {
 			t.Errorf("%+v: want error", f)
 		}
+	}
+	// PR-2152: admin grids page up to 200.
+	if _, err := repo.ListOrderGrid(ctx, order.GridFilter{Limit: 200}); err != nil {
+		t.Errorf("limit 200: %v", err)
 	}
 }

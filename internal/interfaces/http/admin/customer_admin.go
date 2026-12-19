@@ -77,7 +77,7 @@ func (h *CustomerAdminHandler) List() http.HandlerFunc {
 		adminID := adminIDFromRequest(r)
 		details := fullAdminScopeDetailsFromRequest(r)
 
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			h.auditor.LogAction(r.Context(), admin.AuditEntry{
 				AdminID:      adminID,

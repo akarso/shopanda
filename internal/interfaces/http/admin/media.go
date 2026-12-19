@@ -99,7 +99,7 @@ func toAssetResponse(view mediaApp.AssetView) assetResponse {
 // carries total, offset and limit (PR-1918f3).
 func (h *MediaHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return

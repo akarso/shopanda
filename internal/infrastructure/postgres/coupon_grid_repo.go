@@ -46,8 +46,8 @@ func couponGridOrder(f promotion.CouponGridFilter) string {
 // ListCouponGrid returns one page of the admin coupons grid with each
 // coupon's promotion name (PR-1918e2).
 func (r *CouponRepo) ListCouponGrid(ctx context.Context, f promotion.CouponGridFilter) ([]promotion.CouponGridRow, error) {
-	if f.Limit <= 0 || f.Limit > 100 {
-		return nil, fmt.Errorf("coupon_repo: grid: limit must be 1..100")
+	if f.Limit <= 0 || f.Limit > maxGridLimit {
+		return nil, fmt.Errorf("coupon_repo: grid: limit must be 1..%d", maxGridLimit)
 	}
 	args := &gridArgs{}
 	q := `SELECT c.id, c.code, c.promotion_id, c.usage_limit, c.usage_count, c.active, c.created_at, c.updated_at, p.name

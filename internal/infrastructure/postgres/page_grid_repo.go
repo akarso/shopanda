@@ -47,8 +47,8 @@ func pageGridOrder(f cms.GridFilter) string {
 
 // ListPageGrid returns one page of the admin pages grid (PR-1918f).
 func (r *PageRepo) ListPageGrid(ctx context.Context, f cms.GridFilter) ([]*cms.Page, error) {
-	if f.Limit <= 0 || f.Limit > 100 {
-		return nil, fmt.Errorf("page_repo: grid: limit must be 1..100")
+	if f.Limit <= 0 || f.Limit > maxGridLimit {
+		return nil, fmt.Errorf("page_repo: grid: limit must be 1..%d", maxGridLimit)
 	}
 	args := &gridArgs{}
 	q := `SELECT ` + pageColumns + ` FROM pages` + pageGridWhere(f, args) +

@@ -55,7 +55,7 @@ func (h *JobAdminHandler) audit(r *http.Request, action adminapp.AuditAction, jo
 // has_more for the pager (PR-1918g).
 func (h *JobAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, apperror.Validation(err.Error()))
 			return

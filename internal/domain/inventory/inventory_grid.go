@@ -6,8 +6,8 @@ import (
 )
 
 // MaxStockBatchRows caps one batch stock write: the largest page of the
-// admin inventory grid (PR-1972c).
-const MaxStockBatchRows = 100
+// admin inventory grid (PR-1972c), 200 since PR-2152.
+const MaxStockBatchRows = 200
 
 // StockStatus is the status column of the admin inventory grid.
 type StockStatus string

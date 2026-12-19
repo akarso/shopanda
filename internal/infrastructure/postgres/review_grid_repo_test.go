@@ -143,10 +143,14 @@ func TestReviewRepo_ReviewGrid(t *testing.T) {
 		t.Fatalf("row = %+v", r)
 	}
 
-	for _, f := range []domainReview.GridFilter{{Limit: 0}, {Limit: 101}, {Limit: 1, Offset: -1}, {Limit: 1, Status: "gone"}} {
+	for _, f := range []domainReview.GridFilter{{Limit: 0}, {Limit: 201}, {Limit: 1, Offset: -1}, {Limit: 1, Status: "gone"}} {
 		if _, err := fx.repo.ListReviewGrid(ctx, f); err == nil {
 			t.Errorf("%+v: want error", f)
 		}
+	}
+	// PR-2152: admin grids page up to 200.
+	if _, err := fx.repo.ListReviewGrid(ctx, domainReview.GridFilter{Limit: 200}); err != nil {
+		t.Errorf("limit 200: %v", err)
 	}
 }
 

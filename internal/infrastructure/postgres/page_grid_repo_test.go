@@ -96,10 +96,14 @@ func TestPageRepo_Grid(t *testing.T) {
 		!rows[0].IsActive() || !rows[0].UpdatedAt().Equal(base.Add(3*time.Hour)) || !rows[0].CreatedAt().Equal(base.Add(3*time.Hour)) {
 		t.Fatalf("row: %+v %v", rows, err)
 	}
-	for _, f := range []cms.GridFilter{{Limit: 0}, {Limit: 101}, {Limit: 1, Offset: -1}} {
+	for _, f := range []cms.GridFilter{{Limit: 0}, {Limit: 201}, {Limit: 1, Offset: -1}} {
 		if _, err := repo.ListPageGrid(ctx, f); err == nil {
 			t.Errorf("%+v: want error", f)
 		}
+	}
+	// PR-2152: admin grids page up to 200.
+	if _, err := repo.ListPageGrid(ctx, cms.GridFilter{Limit: 200}); err != nil {
+		t.Errorf("limit 200: %v", err)
 	}
 
 	// Batch: an unknown id refuses the batch and nothing is written.

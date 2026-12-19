@@ -6,8 +6,8 @@ import (
 )
 
 // MaxPriceBatchRows caps one batch price write: the largest page of the
-// admin price grid (PR-1972b).
-const MaxPriceBatchRows = 100
+// admin price grid (PR-1972b), 200 since PR-2152.
+const MaxPriceBatchRows = 200
 
 // PriceGridFilter selects one page of the admin price grid (PR-1972b).
 // Currency and StoreID are the scope; StoreID "" is the global price. SKU

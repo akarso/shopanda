@@ -61,8 +61,8 @@ func voucherGridOrder(f voucher.GridFilter) string {
 // ListVoucherGrid returns one page of the admin vouchers grid with each
 // buyer's email (PR-1918e3).
 func (r *VoucherRepo) ListVoucherGrid(ctx context.Context, f voucher.GridFilter) ([]voucher.GridRow, error) {
-	if f.Limit <= 0 || f.Limit > 100 {
-		return nil, fmt.Errorf("voucher_repo: grid: limit must be 1..100")
+	if f.Limit <= 0 || f.Limit > maxGridLimit {
+		return nil, fmt.Errorf("voucher_repo: grid: limit must be 1..%d", maxGridLimit)
 	}
 	args := &gridArgs{}
 	q := `SELECT ` + voucherGridColumns + `, COALESCE(c.email, o.contact_email, '')` + voucherGridFrom + voucherGridWhere(f, args) +

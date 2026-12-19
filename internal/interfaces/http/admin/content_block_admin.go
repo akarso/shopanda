@@ -93,7 +93,7 @@ func (h *ContentBlockAdminHandler) audit(r *http.Request, action admin.AuditActi
 // List handles GET /api/v1/admin/content-blocks.
 func (h *ContentBlockAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return

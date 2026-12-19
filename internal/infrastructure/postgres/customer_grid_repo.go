@@ -35,8 +35,8 @@ func (r *CustomerRepo) ListCustomerGrid(ctx context.Context, f customer.Customer
 	if f.Offset < 0 {
 		return nil, fmt.Errorf("customer_repo: customer grid: negative offset")
 	}
-	if f.Limit <= 0 || f.Limit > 100 {
-		return nil, fmt.Errorf("customer_repo: customer grid: limit must be 1..100")
+	if f.Limit <= 0 || f.Limit > maxGridLimit {
+		return nil, fmt.Errorf("customer_repo: customer grid: limit must be 1..%d", maxGridLimit)
 	}
 	args := &gridArgs{}
 	where := customerGridWhere(f, args)

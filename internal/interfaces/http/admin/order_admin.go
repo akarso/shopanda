@@ -86,7 +86,7 @@ func adminScopeDetailsFromRequest(r *http.Request) map[string]interface{} {
 // List handles GET /api/v1/admin/orders with Track 3 audit logging.
 func (h *OrderAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return

@@ -48,8 +48,8 @@ func blockGridOrder(f cms.BlockGridFilter) string {
 // ListBlockGrid returns one page of the admin content blocks grid
 // (PR-1918f2).
 func (r *ContentBlockRepo) ListBlockGrid(ctx context.Context, f cms.BlockGridFilter) ([]*cms.ContentBlock, error) {
-	if f.Limit <= 0 || f.Limit > 100 {
-		return nil, fmt.Errorf("content_block_repo: grid: limit must be 1..100")
+	if f.Limit <= 0 || f.Limit > maxGridLimit {
+		return nil, fmt.Errorf("content_block_repo: grid: limit must be 1..%d", maxGridLimit)
 	}
 	args := &gridArgs{}
 	q := `SELECT ` + contentBlockColumns + ` FROM content_blocks` + blockGridWhere(f, args) +

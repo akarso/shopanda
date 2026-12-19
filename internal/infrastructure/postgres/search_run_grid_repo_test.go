@@ -104,10 +104,14 @@ func TestSearchIndexRunRepo_Grid(t *testing.T) {
 		!got.StartedAt.Equal(base) || !got.FinishedAt.Equal(*at(4)) || strings.Join([]string{got.ScopeParams["ids"].([]interface{})[0].(string)}, "") != "p1" {
 		t.Fatalf("row = %+v", got)
 	}
-	for _, f := range []domainsearch.RunGridFilter{{Limit: 0}, {Limit: 101}, {Limit: 5, Offset: -1}} {
+	for _, f := range []domainsearch.RunGridFilter{{Limit: 0}, {Limit: 201}, {Limit: 5, Offset: -1}} {
 		if _, err := repo.ListRunGrid(ctx, f); err == nil {
 			t.Errorf("%+v: want error", f)
 		}
+	}
+	// PR-2152: admin grids page up to 200.
+	if _, err := repo.ListRunGrid(ctx, domainsearch.RunGridFilter{Limit: 200}); err != nil {
+		t.Errorf("limit 200: %v", err)
 	}
 	if _, err := repo.ListRunGrid(ctx, domainsearch.RunGridFilter{Limit: 100}); err != nil {
 		t.Fatalf("limit 100: %v", err)
