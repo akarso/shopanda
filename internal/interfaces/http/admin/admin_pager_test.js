@@ -53,6 +53,28 @@ test("pagerHTML: nav label, current page, disabled ends, size select", () => {
     assert.match(clamped, /Texts 101–120 of 120/);
 });
 
+// PR-2151: Per page | range | page buttons, so they do not cluster in the
+// middle; the start zone stays without a size select to keep the range centred.
+test("pagerHTML: three zones in order, start zone kept without sizes", () => {
+    const html = pager.pagerHTML({ page: 2, size: 20, total: 95, noun: "Orders", sizes: [20, 50] });
+    const zones = [...html.matchAll(/class="admin-pager-(start|range|pages)"/g)].map((m) => m[1]);
+    assert.deepEqual(zones, ["start", "range", "pages"]);
+    assert.match(html, /<div class="admin-pager-start"><label class="admin-pager-size">Per page <select data-pager-size>/);
+    assert.match(html, /<div class="admin-pager-pages"><button[^>]*data-pager-page="1">First<\/button>/);
+    assert.match(html, /data-pager-page="5">Last<\/button><\/div><\/nav>$/);
+    const bare = pager.pagerHTML({ page: 1, size: 20, total: 5, noun: "Orders" });
+    assert.match(bare, /<div class="admin-pager-start"><\/div><span class="admin-pager-range"/);
+});
+
+// PR-2151: an empty list shows no pager; the table already says so. A list
+// without a total still gets its pager on page 1.
+test("pagerHTML: no pager for an empty list", () => {
+    assert.equal(pager.pagerHTML({ page: 1, size: 20, total: 0, noun: "Orders", sizes: [20, 50] }), "");
+    assert.equal(pager.pagerHTML({ page: 3, size: 20, total: 0, noun: "Orders" }), "");
+    assert.match(pager.pagerHTML({ page: 1, size: 20, total: 1, noun: "Orders" }), /Orders 1–1 of 1/);
+    assert.match(pager.pagerHTML({ page: 1, size: 20, total: null, hasNext: false, noun: "Jobs" }), /Jobs from 1/);
+});
+
 test("pagerHTML without a total: First / Previous / Next only", () => {
     const html = pager.pagerHTML({ page: 3, size: 20, total: null, hasNext: true, noun: "Jobs" });
     assert.doesNotMatch(html, /Last|aria-current/);
