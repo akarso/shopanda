@@ -114,8 +114,9 @@ type MenuItem struct {
 	linkTarget string
 	position   int
 	isActive   bool
-	// showCategoryTree lists the linked category's children under the item
-	// on the storefront. Only category links carry it.
+	// showCategoryTree lists categories under the item on the storefront:
+	// the linked category's children, or every category for the Categories
+	// link. Only those two carry it (CanShowCategoryTree).
 	showCategoryTree bool
 	createdAt        time.Time
 	updatedAt        time.Time
@@ -193,14 +194,30 @@ func (i *MenuItem) LinkTarget() string { return i.linkTarget }
 func (i *MenuItem) Position() int      { return i.position }
 func (i *MenuItem) IsActive() bool     { return i.isActive }
 
-// ShowCategoryTree reports whether the storefront lists the linked
-// category's children under this item.
+// CategoriesPath is the storefront category index.
+const CategoriesPath = "/categories"
+
+// ShowCategoryTree reports whether the storefront lists categories under
+// this item (see showCategoryTree).
 func (i *MenuItem) ShowCategoryTree() bool { return i.showCategoryTree }
 
-// SetShowCategoryTree turns the category tree on or off. A non-category
-// link always stays off.
+// IsCategoriesLink reports whether the item links to the category index
+// (/categories, the "Categories" entry of the menu editor; PR-2154).
+func (i *MenuItem) IsCategoriesLink() bool {
+	return i.linkType == LinkTypeURL && strings.TrimSuffix(strings.TrimSpace(i.linkTarget), "/") == CategoriesPath
+}
+
+// CanShowCategoryTree reports whether the item may show a category tree:
+// a category link (its subcategories) or the Categories link (all
+// categories). Under such an item only categories may be nested by hand.
+func (i *MenuItem) CanShowCategoryTree() bool {
+	return i.linkType == LinkTypeCategory || i.IsCategoriesLink()
+}
+
+// SetShowCategoryTree turns the category tree on or off. An item that
+// cannot show one (CanShowCategoryTree) always stays off.
 func (i *MenuItem) SetShowCategoryTree(show bool) {
-	i.showCategoryTree = show && i.linkType == LinkTypeCategory
+	i.showCategoryTree = show && i.CanShowCategoryTree()
 }
 func (i *MenuItem) CreatedAt() time.Time { return i.createdAt }
 func (i *MenuItem) UpdatedAt() time.Time { return i.updatedAt }
@@ -268,6 +285,30 @@ func ValidateMenuItems(items []*MenuItem) error {
 	for id := range ids {
 		if err := visit(id); err != nil {
 			return err
+		}
+	}
+	return validateCategoryNesting(items)
+}
+
+// validateCategoryNesting (PR-2154): a link shows either its generated
+// category tree or items nested by hand, never both; and under a category
+// link or the Categories link only categories may be nested by hand.
+// Items are checked in batch order, so the first broken one is reported.
+func validateCategoryNesting(items []*MenuItem) error {
+	byID := make(map[string]*MenuItem, len(items))
+	for _, item := range items {
+		byID[item.ID()] = item
+	}
+	for _, item := range items {
+		parent := byID[item.ParentID()]
+		if parent == nil {
+			continue
+		}
+		if parent.ShowCategoryTree() {
+			return fmt.Errorf("menu items: %q shows its category tree, so nothing can be nested under it; turn off Show category tree or move %q out", parent.Label(), item.Label())
+		}
+		if parent.CanShowCategoryTree() && item.LinkType() != LinkTypeCategory {
+			return fmt.Errorf("menu items: only categories can be nested under %q; move %q out", parent.Label(), item.Label())
 		}
 	}
 	return nil

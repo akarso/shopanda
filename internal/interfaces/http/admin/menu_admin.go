@@ -60,7 +60,9 @@ type adminMenuItemResponse struct {
 	LinkTarget string `json:"link_target"`
 	Position   int    `json:"position"`
 	IsActive   bool   `json:"is_active"`
-	// ShowCategoryTree lists a category item's child categories on the storefront.
+	// ShowCategoryTree lists categories under the item on the storefront: a
+	// category item's subcategories, or every category for the Categories
+	// link (/categories, PR-2154).
 	ShowCategoryTree bool `json:"show_category_tree"`
 }
 
@@ -83,7 +85,8 @@ type updateMenuItemRequest struct {
 	LinkTarget string `json:"link_target"`
 	Position   int    `json:"position"`
 	IsActive   *bool  `json:"is_active"`
-	// ShowCategoryTree is ignored for non-category items.
+	// ShowCategoryTree is ignored for items other than category links and the
+	// Categories link. With it on, nothing may be nested under the item.
 	ShowCategoryTree bool `json:"show_category_tree"`
 }
 

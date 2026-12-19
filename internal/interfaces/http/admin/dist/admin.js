@@ -4105,10 +4105,8 @@
             }
             html += '<input type="hidden" name="parent_id" value="' + esc(String(item.parent_id || "")) + '">' +
                 '<input type="hidden" name="position" value="' + esc(String(item.position || 0)) + '">';
-            if (linkType === "category") {
-                html += '<label class="menu-item-active"><input type="checkbox" name="show_category_tree"' + (item.show_category_tree ? " checked" : "") +
-                    '> Show category tree</label>' +
-                    '<p class="admin-form-hint">Lists this category\'s subcategories under it on the storefront, up to 3 levels.</p>';
+            if (window.ShopandaMenuNesting.canShowTree(item)) {
+                html += menuCategoryTreeControl(item, menuItemHasChildren(ordered, itemID));
             }
             html += '<label class="menu-item-active"><input type="checkbox" name="is_active"' + (item.is_active !== false ? " checked" : "") + '> Active</label>' +
                 '<div class="menu-item-actions">' +
@@ -4120,6 +4118,29 @@
                 '</li>';
         }
         html += '</ol>';
+        return html;
+    }
+
+    // menuCategoryTreeControl is the Show category tree checkbox of a
+    // category link or the Categories link (PR-1977, PR-2154). The link shows
+    // either the generated tree or items nested by hand: with nested items
+    // the checkbox is disabled. A menu saved before PR-2154 with both keeps
+    // the box enabled (to turn it off) and gets a warning.
+    function menuCategoryTreeControl(item, nested) {
+        var treeOn = !!item.show_category_tree;
+        var locked = nested && !treeOn;
+        var what = window.ShopandaMenuNesting.isCategoriesLink(item)
+            ? "Lists every category under this link on the storefront, up to 3 levels."
+            : "Lists this category's subcategories under it on the storefront, up to 3 levels.";
+        var rule = locked
+            ? " Items are nested under it by hand; move them out to use the tree."
+            : " With it on, nothing can be nested under it; without it, you can nest categories only.";
+        var html = '<label class="menu-item-active"><input type="checkbox" name="show_category_tree"' + (treeOn ? " checked" : "") + (locked ? " disabled" : "") +
+            '> Show category tree</label>' +
+            '<p class="admin-form-hint">' + esc(what + rule) + '</p>';
+        if (nested && treeOn) {
+            html += '<p class="menu-item-warning" role="status">This link shows its category tree and items nested by hand. The menu cannot be saved like this: turn off Show category tree or move the nested items out.</p>';
+        }
         return html;
     }
 
@@ -4275,6 +4296,16 @@
             if (!next) {
                 return;
             }
+            // PR-2154: a move that breaks the category rules is refused with
+            // the reason; the menu stays as it was.
+            var refused = window.ShopandaMenuNesting.moveError(next, id);
+            if (refused) {
+                var status = editorRoot.querySelector("#menu-add-status");
+                if (status) {
+                    status.textContent = refused;
+                }
+                return;
+            }
             rerender(next, statusText);
             var row = null;
             editorRoot.querySelectorAll(".menu-item-row").forEach(function (candidate) {
@@ -4404,6 +4435,12 @@
                     is_active: form.elements.is_active.checked,
                     items: readMenuItemsFromEditor(editorRoot)
                 };
+                // PR-2154: the save would be refused; say why without a request.
+                var nestingProblem = window.ShopandaMenuNesting.nestingError(payload.items);
+                if (nestingProblem) {
+                    msg.innerHTML = '<p role="alert">' + esc(nestingProblem) + "</p>";
+                    return;
+                }
                 api("/admin/menus/" + encodeURIComponent(menuID), {
                     method: "PUT",
                     body: JSON.stringify(payload)
