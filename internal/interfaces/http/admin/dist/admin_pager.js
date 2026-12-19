@@ -2,7 +2,8 @@
 // PR-1918h). First, Previous, numbered pages around the current one with
 // the first and last always shown (1 … 4 5 [6] 7 8 … 100), Next, Last, the
 // row range ("Texts 51–100 of 4,812") in a status region, and an optional
-// page size select. A list without a total (counting is expensive) gets
+// page size select, laid out as Per page | range | page buttons (PR-2151).
+// An empty list (total 0) gets no pager. A list without a total (counting is expensive) gets
 // First / Previous / Next only. Buttons carry data-pager-page (the target
 // page); the size select carries data-pager-size. Loaded before admin.js;
 // also CommonJS-exported for Node tests.
@@ -80,11 +81,14 @@
         var size = opts.size;
         var noun = opts.noun || "Rows";
         var known = opts.total != null;
+        if (known && !opts.total) {
+            return ""; // empty list: the table says so (PR-2151)
+        }
         var pages = known ? Math.max(1, Math.ceil(opts.total / size)) : null;
         var page = known ? clampPage(opts.page, pages) : Math.max(1, Math.floor(opts.page) || 1);
         var first = page <= 1;
         var last = known ? page >= pages : !opts.hasNext;
-        var html = '<nav class="admin-pager" aria-label="' + esc(opts.label || "Pages") + '">' +
+        var html = '<div class="admin-pager-pages">' +
             button("First", 1, first) + button("Previous", page - 1, first);
         if (known) {
             var items = pageItems(page, pages);
@@ -102,16 +106,22 @@
         if (known) {
             html += button("Last", pages, last);
         }
-        html += '<span class="admin-pager-range" role="status" aria-live="polite">' +
-            esc(known ? rangeText(page, size, opts.total, noun) : noun + " from " + count((page - 1) * size + 1)) + "</span>";
+        html += "</div>";
+        // Three zones (PR-2151): Per page at the start, the row range in the
+        // middle, the page buttons at the end. The start zone is there even
+        // without a size select, so the range stays centred.
+        var start = '<div class="admin-pager-start">';
         if (opts.sizes && opts.sizes.length) {
-            html += '<label class="admin-pager-size">Per page <select data-pager-size>';
+            start += '<label class="admin-pager-size">Per page <select data-pager-size>';
             for (var s = 0; s < opts.sizes.length; s++) {
-                html += '<option value="' + opts.sizes[s] + '"' + (opts.sizes[s] === size ? " selected" : "") + ">" + opts.sizes[s] + "</option>";
+                start += '<option value="' + opts.sizes[s] + '"' + (opts.sizes[s] === size ? " selected" : "") + ">" + opts.sizes[s] + "</option>";
             }
-            html += "</select></label>";
+            start += "</select></label>";
         }
-        return html + "</nav>";
+        start += "</div>";
+        var range = '<span class="admin-pager-range" role="status" aria-live="polite">' +
+            esc(known ? rangeText(page, size, opts.total, noun) : noun + " from " + count((page - 1) * size + 1)) + "</span>";
+        return '<nav class="admin-pager" aria-label="' + esc(opts.label || "Pages") + '">' + start + range + html + "</nav>";
     }
 
     // bind wires a rendered pager in host: onPage(page) for a page button,

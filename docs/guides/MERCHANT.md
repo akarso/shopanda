@@ -304,7 +304,7 @@ If you are not the server operator, hand the CSV files to whoever manages the Sh
    - Both search as you type, from two characters.
    - **Status** and **Payment** keep orders in one order status or with one payment status (pending, completed, failed, refunded).
 3. Click **Total**, **Status** or **Date** to sort; click again to reverse. Newest orders come first by default.
-4. Page through with the pager below the table; the range shows how many orders match. Choose 20, 50 or 100 per page.
+4. Page through with the pager below the table: **Per page** (20, 50 or 100) on the left, how many orders match in the middle, the page buttons on the right. An empty list shows no pager. Other lists with this pager look the same (PR-2151).
 5. Open an order to review details.
 
 The Customer column shows the account's name and email, or **Guest** with the contact email. The Payment column shows the payment's own status; a dash means the order has no payment yet. The Total is the amount the customer pays, with shipping, fees and tax. Filters, sort and page stay in the address, so you can bookmark or share a view; the customer search does not, so a searched email does not stay in the browser history.

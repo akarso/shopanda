@@ -89,7 +89,7 @@ test("gridHTML: columns, ticks on failed jobs only, row actions, selects, pager 
     assert.equal((grid.gridHTML(s, [], Object.assign({ canWrite: true, types: ["email.send"] }, view)).match(/value="email.send"/g) || []).length, 1, "a known type is listed once");
     s.type = "legacy.type";
     s.offset = 20;
-    assert.match(grid.gridHTML(s, jobs(), Object.assign({ canWrite: true }, view)), /data-pager-page="1">Previous[\s\S]*Jobs from 21/, "page 2");
+    assert.match(grid.gridHTML(s, jobs(), Object.assign({ canWrite: true }, view)), /Jobs from 21<\/span><div class="admin-pager-pages">[\s\S]*data-pager-page="1">Previous/, "page 2");
     s.offset = 0;
     assert.match(html, /<button type="button" data-job-retry>Retry selected<\/button>/);
     assert.match(grid.gridHTML(s, jobs(), Object.assign({ canWrite: true, hasNext: false }, view)), /data-pager-page="2" disabled>Next/, "last page: Next is off");
