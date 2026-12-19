@@ -2158,7 +2158,9 @@ paths:
         `value` is what products store, `label` the default text (omitted
         when it is the value), `labels` the text per store language. The
         product tax classes the batch may set (`tax_classes`, PR-1913j)
-        and `max_products` (500). Needs `products.write` (PR-1985).
+        and `max_products` (500). `attribute_groups` lists the groups a
+        product chooses (`{code, label}`, by code; groups on every product
+        are not listed, PR-2157b). Needs `products.write` (PR-1985).
       security:
         - bearerAuth: []
       responses:
@@ -2181,6 +2183,9 @@ paths:
                           labels: { pl: Czerwony }
                         - value: blue
                   tax_classes: [standard, reduced, zero, digital]
+                  attribute_groups:
+                    - code: apparel
+                      label: Apparel
                   max_products: 500
                 error: null
         "401":
@@ -2197,7 +2202,10 @@ paths:
         they are. Each value is checked against its attribute definition.
         Optional `tax_class` sets the product tax class on every product
         (`""` = shop default; omitted or null leaves it; PR-1913j); with it,
-        `attributes` may be empty. All-or-nothing: a bad value (422) or a missing product (404) writes
+        `attributes` may be empty. Optional `attribute_group` sets the
+        product's attribute group (`""` = none, show every group; omitted or
+        null leaves it; another code must be a group a product chooses, else
+        422; PR-2157b). All-or-nothing: a bad value (422) or a missing product (404) writes
         nothing. One audit entry `product.batch_attributes` per request; one
         `catalog.product.updated` event per product. Needs `products.write`
         (PR-1985).
@@ -2225,6 +2233,10 @@ paths:
                   nullable: true
                   enum: ["", standard, reduced, zero, digital]
                   description: Product tax class for every product; "" = shop default; omitted or null = unchanged (PR-1913j).
+                attribute_group:
+                  type: string
+                  nullable: true
+                  description: Attribute group code (a group a product chooses) for every product; "" = none; omitted or null = unchanged (PR-2157b).
             example:
               product_ids: ["5d3c0a5e-7f1b-4a0e-9f61-6f0d0c1b2a01"]
               attributes:

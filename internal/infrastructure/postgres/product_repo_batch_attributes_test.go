@@ -137,3 +137,68 @@ func TestProductRepo_SetBatch_TaxClass(t *testing.T) {
 		t.Errorf("cleared tax_class = %q, want NULL", *stored)
 	}
 }
+
+// PR-2157b: SetBatch sets the attribute group, clears it to NULL with "",
+// and leaves it alone when the change does not name it.
+func TestProductRepo_SetBatch_AttributeGroup(t *testing.T) {
+	db := testDB(t)
+	ensureProductsTable(t, db)
+	repo, err := postgres.NewProductRepo(db)
+	if err != nil {
+		t.Fatalf("NewProductRepo: %v", err)
+	}
+	ctx := productRepoAdminCtx()
+
+	a := mustNewProduct(t, "A", "batch-group-a")
+	a.TaxClass = "zero"
+	b := mustNewProduct(t, "B", "batch-group-b")
+	b.AttributeGroup = "toys"
+	c := mustNewProduct(t, "C", "batch-group-c")
+	c.AttributeGroup = "toys"
+	for _, p := range []*catalog.Product{&a, &b, &c} {
+		if err := repo.Create(ctx, p); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+	}
+	apparel, empty := "apparel", ""
+	if err := repo.SetBatch(ctx, []string{a.ID, b.ID}, catalog.ProductBatchChange{AttributeGroup: &apparel}); err != nil {
+		t.Fatalf("SetBatch group: %v", err)
+	}
+	for _, pid := range []string{a.ID, b.ID} {
+		got, err := repo.FindByID(ctx, pid)
+		if err != nil || got == nil {
+			t.Fatalf("FindByID: %v", err)
+		}
+		if got.AttributeGroup != "apparel" {
+			t.Errorf("%s group = %q, want apparel", got.Slug, got.AttributeGroup)
+		}
+	}
+	gotA, _ := repo.FindByID(ctx, a.ID)
+	if gotA.TaxClass != "zero" {
+		t.Errorf("tax class changed: %q", gotA.TaxClass)
+	}
+	gotC, _ := repo.FindByID(ctx, c.ID)
+	if gotC.AttributeGroup != "toys" {
+		t.Errorf("unselected product group = %q, want toys", gotC.AttributeGroup)
+	}
+
+	reduced := "reduced"
+	if err := repo.SetBatch(ctx, []string{a.ID}, catalog.ProductBatchChange{TaxClass: &reduced}); err != nil {
+		t.Fatalf("SetBatch class: %v", err)
+	}
+	gotA, _ = repo.FindByID(ctx, a.ID)
+	if gotA.AttributeGroup != "apparel" || gotA.TaxClass != "reduced" {
+		t.Errorf("after class: group %q, class %q", gotA.AttributeGroup, gotA.TaxClass)
+	}
+
+	if err := repo.SetBatch(ctx, []string{a.ID}, catalog.ProductBatchChange{AttributeGroup: &empty}); err != nil {
+		t.Fatalf("SetBatch clear: %v", err)
+	}
+	var stored *string
+	if err := db.QueryRowContext(ctx, `SELECT attribute_group FROM products WHERE id = $1`, a.ID).Scan(&stored); err != nil {
+		t.Fatalf("select: %v", err)
+	}
+	if stored != nil {
+		t.Errorf("cleared attribute_group = %q, want NULL", *stored)
+	}
+}

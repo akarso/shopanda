@@ -50,6 +50,14 @@ type batchAttributesRequest struct {
 	// TaxClass: omitted or null leaves each product's class; "" sets the
 	// shop default (PR-1913j).
 	TaxClass *string `json:"tax_class"`
+	// AttributeGroup: omitted or null leaves each product's group; ""
+	// clears it (PR-2157b).
+	AttributeGroup *string `json:"attribute_group"`
+}
+
+type batchAttributeGroupDTO struct {
+	Code  string `json:"code"`
+	Label string `json:"label"`
 }
 
 // Attributes handles GET /api/v1/admin/products/batch-attributes.
@@ -70,10 +78,20 @@ func (h *ProductBatchAttributesHandler) Attributes() http.HandlerFunc {
 				Options:  d.Options,
 			})
 		}
+		groups, err := h.batch.ChoosableGroups(r.Context())
+		if err != nil {
+			httpshared.JSONError(w, err)
+			return
+		}
+		groupsOut := make([]batchAttributeGroupDTO, 0, len(groups))
+		for _, g := range groups {
+			groupsOut = append(groupsOut, batchAttributeGroupDTO{Code: g.Code, Label: g.Label})
+		}
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
-			"attributes":   out,
-			"tax_classes":  catalog.ProductTaxClasses,
-			"max_products": admin.MaxBatchAttributeProducts,
+			"attributes":       out,
+			"tax_classes":      catalog.ProductTaxClasses,
+			"attribute_groups": groupsOut,
+			"max_products":     admin.MaxBatchAttributeProducts,
 		})
 	}
 }
@@ -92,7 +110,7 @@ func (h *ProductBatchAttributesHandler) Apply() http.HandlerFunc {
 			httpshared.JSONError(w, err)
 			return
 		}
-		ids, err := h.batch.Apply(r.Context(), req.ProductIDs, req.Attributes, req.TaxClass)
+		ids, err := h.batch.Apply(r.Context(), req.ProductIDs, req.Attributes, req.TaxClass, req.AttributeGroup)
 		if err != nil {
 			// Rejected ids are not logged one by one: the list may be
 			// over the cap or malformed.
@@ -136,6 +154,9 @@ func (h *ProductBatchAttributesHandler) audit(r *http.Request, count int, ids []
 	}
 	if req.TaxClass != nil {
 		details["tax_class"] = *req.TaxClass
+	}
+	if req.AttributeGroup != nil {
+		details["attribute_group"] = *req.AttributeGroup
 	}
 	entry := admin.AuditEntry{
 		AdminID:      adminIDFromRequest(r),

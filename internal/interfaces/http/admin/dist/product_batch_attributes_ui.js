@@ -3,8 +3,9 @@
 // Select products in the list, tick "Change" next to each attribute to write,
 // and every selected product gets those values. Unticked attributes stay as
 // they are. The first row sets the product tax class (PR-1913j) when the
-// server lists tax_classes. Loaded before admin.js; also CommonJS-exported
-// for Node tests.
+// server lists tax_classes; the next sets the attribute group (PR-2157b)
+// when it lists attribute_groups (groups a product chooses). Loaded before
+// admin.js; also CommonJS-exported for Node tests.
 (function (root) {
     function esc(s) {
         return String(s == null ? "" : s)
@@ -35,13 +36,30 @@
         return html + '</select></td></tr>';
     }
 
+    // groupRowHTML is the "Attribute group" row (PR-2157b): "None: show
+    // every group" plus the groups a product chooses ({code, label}).
+    function groupRowHTML(groups) {
+        var html = '<tr>' +
+            '<td><label><input type="checkbox" data-batch-group-change aria-label="Change Attribute group"> Change</label></td>' +
+            '<td>Attribute group</td>' +
+            '<td><select data-batch-group-value aria-label="Attribute group value" disabled>' +
+            '<option value="">None: show every group</option>';
+        for (var i = 0; i < groups.length; i++) {
+            var g = groups[i] || {};
+            html += '<option value="' + esc(g.code) + '">' + esc(g.label || g.code) + '</option>';
+        }
+        return html + '</select></td></tr>';
+    }
+
     // formHTML renders one row per attribute: a "Change" checkbox and the
     // value control (disabled until Change is ticked). taxClasses (optional)
-    // adds the "Tax class" row first.
-    function formHTML(attrs, selectedCount, taxClasses) {
+    // adds the "Tax class" row first, groups (optional) the "Attribute
+    // group" row after it.
+    function formHTML(attrs, selectedCount, taxClasses, groups) {
         attrs = attrs || [];
         taxClasses = taxClasses || [];
-        var rows = attrs.length + (taxClasses.length ? 1 : 0);
+        groups = groups || [];
+        var rows = attrs.length + (taxClasses.length ? 1 : 0) + (groups.length ? 1 : 0);
         var html = '<form data-batch-attributes-form>' +
             '<h3>Update attributes on ' + esc(String(selectedCount)) + ' selected product' + (selectedCount === 1 ? '' : 's') + '</h3>' +
             '<p>Tick "Change" next to each attribute to write. Other attributes stay as they are on each product.</p>';
@@ -51,6 +69,9 @@
             html += '<table class="admin-table"><thead><tr><th scope="col">Change</th><th scope="col">Attribute</th><th scope="col">Value</th></tr></thead><tbody>';
             if (taxClasses.length) {
                 html += taxClassRowHTML(taxClasses);
+            }
+            if (groups.length) {
+                html += groupRowHTML(groups);
             }
             html += shared().rowsHTML(attrs);
             html += '</tbody></table>';
@@ -73,20 +94,25 @@
         return built.ok ? { ok: true, attributes: built.attributes } : built;
     }
 
-    // buildRequest is buildAttributes plus the tax class entry
-    // ({change, value}); tax_class is sent only when its Change is ticked.
-    function buildRequest(attrs, entries, taxEntry) {
+    // buildRequest is buildAttributes plus the tax class and attribute
+    // group entries ({change, value}); tax_class and attribute_group are
+    // sent only when their Change is ticked ("" = shop default / none).
+    function buildRequest(attrs, entries, taxEntry, groupEntry) {
         var built = collectAttributes(attrs, entries);
         if (!built.ok) {
             return built;
         }
         var taxChange = !!(taxEntry && taxEntry.change);
-        if (built.count === 0 && !taxChange) {
-            return { ok: false, error: "Tick \"Change\" next to at least one attribute or the tax class." };
+        var groupChange = !!(groupEntry && groupEntry.change);
+        if (built.count === 0 && !taxChange && !groupChange) {
+            return { ok: false, error: "Tick \"Change\" next to at least one attribute, the tax class or the attribute group." };
         }
         var body = { attributes: built.attributes };
         if (taxChange) {
             body.tax_class = taxEntry.value == null ? "" : String(taxEntry.value);
+        }
+        if (groupChange) {
+            body.attribute_group = groupEntry.value == null ? "" : String(groupEntry.value);
         }
         return { ok: true, body: body };
     }
@@ -96,13 +122,36 @@
         return built.ok ? { ok: true, attributes: built.values, count: built.count } : built;
     }
 
-    function readTaxEntry(form) {
-        var change = form.querySelector("[data-batch-tax-change]");
-        var value = form.querySelector("[data-batch-tax-value]");
+    // readRowEntry reads one extra row: name "tax" or "group".
+    function readRowEntry(form, name) {
+        var change = form.querySelector("[data-batch-" + name + "-change]");
+        var value = form.querySelector("[data-batch-" + name + "-value]");
         return {
             change: !!(change && change.checked),
             value: value ? value.value : ""
         };
+    }
+
+    function readTaxEntry(form) {
+        return readRowEntry(form, "tax");
+    }
+
+    function readGroupEntry(form) {
+        return readRowEntry(form, "group");
+    }
+
+    // bindRowToggle enables a row's value only while its Change is ticked.
+    function bindRowToggle(form, name) {
+        var change = form.querySelector("[data-batch-" + name + "-change]");
+        if (!change || !change.addEventListener) {
+            return;
+        }
+        change.addEventListener("change", function () {
+            var value = form.querySelector("[data-batch-" + name + "-value]");
+            if (value) {
+                value.disabled = !this.checked;
+            }
+        });
     }
 
     function readEntries(formEl, attrs) {
@@ -208,31 +257,25 @@
                     panel.innerHTML = '<p role="alert">Select at most ' + esc(String(data.max_products)) + ' products at once.</p>';
                     return;
                 }
-                showForm(data.attributes, ids, Array.isArray(data.tax_classes) ? data.tax_classes : []);
+                showForm(data.attributes, ids, Array.isArray(data.tax_classes) ? data.tax_classes : [],
+                    Array.isArray(data.attribute_groups) ? data.attribute_groups : []);
             }).catch(function (err) {
                 panel.innerHTML = '<p role="alert">' + esc(opts.errorMessage(err, "Failed to load attributes.")) + '</p>';
             });
         });
 
-        function showForm(attrs, ids, taxClasses) {
-            panel.innerHTML = formHTML(attrs, ids.length, taxClasses);
+        function showForm(attrs, ids, taxClasses, groups) {
+            panel.innerHTML = formHTML(attrs, ids.length, taxClasses, groups);
             var form = panel.querySelector("[data-batch-attributes-form]");
-            var taxChange = form.querySelector("[data-batch-tax-change]");
-            if (taxChange && taxChange.addEventListener) {
-                taxChange.addEventListener("change", function () {
-                    var value = form.querySelector("[data-batch-tax-value]");
-                    if (value) {
-                        value.disabled = !this.checked;
-                    }
-                });
-            }
+            bindRowToggle(form, "tax");
+            bindRowToggle(form, "group");
             shared().bindToggles(form);
             form.querySelector("[data-batch-cancel]").addEventListener("click", function () {
                 panel.innerHTML = "";
             });
             form.addEventListener("submit", function (e) {
                 e.preventDefault();
-                var built = buildRequest(attrs, readEntries(form, attrs), readTaxEntry(form));
+                var built = buildRequest(attrs, readEntries(form, attrs), readTaxEntry(form), readGroupEntry(form));
                 if (!built.ok) {
                     setMessage(built.error, true);
                     return;
@@ -277,6 +320,7 @@
         buildRequest: buildRequest,
         readEntries: readEntries,
         readTaxEntry: readTaxEntry,
+        readGroupEntry: readGroupEntry,
         selectedIDs: selectedIDs,
         toolbarHTML: toolbarHTML,
         mount: mount

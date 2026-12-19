@@ -1,6 +1,9 @@
 package catalog
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // AttributeGroup groups a set of attributes that apply together to products.
 // A product can be assigned one or more groups, and each group defines which
@@ -59,4 +62,23 @@ func (g *AttributeGroup) RemoveAttribute(code string) {
 			return
 		}
 	}
+}
+
+// ValidateChosenAttributeGroup checks a product's attribute group code
+// (PR-2157): "" (none chosen) or the code of a group in groups with
+// PerProduct set. The error says why another code is refused.
+func ValidateChosenAttributeGroup(groups []AttributeGroup, code string) error {
+	if code == "" {
+		return nil
+	}
+	for _, g := range groups {
+		if g.Code != code {
+			continue
+		}
+		if !g.PerProduct {
+			return fmt.Errorf("attribute group %q is on every product; untick On every product on the group to choose it for a product", code)
+		}
+		return nil
+	}
+	return fmt.Errorf("attribute group %q does not exist", code)
 }

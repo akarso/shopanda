@@ -79,7 +79,8 @@ func runImportProducts(cfg *config.Config, log logger.Logger) error {
 			WithRowHooks(regs.Import).
 			WithBus(bus).
 			WithRelations(relationRepo).
-			WithStockSettings(stockSettingsRepo)
+			WithStockSettings(stockSettingsRepo).
+			WithAttributeGroups(adminApp.NewAttributeStore(postgres.NewConfigRepo(conn))) // PR-2157b attribute_group column
 		assetRepo, err := postgres.NewAssetRepo(conn)
 		if err != nil {
 			return nil, fmt.Errorf("asset repo: %w", err)
