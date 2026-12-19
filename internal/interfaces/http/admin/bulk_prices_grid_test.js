@@ -2,11 +2,12 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_pager.js");
 require("./dist/product_grid_picker.js");
 const edit = require("./dist/admin_edit_grid.js");
 const grid = require("./dist/bulk_prices_grid.js");
 const cfg = grid.config({ currency: "PLN" }, "1999 = 19.99");
-const { installPickerDOM, waitFor } = require("./picker_fake_dom_helper.js");
+const { installPickerDOM, waitFor, pagerButton } = require("./picker_fake_dom_helper.js");
 
 function rows() {
     return [
@@ -65,7 +66,7 @@ test("gridHTML marks a changed row, shows the fallback and reads without write a
     assert.match(html, /data-edit-input="v2" class="bulk-price-input" aria-invalid="false" aria-label="Price for CUP" value="" placeholder="999">/);
     assert.match(html, /Unset<\/span> <span class="settings-scope-note">Global fallback 999<\/span>/);
     assert.match(html, /Store override/);
-    assert.match(html, /Page 1 of 3 \(45 variants\)/);
+    assert.match(html, /Variants 1–20 of 45/);
     assert.match(html, /Price in PLN, smallest unit \(1999 = 19\.99\)/);
     assert.match(html, /data-edit-savebar><span role="status" aria-live="polite" data-edit-count>1 unsaved change<\/span>/);
     const readOnly = edit.gridHTML(s, cfg, { canWrite: false });
@@ -138,13 +139,13 @@ test("mount: edit, Escape, ask before paging, discard, then the next page", asyn
     assert.equal(host.querySelector("[data-edit-savebar]").innerHTML, "");
 
     typeInto(host, "v2", "50");
-    host.querySelector('[data-edit-page="next"]').dispatchEvent({ type: "click" });
+    pagerButton(host, "Next").dispatchEvent({ type: "click" });
     assert.equal(fake.calls.length, 1, "no page request while changes are unsaved");
     assert.match(barText(host), /You have 1 unsaved change\. Save or discard them before you change the page\./);
     host.querySelector("[data-edit-stay]").dispatchEvent({ type: "click" });
     assert.equal(fake.calls.length, 1);
     assert.equal(barText(host), "1 unsaved change", "Stay keeps the edit");
-    host.querySelector('[data-edit-page="next"]').dispatchEvent({ type: "click" });
+    pagerButton(host, "Next").dispatchEvent({ type: "click" });
     host.querySelector("[data-edit-discard]").dispatchEvent({ type: "click" });
     assert.ok(await waitFor(() => host.querySelector('[data-edit-input="v9"]')));
     assert.match(fake.calls[1].url, /offset=20/);
@@ -181,7 +182,7 @@ test("mount: without changes, paging and filters load at once", async () => {
     const fake = fakeAPI({ 0: rows(), 20: [{ variant_id: "v9", sku: "LAST", product_name: "Last", price: null, price_scope: "unset" }] });
     const { host, timers } = mountGrid(fake);
     assert.ok(await waitFor(() => host.querySelector('[data-edit-input="v1"]')));
-    host.querySelector('[data-edit-page="next"]').dispatchEvent({ type: "click" });
+    pagerButton(host, "Next").dispatchEvent({ type: "click" });
     assert.ok(await waitFor(() => fake.calls.length === 2));
     assert.match(fake.calls[1].url, /offset=20/);
     await waitFor(() => host.querySelector('[data-edit-filter="product"]'));
@@ -191,6 +192,13 @@ test("mount: without changes, paging and filters load at once", async () => {
     timers[timers.length - 1]();
     assert.ok(await waitFor(() => fake.calls.length === 3));
     assert.match(fake.calls[2].url, /^\/admin\/prices\?offset=0&limit=20&product=mug$/);
+    // PR-2151b: Per page on the shared pager, without changes, loads at once.
+    await waitFor(() => host.querySelector("[data-pager-size]"));
+    const size = host.querySelector("[data-pager-size]");
+    size.value = "50";
+    size.dispatchEvent({ type: "change" });
+    assert.ok(await waitFor(() => fake.calls.length === 4));
+    assert.match(fake.calls[3].url, /^\/admin\/prices\?offset=0&limit=50&product=mug$/);
 });
 
 test("mount: an invalid price blocks Save; a filter change asks and Stay restores the filter", async () => {
@@ -211,6 +219,15 @@ test("mount: an invalid price blocks Save; a filter change asks and Stay restore
     assert.match(barText(host), /before you filter the list/);
     host.querySelector("[data-edit-stay]").dispatchEvent({ type: "click" });
     assert.equal(host.querySelector('[data-edit-filter="sku"]').value, "", "Stay puts the filter back");
+
+    // PR-2151b: Per page asks too, and Stay puts the size back.
+    const size = host.querySelector("[data-pager-size]");
+    size.value = "100";
+    size.dispatchEvent({ type: "change" });
+    assert.equal(fake.calls.length, 1, "no page size request while changes are unsaved");
+    assert.match(barText(host), /before you change the page size/);
+    host.querySelector("[data-edit-stay]").dispatchEvent({ type: "click" });
+    assert.equal(host.querySelector("[data-pager-size]").value, "20", "Stay puts the page size back");
 });
 
 test("admin.js asks in the admin dialog before leaving with unsaved edits", () => {

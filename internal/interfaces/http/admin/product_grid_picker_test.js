@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_pager.js");
 require("./dist/product_list_paging.js");
 const grid = require("./dist/product_grid_picker.js");
 
@@ -31,20 +32,32 @@ test("filters and page size go back to the first page", () => {
 test("paging stays within the total", () => {
     const s = grid.createState();
     assert.deepEqual(grid.pageInfo(s, 45), { page: 1, pages: 3, total: 45, hasPrev: false, hasNext: true });
-    grid.step(s, 1, 45);
-    grid.step(s, 1, 45);
+    grid.goToPage(s, 3, 45);
     assert.deepEqual(grid.pageInfo(s, 45), { page: 3, pages: 3, total: 45, hasPrev: true, hasNext: false });
-    grid.step(s, 1, 45);
+    grid.goToPage(s, 4, 45);
     assert.equal(s.offset, 40, "no page past the last");
-    grid.step(s, -1, 45);
+    grid.goToPage(s, Infinity, 45);
+    assert.equal(s.offset, 40, "Infinity is the last page");
+    grid.goToPage(s, 2, 45);
     assert.equal(s.offset, 20);
+    grid.goToPage(s, 0, 45);
+    assert.equal(s.offset, 0, "no page before the first");
+    grid.goToPage(s, -3, 45);
+    assert.equal(s.offset, 0, "a negative page is the first page");
+    grid.goToPage(s, "x", 45);
+    assert.equal(s.offset, 0, "not a number is the first page");
+    s.limit = 50;
+    grid.goToPage(s, 2, 120);
+    assert.equal(s.offset, 50, "offset follows the page size");
+    grid.goToPage(s, 3, 0);
+    assert.equal(s.offset, 0, "an empty list has one page");
     assert.deepEqual(grid.pageInfo(grid.createState(), 0), { page: 1, pages: 1, total: 0, hasPrev: false, hasNext: false });
 });
 
 test("ticks survive page and filter changes; header checkbox covers the page", () => {
     const s = grid.createState();
     grid.toggle(s, "a", true);
-    grid.step(s, 1, 100);
+    grid.goToPage(s, 2, 100);
     grid.setFilter(s, "sku", "X");
     grid.togglePage(s, ["b", "c"], true);
     assert.deepEqual(s.selected, ["a", "b", "c"]);
@@ -70,8 +83,13 @@ test("gridHTML: rows, header state, pager, count and action", () => {
     assert.match(html, /data-grid-row="p2" aria-label="Select &lt;b&gt;Shirt&lt;\/b&gt;">/);
     assert.match(html, /data-grid-page-toggle aria-label="Select all products on this page" data-indeterminate="1">/);
     assert.match(html, /<code class="admin-ref">S<\/code> <span class="admin-muted">\+2 more<\/span>/);
-    assert.match(html, /Page 1 of 3 \(45 products\)/);
-    assert.match(html, /data-grid-page="prev" disabled>/);
+    // PR-2151b: the shared pager with numbered pages and Per page.
+    assert.match(html, /<nav class="admin-pager" aria-label="Product pages">/);
+    assert.match(html, /Products 1–20 of 45/);
+    assert.match(html, /data-pager-page="0" disabled>Previous/);
+    assert.match(html, /data-pager-page="3" aria-label="Page 3">3<\/button>/);
+    assert.match(html, /data-pager-page="3">Last/);
+    assert.match(html, /<select data-pager-size>/);
     assert.match(html, /<option value="20" selected>20<\/option>/);
     assert.match(html, /data-grid-count>1 selected<\/span>/);
     assert.match(html, /<button type="button" data-grid-action>Assign selected<\/button>/);
@@ -156,7 +174,7 @@ test("mount: filter, tick across pages, run the action", async () => {
     const rowA = host.querySelectorAll("[data-grid-row]")[0];
     rowA.checked = true;
     rowA.listeners.change();
-    host.querySelectorAll("[data-grid-page]")[1].listeners.click();
+    host.querySelectorAll("[data-pager-page]").find((b) => b.getAttribute("data-pager-page") === "2" && / aria-label="Page 2"/.test(b.tag)).listeners.click();
     await new Promise((r) => setImmediate(r));
     assert.match(calls[calls.length - 1], /offset=20/);
     const head = host.querySelector("[data-grid-page-toggle]");
@@ -177,6 +195,12 @@ test("mount: filter, tick across pages, run the action", async () => {
     assert.deepEqual(acted.sort(), ["a", "c"]);
     assert.deepEqual(doneWith, [1, 1]);
     assert.deepEqual(ui.state.selected, ["c"], "failed rows stay ticked");
+    // PR-2151b: Per page on the shared pager reloads from the first page.
+    const sizeBox = host.querySelector("[data-pager-size]");
+    sizeBox.value = "50";
+    sizeBox.listeners.change();
+    await new Promise((r) => setImmediate(r));
+    assert.match(calls[calls.length - 1], /offset=0&limit=50&/);
 });
 
 test("marked rows show their label and cannot be ticked (PR-1947)", async () => {

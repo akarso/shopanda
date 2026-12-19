@@ -34,16 +34,22 @@
         return { rows: list.slice(0, limit), hasNext: list.length > limit };
     }
 
-    function pagerHTML(offset, limit, count, hasNext) {
+    // pagerHTML is the shared admin pager (PR-2151b): numbered pages when
+    // the list answers a total, First / Previous / Next when it does not. A
+    // single page shows no pager, to keep the dialog compact. No page size
+    // choice: the dialog shows one fixed grid of thumbnails.
+    function pagerHTML(offset, limit, hasNext, total) {
         if (offset === 0 && !hasNext) {
             return "";
         }
-        var range = count > 0 ? "Files " + (offset + 1) + "–" + (offset + count) : "No files";
-        return '<nav class="products-pager" aria-label="Media pages">' +
-            '<button type="button" class="secondary" data-media-picker-page="prev"' + (offset > 0 ? "" : " disabled") + ">Previous</button> " +
-            '<span aria-live="polite">' + range + "</span> " +
-            '<button type="button" class="secondary" data-media-picker-page="next"' + (hasNext ? "" : " disabled") + ">Next</button>" +
-            "</nav>";
+        return root.ShopandaAdminPager.pagerHTML({
+            page: Math.floor(offset / limit) + 1,
+            size: limit,
+            total: typeof total === "number" ? total : null,
+            hasNext: hasNext,
+            noun: "Files",
+            label: "Media pages"
+        });
     }
 
     function emptyText(search) {

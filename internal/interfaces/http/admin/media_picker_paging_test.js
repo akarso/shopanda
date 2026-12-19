@@ -4,6 +4,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+require("./dist/admin_pager.js");
 const paging = require("./dist/media_picker_paging.js");
 
 test("listURL asks one file more than a page and sends the trimmed search", () => {
@@ -27,12 +28,24 @@ test("pageSlice and pagerHTML", () => {
     assert.equal(page.rows.length, 24);
     assert.equal(page.hasNext, true);
     assert.equal(paging.pageSlice(null, 24).rows.length, 0);
-    const first = paging.pagerHTML(0, 24, 24, true);
-    assert.match(first, /Files 1–24/);
-    assert.match(first, /data-media-picker-page="prev"[^>]*disabled/);
-    assert.doesNotMatch(first, /data-media-picker-page="next"[^>]*disabled/);
-    assert.match(paging.pagerHTML(24, 24, 3, false), /data-media-picker-page="next"[^>]*disabled/);
-    assert.equal(paging.pagerHTML(0, 24, 3, false), "", "one page needs no pager");
+    // PR-2151b: the shared pager; numbered with a total, First / Previous /
+    // Next without one; no pager for a single page; no Per page.
+    const first = paging.pagerHTML(0, 24, true, 100);
+    assert.match(first, /<nav class="admin-pager" aria-label="Media pages">/);
+    assert.match(first, /Files 1–24 of 100/);
+    assert.match(first, /data-pager-page="1" disabled>First/);
+    assert.match(first, /data-pager-page="5" aria-label="Page 5">5<\/button>/);
+    assert.match(first, /data-pager-page="5">Last/);
+    assert.doesNotMatch(first, /data-pager-size/);
+    const last = paging.pagerHTML(96, 24, false, 100);
+    assert.match(last, /data-pager-page="5" aria-current="page"/);
+    assert.match(last, /data-pager-page="6" disabled>Next/);
+    const unknown = paging.pagerHTML(24, 24, true, null);
+    assert.match(unknown, /Files from 25/);
+    assert.doesNotMatch(unknown, /Last/);
+    assert.match(paging.pagerHTML(24, 24, false, undefined), /data-pager-page="3" disabled>Next/);
+    assert.equal(paging.pagerHTML(0, 24, false, 3), "", "one page needs no pager");
+    assert.equal(paging.pagerHTML(0, 24, false, null), "", "one page needs no pager");
 });
 
 test("emptyText names the search", () => {

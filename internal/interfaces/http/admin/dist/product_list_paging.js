@@ -5,10 +5,10 @@
 (function (root) {
     "use strict";
 
-    // pageURL asks for limit+1 rows: the extra row only tells whether a next
-    // page exists and is not shown.
+    // pageURL asks for one page with its total (PR-2151b), so the shared
+    // pager can number the pages.
     function pageURL(offset, limit, filters) {
-        var url = "/admin/products?offset=" + offset + "&limit=" + (limit + 1);
+        var url = "/admin/products?offset=" + offset + "&limit=" + limit + "&include_total=1";
         if (filters && filters.weightMissing) {
             url += "&weight_missing=true";
         }
@@ -60,22 +60,6 @@
         return filters && filters.weightMissing
             ? "Every product that ships by weight has one."
             : "No products.";
-    }
-
-    function pageSlice(products, limit) {
-        var list = Array.isArray(products) ? products : [];
-        return { rows: list.slice(0, limit), hasNext: list.length > limit };
-    }
-
-    function pagerHTML(offset, limit, count, hasNext) {
-        var range = count > 0
-            ? "Products " + (offset + 1) + "–" + (offset + count)
-            : "No products";
-        return '<nav class="products-pager" aria-label="Product list pages">' +
-            '<button type="button" data-products-page="prev"' + (offset > 0 ? "" : " disabled") + ">Previous</button> " +
-            '<span aria-live="polite">' + range + "</span> " +
-            '<button type="button" data-products-page="next"' + (hasNext ? "" : " disabled") + ">Next</button>" +
-            "</nav>";
     }
 
     // createSelection holds picked product ids in pick order.
@@ -135,8 +119,6 @@
         filterHTML: filterHTML,
         stockValue: stockValue,
         emptyText: emptyText,
-        pageSlice: pageSlice,
-        pagerHTML: pagerHTML,
         createSelection: createSelection
     };
 

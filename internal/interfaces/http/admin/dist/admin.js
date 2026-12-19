@@ -448,14 +448,12 @@
         return routes["/admin/dashboard"];
     }
     // --- Product Grid ---
-    var PRODUCTS_PAGE_SIZE = 20;
-
     function renderProductsGrid(container) {
         container.innerHTML = pageHeader('Products', '<button type="button" id="new-product-btn">New Product</button>') + '<div id="products-filters"></div><div id="products-grid-msg"></div><div id="products-batch-attributes"></div><div id="products-grid"></div><div id="products-pager"></div>';
         document.getElementById("new-product-btn").addEventListener("click", function() { navigateTo("/admin/products/new"); });
         var paging = ShopandaProductListPaging;
         // Selection outlives a page change so bulk edit reaches past page 1 (PR-2111).
-        var state = { offset: 0, weightMissing: false, stock: "", selection: paging.createSelection() };
+        var state = { offset: 0, limit: ShopandaProductGridPicker.PAGE_SIZES[0], weightMissing: false, stock: "", selection: paging.createSelection() };
         bindProductsFilters(document.getElementById("products-filters"), state);
         loadProductsGridPage(state);
     }
@@ -490,7 +488,7 @@
         // slow/failed forms request cannot block rows that are already available.
         Promise.all([
             api("/admin/grids/product.grid"),
-            api(paging.pageURL(state.offset, PRODUCTS_PAGE_SIZE, state))
+            api(paging.pageURL(state.offset, state.limit, state))
         ]).then(function (results) {
             var gridResponse = results[0] || {};
             var productsResponse = results[1] || {};
@@ -509,13 +507,14 @@
                 gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(productsResponse, 'Failed to load products.')) + '</p>';
                 return;
             }
-            var page = paging.pageSlice(productsRaw, PRODUCTS_PAGE_SIZE);
-            if (page.rows.length === 0 && state.offset > 0) {
-                state.offset = Math.max(0, state.offset - PRODUCTS_PAGE_SIZE);
+            var total = Math.max(0, Number(productsResponse.data.total) || 0);
+            if (productsRaw.length === 0 && state.offset > 0 && total > 0) {
+                // Past the last page (rows went away): show the last one.
+                ShopandaProductGridPicker.goToPage(state, Infinity, total);
                 loadProductsGridPage(state);
                 return;
             }
-            var products = normalizeProducts(page.rows);
+            var products = normalizeProducts(productsRaw);
             var html = '';
             html += '<table class="admin-table admin-table-list"><thead><tr>';
             if (canBatch) {
@@ -570,8 +569,8 @@
             }
             html += '</tbody></table>';
             gridBox.innerHTML = html;
-            pagerBox.innerHTML = paging.pagerHTML(state.offset, PRODUCTS_PAGE_SIZE, products.length, page.hasNext);
-            bindProductsPager(pagerBox, state);
+            pagerBox.innerHTML = ShopandaProductGridPicker.pagerHTML(state, total, "Products", "Product list pages");
+            bindProductsPager(pagerBox, state, total);
             if (canBatch) {
                 mountProductBatchAttributes(gridBox, gridMsg, state.selection);
             }
@@ -589,15 +588,14 @@
         return userHasPermission("products.write") && typeof ShopandaProductBatchAttributesUI !== "undefined";
     }
 
-    function bindProductsPager(pagerBox, state) {
-        var buttons = pagerBox.querySelectorAll("[data-products-page]");
-        for (var i = 0; i < buttons.length; i++) {
-            buttons[i].addEventListener("click", function () {
-                var step = this.getAttribute("data-products-page") === "next" ? PRODUCTS_PAGE_SIZE : -PRODUCTS_PAGE_SIZE;
-                state.offset = Math.max(0, state.offset + step);
-                loadProductsGridPage(state);
-            });
-        }
+    function bindProductsPager(pagerBox, state, total) {
+        ShopandaAdminPager.bind(pagerBox, function (page) {
+            ShopandaProductGridPicker.goToPage(state, page, total);
+            loadProductsGridPage(state);
+        }, function (size) {
+            ShopandaProductGridPicker.setPageSize(state, size);
+            loadProductsGridPage(state);
+        });
     }
 
     function productBatchSelectAllHeader() {
@@ -14782,7 +14780,9 @@
                     grid.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to load media library.') + '</p>';
                     return;
                 }
-                var page = paging.pageSlice(normalizeAssets(body && body.data && body.data.assets ? body.data.assets : []), MEDIA_PICKER_PAGE_SIZE);
+                var data = (body && body.data) || {};
+                var page = paging.pageSlice(normalizeAssets(data.assets || []), MEDIA_PICKER_PAGE_SIZE);
+                var total = typeof data.total === "number" ? data.total : null;
                 if (page.rows.length === 0 && state.offset > 0) {
                     state.offset = Math.max(0, state.offset - MEDIA_PICKER_PAGE_SIZE);
                     load();
@@ -14793,15 +14793,11 @@
                 } else {
                     renderMediaAssets(grid, page.rows, choose, load, showMessage);
                 }
-                pager.innerHTML = paging.pagerHTML(state.offset, MEDIA_PICKER_PAGE_SIZE, page.rows.length, page.hasNext);
-                var buttons = pager.querySelectorAll("[data-media-picker-page]");
-                for (var i = 0; i < buttons.length; i++) {
-                    buttons[i].addEventListener("click", function () {
-                        var step = this.getAttribute("data-media-picker-page") === "next" ? MEDIA_PICKER_PAGE_SIZE : -MEDIA_PICKER_PAGE_SIZE;
-                        state.offset = Math.max(0, state.offset + step);
-                        load();
-                    });
-                }
+                pager.innerHTML = paging.pagerHTML(state.offset, MEDIA_PICKER_PAGE_SIZE, page.hasNext, total);
+                ShopandaAdminPager.bind(pager, function (target) {
+                    state.offset = (Math.max(1, target) - 1) * MEDIA_PICKER_PAGE_SIZE;
+                    load();
+                });
             }).catch(function () {
                 grid.innerHTML = '<p role="alert">Failed to load media library.</p>';
             });

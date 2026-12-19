@@ -159,4 +159,10 @@ async function waitFor(fn) {
     return null;
 }
 
-module.exports = { installPickerDOM, waitFor };
+// pagerButton finds a shared-pager button (PR-1918h) by its text: "First",
+// "Previous", "Next", "Last" or a page number.
+function pagerButton(host, label) {
+    return host.querySelectorAll("[data-pager-page]").find(function (b) { return b.innerHTML === String(label); }) || null;
+}
+
+module.exports = { installPickerDOM, waitFor, pagerButton };

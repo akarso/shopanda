@@ -3,7 +3,8 @@
 // run on the server (GET /admin/products with sku, name, category filters
 // and include_total), so it works on any catalogue size. Ticks are kept
 // across pages and filter changes until the action runs or is cleared.
-// Loaded before admin.js; uses ShopandaProductListPaging.skuCellHTML.
+// Loaded before admin.js; uses ShopandaProductListPaging.skuCellHTML and,
+// at render time, the shared ShopandaAdminPager (PR-2151b).
 // opts.marked(id) names products already chosen elsewhere (PR-1947): such
 // a row shows the label and cannot be ticked.
 (function (root) {
@@ -71,14 +72,26 @@
         return { page: page, pages: pages, total: count, hasPrev: state.offset > 0, hasNext: state.offset + state.limit < count };
     }
 
-    // step moves one page back (-1) or forward (+1) within the total.
-    function step(state, dir, total) {
+    // goToPage moves to page (1-based), kept within the total's pages.
+    function goToPage(state, page, total) {
+        var pages = pageInfo(state, total).pages;
+        var p = Math.min(Math.max(1, Math.floor(Number(page)) || 1), pages);
+        state.offset = (p - 1) * state.limit;
+    }
+
+    // pagerHTML is the shared admin pager (PR-1918h) for a state with a
+    // total, with the page size choice (PR-2151b). noun names the rows
+    // ("Products"), label the nav ("Product pages").
+    function pagerHTML(state, total, noun, label) {
         var info = pageInfo(state, total);
-        if (dir < 0 && info.hasPrev) {
-            state.offset = Math.max(0, state.offset - state.limit);
-        } else if (dir > 0 && info.hasNext) {
-            state.offset += state.limit;
-        }
+        return root.ShopandaAdminPager.pagerHTML({
+            page: info.page,
+            size: state.limit,
+            total: info.total,
+            noun: noun,
+            label: label,
+            sizes: PAGE_SIZES
+        });
     }
 
     function isSelected(state, id) {
@@ -202,15 +215,7 @@
             }
         }
         html += "</tbody></table>";
-        html += '<div class="product-grid-picker-pager">' +
-            '<button type="button" class="secondary" data-grid-page="prev"' + (info.hasPrev ? "" : " disabled") + ">Previous</button> " +
-            "<span>Page " + info.page + " of " + info.pages + " (" + info.total + " products)</span> " +
-            '<button type="button" class="secondary" data-grid-page="next"' + (info.hasNext ? "" : " disabled") + ">Next</button> " +
-            '<label>Per page<select data-grid-page-size>';
-        for (var s = 0; s < PAGE_SIZES.length; s++) {
-            html += '<option value="' + PAGE_SIZES[s] + '"' + (PAGE_SIZES[s] === state.limit ? " selected" : "") + ">" + PAGE_SIZES[s] + "</option>";
-        }
-        html += "</select></label></div>";
+        html += pagerHTML(state, info.total, "Products", "Product pages");
         var n = state.selected.length;
         html += '<div class="product-grid-picker-actions">' +
             '<span role="status" aria-live="polite" data-grid-count>' + n + " selected</span> " +
@@ -335,19 +340,13 @@
                     paint();
                 });
             }
-            Array.prototype.forEach.call(host.querySelectorAll("[data-grid-page]"), function (btn) {
-                btn.addEventListener("click", function () {
-                    step(state, btn.getAttribute("data-grid-page") === "next" ? 1 : -1, total);
-                    load();
-                });
+            root.ShopandaAdminPager.bind(host, function (page) {
+                goToPage(state, page, total);
+                load();
+            }, function (size) {
+                setPageSize(state, size);
+                load();
             });
-            var size = host.querySelector("[data-grid-page-size]");
-            if (size) {
-                size.addEventListener("change", function () {
-                    setPageSize(state, size.value);
-                    load();
-                });
-            }
             var clear = host.querySelector("[data-grid-clear]");
             if (clear) {
                 clear.addEventListener("click", function () {
@@ -386,7 +385,8 @@
         setFilter: setFilter,
         setPageSize: setPageSize,
         pageInfo: pageInfo,
-        step: step,
+        goToPage: goToPage,
+        pagerHTML: pagerHTML,
         toggle: toggle,
         togglePage: togglePage,
         pageSelection: pageSelection,
