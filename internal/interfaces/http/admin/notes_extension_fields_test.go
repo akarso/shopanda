@@ -15,17 +15,21 @@ func TestAdminScopeNoteSpacing(t *testing.T) {
 	}
 	s := string(css)
 	for _, want := range []string{
-		"p.settings-scope-note,\ndiv.settings-scope-note {\n    margin-bottom: var(--space-3);",
-		"p.settings-scope-note:last-child,\ndiv.settings-scope-note:last-child,",
+		// PR-2153: every hint class, not only settings-scope-note.
+		"p:is(.settings-scope-note, .admin-form-hint, .hint),\ndiv.settings-scope-note {\n    margin-bottom: var(--space-3);",
+		"p:is(.settings-scope-note, .admin-form-hint, .hint):last-child,\ndiv.settings-scope-note:last-child,",
+		"td :is(.settings-scope-note, .admin-form-hint, .hint),",
 		":is(.settings-grid form, #product-form,",
-		"> .settings-scope-note {\n    margin-bottom: 0;",
+		"> :is(.settings-scope-note, .admin-form-hint, .hint) {\n    margin-bottom: 0;",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("admin.css lacks %q", want)
 		}
 	}
-	if strings.Contains(s, "span.settings-scope-note") {
-		t.Error("inline notes (span) must keep their margin")
+	for _, inline := range []string{"span.settings-scope-note", "small.admin-form-hint", "span.admin-form-hint", "span.hint"} {
+		if strings.Contains(s, inline) {
+			t.Errorf("inline notes (%s) must keep no margin", inline)
+		}
 	}
 }
 
