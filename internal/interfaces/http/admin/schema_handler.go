@@ -205,10 +205,12 @@ func toGridDTO(g admin.Grid) gridDTO {
 }
 
 // mergeProductAttributeFields appends one form field per attribute. Fields
-// follow attribute groups (groups by code, attributes in group order); an
-// attribute in several groups shows under the first. Ungrouped attributes
-// come last. Meta tells the admin UI which group section a field belongs to
-// (PR-1993).
+// follow attribute groups (groups by code, attributes in group order): the
+// groups on every product first, then the groups a product chooses
+// (PR-2157). An attribute in several groups shows under the first, so one
+// in a group on every product always shows. Ungrouped attributes come
+// last. Meta tells the admin UI which group section a field belongs to
+// (PR-1993) and whether a product chooses that group.
 func (h *SchemaHandler) mergeProductAttributeFields(ctx context.Context, form admin.Form) (admin.Form, error) {
 	if h.attrStore == nil {
 		return form, nil
@@ -240,20 +242,26 @@ func (h *SchemaHandler) mergeProductAttributeFields(ctx context.Context, form ad
 			meta["attribute_group"] = group.Code
 			meta["attribute_group_label"] = group.Label
 			meta["attribute_group_hidden"] = group.Hidden
+			meta["attribute_group_per_product"] = group.PerProduct
 		}
 		field.Meta = meta
 		form.Fields = append(form.Fields, field)
 		placed[attr.Code] = true
 		return nil
 	}
-	for i := range groups {
-		for _, code := range groups[i].Attributes {
-			attr, ok := byCode[code]
-			if !ok || placed[code] {
+	for _, perProduct := range []bool{false, true} {
+		for i := range groups {
+			if groups[i].PerProduct != perProduct {
 				continue
 			}
-			if err := appendField(attr, &groups[i]); err != nil {
-				return admin.Form{}, err
+			for _, code := range groups[i].Attributes {
+				attr, ok := byCode[code]
+				if !ok || placed[code] {
+					continue
+				}
+				if err := appendField(attr, &groups[i]); err != nil {
+					return admin.Form{}, err
+				}
 			}
 		}
 	}

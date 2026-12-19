@@ -7062,6 +7062,15 @@ components:
             bundles from their required components) with the store's default
             class (Settings → Tax). When set it wins over both. Another value
             is rejected with 422. Returned as `TaxClass` on the product.
+        attribute_group:
+          type: string
+          description: >-
+            Code of the attribute group chosen for the product (PR-2157): a
+            group with `per_product` set. Empty or omitted: none chosen (the
+            admin form shows every group). A group on every product or an
+            unknown code is rejected with 422. Only the admin form uses it;
+            attribute values outside the group are kept. Returned as
+            `AttributeGroup` on the product.
           enum: ["", standard, reduced, zero, digital]
         attributes:
           type: object
@@ -7118,6 +7127,12 @@ components:
           type: string
           description: Same values as create. Omit to keep the stored class; "" returns to the shop default.
           enum: ["", standard, reduced, zero, digital]
+        attribute_group:
+          type: string
+          description: >-
+            Same as create. Omit to keep the stored group; "" clears it. The
+            code the product already has is accepted as it is, even when that
+            group was deleted or put on every product since (PR-2157).
         attributes:
           type: object
           additionalProperties: true

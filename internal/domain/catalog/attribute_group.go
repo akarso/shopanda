@@ -12,6 +12,11 @@ type AttributeGroup struct {
 	// Hidden collapses the group on the admin product form. Its fields stay
 	// in the form (values are kept on save); they are only folded away.
 	Hidden bool
+	// PerProduct makes the group one a product chooses (PR-2157): the
+	// product form shows it only on products whose AttributeGroup names it.
+	// False (the default, and every group stored before PR-2157) means the
+	// group is on every product.
+	PerProduct bool
 }
 
 // NewAttributeGroup creates an AttributeGroup with the required fields.

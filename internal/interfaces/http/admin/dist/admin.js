@@ -1382,6 +1382,10 @@
             setupProductMediaPicker(form, product);
             setupProductGalleryField(form, product);
             bindProductWeightField(form);
+            var attributeGroupsAPI = productAttributeGroupsAPI();
+            if (attributeGroupsAPI && attributeGroupsAPI.bindSelect) {
+                attributeGroupsAPI.bindSelect(form);
+            }
 
             form.addEventListener("submit", function (e) {
                 e.preventDefault();
@@ -2941,6 +2945,15 @@
             attributes: function (attrFields) {
                 return groupsAPI && groupsAPI.fieldsHTML ? groupsAPI.fieldsHTML(attrFields, render) : renderAll(attrFields);
             },
+            // PR-2157: the Attribute group select, then the groups a
+            // product chooses ("" when there is none and none is chosen).
+            attributeGroup: function (groupFields) {
+                if (!groupsAPI || !groupsAPI.selectHTML) {
+                    return renderAll(groupFields);
+                }
+                var select = groupsAPI.selectHTML(groupsAPI.perProductGroups(groupFields), product ? product.attribute_group : "");
+                return select + groupsAPI.fieldsHTML(groupFields, render);
+            },
             price: productTaxClassFieldHTML(product) + '<p class="settings-scope-note">' + priceNote + '</p>',
             shipping: productWeightSectionHTML(product),
             media: renderProductMediaField(product) + renderProductGalleryField(product)
@@ -3119,6 +3132,10 @@
         appendProductGalleryPayload(form, payload);
         appendProductWeightPayload(form, payload);
         appendProductTaxClassPayload(form, payload);
+        var groupsAPI = productAttributeGroupsAPI();
+        if (groupsAPI && groupsAPI.appendPayload) {
+            groupsAPI.appendPayload(form, payload);
+        }
         if (Object.keys(payload.attributes).length === 0) {
             delete payload.attributes;
         }
@@ -3701,6 +3718,7 @@
             variantCount: raw.variant_count,
             weight: { has_weight: pick(raw, "has_weight", "HasWeight"), weight_grams: pick(raw, "weight_grams", "WeightGrams") },
             tax_class: String(pick(raw, "tax_class", "TaxClass") || ""),
+            attribute_group: String(pick(raw, "attribute_group", "AttributeGroup") || ""),
             attributes: pick(raw, "attributes", "Attributes") || {},
             visibilityModes: pick(raw, "visibility_modes", "VisibilityModes") || {},
             created_at: pick(raw, "created_at", "CreatedAt"),
@@ -8121,9 +8139,9 @@
                 return;
             }
 
-            var html = '<h3>Attribute Groups</h3><table class="admin-table admin-table-list"><thead><tr><th>Code</th><th>Label</th><th>Attributes</th></tr></thead><tbody>';
+            var html = '<h3>Attribute Groups</h3><table class="admin-table admin-table-list"><thead><tr><th>Code</th><th>Label</th><th>Attributes</th><th>Shown on</th></tr></thead><tbody>';
             if (groups.length === 0) {
-                html += emptyStateCell(3, "No groups defined.");
+                html += emptyStateCell(4, "No groups defined.");
             } else {
                 for (var g = 0; g < groups.length; g++) {
                     var group = groups[g];
@@ -8133,6 +8151,7 @@
                         '<td><a href="' + groupHref + '" data-link>' + esc(group.code || '') + '</a></td>' +
                         '<td>' + esc(group.label || '') + '</td>' +
                         '<td>' + esc(memberCodes) + '</td>' +
+                        '<td>' + (group.per_product ? 'Products that choose it' : 'Every product') + '</td>' +
                         '</tr>';
                 }
             }
@@ -8395,6 +8414,7 @@
             }
             html += '</fieldset>' +
                 renderAttributeGroupHiddenField(group) +
+                renderAttributeGroupEveryProductField(group) +
                 '<div style="margin-top:1rem"><button type="submit">Save</button>' +
                 (group ? ' <button type="button" id="delete-attribute-group-btn" class="admin-button-danger">Delete</button>' : '') +
                 '</div>';
@@ -8415,7 +8435,8 @@
                 var payload = {
                     label: form.elements.label.value,
                     attributes: keepAttributeGroupOrder(group, attributes),
-                    hidden: !!(form.elements.hidden && form.elements.hidden.checked)
+                    hidden: !!(form.elements.hidden && form.elements.hidden.checked),
+                    per_product: !!(form.elements.every_product && !form.elements.every_product.checked)
                 };
                 if (!groupCode) {
                     payload.code = form.elements.code.value;
@@ -8493,6 +8514,14 @@
     }
 
     // PR-1993: "hide on product form" folds the group away; values are kept.
+    // "On every product" (PR-2157): ticked, the group shows on every
+    // product form (the default, and every group made before PR-2157).
+    // Unticked, a product chooses it in its Attribute group dropdown.
+    function renderAttributeGroupEveryProductField(group) {
+        var checked = group && group.per_product ? '' : ' checked';
+        return '<label><input type="checkbox" name="every_product"' + checked + '> On every product (untick to make it a group a product chooses in its Attribute group dropdown)</label>';
+    }
+
     function renderAttributeGroupHiddenField(group) {
         var checked = group && group.hidden ? ' checked' : '';
         return '<label><input type="checkbox" name="hidden"' + checked + '> Hide on product form (fields are folded away, values are kept)</label>';

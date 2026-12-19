@@ -42,7 +42,8 @@
 | [PR-2155](PR-2155.md) | done | Shared admin form layout: fields in a grid, input widths by kind |
 | PR-2155b | planned | The other admin forms on the shared form layout |
 | [PR-2156](PR-2156.md) | done | Product page in titled sections: General, Attributes, Price and tax, Shipping, Media; then Variants, Stock rules, Categories, type sections, Extensions, Reviews |
-| PR-2157 | planned | Attribute group per product, changed from a dropdown on the form |
+| [PR-2157](PR-2157.md) | done | Attribute group per product: groups on every product or chosen per product, dropdown on the form, hidden values kept |
+| PR-2157b | planned | Attribute group in Update attributes and CSV |
 | [PR-2158](PR-2158.md) | done | Related products search on the product page no longer types backwards |
 | [PR-2159](PR-2159.md) | done | One square icon button with the same arrows across admin, with spacing |
 | [PR-2159b](PR-2159b.md) | done | Sort direction marks in grid headers use the sprite arrows |

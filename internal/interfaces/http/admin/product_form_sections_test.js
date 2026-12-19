@@ -16,7 +16,7 @@ function attr(name) {
 // Section ids in page order, with the markup inside each.
 function sections(html) {
     const out = [];
-    const re = /<section class="admin-form-section" id="product-form-section-([a-z]+)" aria-labelledby="product-form-section-\1-title"><h3 id="product-form-section-\1-title">([^<]*)<\/h3>(.*?)<\/section>(?=<section class="admin-form-section"|$)/g;
+    const re = /<section class="admin-form-section" id="product-form-section-([a-z-]+)" aria-labelledby="product-form-section-\1-title"><h3 id="product-form-section-\1-title">([^<]*)<\/h3>(.*?)<\/section>(?=<section class="admin-form-section"|$)/g;
     let m;
     while ((m = re.exec(html)) !== null) {
         out.push([m[1], m[2], m[3]]);
@@ -71,4 +71,28 @@ test("sectionHTML escapes the id and title, and is empty without a body", () => 
         '<section class="admin-form-section" id="product-form-section-a&quot;b" aria-labelledby="product-form-section-a&quot;b-title">' +
         '<h3 id="product-form-section-a&quot;b-title">Price &amp; &lt;tax&gt;</h3>B</section>'
     );
+});
+
+// PR-2157: the groups a product chooses get their own section, after
+// General, with the select.
+test("formHTML puts the groups a product chooses in the Attribute group section", () => {
+    const s = load();
+    const chosen = (name) => ({ name: name, meta: { attribute: true, attribute_group: "apparel", attribute_group_per_product: true } });
+    const loose = { name: "fabric", meta: { attribute: true, attribute_group_per_product: true } };
+    let seen = null;
+    const html = s.formHTML([{ name: "name" }, attr("ean"), chosen("size"), loose], (f) => "[" + f.name + "]", {
+        attributes: (list) => "{" + list.map((f) => f.name).join(",") + "}",
+        attributeGroup: (list) => { seen = list.map((f) => f.name); return "<SEL>" + seen.join(","); }
+    });
+    assert.deepEqual(seen, ["size"]);
+    assert.deepEqual(sections(html), [
+        ["general", "General", "[name]"],
+        ["attribute-group", "Attribute group", "<SEL>size"],
+        ["attributes", "Attributes", "{ean,fabric}"]
+    ]);
+    let calls = 0;
+    const empty = s.formHTML([{ name: "name" }], (f) => "[" + f.name + "]", { attributeGroup: (list) => { calls++; assert.deepEqual(list, []); return "<SEL>"; } });
+    assert.equal(calls, 1, "asked with no fields: a product may still have a group chosen");
+    assert.deepEqual(sections(empty).map((x) => x[0]), ["general", "attribute-group"]);
+    assert.deepEqual(sections(s.formHTML([{ name: "name" }], () => "x", { attributeGroup: () => "" })).map((x) => x[0]), ["general"]);
 });
