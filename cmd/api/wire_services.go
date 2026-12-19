@@ -1261,7 +1261,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithAttributeGroups(attributeStore).
 		WithTxStarter(conn)
 	productBatchAttributesAdmin := admin.NewProductBatchAttributesHandler(
-		adminApp.NewProductAttributeBatch(attributeStore, repos.productRepo), bus, sharedAuditor)
+		adminApp.NewProductAttributeBatch(attributeStore, repos.productRepo).WithGroups(attributeStore), bus, sharedAuditor)
 	productCompositionAdmin := admin.NewProductCompositionAdminHandler(repos.productRepo, bundleService, groupedService, sharedAuditor)
 	productCompositionAdmin.WithConfigurableOptions(configurableOptionService)
 	productCompositionAdmin.WithConfigurableVariantBindings(configurableBindingService)

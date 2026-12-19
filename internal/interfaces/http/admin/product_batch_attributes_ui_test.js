@@ -265,3 +265,69 @@ test("mount posts the tax class from the form", async () => {
     await new Promise((r) => setImmediate(r));
     assert.deepEqual(posts, [{ product_ids: ["a"], attributes: {}, tax_class: "reduced" }]);
 });
+
+// PR-2157b: attribute group row.
+test("formHTML adds the Attribute group row after the tax class, with none and each group", () => {
+    const html = ui.formHTML([], 2, ["standard"], [{ code: "apparel", label: "Apparel" }, { code: "e&e", label: "" }]);
+    assert.match(html, /data-batch-tax-change[\s\S]*<td>Attribute group<\/td>/, "after the tax class row");
+    assert.match(html, /<input type="checkbox" data-batch-group-change aria-label="Change Attribute group"> Change/);
+    assert.match(html, /<select data-batch-group-value aria-label="Attribute group value" disabled><option value="">None: show every group<\/option><option value="apparel">Apparel<\/option><option value="e&amp;e">e&amp;e<\/option><\/select>/);
+    assert.doesNotMatch(ui.formHTML([], 1, ["standard"]), /data-batch-group-change/, "no row without groups");
+    assert.match(ui.formHTML([], 1, [], []), /<button type="submit" disabled>/, "no rows: nothing to apply");
+    assert.match(ui.formHTML([], 1, [], [{ code: "a", label: "A" }]), /<button type="submit">Apply/, "the group row alone can be applied");
+});
+
+test("buildRequest sends attribute_group only when its Change is ticked", () => {
+    assert.deepEqual(ui.buildRequest(attrs, {}, null, { change: true, value: "apparel" }),
+        { ok: true, body: { attributes: {}, attribute_group: "apparel" } });
+    assert.equal(ui.buildRequest(attrs, {}, null, { change: true, value: null }).body.attribute_group, "");
+    assert.deepEqual(ui.buildRequest(attrs, {}, { change: true, value: "zero" }, { change: false, value: "apparel" }).body,
+        { attributes: {}, tax_class: "zero" });
+    const none = ui.buildRequest(attrs, {}, { change: false }, { change: false, value: "apparel" });
+    assert.equal(none.ok, false);
+    assert.match(none.error, /the attribute group/);
+});
+
+test("readGroupEntry reads the group row", () => {
+    const fields = { "[data-batch-group-change]": { checked: true }, "[data-batch-group-value]": { value: "apparel" } };
+    assert.deepEqual(ui.readGroupEntry({ querySelector: (sel) => fields[sel] || null }), { change: true, value: "apparel" });
+    assert.deepEqual(ui.readGroupEntry({ querySelector: () => null }), { change: false, value: "" });
+});
+
+test("mount shows the group row from the server and posts the group", async () => {
+    const page = fakePage(["a"]);
+    page.rows[0].checked = true;
+    const posts = [];
+    ui.mount({
+        host: page.host,
+        gridBox: page.gridBox,
+        api: (url, options) => {
+            if (options && options.method === "POST") {
+                posts.push(JSON.parse(options.body));
+                return Promise.resolve({ data: { updated: 1 } });
+            }
+            return Promise.resolve({ data: { attributes: [], tax_classes: [], attribute_groups: [{ code: "apparel", label: "Apparel" }], max_products: 500 } });
+        },
+        errorMessage: (_, fallback) => fallback
+    });
+    const groupChange = fakeEl({ checked: true });
+    const groupValue = { value: "apparel", disabled: true };
+    const fields = {
+        "[data-batch-group-change]": groupChange,
+        "[data-batch-group-value]": groupValue,
+        'button[type="submit"]': fakeEl()
+    };
+    const form = fakeEl({
+        querySelector: (sel) => fields[sel] || fakeEl(),
+        querySelectorAll: () => []
+    });
+    page.panel.querySelector = () => form;
+    await page.openBtn.fire("click");
+    await new Promise((r) => setImmediate(r));
+    assert.match(page.panel.innerHTML, /data-batch-group-change/);
+    await groupChange.fire("change");
+    assert.equal(groupValue.disabled, false, "ticking Change enables the value");
+    await form.fire("submit");
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(posts, [{ product_ids: ["a"], attributes: {}, attribute_group: "apparel" }]);
+});

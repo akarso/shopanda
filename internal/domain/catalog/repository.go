@@ -120,6 +120,10 @@ type ProductBatchChange struct {
 	// TaxClass, when not nil, replaces the product tax class ("" = shop
 	// default). It must already be normalized (NormalizeProductTaxClass).
 	TaxClass *string
+	// AttributeGroup, when not nil, replaces the product's attribute group
+	// ("" = none chosen, PR-2157b). It must already be checked
+	// (ValidateChosenAttributeGroup). Attribute values are not touched.
+	AttributeGroup *string
 }
 
 // ProductAttributeBatchWriter applies one change to many products at once

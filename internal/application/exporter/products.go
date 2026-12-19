@@ -21,7 +21,7 @@ var productCSVBaseHeader = []string{
 	"name", "slug", "sku", "description", "type", "status",
 	"pricing_mode", "stock_mode", "explode_order_lines", "requires_linked_parent",
 	"visibility_catalog", "visibility_search", "visibility_individually", "visibility_purchasable",
-	"has_weight", "weight_kg", "tax_class", "image_url", "gallery_images", "upsells", "cross_sells",
+	"has_weight", "weight_kg", "tax_class", "attribute_group", "image_url", "gallery_images", "upsells", "cross_sells",
 	"documents", "track_stock", "variant_name", "variant_weight_kg",
 }
 
@@ -103,7 +103,7 @@ const pageSize = 100
 // CSV columns: name, slug, sku, description, type, status, pricing_mode, stock_mode,
 // explode_order_lines, requires_linked_parent, visibility_catalog/search/
 // individually/purchasable, has_weight, weight_kg, tax_class (empty = shop
-// default, PR-1913j), image_url, gallery_images
+// default, PR-1913j), attribute_group (empty = none, PR-2157b), image_url, gallery_images
 // ("|"-separated URLs), upsells, cross_sells ("|"-separated related product
 // slugs), documents (PR-1962c3: "|"-separated PDF URLs, each with
 // "::Title" when it has a default title), track_stock (PR-1982d: on, off or
@@ -246,6 +246,7 @@ func (exp *ProductExporter) Export(ctx context.Context, w io.Writer) (*Result, e
 			"has_weight":              strconv.FormatBool(r.product.HasWeight),
 			"weight_kg":               exportWeightKg(r.product.WeightGrams),
 			"tax_class":               r.product.TaxClass,
+			"attribute_group":         r.product.AttributeGroup,
 			"image_url":               catalog.ProductImageURL(r.product.Attributes),
 			"gallery_images":          exportGalleryURLs(r.product.Attributes),
 			"upsells":                 related[r.product.ID][0],

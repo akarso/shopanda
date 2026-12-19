@@ -59,13 +59,15 @@ func (imp *AttributeImporter) WithRowHooks(registry *importctx.Registry) *Attrib
 //
 // Required columns: code, label, type.
 // Optional columns: required, options, use_in_advanced_search, use_in_layered_nav,
-// use_in_promo_rules, group, group_label, group_hidden.
+// use_in_promo_rules, group, group_label, group_hidden, group_per_product.
 //
 // Each row defines one attribute. When group and group_label are present,
 // the attribute is also added to the named group. group_hidden (true/false)
-// sets the group's "Hide on product form" flag (PR-2133); a missing column
-// or blank cells keep the stored flag, a new group is shown. Rows of one
-// group must not disagree.
+// sets the group's "Hide on product form" flag (PR-2133); group_per_product
+// (true/false) makes it a group a product chooses, false = on every product
+// (PR-2157b). For both, a missing column or blank cells keep the stored
+// flag, and a new group is shown and on every product. Rows of one group
+// must not disagree.
 func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*AttributeResult, error) {
 	reader := csv.NewReader(r)
 	reader.TrimLeadingSpace = true
@@ -102,14 +104,15 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	_, hasGroup := colIdx["group"]
 	_, hasGroupLabel := colIdx["group_label"]
 	_, hasGroupHidden := colIdx["group_hidden"]
+	_, hasGroupPerProduct := colIdx["group_per_product"]
 
 	// Collect attributes and group memberships.
 	attrs := make(map[string]catalog.Attribute) // code → Attribute
 	type groupInfo struct {
-		label  string
-		attrs  []string // ordered attribute codes
-		hidden string   // "true", "false" or "" (keep stored)
-		seen   []string // distinct set group_hidden values, for the conflict error
+		label      string
+		attrs      []string  // ordered attribute codes
+		hidden     groupFlag // group_hidden
+		perProduct groupFlag // group_per_product (PR-2157b)
 	}
 	groups := make(map[string]*groupInfo) // group code → info
 
@@ -209,15 +212,28 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 		if hasGroup {
 			gc = colValRow(rowMap, "group")
 		}
-		hidden := ""
-		if hasGroupHidden && gc != "" {
-			v, ok := normalizeBoolCell(colValRow(rowMap, "group_hidden"))
-			if !ok {
-				result.Errors = append(result.Errors, fmt.Sprintf("line %d: invalid group_hidden %q (use true or false)", lineNum, v))
+		hidden, perProduct := "", ""
+		if gc != "" {
+			var bad string
+			if hasGroupHidden {
+				v, ok := normalizeBoolCell(colValRow(rowMap, "group_hidden"))
+				if !ok {
+					bad = fmt.Sprintf("line %d: invalid group_hidden %q (use true or false)", lineNum, v)
+				}
+				hidden = v
+			}
+			if hasGroupPerProduct && bad == "" {
+				v, ok := normalizeBoolCell(colValRow(rowMap, "group_per_product"))
+				if !ok {
+					bad = fmt.Sprintf("line %d: invalid group_per_product %q (use true or false)", lineNum, v)
+				}
+				perProduct = v
+			}
+			if bad != "" {
+				result.Errors = append(result.Errors, bad)
 				result.Skipped++
 				continue
 			}
-			hidden = v
 		}
 
 		attrs[code] = attr
@@ -242,12 +258,8 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 						gi.label = v
 					}
 				}
-				if hidden != "" && hidden != gi.hidden {
-					if gi.hidden == "" {
-						gi.hidden = hidden
-					}
-					gi.seen = append(gi.seen, hidden)
-				}
+				gi.hidden.note(hidden)
+				gi.perProduct.note(perProduct)
 				// Add attribute to group if not already present.
 				found := false
 				for _, a := range gi.attrs {
@@ -276,8 +288,13 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	}
 	groupSlice := make([]catalog.AttributeGroup, 0, len(groups))
 	for code, gi := range groups {
-		if len(gi.seen) > 1 {
-			result.Errors = append(result.Errors, fmt.Sprintf("group %q: conflicting group_hidden values (%s)", code, strings.Join(gi.seen, ", ")))
+		if conflict := gi.hidden.conflict(code, "group_hidden"); conflict != "" {
+			result.Errors = append(result.Errors, conflict)
+			result.Skipped++
+			continue
+		}
+		if conflict := gi.perProduct.conflict(code, "group_per_product"); conflict != "" {
+			result.Errors = append(result.Errors, conflict)
 			result.Skipped++
 			continue
 		}
@@ -288,13 +305,8 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 			continue
 		}
 		g.Attributes = gi.attrs
-		g.Hidden = stored[code].Hidden
-		// The file has no per-product column yet: keep the stored choice
-		// (PR-2157).
-		g.PerProduct = stored[code].PerProduct
-		if gi.hidden != "" {
-			g.Hidden = gi.hidden == "true"
-		}
+		g.Hidden = gi.hidden.or(stored[code].Hidden)
+		g.PerProduct = gi.perProduct.or(stored[code].PerProduct)
 		groupSlice = append(groupSlice, g)
 	}
 	sort.Slice(groupSlice, func(i, j int) bool { return groupSlice[i].Code < groupSlice[j].Code })
@@ -325,6 +337,39 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	result.Attributes = len(attrSlice)
 	result.Groups = len(validGroups)
 	return result, nil
+}
+
+// groupFlag is one true/false group column across the rows of a group:
+// the first set value, and every distinct set value for the conflict error.
+type groupFlag struct {
+	value string   // "true", "false" or "" (no row set it: keep stored)
+	seen  []string // distinct set values
+}
+
+func (f *groupFlag) note(v string) {
+	if v == "" || v == f.value {
+		return
+	}
+	if f.value == "" {
+		f.value = v
+	}
+	f.seen = append(f.seen, v)
+}
+
+// conflict is the error when rows of group code set different values.
+func (f *groupFlag) conflict(code, column string) string {
+	if len(f.seen) < 2 {
+		return ""
+	}
+	return fmt.Sprintf("group %q: conflicting %s values (%s)", code, column, strings.Join(f.seen, ", "))
+}
+
+// or is the set value, else stored.
+func (f *groupFlag) or(stored bool) bool {
+	if f.value == "" {
+		return stored
+	}
+	return f.value == "true"
 }
 
 // storedGroups returns each stored group by code, for the settings a file

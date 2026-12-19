@@ -31,6 +31,7 @@ type batchAttrWriter struct {
 	ids      []string
 	values   map[string]interface{}
 	taxClass *string
+	group    *string
 }
 
 func (w *batchAttrWriter) SetBatch(_ context.Context, ids []string, change catalog.ProductBatchChange) error {
@@ -39,6 +40,7 @@ func (w *batchAttrWriter) SetBatch(_ context.Context, ids []string, change catal
 	w.ids = ids
 	w.values = change.Attributes
 	w.taxClass = change.TaxClass
+	w.group = change.AttributeGroup
 	return nil
 }
 
@@ -198,5 +200,80 @@ func TestProductBatchAttributes_TaxClass(t *testing.T) {
 	newBatchAttrRouter(h).ServeHTTP(get, req)
 	if !strings.Contains(get.Body.String(), `"tax_classes":["standard","reduced","zero","digital"]`) {
 		t.Fatalf("GET body: %s", get.Body.String())
+	}
+}
+
+type batchAttrGroups struct{ err error }
+
+func (g batchAttrGroups) ListGroups(context.Context) ([]catalog.AttributeGroup, error) {
+	return []catalog.AttributeGroup{
+		{Code: "electronics", Label: "Electronics", PerProduct: true},
+		{Code: "basic", Label: "Basic"},
+		{Code: "apparel", Label: "Apparel", PerProduct: true},
+	}, g.err
+}
+
+// PR-2157b: the batch sets or clears the attribute group; GET lists the
+// groups a product chooses; a group on every product is refused.
+func TestProductBatchAttributes_AttributeGroup(t *testing.T) {
+	writer := &batchAttrWriter{}
+	sink := &auditSink{}
+	h := admin.NewProductBatchAttributesHandler(adminapp.NewProductAttributeBatch(batchAttrDefs{}, writer).WithGroups(batchAttrGroups{}), categoryBus(), adminapp.NewAuditor(sink))
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/v1/admin/products/batch-attributes", strings.NewReader(body))
+		req = withAdminFullScope(req, "admin-1", "store-eu", "en", "USD")
+		rec := httptest.NewRecorder()
+		newBatchAttrRouter(h).ServeHTTP(rec, req)
+		return rec
+	}
+	rec := post(`{"product_ids":["` + batchHTTPID1 + `"],"attribute_group":" apparel "}`)
+	if rec.Code != http.StatusOK || writer.group == nil || *writer.group != "apparel" || writer.taxClass != nil || len(writer.values) != 0 {
+		t.Fatalf("set: status %d group %v class %v values %v; %s", rec.Code, writer.group, writer.taxClass, writer.values, rec.Body.String())
+	}
+	if got := fmt.Sprint(sink.Last(t).context); !strings.Contains(got, "attribute_group: apparel ") {
+		t.Errorf("audit context %s has no attribute_group", got)
+	}
+	rec = post(`{"product_ids":["` + batchHTTPID1 + `"],"attribute_group":""}`)
+	if rec.Code != http.StatusOK || writer.group == nil || *writer.group != "" {
+		t.Fatalf("clear: status %d group %v", rec.Code, writer.group)
+	}
+	rec = post(`{"product_ids":["` + batchHTTPID1 + `"],"attributes":{"color":"red"}}`)
+	if rec.Code != http.StatusOK || writer.group != nil {
+		t.Fatalf("omitted must leave the group: status %d group %v", rec.Code, writer.group)
+	}
+	writer.group = nil
+	for body, want := range map[string]string{
+		`"attribute_group":"basic"`: "is on every product",
+		`"attribute_group":"nope"`:  "does not exist",
+	} {
+		rec = post(`{"product_ids":["` + batchHTTPID1 + `"],` + body + `}`)
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), want) || writer.group != nil {
+			t.Fatalf("%s: status %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	get := httptest.NewRecorder()
+	newBatchAttrRouter(h).ServeHTTP(get, httptest.NewRequest("GET", "/api/v1/admin/products/batch-attributes", nil))
+	if !strings.Contains(get.Body.String(), `"attribute_groups":[{"code":"apparel","label":"Apparel"},{"code":"electronics","label":"Electronics"}]`) {
+		t.Fatalf("GET body: %s", get.Body.String())
+	}
+
+	failing := admin.NewProductBatchAttributesHandler(adminapp.NewProductAttributeBatch(batchAttrDefs{}, writer).WithGroups(batchAttrGroups{err: fmt.Errorf("config down")}), categoryBus(), adminapp.NewAuditor(sink))
+	get = httptest.NewRecorder()
+	newBatchAttrRouter(failing).ServeHTTP(get, httptest.NewRequest("GET", "/api/v1/admin/products/batch-attributes", nil))
+	if get.Code != http.StatusInternalServerError {
+		t.Fatalf("GET with a group failure: %d", get.Code)
+	}
+
+	unwired := admin.NewProductBatchAttributesHandler(adminapp.NewProductAttributeBatch(batchAttrDefs{}, writer), categoryBus(), adminapp.NewAuditor(sink))
+	get = httptest.NewRecorder()
+	newBatchAttrRouter(unwired).ServeHTTP(get, httptest.NewRequest("GET", "/api/v1/admin/products/batch-attributes", nil))
+	if !strings.Contains(get.Body.String(), `"attribute_groups":[]`) {
+		t.Fatalf("unwired GET: %s", get.Body.String())
+	}
+	req := httptest.NewRequest("POST", "/api/v1/admin/products/batch-attributes", strings.NewReader(`{"product_ids":["`+batchHTTPID1+`"],"attribute_group":"apparel"}`))
+	rec = httptest.NewRecorder()
+	newBatchAttrRouter(unwired).ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("unwired set: %d", rec.Code)
 	}
 }

@@ -1435,17 +1435,11 @@ func (h *ProductAdminHandler) applyProductAttributeGroup(ctx context.Context, pr
 	if err != nil {
 		return fmt.Errorf("product admin: list attribute groups: %w", err)
 	}
-	for _, g := range groups {
-		if g.Code != code {
-			continue
-		}
-		if !g.PerProduct {
-			return apperror.Validation(fmt.Sprintf("attribute group %q is on every product; untick On every product on the group to choose it for a product", code))
-		}
-		product.AttributeGroup = code
-		return nil
+	if err := catalog.ValidateChosenAttributeGroup(groups, code); err != nil {
+		return apperror.Validation(err.Error())
 	}
-	return apperror.Validation(fmt.Sprintf("attribute group %q does not exist", code))
+	product.AttributeGroup = code
+	return nil
 }
 
 // applyProductTaxClass sets the product's own tax class when the request

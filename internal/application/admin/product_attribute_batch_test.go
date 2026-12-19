@@ -24,6 +24,7 @@ type fakeBatchWriter struct {
 	ids      []string
 	values   map[string]interface{}
 	taxClass *string
+	group    *string
 }
 
 func (w *fakeBatchWriter) SetBatch(_ context.Context, ids []string, change catalog.ProductBatchChange) error {
@@ -31,6 +32,7 @@ func (w *fakeBatchWriter) SetBatch(_ context.Context, ids []string, change catal
 	w.ids = ids
 	w.values = change.Attributes
 	w.taxClass = change.TaxClass
+	w.group = change.AttributeGroup
 	return nil
 }
 
@@ -55,7 +57,7 @@ func TestProductAttributeBatch_AppliesOnlyGivenAttributes(t *testing.T) {
 	ids, err := svc.Apply(context.Background(), []string{batchID1, batchID2, batchID1}, map[string]interface{}{
 		"color":  "blue",
 		"weight": float64(2.5),
-	}, nil)
+	}, nil, nil)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -94,7 +96,7 @@ func TestProductAttributeBatch_RejectsBadInputBeforeWriting(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := &fakeBatchWriter{}
 			svc := adminApp.NewProductAttributeBatch(batchDefs(), w)
-			_, err := svc.Apply(context.Background(), tc.ids, tc.values, nil)
+			_, err := svc.Apply(context.Background(), tc.ids, tc.values, nil, nil)
 			if !apperror.Is(err, apperror.CodeValidation) {
 				t.Fatalf("err = %v, want validation", err)
 			}
@@ -115,7 +117,7 @@ func TestProductAttributeBatch_TaxClass(t *testing.T) {
 
 	w := &fakeBatchWriter{}
 	svc := adminApp.NewProductAttributeBatch(batchDefs(), w)
-	if _, err := svc.Apply(ctx, []string{batchID1}, nil, str(" Reduced ")); err != nil {
+	if _, err := svc.Apply(ctx, []string{batchID1}, nil, str(" Reduced "), nil); err != nil {
 		t.Fatalf("Apply class only: %v", err)
 	}
 	if w.calls != 1 || w.taxClass == nil || *w.taxClass != "reduced" || len(w.values) != 0 {
@@ -124,7 +126,7 @@ func TestProductAttributeBatch_TaxClass(t *testing.T) {
 
 	w = &fakeBatchWriter{}
 	svc = adminApp.NewProductAttributeBatch(batchDefs(), w)
-	if _, err := svc.Apply(ctx, []string{batchID1}, map[string]interface{}{"color": "red"}, str("")); err != nil {
+	if _, err := svc.Apply(ctx, []string{batchID1}, map[string]interface{}{"color": "red"}, str(""), nil); err != nil {
 		t.Fatalf("Apply with attribute: %v", err)
 	}
 	if w.taxClass == nil || *w.taxClass != "" || w.values["color"] != "red" {
@@ -133,16 +135,116 @@ func TestProductAttributeBatch_TaxClass(t *testing.T) {
 
 	w = &fakeBatchWriter{}
 	svc = adminApp.NewProductAttributeBatch(batchDefs(), w)
-	_, err := svc.Apply(ctx, []string{batchID1}, nil, str("luxury"))
+	_, err := svc.Apply(ctx, []string{batchID1}, nil, str("luxury"), nil)
 	if !apperror.Is(err, apperror.CodeValidation) || !strings.Contains(err.Error(), "standard, reduced, zero, digital") {
 		t.Fatalf("unknown class err = %v", err)
 	}
 	// A bad attribute rejects the class too.
-	_, err = svc.Apply(ctx, []string{batchID1}, map[string]interface{}{"color": "green"}, str("zero"))
+	_, err = svc.Apply(ctx, []string{batchID1}, map[string]interface{}{"color": "green"}, str("zero"), nil)
 	if !apperror.Is(err, apperror.CodeValidation) {
 		t.Fatalf("bad attribute err = %v", err)
 	}
 	if w.calls != 0 {
 		t.Fatalf("writer called on invalid input")
+	}
+}
+
+type fakeBatchGroups struct {
+	groups []catalog.AttributeGroup
+	err    error
+	calls  int
+}
+
+func (f *fakeBatchGroups) ListGroups(_ context.Context) ([]catalog.AttributeGroup, error) {
+	f.calls++
+	return f.groups, f.err
+}
+
+func batchGroups() *fakeBatchGroups {
+	return &fakeBatchGroups{groups: []catalog.AttributeGroup{
+		{Code: "toys", Label: "Toys", PerProduct: true},
+		{Code: "basic", Label: "Basic"},
+		{Code: "apparel", Label: "Apparel", PerProduct: true},
+	}}
+}
+
+// PR-2157b: the batch sets, clears or leaves the attribute group; a code
+// must be a group a product chooses.
+func TestProductAttributeBatch_AttributeGroup(t *testing.T) {
+	ctx := context.Background()
+	str := func(s string) *string { return &s }
+
+	w := &fakeBatchWriter{}
+	svc := adminApp.NewProductAttributeBatch(batchDefs(), w).WithGroups(batchGroups())
+	if _, err := svc.Apply(ctx, []string{batchID1}, nil, nil, str("  apparel ")); err != nil {
+		t.Fatalf("Apply set: %v", err)
+	}
+	if w.calls != 1 || w.group == nil || *w.group != "apparel" || w.taxClass != nil || len(w.values) != 0 {
+		t.Fatalf("set: calls %d group %v class %v values %v", w.calls, w.group, w.taxClass, w.values)
+	}
+	if _, err := svc.Apply(ctx, []string{batchID1}, nil, nil, str("  ")); err != nil {
+		t.Fatalf("Apply clear: %v", err)
+	}
+	if w.group == nil || *w.group != "" {
+		t.Fatalf("clear: group %v", w.group)
+	}
+	if _, err := svc.Apply(ctx, []string{batchID1}, map[string]interface{}{"color": "red"}, nil, nil); err != nil {
+		t.Fatalf("Apply omitted: %v", err)
+	}
+	if w.group != nil {
+		t.Fatalf("omitted: group %v, want nil", *w.group)
+	}
+
+	for name, tc := range map[string]struct {
+		groups *fakeBatchGroups
+		code   string
+		want   string
+		valid  bool
+	}{
+		"every product": {batchGroups(), "basic", `"basic" is on every product`, true},
+		"unknown":       {batchGroups(), "nope", `"nope" does not exist`, true},
+		"read failure":  {&fakeBatchGroups{err: fmt.Errorf("boom")}, "toys", "boom", false},
+		"not wired":     {nil, "toys", "not configured", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := &fakeBatchWriter{}
+			svc := adminApp.NewProductAttributeBatch(batchDefs(), w)
+			if tc.groups != nil {
+				svc = svc.WithGroups(tc.groups)
+			}
+			_, err := svc.Apply(ctx, []string{batchID1}, nil, nil, str(tc.code))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			if apperror.Is(err, apperror.CodeValidation) != tc.valid {
+				t.Fatalf("validation = %v, want %v (%v)", !tc.valid, tc.valid, err)
+			}
+			if w.calls != 0 {
+				t.Fatalf("writer called %d times", w.calls)
+			}
+		})
+	}
+
+	// Clearing needs no groups at all.
+	w = &fakeBatchWriter{}
+	if _, err := adminApp.NewProductAttributeBatch(batchDefs(), w).Apply(ctx, []string{batchID1}, nil, nil, str("")); err != nil || w.calls != 1 {
+		t.Fatalf("clear unwired: %v calls %d", err, w.calls)
+	}
+}
+
+func TestProductAttributeBatch_ChoosableGroups(t *testing.T) {
+	ctx := context.Background()
+	got, err := adminApp.NewProductAttributeBatch(batchDefs(), &fakeBatchWriter{}).WithGroups(batchGroups()).ChoosableGroups(ctx)
+	if err != nil {
+		t.Fatalf("ChoosableGroups: %v", err)
+	}
+	if len(got) != 2 || got[0].Code != "apparel" || got[1].Code != "toys" {
+		t.Fatalf("groups = %+v, want apparel, toys", got)
+	}
+	if _, err := adminApp.NewProductAttributeBatch(batchDefs(), &fakeBatchWriter{}).WithGroups(&fakeBatchGroups{err: fmt.Errorf("boom")}).ChoosableGroups(ctx); err == nil {
+		t.Fatal("want read error")
+	}
+	if got, err := adminApp.NewProductAttributeBatch(batchDefs(), &fakeBatchWriter{}).ChoosableGroups(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("unwired = %v %v", got, err)
 	}
 }
