@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -71,7 +72,7 @@ test("gridHTML: short ids, order link, customer email or Guest, status, total, d
     assert.equal((html.match(/<td class="num">0\.00 EUR<\/td>/g) || []).length, 2, "a missing total is zero");
     assert.match(html, /<td>D:2026-03-01<\/td>/);
     assert.match(html, /<td><span class="badge badge-[a-z]+">refunded<\/span><\/td>/);
-    assert.match(html, /<th scope="col" aria-sort="descending"><button type="button" class="admin-sort-button" data-ret-sort>Date ↓<\/button><\/th>/);
+    assert.match(html, /<th scope="col" aria-sort="descending"><button type="button" class="admin-sort-button" data-ret-sort>Date<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg><\/button><\/th>/);
     assert.match(html, /<option value="requested" selected>requested<\/option>/);
     assert.match(html, /<option value="">All<\/option>/);
     assert.match(html, /Returns 1–20 of 45/);
@@ -80,7 +81,7 @@ test("gridHTML: short ids, order link, customer email or Guest, status, total, d
     s.offset = 20;
     assert.match(grid.gridHTML(s, returns(), 45, view), /Returns 21–40 of 45/);
     s.desc = false;
-    assert.match(grid.gridHTML(s, [], 0, view), /aria-sort="ascending"><button type="button" class="admin-sort-button" data-ret-sort>Date ↑/);
+    assert.match(grid.gridHTML(s, [], 0, view), /aria-sort="ascending"><button type="button" class="admin-sort-button" data-ret-sort>Date<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-up"><\/use><\/svg>/);
     assert.match(grid.gridHTML(s, [], 0, view), /colspan="7" class="admin-muted">No returns found\./);
     assert.match(grid.gridHTML(s, [], 0, { loading: true }), /colspan="7">Loading…/);
     assert.match(grid.gridHTML(s, [], 0, { error: "x<y" }), /colspan="7" role="alert">x&lt;y</);

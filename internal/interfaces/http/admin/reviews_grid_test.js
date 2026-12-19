@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -87,7 +88,7 @@ test("gridHTML: only pending rows tick; product, author, email; per-row actions;
     assert.equal((html.match(/data-rev-one=/g) || []).length, 2, "only the pending row has actions");
     assert.match(html, /Visible on storefront/);
     assert.match(html, /Hidden from storefront/);
-    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-rev-sort="created_at">Submitted ↓/);
+    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-rev-sort="created_at">Submitted<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg>/);
     assert.match(html, /aria-sort="none"><button type="button" class="admin-sort-button" data-rev-sort="rating">Rating</);
     assert.match(html, /data-rev-page-toggle aria-label="Select all pending reviews on this page" checked>/);
     assert.match(html, /<option value="pending" selected>Pending<\/option>/);

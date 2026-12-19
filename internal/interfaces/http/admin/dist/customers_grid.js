@@ -96,7 +96,7 @@
             var active = state.sort === s[0];
             html += '<th scope="col" aria-sort="' + (active ? (state.desc ? "descending" : "ascending") : "none") + '">' +
                 '<button type="button" class="admin-sort-button" data-cust-sort="' + s[0] + '">' + s[1] +
-                (active ? (state.desc ? " ↓" : " ↑") : "") + "</button></th>";
+                (active ? root.ShopandaAdminIcons.sortMark(state.desc) : "") + "</button></th>";
         });
         return html + "</tr></thead>";
     }

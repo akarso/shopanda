@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -88,7 +89,7 @@ test("gridHTML: ticks, name link, type, discount, status, dates or Now / Never, 
     s.offset = 20;
     const all = grid.gridHTML(s, promotions(), 45, Object.assign({ canWrite: true }, view));
     assert.match(all, /data-promo-page-toggle aria-label="Select all promotions on this page" checked>/);
-    assert.match(all, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-promo-sort="name">Name ↑/);
+    assert.match(all, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-promo-sort="name">Name<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-up"><\/use><\/svg>/);
     assert.match(all, /Promotions 21–40 of 45/);
     s.selected = [];
     const none = grid.gridHTML(s, promotions(), 2, Object.assign({ canWrite: true }, view));

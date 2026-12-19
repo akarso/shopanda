@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -75,7 +76,7 @@ test("gridHTML: title link, type, status, updated; ticks and batch bar; read-onl
     assert.match(html, /<select data-block-select="type"><option value="">All<\/option><option value="hero" selected>Hero<\/option><option value="rich_text">Rich text<\/option>/);
     assert.match(html, /<select data-block-select="active"><option value="">All<\/option><option value="true">Active<\/option><option value="false" selected>Inactive<\/option>/);
     assert.match(html, /data-block-toggle aria-label="Select all blocks on this page" data-indeterminate="1">/);
-    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-block-sort="updated_at">Updated ↓/);
+    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-block-sort="updated_at">Updated<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg>/);
     assert.match(html, /aria-sort="none"><button type="button" class="admin-sort-button" data-block-sort="title">Title<\/button>/);
     assert.match(html, /<th scope="col">Type<\/th><th scope="col">Status<\/th>/);
     assert.match(html, /Blocks 1–20 of 45/);
@@ -93,7 +94,7 @@ test("gridHTML: title link, type, status, updated; ticks and batch bar; read-onl
     s.title = 'x"y';
     const all = grid.gridHTML(s, blocks(), 45, Object.assign({ canWrite: true }, view));
     assert.match(all, /data-block-toggle aria-label="Select all blocks on this page" checked>/);
-    assert.match(all, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-block-sort="title">Title ↑/);
+    assert.match(all, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-block-sort="title">Title<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-up"><\/use><\/svg>/);
     assert.match(all, /data-block-filter="title" value="x&quot;y"/);
     assert.match(all, /Blocks 21–40 of 45/);
     s.selected = [];

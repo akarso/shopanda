@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -55,7 +56,7 @@ test("gridHTML: columns, the record link, the sort head, the pager without a tot
     assert.match(html, /<tr><td>erp<\/td><td><a href="\/admin\/integrations\/idempotency\/erp\/order%2F1%20%3Cx%3E" data-link>order\/1 &lt;x&gt;<\/a><\/td><td>POST<\/td><td>\/api\/v1\/integrations\/erp\/orders<\/td><td>201<\/td><td><span class="badge badge-[a-z]+">yes<\/span><\/td><td>D:c1<\/td><\/tr>/);
     assert.match(html, /<tr><td>crm<\/td><td><a href="[^"]+" data-link>k2<\/a><\/td><td>PUT<\/td><td>\/p<\/td><td><\/td><td><span class="badge badge-[a-z]+">no<\/span><\/td><td>D:c2<\/td><\/tr>/);
     assert.notEqual(html.match(/badge badge-([a-z]+)">yes/)[1], html.match(/badge badge-([a-z]+)">no/)[1], "done and not done look different");
-    assert.match(html, /<th scope="col">Plugin<\/th><th scope="col">Key<\/th><th scope="col">Method<\/th><th scope="col">Path<\/th><th scope="col">Status<\/th><th scope="col">Completed<\/th><th scope="col" aria-sort="descending"><button type="button" class="admin-sort-button" data-idem-sort>Created ↓<\/button><\/th>/);
+    assert.match(html, /<th scope="col">Plugin<\/th><th scope="col">Key<\/th><th scope="col">Method<\/th><th scope="col">Path<\/th><th scope="col">Status<\/th><th scope="col">Completed<\/th><th scope="col" aria-sort="descending"><button type="button" class="admin-sort-button" data-idem-sort>Created<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg><\/button><\/th>/);
     assert.match(html, /aria-label="Idempotency record pages"/);
     assert.match(html, /Records from 1/);
     assert.doesNotMatch(html, /Last/, "no total, no Last");
@@ -66,7 +67,7 @@ test("gridHTML: columns, the record link, the sort head, the pager without a tot
     s.offset = 20;
     s.key = 'x"y&z';
     const other = grid.gridHTML(s, [], view);
-    assert.match(other, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-idem-sort>Created ↑/);
+    assert.match(other, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-idem-sort>Created<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-up"><\/use><\/svg>/);
     assert.match(other, /data-idem-filter value="x&quot;y&amp;z"/);
     assert.match(other, /colspan="7" class="admin-muted">No records on this page\./);
     assert.match(other, /Records from 21/);
@@ -119,7 +120,7 @@ test("mount: next page, filter, sort and size reload; focus returns to the filte
     host.querySelector("[data-idem-sort]").dispatchEvent({ type: "click" });
     assert.ok(await waitFor(() => fake.calls.length === 5));
     assert.equal(fake.calls[4], "/admin/integrations/idempotency?offset=0&limit=20&key=or&sort=created_at");
-    assert.ok(await waitFor(() => /Created ↑/.test(host.innerHTML)));
+    assert.ok(await waitFor(() => /Created<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-up"><\/use><\/svg>/.test(host.innerHTML)));
     host.querySelector("[data-idem-sort]").dispatchEvent({ type: "click" });
     assert.ok(await waitFor(() => fake.calls.length === 6));
     assert.match(fake.calls[5], /sort=-created_at$/, "a second click reverses");

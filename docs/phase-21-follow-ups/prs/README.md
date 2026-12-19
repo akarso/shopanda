@@ -44,6 +44,6 @@
 | PR-2157 | planned | Attribute group per product, changed from a dropdown on the form |
 | [PR-2158](PR-2158.md) | done | Related products search on the product page no longer types backwards |
 | [PR-2159](PR-2159.md) | done | One square icon button with the same arrows across admin, with spacing |
-| PR-2159b | planned | Sort direction marks in grid headers use the sprite arrows |
+| [PR-2159b](PR-2159b.md) | done | Sort direction marks in grid headers use the sprite arrows |
 
 A PR spec (`PR-<id>.md`) is written when the PR is done.

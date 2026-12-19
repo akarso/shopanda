@@ -232,7 +232,7 @@
             var active = state.sort === col.sort;
             var ariaSort = active ? (state.desc ? "descending" : "ascending") : "none";
             html += '<th scope="col" aria-sort="' + ariaSort + '"><button type="button" class="admin-sort-button" data-edit-sort="' + esc(col.sort) + '">' +
-                esc(label) + (active ? (state.desc ? " ↓" : " ↑") : "") + "</button></th>";
+                esc(label) + (active ? root.ShopandaAdminIcons.sortMark(state.desc) : "") + "</button></th>";
         });
         return html + "</tr></thead>";
     }

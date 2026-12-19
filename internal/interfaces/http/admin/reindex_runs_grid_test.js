@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -77,7 +78,7 @@ test("gridHTML: columns, the error of a failed run, selects, sort heads, pager, 
     assert.match(html, /<tr><td><code>run-2<\/code><\/td><td>Whole catalog<\/td><td><span class="badge badge-[a-z]+">processing<\/span><\/td><td>0 \/ 0<\/td><td>D:s2<\/td><td><\/td><\/tr>/);
     assert.match(html, /<select data-run-select="scope"><option value="">All<\/option><option value="all">Whole catalog<\/option><option value="products" selected>Some products<\/option><\/select>/);
     assert.match(html, /<select data-run-select="status"><option value="">All<\/option><option value="processing">Processing<\/option><option value="completed">Completed<\/option><option value="failed" selected>Failed<\/option><\/select>/);
-    assert.match(html, /<th scope="col">ID<\/th><th scope="col">Scope<\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-run-sort="status">Status<\/button><\/th><th scope="col">Progress<\/th><th scope="col" aria-sort="descending"><button type="button" class="admin-sort-button" data-run-sort="started_at">Started ↓<\/button><\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-run-sort="finished_at">Finished<\/button><\/th>/);
+    assert.match(html, /<th scope="col">ID<\/th><th scope="col">Scope<\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-run-sort="status">Status<\/button><\/th><th scope="col">Progress<\/th><th scope="col" aria-sort="descending"><button type="button" class="admin-sort-button" data-run-sort="started_at">Started<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg><\/button><\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-run-sort="finished_at">Finished<\/button><\/th>/);
     assert.match(html, /Runs 1–20 of 45/);
     assert.match(grid.gridHTML(s, [{ id: "r", status: "completed", last_error: "old" }], 1, view), /completed<\/span><\/td>/, "only a failed run shows its error");
     assert.match(grid.gridHTML(s, [{ id: "r", status: "failed" }], 1, view), /failed<\/span><\/td>/);
@@ -86,7 +87,7 @@ test("gridHTML: columns, the error of a failed run, selects, sort heads, pager, 
     s.offset = 20;
     s.id = 'x"y';
     const other = grid.gridHTML(s, [{ id: 'a"<b>', scope: "all" }], 45, view);
-    assert.match(other, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-run-sort="finished_at">Finished ↑/);
+    assert.match(other, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-run-sort="finished_at">Finished<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-up"><\/use><\/svg>/);
     assert.match(other, /data-run-filter="id" value="x&quot;y"/);
     assert.match(other, /<code>a&quot;&lt;b&gt;<\/code>/);
     assert.match(grid.gridHTML(s, [{ id: "r", scope: "<i>" }], 1, view), /<td>&lt;i&gt;<\/td>/);

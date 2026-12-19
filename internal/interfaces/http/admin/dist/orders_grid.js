@@ -141,7 +141,7 @@
         var active = state.sort === key;
         return '<th scope="col"' + (cls ? ' class="' + cls + '"' : "") + ' aria-sort="' + (active ? (state.desc ? "descending" : "ascending") : "none") + '">' +
             '<button type="button" class="admin-sort-button" data-ord-sort="' + key + '">' + SORTS[key] +
-            (active ? (state.desc ? " ↓" : " ↑") : "") + "</button></th>";
+            (active ? root.ShopandaAdminIcons.sortMark(state.desc) : "") + "</button></th>";
     }
 
     // customerHTML is the account's name (or email) linked to the account,

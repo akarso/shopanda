@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -78,7 +79,7 @@ test("gridHTML: short ids, order link, method, status, amount, provider ref, dat
     assert.equal((html.match(/<td><span class="admin-muted">—<\/span><\/td>/g) || []).length, 2, "no provider ref");
     assert.match(html, /<td>D:2026-03-01<\/td>/);
     assert.match(html, /<a href="\/admin\/orders\/33334444-0000" data-link>View order<\/a>/);
-    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-tx-sort="created_at">Date ↓/);
+    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-tx-sort="created_at">Date<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg>/);
     assert.match(html, /class="num" aria-sort="none"><button type="button" class="admin-sort-button" data-tx-sort="amount">Amount</);
     assert.match(html, /<option value="completed" selected>completed<\/option>/);
     assert.match(html, /data-tx-filter="ref" value=""/);

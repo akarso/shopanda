@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -81,7 +82,7 @@ test("gridHTML: columns, ticks on failed jobs only, row actions, selects, pager 
     assert.match(html, /<select data-job-select="type"><option value="">All<\/option><option value="legacy.type" selected>legacy.type<\/option><option value="email.send">email.send<\/option><option value="webhook.deliver">webhook.deliver<\/option><\/select>/, "a type from the address stays selectable");
     assert.match(html, /<select data-job-select="status"><option value="">All<\/option><option value="pending">Pending<\/option><option value="processing">Processing<\/option><option value="done">Done<\/option><option value="failed" selected>Failed<\/option><option value="cancelled">Cancelled<\/option><\/select>/);
     assert.match(html, /data-job-toggle aria-label="Select all failed jobs on this page" checked>/, "the only failed job is ticked");
-    assert.match(html, /<th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-job-sort="id">ID<\/button><\/th><th scope="col" aria-sort="none"><button[^>]*data-job-sort="type">Type<\/button><\/th><th scope="col" aria-sort="none"><button[^>]*data-job-sort="status">Status<\/button><\/th><th scope="col" aria-sort="none"><button[^>]*data-job-sort="attempts">Attempts<\/button><\/th><th scope="col" aria-sort="none"><button[^>]*data-job-sort="run_at">Run at<\/button><\/th><th scope="col" aria-sort="descending"><button[^>]*data-job-sort="created_at">Created ↓<\/button><\/th><th scope="col">Action<\/th>/);
+    assert.match(html, /<th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-job-sort="id">ID<\/button><\/th><th scope="col" aria-sort="none"><button[^>]*data-job-sort="type">Type<\/button><\/th><th scope="col" aria-sort="none"><button[^>]*data-job-sort="status">Status<\/button><\/th><th scope="col" aria-sort="none"><button[^>]*data-job-sort="attempts">Attempts<\/button><\/th><th scope="col" aria-sort="none"><button[^>]*data-job-sort="run_at">Run at<\/button><\/th><th scope="col" aria-sort="descending"><button[^>]*data-job-sort="created_at">Created<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg><\/button><\/th><th scope="col">Action<\/th>/);
     assert.match(html, /data-pager-page="2">Next/, "Next is enabled");
     assert.doesNotMatch(html, /Last/, "no total: no Last");
     assert.match(html, /data-job-count>1 selected<\/span>/);
@@ -99,7 +100,7 @@ test("gridHTML: columns, ticks on failed jobs only, row actions, selects, pager 
     s.desc = false;
     s.id = 'x"y';
     const two = grid.gridHTML(s, jobs().concat([{ id: F2, type: 't<1>', status: "failed", attempts: 1, max_retries: 3 }]), Object.assign({ canWrite: true }, view));
-    assert.match(two, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-job-sort="type">Type ↑/);
+    assert.match(two, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-job-sort="type">Type<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-up"><\/use><\/svg>/);
     assert.match(two, /data-job-filter="id" value="x&quot;y"/);
     assert.match(two, /<td>t&lt;1&gt;<\/td>/);
     s.selected = [F2];

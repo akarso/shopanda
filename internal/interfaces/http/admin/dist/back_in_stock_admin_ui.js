@@ -126,7 +126,7 @@
             '<th scope="col"><input type="checkbox" data-bis-page-toggle aria-label="Select all sign-ups on this page"' +
             (head === "all" ? " checked" : "") + (head === "some" ? ' data-indeterminate="1"' : "") + (ids.length ? "" : " disabled") + "></th>" +
             '<th scope="col" aria-sort="' + (state.oldest ? "ascending" : "descending") + '">' +
-            '<button type="button" class="admin-sort-button" data-bis-sort>Signed up ' + (state.oldest ? "↑" : "↓") + "</button></th>" +
+            '<button type="button" class="admin-sort-button" data-bis-sort>Signed up' + root.ShopandaAdminIcons.sortMark(!state.oldest) + "</button></th>" +
             '<th scope="col">Email</th><th scope="col">Product</th><th scope="col">Status</th></tr></thead>';
     }
 

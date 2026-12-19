@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/admin_pager.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
@@ -69,7 +70,7 @@ test("queryURL carries filters, status and sort; headers show the sort", () => {
     assert.equal(edit.queryURL(s, cfg), "/admin/inventory?offset=0&limit=20&sku=mug&product=red%20%26%20blue&status=low&sort=-available");
     edit.setRows(s, rows(), 3, cfg);
     const html = edit.gridHTML(s, cfg, { canWrite: true });
-    assert.match(html, /<th scope="col" aria-sort="descending"><button type="button" class="admin-sort-button" data-edit-sort="available">Available ↓<\/button><\/th>/);
+    assert.match(html, /<th scope="col" aria-sort="descending"><button type="button" class="admin-sort-button" data-edit-sort="available">Available<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg><\/button><\/th>/);
     assert.match(html, /<th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-edit-sort="sku">SKU<\/button><\/th>/);
     assert.match(html, /<option value="low" selected>Low stock<\/option>/);
     assert.match(html, /aria-label="On hand for MUG" value="12">/);

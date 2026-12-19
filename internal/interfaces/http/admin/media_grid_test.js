@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -81,7 +82,7 @@ test("gridHTML: preview, name, type, size, uploaded, actions; ticks and batch ba
     assert.match(html, /data-media-row="m2" aria-label="Select file m2"><\/td><td><span class="admin-muted">—<\/span><\/td><td>m2<\/td><td>PDF<\/td><td>10B<\/td>/, "a PDF has no preview; no name: the id");
     assert.match(html, /<select data-media-select="type"><option value="">All<\/option><option value="image" selected>Images<\/option><option value="pdf">PDF<\/option><option value="zip">ZIP<\/option>/);
     assert.match(html, /data-media-toggle aria-label="Select all files on this page" data-indeterminate="1">/);
-    assert.match(html, /<th scope="col">Preview<\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-media-sort="filename">Name<\/button><\/th><th scope="col">Type<\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-media-sort="size">Size<\/button><\/th><th scope="col" aria-sort="descending"><button type="button" class="admin-sort-button" data-media-sort="created_at">Uploaded ↓<\/button><\/th><th scope="col">Actions<\/th>/);
+    assert.match(html, /<th scope="col">Preview<\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-media-sort="filename">Name<\/button><\/th><th scope="col">Type<\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-media-sort="size">Size<\/button><\/th><th scope="col" aria-sort="descending"><button type="button" class="admin-sort-button" data-media-sort="created_at">Uploaded<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg><\/button><\/th><th scope="col">Actions<\/th>/);
     assert.match(html, /Files 1–20 of 45/);
     assert.match(html, /data-media-count>1 selected<\/span>/);
     assert.match(html, /<button type="button" class="admin-button-danger" data-media-delete>Delete selected<\/button>/);
@@ -105,7 +106,7 @@ test("gridHTML: preview, name, type, size, uploaded, actions; ticks and batch ba
     s.q = 'x"y';
     const all = grid.gridHTML(s, assets(), 45, Object.assign({ canWrite: true }, view));
     assert.match(all, /data-media-toggle aria-label="Select all files on this page" checked>/);
-    assert.match(all, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-media-sort="filename">Name ↑/);
+    assert.match(all, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-media-sort="filename">Name<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-up"><\/use><\/svg>/);
     assert.match(all, /data-media-filter="q" value="x&quot;y"/);
     assert.match(all, /Files 21–40 of 45/);
     s.selected = [];

@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -72,7 +73,7 @@ test("gridHTML: ticks, code link, promotion, uses, status, dates, sort heads, ba
     assert.match(html, /<td><span class="badge badge-[a-z]+">active<\/span><\/td><td>D:2026-03-01<\/td><td>D:2026-04-01<\/td>/);
     assert.match(html, /<td><span class="badge badge-[a-z]+">inactive<\/span><\/td>/);
     assert.match(html, /<th scope="col">Code<\/th><th scope="col">Promotion<\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-coupon-sort="usage_count">Uses<\/button>/);
-    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-coupon-sort="created_at">Created ↓/);
+    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-coupon-sort="created_at">Created<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg>/);
     assert.match(html, /<option value="true" selected>Active<\/option>/);
     assert.match(html, /data-coupon-page-toggle aria-label="Select all coupons on this page" data-indeterminate="1">/);
     assert.match(html, /Coupons 1–20 of 45/);
@@ -88,7 +89,7 @@ test("gridHTML: ticks, code link, promotion, uses, status, dates, sort heads, ba
     s.offset = 20;
     const all = grid.gridHTML(s, coupons(), 45, Object.assign({ canWrite: true }, view));
     assert.match(all, /data-coupon-page-toggle aria-label="Select all coupons on this page" checked>/);
-    assert.match(all, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-coupon-sort="usage_count">Uses ↑/);
+    assert.match(all, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-coupon-sort="usage_count">Uses<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-up"><\/use><\/svg>/);
     assert.match(all, /Coupons 21–40 of 45/);
     s.selected = [];
     const none = grid.gridHTML(s, coupons(), 2, Object.assign({ canWrite: true }, view));

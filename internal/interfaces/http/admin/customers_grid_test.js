@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/admin_pager.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
@@ -55,7 +56,7 @@ test("gridHTML: admin rows cannot be ticked; read-only has no ticks; sort header
     assert.match(html, /data-cust-row="m1" aria-label="Select Max" disabled>/);
     assert.match(html, /Admin user/);
     assert.match(html, /data-cust-row="c2" aria-label="Select bob@example.com" checked>/);
-    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-cust-sort="created_at">Created ↓/);
+    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-cust-sort="created_at">Created<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg>/);
     assert.match(html, /data-cust-page-toggle aria-label="Select all customers on this page" data-indeterminate="1">/);
     assert.match(html, /Customers 1–20 of 45/);
     assert.match(html, /1 selected/);
