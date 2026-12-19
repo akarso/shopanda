@@ -38,7 +38,7 @@
 | [PR-2151b](PR-2151b.md) | done | Numbered pages, First and Last on the lists still on Previous/Next |
 | [PR-2152](PR-2152.md) | done | 200 rows per page in admin grids |
 | [PR-2153](PR-2153.md) | done | Space under hint paragraphs across admin (seen in the menu editor) |
-| PR-2154 | planned | Category tree on the menu's Categories link; generated tree or hand-nested categories, not both |
+| [PR-2154](PR-2154.md) | done | Category tree on the menu's Categories link; generated tree or hand-nested categories, not both |
 | PR-2155 | planned | Shared admin form layout: fields in a grid, input widths by kind |
 | PR-2156 | planned | Product form in sections: basics, attributes, price and tax, variants, stock rules, … |
 | PR-2157 | planned | Attribute group per product, changed from a dropdown on the form |

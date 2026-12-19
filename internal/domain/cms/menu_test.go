@@ -70,3 +70,78 @@ func TestMenuItemShowCategoryTree_OnlyCategoryLinks(t *testing.T) {
 		t.Fatal("url item: show category tree must stay off")
 	}
 }
+
+// PR-2154: the Categories link (/categories) can show the tree too.
+func TestMenuItem_CategoriesLinkCanShowTree(t *testing.T) {
+	for _, target := range []string{"/categories", " /categories/ "} {
+		link, _ := cms.NewMenuItem("all", "menu-1", "", "Categories", cms.LinkTypeURL, target, 0)
+		if !link.IsCategoriesLink() || !link.CanShowCategoryTree() {
+			t.Fatalf("%q: want the Categories link", target)
+		}
+		link.SetShowCategoryTree(true)
+		if !link.ShowCategoryTree() {
+			t.Fatalf("%q: show category tree must stay on", target)
+		}
+	}
+	for _, target := range []string{"/categories/shoes", "/categoriesx", "https://example.com/categories"} {
+		link, _ := cms.NewMenuItem("u", "menu-1", "", "X", cms.LinkTypeURL, target, 0)
+		if link.IsCategoriesLink() || link.CanShowCategoryTree() {
+			t.Fatalf("%q is not the Categories link", target)
+		}
+	}
+	page, _ := cms.NewMenuItem("p", "menu-1", "", "Categories", cms.LinkTypePage, "/categories", 0)
+	if page.IsCategoriesLink() || page.CanShowCategoryTree() {
+		t.Fatal("a page link is never the Categories link")
+	}
+	cat, _ := cms.NewMenuItem("c", "menu-1", "", "Shoes", cms.LinkTypeCategory, "cat-1", 0)
+	if cat.IsCategoriesLink() || !cat.CanShowCategoryTree() {
+		t.Fatal("a category link can show the tree but is not the Categories link")
+	}
+}
+
+// PR-2154: a link shows its generated tree or items nested by hand, never
+// both; under a category or the Categories link only categories nest.
+func TestValidateMenuItems_CategoryNesting(t *testing.T) {
+	item := func(id, parent, label string, kind cms.LinkType, target string) *cms.MenuItem {
+		it, err := cms.NewMenuItem(id, "menu-1", parent, label, kind, target, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	all := item("all", "", "Categories", cms.LinkTypeURL, "/categories")
+	shoes := item("shoes", "", "Shoes", cms.LinkTypeCategory, "cat-shoes")
+	about := item("about", "", "About", cms.LinkTypeURL, "/about")
+
+	ok := [][]*cms.MenuItem{
+		{all, shoes, item("boots", "all", "Boots", cms.LinkTypeCategory, "cat-boots")},
+		{shoes, item("boots", "shoes", "Boots", cms.LinkTypeCategory, "cat-boots")},
+		{about, item("team", "about", "Team", cms.LinkTypePage, "page-1"), item("blog", "about", "Blog", cms.LinkTypeURL, "/blog")},
+		{about, item("c", "about", "Shoes", cms.LinkTypeCategory, "cat-shoes")},
+	}
+	for i, batch := range ok {
+		if err := cms.ValidateMenuItems(batch); err != nil {
+			t.Errorf("ok batch %d refused: %v", i, err)
+		}
+	}
+
+	treeOn := item("tree", "", "Shop", cms.LinkTypeCategory, "cat-0")
+	treeOn.SetShowCategoryTree(true)
+	allTree := item("alltree", "", "Categories", cms.LinkTypeURL, "/categories/")
+	allTree.SetShowCategoryTree(true)
+	bad := []struct {
+		batch []*cms.MenuItem
+		want  string
+	}{
+		{[]*cms.MenuItem{all, item("x", "all", "About", cms.LinkTypeURL, "/about")}, `menu items: only categories can be nested under "Categories"; move "About" out`},
+		{[]*cms.MenuItem{shoes, item("x", "shoes", "Terms", cms.LinkTypePage, "page-1")}, `menu items: only categories can be nested under "Shoes"; move "Terms" out`},
+		{[]*cms.MenuItem{treeOn, item("x", "tree", "Boots", cms.LinkTypeCategory, "cat-boots")}, `menu items: "Shop" shows its category tree, so nothing can be nested under it; turn off Show category tree or move "Boots" out`},
+		{[]*cms.MenuItem{allTree, item("x", "alltree", "Boots", cms.LinkTypeCategory, "cat-boots")}, `menu items: "Categories" shows its category tree, so nothing can be nested under it; turn off Show category tree or move "Boots" out`},
+	}
+	for i, c := range bad {
+		err := cms.ValidateMenuItems(c.batch)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("bad batch %d: got %v, want %q", i, err, c.want)
+		}
+	}
+}

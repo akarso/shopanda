@@ -249,3 +249,44 @@ func TestMenuResolverCategoryTreeSkipsHandAddedChildren(t *testing.T) {
 		t.Fatalf("hand-added Bags keeps its own children: %+v", got[1])
 	}
 }
+
+// PR-2154: the Categories link with "show category tree" lists every
+// top-level category, three levels deep; without it, it is a plain link.
+func TestMenuResolverCategoriesLinkTree(t *testing.T) {
+	all := []catalog.Category{
+		childCategory("b", "", "Bags", "bags", 2),
+		childCategory("s", "", "Shoes", "shoes", 1),
+		childCategory("s1", "s", "Boots", "boots", 0),
+		childCategory("s2", "s1", "Winter", "winter", 0),
+		childCategory("s3", "s2", "Too deep", "too-deep", 0),
+		childCategory("n", "", "No slug", " ", 0),
+	}
+	repo := &treeCategoryRepo{all: all}
+	resolver := cmsApp.NewMenuResolver(repo, stubPageRepo{})
+
+	link, _ := cms.NewMenuItem("all", "menu-1", "", "Categories", cms.LinkTypeURL, "/categories/", 0)
+	link.SetShowCategoryTree(true)
+	tree, err := resolver.ResolveTree(context.Background(), []*cms.MenuItem{link})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if len(tree) != 1 || tree[0].URL != "/categories/" || tree[0].Label != "Categories" {
+		t.Fatalf("tree = %+v", tree)
+	}
+	got := tree[0].Children
+	if len(got) != 2 || got[0].Label != "Shoes" || got[0].URL != "/categories/shoes" || got[1].Label != "Bags" {
+		t.Fatalf("top level = %+v, want Shoes, Bags (no slug skipped)", got)
+	}
+	if len(got[0].Children) != 1 || len(got[0].Children[0].Children) != 1 || got[0].Children[0].Children[0].Label != "Winter" {
+		t.Fatalf("Shoes subtree = %+v", got[0])
+	}
+	if len(got[0].Children[0].Children[0].Children) != 0 {
+		t.Fatal("a fourth level must not render")
+	}
+
+	plain, _ := cms.NewMenuItem("all", "menu-1", "", "Categories", cms.LinkTypeURL, "/categories", 0)
+	tree, err = resolver.ResolveTree(context.Background(), []*cms.MenuItem{plain})
+	if err != nil || len(tree) != 1 || len(tree[0].Children) != 0 {
+		t.Fatalf("without the checkbox the link has no tree: %+v err=%v", tree, err)
+	}
+}
