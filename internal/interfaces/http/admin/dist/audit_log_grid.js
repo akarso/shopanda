@@ -290,7 +290,7 @@
         var active = state.sort === key;
         return '<th scope="col" aria-sort="' + (active ? (state.desc ? "descending" : "ascending") : "none") + '">' +
             '<button type="button" class="admin-sort-button" data-audit-sort="' + key + '">' + SORTS[key] +
-            (active ? (state.desc ? " ↓" : " ↑") : "") + "</button></th>";
+            (active ? root.ShopandaAdminIcons.sortMark(state.desc) : "") + "</button></th>";
     }
 
     // options lists the select values, keeping a value from the address

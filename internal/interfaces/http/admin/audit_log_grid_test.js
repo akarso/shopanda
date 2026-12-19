@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -107,7 +108,7 @@ test("gridHTML: columns, admin names, escaping, the detail row, selects, sort he
     assert.match(html, /<input type="checkbox" data-audit-views checked> Hide views/);
     assert.match(html, /<input type="date" data-audit-date="from" value="">/);
     assert.match(html, /Dates and times are in the shop time zone \(Europe\/Warsaw\)\./);
-    assert.match(html, /<th scope="col" aria-sort="descending"><button type="button" class="admin-sort-button" data-audit-sort="created_at">Time ↓<\/button><\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-audit-sort="admin">Admin<\/button><\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-audit-sort="action">Action<\/button><\/th><th scope="col">Resource<\/th><th scope="col">Scope<\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-audit-sort="result">Result<\/button><\/th><th scope="col" aria-label="Details"><\/th>/);
+    assert.match(html, /<th scope="col" aria-sort="descending"><button type="button" class="admin-sort-button" data-audit-sort="created_at">Time<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg><\/button><\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-audit-sort="admin">Admin<\/button><\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-audit-sort="action">Action<\/button><\/th><th scope="col">Resource<\/th><th scope="col">Scope<\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-audit-sort="result">Result<\/button><\/th><th scope="col" aria-label="Details"><\/th>/);
     assert.match(html, /Entries 1–20 of 45/);
     assert.match(html, /aria-label="Audit log pages"/);
 
@@ -152,7 +153,7 @@ test("gridHTML: columns, admin names, escaping, the detail row, selects, sort he
     s.hideViews = false;
     s.result = "error";
     const other = grid.gridHTML(s, [], 45, baseView());
-    assert.match(other, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-audit-sort="action">Action ↑/);
+    assert.match(other, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-audit-sort="action">Action<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-up"><\/use><\/svg>/);
     assert.match(other, /data-audit-filter="admin" value="x&quot;y&amp;z"/);
     assert.match(other, /data-audit-filter="action_search" value="&lt;a&gt;"/);
     assert.match(other, /data-audit-filter="resource" value="&quot;r&quot;"/);

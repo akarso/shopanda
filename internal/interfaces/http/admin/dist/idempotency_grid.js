@@ -108,7 +108,7 @@
 
     function createdHead(state) {
         return '<th scope="col" aria-sort="' + (state.desc ? "descending" : "ascending") + '">' +
-            '<button type="button" class="admin-sort-button" data-idem-sort>Created' + (state.desc ? " ↓" : " ↑") + "</button></th>";
+            '<button type="button" class="admin-sort-button" data-idem-sort>Created' + root.ShopandaAdminIcons.sortMark(state.desc) + "</button></th>";
     }
 
     // gridHTML renders the filter, table and pager. view: {loading, error,

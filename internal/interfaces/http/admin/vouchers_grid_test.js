@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -80,7 +81,7 @@ test("gridHTML: code, status, used, left (void is 0), buyer, order link, issued,
     assert.match(html, /data-redeem-voucher="v4"/);
     assert.doesNotMatch(html, /data-unredeem-voucher="v4"/, "nothing to unredeem");
     assert.match(html, /<th scope="col">Used<\/th><th scope="col" aria-sort="none"><button type="button" class="admin-sort-button" data-voucher-sort="balance">Left<\/button><\/th>/);
-    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-voucher-sort="issued_at">Issued ↓/);
+    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-voucher-sort="issued_at">Issued<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg>/);
     assert.match(html, /<option value="void" selected>Void<\/option>/);
     assert.match(html, /<option value="" >|<option value="">All<\/option>/);
     assert.match(html, /Vouchers 1–20 of 45/);
@@ -88,7 +89,7 @@ test("gridHTML: code, status, used, left (void is 0), buyer, order link, issued,
     s.sort = "balance";
     s.desc = false;
     s.code = 'a"b';
-    assert.match(grid.gridHTML(s, [], 0, view), /aria-sort="ascending"><button type="button" class="admin-sort-button" data-voucher-sort="balance">Left ↑/);
+    assert.match(grid.gridHTML(s, [], 0, view), /aria-sort="ascending"><button type="button" class="admin-sort-button" data-voucher-sort="balance">Left<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-up"><\/use><\/svg>/);
     assert.match(grid.gridHTML(s, [], 0, view), /data-voucher-filter="code" value="a&quot;b"/);
     const odd = grid.gridHTML(s, [{ id: 'v"5', code: "X", status: "partially_redeemed", redeemed_count: 1, max_redemptions: 2, order_id: 'o"<5' }], 1, Object.assign({ canWrite: true }, view));
     assert.match(odd, /data-download-voucher-pdf="v&quot;5"/);

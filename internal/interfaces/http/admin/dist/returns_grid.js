@@ -125,7 +125,7 @@
 
     function sortHead(state) {
         return '<th scope="col" aria-sort="' + (state.desc ? "descending" : "ascending") + '">' +
-            '<button type="button" class="admin-sort-button" data-ret-sort>Date' + (state.desc ? " ↓" : " ↑") + "</button></th>";
+            '<button type="button" class="admin-sort-button" data-ret-sort>Date' + root.ShopandaAdminIcons.sortMark(state.desc) + "</button></th>";
     }
 
     // customerHTML is the customer's email, linked to the account; a guest

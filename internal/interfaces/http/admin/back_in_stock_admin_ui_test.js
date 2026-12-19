@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_pager.js");
 const bis = require("./dist/back_in_stock_admin_ui.js");
@@ -64,7 +65,7 @@ test("gridHTML: rows, account link, product, status step; actions by permission"
     assert.match(html, /<td>confirmed D:2026-12-02<\/td>/);
     assert.match(html, /<td>pending<\/td>/);
     assert.match(html, /<td>D:2026-12-01<\/td>/);
-    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-bis-sort>Signed up ↓/);
+    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-bis-sort>Signed up<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg>/);
     assert.match(html, /data-bis-page-toggle aria-label="Select all sign-ups on this page" data-indeterminate="1">/);
     assert.match(html, /Sign-ups 1–20 of 45/);
     assert.match(html, /1 selected/);
@@ -79,7 +80,7 @@ test("gridHTML: rows, account link, product, status step; actions by permission"
     s.selected = ["s1", "s2", "s3"];
     assert.match(bis.gridHTML(s, signups(), 3, { canWrite: true }), /data-bis-page-toggle aria-label="Select all sign-ups on this page" checked>/);
     assert.match(bis.gridHTML(s, [], 0, { canWrite: true }), /data-bis-page-toggle aria-label="Select all sign-ups on this page" disabled>/);
-    assert.match(bis.gridHTML(s, [], 0, { canWrite: true }), /aria-sort="ascending">.*Signed up ↑/);
+    assert.match(bis.gridHTML(s, [], 0, { canWrite: true }), /aria-sort="ascending">.*Signed up<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-up"><\/use><\/svg>/);
     assert.match(bis.gridHTML(s, [], 0, { canWrite: true }), /colspan="5" class="empty-state">No sign-ups match\./);
 });
 

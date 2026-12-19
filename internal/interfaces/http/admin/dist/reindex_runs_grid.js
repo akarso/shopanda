@@ -139,7 +139,7 @@
         var active = state.sort === key;
         return '<th scope="col" aria-sort="' + (active ? (state.desc ? "descending" : "ascending") : "none") + '">' +
             '<button type="button" class="admin-sort-button" data-run-sort="' + key + '">' + SORTS[key] +
-            (active ? (state.desc ? " ↓" : " ↑") : "") + "</button></th>";
+            (active ? root.ShopandaAdminIcons.sortMark(state.desc) : "") + "</button></th>";
     }
 
     function count(n) {

@@ -2504,6 +2504,13 @@ button.password-toggle[aria-pressed="true"] {
     text-align: left;
 }
 
+/* The sort direction is the sprite arrow (PR-2159b), sized to the header
+   text; the button's inline-flex gap sets it apart from the label. */
+.admin-sort-mark {
+    width: 1.15em;
+    height: 1.15em;
+}
+
 .admin-sort-button:hover {
     text-decoration: underline;
 }

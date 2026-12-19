@@ -3,7 +3,8 @@
 // and title. Buttons differ only in kind (colour) and size, both from CSS:
 // .admin-icon-button is 2.25rem (the control height) and 1.75rem inside
 // .admin-table; kind "danger" adds .admin-button-danger. group() keeps
-// neighbouring icon buttons a gap apart.
+// neighbouring icon buttons a gap apart; sortMark() is the grid header
+// sort arrow.
 (function (root) {
     "use strict";
 
@@ -33,12 +34,19 @@
             svg(icon) + "</button>";
     }
 
+    // sortMark is the sort direction of a grid header (PR-2159b): the sprite
+    // arrow, down when desc. Decorative: the th's aria-sort names the order.
+    function sortMark(desc) {
+        return '<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="/admin/icons.svg#' +
+            (desc ? "arrow-down" : "arrow-up") + '"></use></svg>';
+    }
+
     // group wraps neighbouring icon buttons so they keep a gap between them.
     function group(html) {
         return html ? '<span class="admin-icon-group">' + html + "</span>" : "";
     }
 
-    var api = { svg: svg, button: button, group: group };
+    var api = { svg: svg, button: button, group: group, sortMark: sortMark };
 
     root.ShopandaAdminIcons = api;
     if (typeof module !== "undefined" && module.exports) {

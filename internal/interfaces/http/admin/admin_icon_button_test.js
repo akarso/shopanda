@@ -32,3 +32,11 @@ test("group wraps buttons so neighbours keep a gap; nothing for no buttons", () 
     assert.equal(icons.group("<button>a</button>"), '<span class="admin-icon-group"><button>a</button></span>');
     assert.equal(icons.group(""), "");
 });
+
+// PR-2159b: the grid header sort arrow.
+test("sortMark is the sprite arrow, down when descending, hidden from screen readers", () => {
+    const mark = (id) => '<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="/admin/icons.svg#' + id + '"></use></svg>';
+    assert.equal(icons.sortMark(true), mark("arrow-down"));
+    assert.equal(icons.sortMark(false), mark("arrow-up"));
+    assert.equal(icons.sortMark(undefined), mark("arrow-up"));
+});

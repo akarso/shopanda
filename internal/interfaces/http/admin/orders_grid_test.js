@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -79,7 +80,7 @@ test("gridHTML: short id, customer, grand total, status and payment badges, date
     assert.match(html, /<td>D:2026-03-01<\/td>/);
     assert.match(html, /<td><span class="badge badge-success">completed<\/span><\/td>/);
     assert.match(html, /<td><span class="admin-muted">—<\/span><\/td>/, "no payment yet");
-    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-ord-sort="created_at">Date ↓/);
+    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-ord-sort="created_at">Date<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg>/);
     assert.match(html, /class="num" aria-sort="none"><button type="button" class="admin-sort-button" data-ord-sort="total">Total</);
     assert.match(html, /<option value="paid" selected>paid<\/option>/);
     assert.match(html, /Orders 1–20 of 45/);

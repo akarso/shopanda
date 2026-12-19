@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/admin_pager.js");
 require("./dist/product_grid_picker.js");
 const edit = require("./dist/admin_edit_grid.js");

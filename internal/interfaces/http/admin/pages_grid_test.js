@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/admin_pager.js");
@@ -72,7 +73,7 @@ test("gridHTML: title link, slug, language, status, updated; ticks and batch bar
     assert.match(html, /data-page-row="p2" aria-label="Select page draft&amp;page"><\/td><td><a href="\/admin\/content\/pages\/p2" data-link>draft&amp;page<\/a><\/td><td>draft&amp;page<\/td><td>—<\/td><td><span class="badge badge-[a-z]+">draft<\/span>/, "no title: the slug; no language: a dash");
     assert.match(html, /<option value="false" selected>Draft<\/option>/);
     assert.match(html, /data-page-toggle aria-label="Select all pages on this page" data-indeterminate="1">/);
-    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-page-sort="updated_at">Updated ↓/);
+    assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-page-sort="updated_at">Updated<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-down"><\/use><\/svg>/);
     assert.match(html, /aria-sort="none"><button type="button" class="admin-sort-button" data-page-sort="title">Title<\/button>/);
     assert.match(html, /Pages 1–20 of 45/);
     assert.match(html, /data-page-count>1 selected<\/span>/);
@@ -86,7 +87,7 @@ test("gridHTML: title link, slug, language, status, updated; ticks and batch bar
     s.title = 'x"y';
     const all = grid.gridHTML(s, pages(), 45, Object.assign({ canWrite: true }, view));
     assert.match(all, /data-page-toggle aria-label="Select all pages on this page" checked>/);
-    assert.match(all, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-page-sort="title">Title ↑/);
+    assert.match(all, /aria-sort="ascending"><button type="button" class="admin-sort-button" data-page-sort="title">Title<svg class="admin-icon admin-sort-mark" aria-hidden="true" focusable="false"><use href="\/admin\/icons\.svg#arrow-up"><\/use><\/svg>/);
     assert.match(all, /data-page-filter="title" value="x&quot;y"/);
     assert.match(all, /Pages 21–40 of 45/);
     s.selected = [];
