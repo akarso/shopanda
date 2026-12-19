@@ -1279,7 +1279,7 @@
             '<h2>' + title + '</h2>' +
             '<div id="product-scope-banner" class="settings-scope-banner"></div>' +
             '<div id="product-form-msg"></div>' +
-            '<form id="product-form"></form>' +
+            '<form id="product-form" class="admin-form"></form>' +
             '<section id="product-category-panel" style="display:none; margin-top:2rem;">' +
             '<h3>Categories</h3>' +
             '<p class="settings-scope-note">Toggle categories in the tree to assign or remove this product. Changes save immediately.</p>' +
@@ -1290,7 +1290,7 @@
             '<h3>Variants</h3>' +
             '<div id="variant-msg"></div>' +
             '<div id="variant-list"></div>' +
-            '<form id="variant-create-form" class="variant-inline" style="margin-top:1rem;">' +
+            '<form id="variant-create-form" class="admin-form" style="margin-top:1rem;">' +
             '<label>SKU<input name="sku" required></label>' +
             '<label>Name<input name="name"></label>' +
             '<label>Weight (<span data-weight-unit>kg</span>)<input name="weight" type="text" inputmode="decimal" placeholder="blank = product weight"></label>' +
@@ -1301,7 +1301,7 @@
             '<h3>Extensions</h3>' +
             '<p class="settings-scope-note">Custom product fields registered for the product scope. Values are saved separately from core product attributes.</p>' +
             '<div id="product-extensions-msg"></div>' +
-            '<form id="product-extensions-form"></form>' +
+            '<form id="product-extensions-form" class="admin-form"></form>' +
             '</section>' +
             '<section id="product-reviews-panel" style="display:none; margin-top:2rem;">' +
             '<h3>Reviews</h3>' +
@@ -2731,7 +2731,7 @@
     function renderProductCategoryPickerBody(categoriesTree, assignedLookup, canWrite, searchTerm) {
         var assignedCount = countAssignedCategories(assignedLookup);
         var html = '<div class="product-category-picker" data-product-category-mutation-busy="0" aria-busy="false">';
-        html += '<label>Filter categories<input type="search" id="product-category-search" placeholder="Search by name or slug" value="' + esc(searchTerm || '') + '"></label>';
+        html += '<div class="admin-form"><label>Filter categories<input type="search" id="product-category-search" placeholder="Search by name or slug" value="' + esc(searchTerm || '') + '"></label></div>';
         html += '<p class="settings-scope-note" id="product-category-assigned-count">' + esc(String(assignedCount)) + ' ' + (assignedCount === 1 ? 'category' : 'categories') + ' assigned.</p>';
         if (!canWrite) {
             html += '<p class="settings-scope-note">Your account can view assignments but cannot change them without categories write access.</p>';

@@ -221,7 +221,7 @@
                 '<h4>' + esc(k.title) + '</h4><p class="settings-scope-note">' + esc(k.hint) + ' Up to ' + MAX_RELATED + ', in this order.</p>' +
                 listHTML(k.kind, rows, state.canWrite);
             if (state.canWrite) {
-                html += '<label>Add a product <input type="search" data-relation-search data-kind="' + k.kind + '" placeholder="Name, slug or SKU" value="' + esc(state.search[k.kind] || "") + '"></label>' +
+                html += '<div class="admin-form"><label>Add a product <input type="search" data-relation-search data-kind="' + k.kind + '" placeholder="Name, slug or SKU" value="' + esc(state.search[k.kind] || "") + '"></label></div>' +
                     '<div data-relation-results data-kind="' + k.kind + '">' + searchResultsHTML(state, k.kind) + '</div>';
             }
             html += '</section>';
