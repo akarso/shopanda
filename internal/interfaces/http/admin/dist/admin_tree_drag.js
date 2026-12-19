@@ -278,22 +278,17 @@
     // PR-1905: in points right (under the item above), out points left.
     var MOVE_ICONS = { up: "arrow-up", down: "arrow-down", "in": "arrow-right", out: "arrow-left" };
 
-    // moveButtons renders the keyboard alternative for one row as small
-    // arrow buttons; the words are the aria-label and the title. name must
-    // already be HTML-escaped.
+    // moveButtons renders the keyboard alternative for one row as admin icon
+    // buttons (PR-2159, admin_icon_button.js); the words are the aria-label
+    // and the title. name is plain text: the icon button escapes it. The
+    // caller wraps the buttons in ShopandaAdminIcons.group.
     function moveButtons(moves, name) {
+        var icons = root.ShopandaAdminIcons;
         var html = "";
         for (var i = 0; i < moves.length; i++) {
-            var label = "Move " + name + MOVE_ARIA[moves[i]];
-            html += '<button type="button" class="tree-move-btn admin-icon-button" data-tree-move="' + moves[i] +
-                '" aria-label="' + label + '" title="' + label + '">' + iconSVG(MOVE_ICONS[moves[i]]) + "</button>";
+            html += icons.button(MOVE_ICONS[moves[i]], "Move " + name + MOVE_ARIA[moves[i]], { attrs: 'data-tree-move="' + moves[i] + '"' });
         }
         return html;
-    }
-
-    // iconSVG is a decorative icon from the admin sprite.
-    function iconSVG(id) {
-        return '<svg class="admin-icon" aria-hidden="true" focusable="false"><use href="/admin/icons.svg#' + id + '"></use></svg>';
     }
 
     var api = {
@@ -304,7 +299,6 @@
         changedItems: changedItems,
         flattenTree: flattenTree,
         moveButtons: moveButtons,
-        iconSVG: iconSVG,
         bindTreeDrag: bindTreeDrag
     };
 

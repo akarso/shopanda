@@ -718,10 +718,6 @@
         loadCategories();
     }
 
-    function treeIconSVG(id) {
-        return window.ShopandaTreeDrag ? window.ShopandaTreeDrag.iconSVG(id) : '&times;';
-    }
-
     function renderCategoryTreeNodes(nodes, flat) {
         if (!Array.isArray(nodes) || nodes.length === 0) {
             return '';
@@ -732,14 +728,20 @@
         for (var i = 0; i < nodes.length; i++) {
             var node = nodes[i] || {};
             var children = Array.isArray(node.children) ? node.children : [];
-            var categoryLabel = esc((node.name || node.slug || node.id || 'Category'));
+            var categoryName = String(node.name || node.slug || node.id || 'Category');
+            var categoryLabel = esc(categoryName);
             var reindexControl = userHasPermission('search.reindex')
                 ? ' <button type="button" class="chip category-row-reindex" data-id="' + esc(String(node.id || '')) + '">Reindex now</button>'
                 : '';
             // PR-1977b: Move up / down / in / out, the keyboard alternative to dragging.
+            // PR-2159: moves and Delete are one group of square icon buttons.
             var orderingControls = window.ShopandaTreeDrag
-                ? ' ' + window.ShopandaTreeDrag.moveButtons(window.ShopandaTreeDrag.availableMoves(flat, String(node.id || '')), 'category ' + categoryLabel)
+                ? window.ShopandaTreeDrag.moveButtons(window.ShopandaTreeDrag.availableMoves(flat, String(node.id || '')), 'category ' + categoryName)
                 : '';
+            var deleteControl = window.ShopandaAdminIcons.button('x', 'Delete category ' + categoryName, {
+                kind: 'danger',
+                attrs: 'data-category-delete="' + esc(String(node.id || '')) + '" data-category-name="' + esc(String(node.name || node.slug || node.id || '')) + '"'
+            });
             html += '<li data-tree-id="' + esc(String(node.id || '')) + '">' +
                 '<div class="category-tree-row" data-tree-row>' +
                 '<span class="tree-drag-handle" data-tree-handle title="Drag to move" aria-hidden="true">&#8942;</span> ' +
@@ -748,8 +750,7 @@
                 '<strong>' + esc(node.name || node.slug || node.id || '') + '</strong>' +
                 ' <span class="settings-scope-note">/' + esc(node.slug || '') + '</span>' +
                 ' <span class="settings-scope-note">position ' + esc(String(node.position == null ? 0 : node.position)) + '</span>' +
-                orderingControls +
-                ' <button type="button" class="admin-button-danger admin-icon-button" aria-label="Delete category ' + categoryLabel + '" title="Delete category ' + categoryLabel + '" data-category-delete="' + esc(String(node.id || '')) + '" data-category-name="' + esc(String(node.name || node.slug || node.id || '')) + '">' + treeIconSVG('x') + '</button>' +
+                ' ' + window.ShopandaAdminIcons.group(orderingControls + deleteControl) +
                 reindexControl +
                 '</div>' +
                 renderCategoryTreeNodes(children, flat) +
@@ -4086,7 +4087,8 @@
             }
             var itemID = String(item.id || "");
             var linkType = item.link_type || "url";
-            var name = esc(item.label || "menu item");
+            var itemName = String(item.label || "menu item");
+            var name = esc(itemName);
             var moves = window.ShopandaTreeDrag ? window.ShopandaTreeDrag.availableMoves(ordered, itemID) : [];
             html += '<li class="menu-item-row" data-tree-id="' + esc(itemID) + '" data-item-id="' + esc(itemID) + '" data-link-type="' + esc(linkType) + '">' +
                 '<div class="menu-item-card" data-tree-row>' +
@@ -4110,7 +4112,7 @@
             }
             html += '<label class="menu-item-active"><input type="checkbox" name="is_active"' + (item.is_active !== false ? " checked" : "") + '> Active</label>' +
                 '<div class="menu-item-actions">' +
-                (window.ShopandaTreeDrag ? window.ShopandaTreeDrag.moveButtons(moves, name) : "") +
+                (window.ShopandaTreeDrag ? window.ShopandaAdminIcons.group(window.ShopandaTreeDrag.moveButtons(moves, itemName)) : "") +
                 '<button type="button" class="menu-item-remove-btn" aria-label="Remove ' + name + '">Remove</button>' +
                 '</div>' +
                 '</div>' +

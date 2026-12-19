@@ -3,6 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { installPickerDOM, waitFor } = require("./picker_fake_dom_helper.js");
+require("./dist/admin_icon_button.js");
 const ui = require("./dist/product_documents_section.js");
 
 const doc = (id, extra) => Object.assign({ asset_id: id, filename: id + ".pdf", url: "/media/uploads/" + id + ".pdf", size: 2048, title: "", titles: {} }, extra || {});
@@ -70,9 +71,17 @@ test("sectionHTML escapes, shows language titles only with several languages, an
     assert.match(one, /no longer a public PDF/);
     assert.doesNotMatch(one, /Title per language/);
     assert.doesNotMatch(one, /a title per language is used/);
-    assert.match(one, /data-doc-move="-1" data-id="a" disabled/);
-    assert.match(one, /data-doc-move="1" data-id="b" disabled/);
-    assert.doesNotMatch(one, /data-doc-move="1" data-id="a" disabled/);
+    assert.match(one, /data-doc-move="-1" data-id="a"[^>]* disabled>/);
+    assert.match(one, /data-doc-move="1" data-id="b"[^>]* disabled>/);
+    assert.doesNotMatch(one, /data-doc-move="1" data-id="a"[^>]* disabled>/);
+    // PR-2159: moves and Remove are admin icon buttons in one group; the name
+    // is escaped once in aria-label and title.
+    const icon = (id) => '<svg class="admin-icon" aria-hidden="true" focusable="false"><use href="/admin/icons.svg#' + id + '"></use></svg>';
+    assert.ok(one.includes('<div class="product-documents__actions"><span class="admin-icon-group">' +
+        '<button type="button" class="admin-icon-button" data-doc-move="-1" data-id="a" aria-label="Move &lt;b&gt;.pdf up" title="Move &lt;b&gt;.pdf up" disabled>' + icon("arrow-up") + "</button>" +
+        '<button type="button" class="admin-icon-button" data-doc-move="1" data-id="a" aria-label="Move &lt;b&gt;.pdf down" title="Move &lt;b&gt;.pdf down">' + icon("arrow-down") + "</button>" +
+        '<button type="button" class="admin-icon-button admin-button-danger" data-doc-remove data-id="a" aria-label="Remove &lt;b&gt;.pdf" title="Remove &lt;b&gt;.pdf">' + icon("x") + "</button></span></div>"), one);
+    assert.doesNotMatch(one, /[↑↓×]/);
     assert.match(one, /data-documents-add>/);
     assert.match(one, /<a href="\/media\/uploads\/a\.pdf" target="_blank" rel="noopener">/);
     assert.match(one, /2 KB/);

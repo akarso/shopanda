@@ -142,8 +142,9 @@
         return lang;
     }
 
-    function iconHTML(id, fallback) {
-        return root.ShopandaTreeDrag ? root.ShopandaTreeDrag.iconSVG(id) : fallback;
+    // iconButton is the admin icon button (PR-2159, admin_icon_button.js).
+    function iconButton(icon, label, opts) {
+        return root.ShopandaAdminIcons.button(icon, label, opts);
     }
 
     function rowHTML(row, i, count, languages, error) {
@@ -158,10 +159,10 @@
             html += '<td><input data-opt-field="lang" data-lang="' + esc(key) + '" data-row="' + i + '" value="' + esc(own(row.labels, key) ? row.labels[key] : "") +
                 '" aria-label="Option ' + n + " label " + esc(lang) + '" lang="' + esc(lang) + '"></td>';
         });
-        html += '<td class="attribute-option-actions">' +
-            '<button type="button" class="admin-icon-button tree-move-btn" data-opt-move="-1" data-row="' + i + '" aria-label="Move option ' + n + ' up" title="Move option ' + n + ' up"' + (i === 0 ? " disabled" : "") + ">" + iconHTML("arrow-up", "&uarr;") + "</button> " +
-            '<button type="button" class="admin-icon-button tree-move-btn" data-opt-move="1" data-row="' + i + '" aria-label="Move option ' + n + ' down" title="Move option ' + n + ' down"' + (i === count - 1 ? " disabled" : "") + ">" + iconHTML("arrow-down", "&darr;") + "</button> " +
-            '<button type="button" class="admin-button-danger admin-icon-button" data-opt-remove data-row="' + i + '" aria-label="Remove option ' + n + '" title="Remove option ' + n + '">' + iconHTML("x", "&times;") + "</button>" +
+        html += '<td class="attribute-option-actions">' + root.ShopandaAdminIcons.group(
+            iconButton("arrow-up", "Move option " + n + " up", { attrs: 'data-opt-move="-1" data-row="' + i + '"', disabled: i === 0 }) +
+            iconButton("arrow-down", "Move option " + n + " down", { attrs: 'data-opt-move="1" data-row="' + i + '"', disabled: i === count - 1 }) +
+            iconButton("x", "Remove option " + n, { kind: "danger", attrs: 'data-opt-remove data-row="' + i + '"' })) +
             "</td></tr>";
         return html;
     }
@@ -182,7 +183,7 @@
             html += '<tr><td colspan="' + (languages.length + 3) + '">No options yet.</td></tr>';
         }
         html += "</tbody></table>" +
-            '<button type="button" class="admin-icon-button" data-opt-add aria-label="Add option" title="Add option">' + iconHTML("plus", "+") + "</button>";
+            iconButton("plus", "Add option", { attrs: "data-opt-add" });
         return html;
     }
 

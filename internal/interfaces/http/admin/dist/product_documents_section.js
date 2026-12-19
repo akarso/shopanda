@@ -126,10 +126,12 @@
             html += '</details>';
         }
         if (state.canWrite) {
-            html += '<div class="product-documents__actions">' +
-                '<button type="button" class="secondary" data-doc-move="-1" data-id="' + id + '"' + (i === 0 ? ' disabled' : '') + ' aria-label="Move ' + esc(name) + ' up">↑</button>' +
-                '<button type="button" class="secondary" data-doc-move="1" data-id="' + id + '"' + (i === count - 1 ? ' disabled' : '') + ' aria-label="Move ' + esc(name) + ' down">↓</button>' +
-                '<button type="button" class="admin-button-danger" data-doc-remove data-id="' + id + '" aria-label="Remove ' + esc(name) + '">×</button>' +
+            // PR-2159: the admin icon buttons (admin_icon_button.js).
+            var icons = root.ShopandaAdminIcons;
+            html += '<div class="product-documents__actions">' + icons.group(
+                icons.button("arrow-up", "Move " + name + " up", { attrs: 'data-doc-move="-1" data-id="' + id + '"', disabled: i === 0 }) +
+                icons.button("arrow-down", "Move " + name + " down", { attrs: 'data-doc-move="1" data-id="' + id + '"', disabled: i === count - 1 }) +
+                icons.button("x", "Remove " + name, { kind: "danger", attrs: 'data-doc-remove data-id="' + id + '"' })) +
                 '</div>';
         }
         return html + '</li>';

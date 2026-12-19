@@ -3,6 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
+require(path.join(__dirname, "dist/admin_icon_button.js"));
 const ed = require(path.join(__dirname, "dist/attribute_options_editor.js"));
 
 const loaded = [
@@ -73,8 +74,8 @@ test("the table has a column per language and escapes text", () => {
     assert.match(html, /data-opt-move="-1" data-row="0" aria-label="Move option 1 up" title="Move option 1 up" disabled>/);
     assert.match(html, /data-opt-move="1" data-row="1" aria-label="Move option 2 down" title="Move option 2 down" disabled>/);
     assert.doesNotMatch(html, /data-opt-move="1" data-row="0"[^>]*disabled/);
-    assert.match(html, /class="admin-button-danger admin-icon-button" data-opt-remove data-row="1" aria-label="Remove option 2"/);
-    assert.match(html, /data-opt-add aria-label="Add option" title="Add option">\+<\/button>$/);
+    assert.match(html, /class="admin-icon-button admin-button-danger" data-opt-remove data-row="1" aria-label="Remove option 2"/);
+    assert.match(html, /data-opt-add aria-label="Add option" title="Add option"><svg [^>]*><use href="\/admin\/icons.svg#plus"><\/use><\/svg><\/button>$/);
     assert.doesNotMatch(html, /No options yet/);
     const none = ed.renderEditor([], ["pl"]);
     assert.match(none, /<td colspan="4">No options yet\.<\/td>/);
@@ -175,17 +176,17 @@ test("mount without options or languages", () => {
     assert.deepEqual(editor.body(), { ok: true, options: [] });
 });
 
-test("icons come from the admin sprite when it is loaded", () => {
-    globalThis.ShopandaTreeDrag = { iconSVG: (id) => "<svg " + id + ">" };
-    try {
-        const html = ed.renderEditor(ed.rowsFromOptions(["a"]), []);
-        assert.match(html, /<svg arrow-up>/);
-        assert.match(html, /<svg arrow-down>/);
-        assert.match(html, /<svg x>/);
-        assert.match(html, /<svg plus><\/button>$/);
-    } finally {
-        delete globalThis.ShopandaTreeDrag;
-    }
+// PR-2159: option rows use the admin icon button, in one group per row.
+test("option rows use the admin icon buttons from the sprite", () => {
+    const html = ed.renderEditor(ed.rowsFromOptions(["a", "b"]), []);
+    const icon = (id) => '<svg class="admin-icon" aria-hidden="true" focusable="false"><use href="/admin/icons.svg#' + id + '"></use></svg>';
+    assert.ok(html.includes('<td class="attribute-option-actions"><span class="admin-icon-group">' +
+        '<button type="button" class="admin-icon-button" data-opt-move="-1" data-row="0" aria-label="Move option 1 up" title="Move option 1 up" disabled>' + icon("arrow-up") + "</button>" +
+        '<button type="button" class="admin-icon-button" data-opt-move="1" data-row="0" aria-label="Move option 1 down" title="Move option 1 down">' + icon("arrow-down") + "</button>" +
+        '<button type="button" class="admin-icon-button admin-button-danger" data-opt-remove data-row="0" aria-label="Remove option 1" title="Remove option 1">' + icon("x") + "</button></span></td>"), html);
+    assert.match(html, /data-opt-move="1" data-row="1" aria-label="Move option 2 down" title="Move option 2 down" disabled>/);
+    assert.doesNotMatch(html, /data-opt-move="-1" data-row="1"[^>]*disabled/);
+    assert.ok(html.endsWith('<button type="button" class="admin-icon-button" data-opt-add aria-label="Add option" title="Add option">' + icon("plus") + "</button>"), html);
 });
 
 test("a language named like an object property shows its own label only", () => {
