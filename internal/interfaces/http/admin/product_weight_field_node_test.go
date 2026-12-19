@@ -49,7 +49,7 @@ func TestProductWeightField_ProductFormWiring(t *testing.T) {
 		return body[start : start+end]
 	}
 	if !strings.Contains(section("renderProductSchemaFields"), "productWeightSectionHTML(product)") {
-		t.Fatal("product form must render the weight section next to the Basic group")
+		t.Fatal("product form must render the weight section (in Shipping since PR-2156)")
 	}
 	if !strings.Contains(section("collectProductPayload"), "appendProductWeightPayload(form, payload)") {
 		t.Fatal("collectProductPayload must send has_weight and weight")

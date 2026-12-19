@@ -1280,13 +1280,10 @@
             '<div id="product-scope-banner" class="settings-scope-banner"></div>' +
             '<div id="product-form-msg"></div>' +
             '<form id="product-form" class="admin-form"></form>' +
-            '<section id="product-category-panel" style="display:none; margin-top:2rem;">' +
-            '<h3>Categories</h3>' +
-            '<p class="settings-scope-note">Toggle categories in the tree to assign or remove this product. Changes save immediately.</p>' +
-            '<div id="product-category-msg"></div>' +
-            '<div id="product-category-body"></div>' +
-            '</section>' +
-            '<section id="variant-panel" style="display:none; margin-top:2rem;">' +
+            // PR-2156: after the form, the parts that save on their own, in
+            // this order: Variants, Stock rules (mounted after Variants),
+            // Categories, the type sections, Extensions, Reviews.
+            '<section id="variant-panel" class="admin-section" style="display:none;">' +
             '<h3>Variants</h3>' +
             '<div id="variant-msg"></div>' +
             '<div id="variant-list"></div>' +
@@ -1297,20 +1294,26 @@
             '<button type="submit">Add Variant</button>' +
             '</form>' +
             '</section>' +
-            '<section id="product-extensions-panel" style="display:none; margin-top:2rem;">' +
+            '<section id="product-category-panel" class="admin-section" style="display:none;">' +
+            '<h3>Categories</h3>' +
+            '<p class="settings-scope-note">Toggle categories in the tree to assign or remove this product. Changes save immediately.</p>' +
+            '<div id="product-category-msg"></div>' +
+            '<div id="product-category-body"></div>' +
+            '</section>' +
+            // Type-scoped sections from product.form schema (PR-1053). Later tracks
+            // register via RegisterProductFormSection; visibility follows the type selector.
+            '<div id="product-type-sections-host"></div>' +
+            '<section id="product-extensions-panel" class="admin-section" style="display:none;">' +
             '<h3>Extensions</h3>' +
             '<p class="settings-scope-note">Custom product fields registered for the product scope. Values are saved separately from core product attributes.</p>' +
             '<div id="product-extensions-msg"></div>' +
             '<form id="product-extensions-form" class="admin-form"></form>' +
             '</section>' +
-            '<section id="product-reviews-panel" style="display:none; margin-top:2rem;">' +
+            '<section id="product-reviews-panel" class="admin-section" style="display:none;">' +
             '<h3>Reviews</h3>' +
             '<div id="product-reviews-msg"></div>' +
             '<div id="product-reviews-body"></div>' +
-            '</section>' +
-            // Type-scoped sections from product.form schema (PR-1053). Later tracks
-            // register via RegisterProductFormSection; visibility follows the type selector.
-            '<div id="product-type-sections-host"></div>';
+            '</section>';
 
         var msg = document.getElementById("product-form-msg");
         var form = document.getElementById("product-form");
@@ -1357,8 +1360,6 @@
 
             var html = "";
             html += renderProductSchemaFields(schema.fields, product, translations, !!productID);
-            html += renderProductMediaField(product);
-            html += renderProductGalleryField(product);
             html += '<div class="admin-form-actions"><button type="submit">' + (productID ? 'Save Product' : 'Create Product') + '</button></div>';
             form.innerHTML = html;
 
@@ -1492,7 +1493,7 @@
                 continue;
             }
             var types = Array.isArray(s.types) ? s.types.join(",") : "";
-            html += '<section id="product-section-' + esc(id) + '" data-product-type-section="' + esc(types) + '" data-product-type-section-id="' + esc(id) + '" style="display:none; margin-top:2rem;">' +
+            html += '<section id="product-section-' + esc(id) + '" data-product-type-section="' + esc(types) + '" data-product-type-section-id="' + esc(id) + '" class="admin-section" style="display:none;">' +
                 "<h3>" + esc(s.title || id) + "</h3>" +
                 '<div data-product-type-section-body="' + esc(id) + '"></div>' +
                 "</section>";
@@ -1644,6 +1645,7 @@
         if (!host) {
             host = document.createElement("div");
             host.setAttribute("data-product-relations-host", "");
+            host.className = "admin-section";
             typeSectionsHost.appendChild(host);
         }
         if (!productID) {
@@ -1667,6 +1669,7 @@
         if (!host) {
             host = document.createElement("div");
             host.setAttribute("data-product-documents-host", "");
+            host.className = "admin-section";
             typeSectionsHost.appendChild(host);
         }
         if (!productID) {
@@ -1693,6 +1696,7 @@
         if (!host) {
             host = document.createElement("div");
             host.setAttribute("data-voucher-settings-host", "");
+            host.className = "admin-section";
             host.setAttribute("data-product-type-section", "virtual");
             typeSectionsHost.appendChild(host);
         }
@@ -2917,18 +2921,35 @@
         return (typeof ShopandaProductAttributeGroups !== "undefined") ? ShopandaProductAttributeGroups : null;
     }
 
+    // renderProductSchemaFields renders everything Save Product sends, in
+    // the sections of product_form_sections.js (PR-2156): General,
+    // Attributes, Price and tax, Shipping, Media.
     function renderProductSchemaFields(fields, product, translations, isEdit) {
         var render = function (f) { return renderSchemaField(f, product, translations, isEdit); };
-        var weightHTML = productWeightSectionHTML(product) + productTaxClassFieldHTML(product);
+        var renderAll = function (list) {
+            var html = "";
+            for (var i = 0; i < list.length; i++) {
+                html += render(list[i]);
+            }
+            return html;
+        };
         var groupsAPI = productAttributeGroupsAPI();
-        if (groupsAPI && groupsAPI.fieldsHTML) {
-            return groupsAPI.fieldsHTML(fields, render, { afterGroup: "basic", html: weightHTML });
+        var priceNote = isEdit ?
+            "Prices are set on each variant, under Variants." :
+            "Prices are set on each variant: save the product, then add its variants.";
+        var parts = {
+            attributes: function (attrFields) {
+                return groupsAPI && groupsAPI.fieldsHTML ? groupsAPI.fieldsHTML(attrFields, render) : renderAll(attrFields);
+            },
+            price: productTaxClassFieldHTML(product) + '<p class="settings-scope-note">' + priceNote + '</p>',
+            shipping: productWeightSectionHTML(product),
+            media: renderProductMediaField(product) + renderProductGalleryField(product)
+        };
+        var sectionsAPI = (typeof ShopandaProductFormSections !== "undefined") ? ShopandaProductFormSections : null;
+        if (sectionsAPI) {
+            return sectionsAPI.formHTML(fields, render, parts);
         }
-        var html = "";
-        for (var i = 0; i < fields.length; i++) {
-            html += render(fields[i]);
-        }
-        return html + weightHTML;
+        return renderAll(fields) + parts.price + parts.shipping + parts.media;
     }
 
     // Shop regional settings (PR-2214): the weight unit for product weights
@@ -3145,7 +3166,7 @@
         var imageURL = attrs.image_url || "";
         return '' +
             '<section class="product-media-field">' +
-            '<h3>Featured Image</h3>' +
+            '<h4>Featured image</h4>' +
             '<input type="hidden" name="image_asset_id" value="' + esc(assetID) + '">' +
             '<input type="hidden" name="image_url" value="' + esc(imageURL) + '">' +
             '<div id="product-image-preview" class="product-image-preview">' + renderProductMediaPreview(assetID, imageURL) + '</div>' +
@@ -8517,7 +8538,7 @@
         if (!section) {
             section = document.createElement("section");
             section.id = "product-stock-rules-panel";
-            section.style.marginTop = "2rem";
+            section.className = "admin-section";
             anchor.parentNode.insertBefore(section, anchor.nextSibling);
         }
         ui.mountProductSection(section, productID, api);

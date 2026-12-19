@@ -49,7 +49,7 @@ func TestProductGalleryField_ProductFormWiring(t *testing.T) {
 	if !strings.Contains(collect, "appendProductGalleryPayload(form, payload)") {
 		t.Fatal("collectProductPayload must send the gallery images")
 	}
-	for _, needle := range []string{"html += renderProductGalleryField(product);", "setupProductGalleryField(form, product);"} {
+	for _, needle := range []string{"media: renderProductMediaField(product) + renderProductGalleryField(product)", "setupProductGalleryField(form, product);"} {
 		if !strings.Contains(body, needle) {
 			t.Fatalf("product form must call %q", needle)
 		}

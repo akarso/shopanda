@@ -53,41 +53,17 @@
 
     // fieldsHTML renders every field with renderField(field) and wraps the
     // attribute fields in group sections. Core fields are left as they are.
-    // Optional extra = {afterGroup: code, html: string} inserts html right
-    // after that group's section; when the group is absent, before the first
-    // attribute section (or at the end) — PR-1992 weight next to Basic.
-    function fieldsHTML(fields, renderField, extra) {
+    function fieldsHTML(fields, renderField) {
         var html = "";
         var current = null;
         var section = null;
-        var extraDone = !(extra && extra.html);
-        var groups = {};
-        var i;
-        for (i = 0; i < (fields || []).length; i++) {
-            var k = groupKey(fields[i]);
-            if (k !== null) {
-                groups[k] = true;
-            }
-        }
-        var anchor = extraDone ? null : "g:" + (extra.afterGroup || "");
-        if (anchor !== null && !groups[anchor]) {
-            anchor = "";
-        }
-        for (i = 0; i < (fields || []).length; i++) {
+        for (var i = 0; i < (fields || []).length; i++) {
             var f = fields[i];
             var key = groupKey(f);
             if (key !== current) {
                 if (section) {
                     html += section.close;
                     section = null;
-                }
-                if (!extraDone && current === anchor && anchor !== "") {
-                    html += extra.html;
-                    extraDone = true;
-                }
-                if (!extraDone && anchor === "" && key !== null) {
-                    html += extra.html;
-                    extraDone = true;
                 }
                 if (key !== null) {
                     section = openSection(f);
@@ -99,9 +75,6 @@
         }
         if (section) {
             html += section.close;
-        }
-        if (!extraDone) {
-            html += extra.html;
         }
         return html;
     }
