@@ -8,8 +8,9 @@ import (
 )
 
 // PR-1905: a category row starts with a bold Edit link, moves are arrow
-// buttons, Delete is a small red × button; every icon is in the sprite and
-// every icon button keeps a hit area of at least 24px.
+// buttons, Delete is a small red × button; every icon is in the sprite.
+// PR-2159: moves and Delete are one group of square admin icon buttons; the
+// size and the gap are checked in TestAdminIconButton_SquareWithGap.
 func TestCategoryTreeRow_CompactControls(t *testing.T) {
 	src := readAdminDist(t, "admin.js")
 	start := strings.Index(src, "function renderCategoryTreeNodes(")
@@ -19,7 +20,7 @@ func TestCategoryTreeRow_CompactControls(t *testing.T) {
 	end := strings.Index(src[start:], "\n    function ")
 	body := src[start : start+end]
 
-	order := []string{"data-tree-handle", `class="category-row-edit"`, "<strong>", "orderingControls +", "data-category-delete", "reindexControl +"}
+	order := []string{"data-tree-handle", `class="category-row-edit"`, "<strong>", "ShopandaAdminIcons.group(orderingControls + deleteControl)", "reindexControl +"}
 	at := -1
 	for _, needle := range order {
 		i := strings.Index(body, needle)
@@ -35,8 +36,9 @@ func TestCategoryTreeRow_CompactControls(t *testing.T) {
 		t.Error("Edit link must name the category for screen readers")
 	}
 	for _, want := range []string{
-		`class="admin-button-danger admin-icon-button" aria-label="Delete category ' + categoryLabel + '" title="Delete category ' + categoryLabel + '"`,
-		`'">' + treeIconSVG('x') + '</button>'`,
+		`var deleteControl = window.ShopandaAdminIcons.button('x', 'Delete category ' + categoryName, {`,
+		`kind: 'danger',`,
+		`attrs: 'data-category-delete="' + esc(String(node.id || '')) + '"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Delete must be the red × icon button: missing %q", want)
@@ -54,12 +56,6 @@ func TestCategoryTreeRow_CompactControls(t *testing.T) {
 	}
 
 	css := readAdminDist(t, "admin.css")
-	rule := cssRuleBody(t, css, ".admin-icon-button")
-	for _, want := range []string{"min-width: 1.75rem;", "min-height: 1.75rem;", "width: auto;"} {
-		if !strings.Contains(rule, want) {
-			t.Errorf(".admin-icon-button missing %q", want)
-		}
-	}
 	if !strings.Contains(cssRuleBody(t, css, ".admin-icon-button:focus-visible"), "outline: 2px solid var(--focus-ring);") {
 		t.Error("icon buttons need a visible focus ring")
 	}

@@ -72,6 +72,7 @@ func TestAdminDeleteButtonsAreDanger(t *testing.T) {
 			}
 		}
 	}
+	seen += checkIconButtonsDanger(t, files)
 	if seen < 20 {
 		t.Fatalf("found only %d delete buttons; the scan is broken", seen)
 	}
@@ -100,4 +101,34 @@ func TestAdminDangerButtonStyle(t *testing.T) {
 			t.Errorf("admin.css lacks %q", want)
 		}
 	}
+}
+
+// iconButtonCallRe matches an admin icon button built in JS (PR-2159):
+// ShopandaAdminIcons.button / icons.button / iconButton("icon", "Label …", {…}).
+var iconButtonCallRe = regexp.MustCompile(`(?:\.button|iconButton)\(\s*["']([\w-]+)["'],\s*["']((?:Delete|Remove|Revoke)\b[^"']*)["'][^{;]*(\{[^}]*\})?`)
+
+// checkIconButtonsDanger: an icon button that deletes or removes is kind
+// "danger", like the text buttons above. Returns how many it saw.
+func checkIconButtonsDanger(t *testing.T, files []string) int {
+	t.Helper()
+	seen := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.js") {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range iconButtonCallRe.FindAllStringSubmatch(string(src), -1) {
+			seen++
+			if !regexp.MustCompile(`kind:\s*["']danger["']`).MatchString(m[3]) {
+				t.Errorf("%s: icon button %q is not kind danger: %s", f, m[2], m[0])
+			}
+		}
+	}
+	if seen < 3 {
+		t.Fatalf("found only %d delete icon buttons; the icon button scan is broken", seen)
+	}
+	return seen
 }

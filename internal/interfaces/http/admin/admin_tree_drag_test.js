@@ -1,6 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
+require("./dist/admin_icon_button.js");
+
 function load() {
     const resolved = require.resolve("./dist/admin_tree_drag.js");
     delete require.cache[resolved];
@@ -120,7 +122,7 @@ test("flattenTree turns nested nodes into display-order items (PR-1977b)", () =>
     assert.deepEqual(tree.changedItems(flat, moved).map((it) => [it.id, it.parent_id, it.position]), [["a", "", 0], ["b", "a", 1]]);
 });
 
-test("moveButtons are arrow icon buttons named by aria-label and title (PR-1905)", () => {
+test("moveButtons are admin icon buttons named by aria-label and title (PR-1905, PR-2159)", () => {
     const tree = load();
     const html = tree.moveButtons(["up", "down", "in", "out"], "category Shoes");
     const buttons = html.match(/<button[^>]*>.*?<\/button>/g);
@@ -133,11 +135,13 @@ test("moveButtons are arrow icon buttons named by aria-label and title (PR-1905)
     ];
     want.forEach(([move, icon, label], i) => {
         const b = buttons[i];
-        assert.ok(b.startsWith('<button type="button" class="tree-move-btn admin-icon-button" data-tree-move="' + move + '"'), b);
+        assert.ok(b.startsWith('<button type="button" class="admin-icon-button" data-tree-move="' + move + '"'), b);
         assert.ok(b.includes('aria-label="' + label + '"'), b);
         assert.ok(b.includes('title="' + label + '"'), b);
         assert.ok(b.includes('<svg class="admin-icon" aria-hidden="true" focusable="false"><use href="/admin/icons.svg#' + icon + '"></use></svg>'), b);
         assert.equal(b.replace(/<[^>]*>/g, ""), "", "no visible text label: " + b);
     });
     assert.equal(tree.moveButtons([], "x"), "");
+    // The name is plain text: the button escapes it once.
+    assert.ok(tree.moveButtons(["up"], 'menu item "A&B"').includes('aria-label="Move menu item &quot;A&amp;B&quot; up"'));
 });

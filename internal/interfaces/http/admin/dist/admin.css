@@ -2143,27 +2143,39 @@ dialog.admin-confirm button {
     user-select: none;
 }
 
-/* Small square icon buttons (PR-1905): tree moves and the category Delete.
-   1.75rem keeps the hit area above 24px (WCAG 2.5.8). */
-.admin-icon-button {
+/* The one icon button of the admin (PR-1905, PR-2159; markup from
+   admin_icon_button.js): a sprite icon on a square button. Size comes from the
+   control height (36px, 28px inside tables), so it lines up with the text
+   buttons next to it and keeps the hit area above 24px (WCAG 2.5.8). Colour
+   comes only from the kind: plain (outline) or .admin-button-danger.
+   .admin-content is named so the size beats the text button rule below. */
+.admin-icon-button,
+.admin-content .admin-icon-button {
+    --admin-icon-button-size: var(--admin-control-height);
     display: inline-flex;
+    flex: none;
     align-items: center;
     justify-content: center;
-    width: auto;
-    min-width: 1.75rem;
-    min-height: 1.75rem;
+    width: var(--admin-icon-button-size);
+    height: var(--admin-icon-button-size);
+    min-width: var(--admin-icon-button-size);
+    min-height: var(--admin-icon-button-size);
     margin: 0;
-    padding: 0.25rem;
+    padding: 0;
     line-height: 1;
 }
 
-.tree-move-btn {
+.admin-table .admin-icon-button {
+    --admin-icon-button-size: var(--admin-control-height-sm);
+}
+
+.admin-icon-button:not(.admin-button-danger) {
     background: transparent;
     border: 1px solid var(--border);
     color: var(--text);
 }
 
-.tree-move-btn:hover {
+.admin-icon-button:not(.admin-button-danger):hover {
     background: var(--surface-wash);
     border-color: var(--border);
     color: var(--text);
@@ -2172,6 +2184,15 @@ dialog.admin-confirm button {
 .admin-icon-button:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+}
+
+/* Neighbouring icon buttons keep a gap, so a click never lands on the next one. */
+.admin-icon-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    vertical-align: middle;
 }
 
 .category-row-edit {
@@ -2503,8 +2524,14 @@ button.password-toggle[aria-pressed="true"] {
 
 .product-documents__actions {
     display: flex;
-    gap: 0.25rem;
-    margin-top: 0.25rem;
+    gap: var(--space-2);
+    margin-top: var(--space-1);
+}
+
+/* Related product rows (PR-2159): the move buttons keep a gap to the name
+   and to Remove (the space between them is narrower than the group gap). */
+.product-relations__list .admin-icon-group {
+    margin-inline: var(--space-1);
 }
 
 /* Attribute option rows (PR-1948b). */

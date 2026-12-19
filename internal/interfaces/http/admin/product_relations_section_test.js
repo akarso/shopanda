@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_icon_button.js");
 const ui = require("./dist/product_relations_section.js");
 
 const row = (id, name) => ({ id, name: name || id, slug: id + "-slug", status: "active" });
@@ -152,6 +153,14 @@ test("sectionHTML escapes names and hides controls without write access", () => 
     const writable = ui.sectionHTML(state);
     assert.ok(writable.includes("data-relations-save"));
     assert.ok(writable.includes('data-relation-move="1"'));
+    // PR-2159: Up and Down are admin icon buttons in one group, like the
+    // category tree; the name is escaped once.
+    const icon = (id) => '<svg class="admin-icon" aria-hidden="true" focusable="false"><use href="/admin/icons.svg#' + id + '"></use></svg>';
+    assert.ok(writable.includes(' <span class="admin-icon-group">' +
+        '<button type="button" class="admin-icon-button" data-relation-move="-1" data-kind="upsell" data-id="a" aria-label="Move &lt;b&gt;Bold&lt;/b&gt; up" title="Move &lt;b&gt;Bold&lt;/b&gt; up" disabled>' + icon("arrow-up") + "</button>" +
+        '<button type="button" class="admin-icon-button" data-relation-move="1" data-kind="upsell" data-id="a" aria-label="Move &lt;b&gt;Bold&lt;/b&gt; down" title="Move &lt;b&gt;Bold&lt;/b&gt; down" disabled>' + icon("arrow-down") + "</button></span>" +
+        ' <button type="button" data-relation-remove data-kind="upsell" data-id="a">Remove</button>'), writable);
+    assert.doesNotMatch(writable, /[↑↓]/);
 });
 
 // fakeNode is just enough DOM for bindRelationsSection: innerHTML is parsed

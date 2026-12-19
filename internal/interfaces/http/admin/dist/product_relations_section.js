@@ -182,9 +182,13 @@
                 (row.slug ? ' <code>' + esc(row.slug) + '</code>' : '') +
                 (row.status && row.status !== "active" ? ' <em>(' + esc(row.status) + ')</em>' : '');
             if (canWrite) {
-                html += ' <button type="button" data-relation-move="-1" data-kind="' + kind + '" data-id="' + esc(row.id) + '"' + (i === 0 ? ' disabled' : '') + ' aria-label="Move ' + esc(row.name || row.id) + ' up">↑</button>' +
-                    '<button type="button" data-relation-move="1" data-kind="' + kind + '" data-id="' + esc(row.id) + '"' + (i === rows.length - 1 ? ' disabled' : '') + ' aria-label="Move ' + esc(row.name || row.id) + ' down">↓</button>' +
-                    '<button type="button" data-relation-remove data-kind="' + kind + '" data-id="' + esc(row.id) + '">Remove</button>';
+                // PR-2159: the admin icon buttons (admin_icon_button.js).
+                var icons = root.ShopandaAdminIcons;
+                var ref = 'data-kind="' + kind + '" data-id="' + esc(row.id) + '"';
+                html += ' ' + icons.group(
+                    icons.button("arrow-up", "Move " + (row.name || row.id) + " up", { attrs: 'data-relation-move="-1" ' + ref, disabled: i === 0 }) +
+                    icons.button("arrow-down", "Move " + (row.name || row.id) + " down", { attrs: 'data-relation-move="1" ' + ref, disabled: i === rows.length - 1 })) +
+                    ' <button type="button" data-relation-remove ' + ref + '>Remove</button>';
             }
             html += '</li>';
         }
