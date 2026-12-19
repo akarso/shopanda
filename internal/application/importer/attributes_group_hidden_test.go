@@ -92,3 +92,27 @@ func TestAttrImport_GroupHiddenConflictAndInvalid(t *testing.T) {
 		})
 	}
 }
+
+// PR-2157: the file has no per-product column; each stored group keeps its
+// PerProduct choice, and a group new in the file is on every product.
+func TestAttrImport_GroupPerProductKept(t *testing.T) {
+	repo := newMockConfigRepoForAttrImport()
+	repo.store["catalog.attribute_groups"] = []interface{}{
+		map[string]interface{}{"Code": "apparel", "Label": "Apparel", "Attributes": []interface{}{"size"}, "PerProduct": true},
+		map[string]interface{}{"Code": "basic", "Label": "Basic", "Attributes": []interface{}{"ean"}},
+	}
+	csv := "code,label,type,group,group_hidden\nsize,Size,text,apparel,true\nean,EAN,text,basic,\ncolor,Color,text,paint,\n"
+	res, err := importer.NewAttributeImporter(repo).Import(context.Background(), strings.NewReader(csv))
+	if err != nil || len(res.Errors) > 0 {
+		t.Fatalf("Import: %+v %v", res, err)
+	}
+	groups := storedGroups(t, repo)
+	for code, want := range map[string]bool{"apparel": true, "basic": false, "paint": false} {
+		if g, ok := groups[code]; !ok || g.PerProduct != want {
+			t.Errorf("group %s = %+v (found %v), want per product %v", code, g, ok, want)
+		}
+	}
+	if !groups["apparel"].Hidden {
+		t.Error("group_hidden still applies next to the kept per-product choice")
+	}
+}

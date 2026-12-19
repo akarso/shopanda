@@ -52,3 +52,51 @@ func TestProductAttributeGroups_ProductFormWiring(t *testing.T) {
 		t.Fatal("renderSchemaField must offer an empty option on optional attribute selects")
 	}
 }
+
+// PR-2157: the product page reads the product's group, renders the select
+// in its own section, binds it and sends it; the group editor sets "On
+// every product" and the group list shows it.
+func TestProductAttributeGroups_ChosenGroupWiring(t *testing.T) {
+	js := readAdminDist(t, "admin.js")
+	fn := func(name string) string {
+		start := strings.Index(js, "function "+name+"(")
+		if start < 0 {
+			t.Fatalf("admin.js must define %s", name)
+		}
+		return js[start : start+strings.Index(js[start:], "\n    function ")]
+	}
+	for name, wants := range map[string][]string{
+		"normalizeProduct": {`attribute_group: String(pick(raw, "attribute_group", "AttributeGroup") || ""),`},
+		"renderProductSchemaFields": {
+			"attributeGroup: function (groupFields) {",
+			`var select = groupsAPI.selectHTML(groupsAPI.perProductGroups(groupFields), product ? product.attribute_group : "");`,
+			"return select + groupsAPI.fieldsHTML(groupFields, render);",
+		},
+		"collectProductPayload": {"groupsAPI.appendPayload(form, payload);"},
+		"renderProductForm":     {"attributeGroupsAPI.bindSelect(form);"},
+		"renderAttributeGroupEveryProductField": {
+			"var checked = group && group.per_product ? '' : ' checked';",
+			`<input type="checkbox" name="every_product"' + checked + '> On every product`,
+		},
+		"renderAttributeGroupForm": {
+			"renderAttributeGroupEveryProductField(group) +",
+			"per_product: !!(form.elements.every_product && !form.elements.every_product.checked)",
+		},
+	} {
+		body := fn(name)
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s missing %q", name, want)
+			}
+		}
+	}
+	for _, want := range []string{
+		"<th>Attributes</th><th>Shown on</th>",
+		"emptyStateCell(4, \"No groups defined.\")",
+		"(group.per_product ? 'Products that choose it' : 'Every product')",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("attribute group list missing %q", want)
+		}
+	}
+}

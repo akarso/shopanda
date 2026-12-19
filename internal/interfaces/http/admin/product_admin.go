@@ -125,6 +125,16 @@ type ProductAdminHandler struct {
 	facts    catalog.VisibilityFactsAdminSource
 	opts     catalog.VisibilityOptions
 	enforced bool
+
+	// attributeGroups checks a requested attribute_group (PR-2157). Nil:
+	// a request that changes the group is refused.
+	attributeGroups productAttributeGroupLister
+}
+
+// productAttributeGroupLister lists the attribute groups (admin
+// AttributeStore).
+type productAttributeGroupLister interface {
+	ListGroups(ctx context.Context) ([]catalog.AttributeGroup, error)
 }
 
 type productCategoryAssignmentReader interface {
@@ -246,6 +256,13 @@ func (h *ProductAdminHandler) WithGrantSettings(settings download.SettingsReposi
 		return nil
 	}
 	h.grantSettings = settings
+	return h
+}
+
+// WithAttributeGroups wires the attribute groups a product's
+// attribute_group is checked against (PR-2157).
+func (h *ProductAdminHandler) WithAttributeGroups(groups productAttributeGroupLister) *ProductAdminHandler {
+	h.attributeGroups = groups
 	return h
 }
 
@@ -1022,9 +1039,10 @@ type createProductRequest struct {
 	ExplodeOrderLines    *bool                   `json:"explode_order_lines"`
 	RequiresLinkedParent *bool                   `json:"requires_linked_parent"`
 	VisibilityModes      *visibilityModesRequest `json:"visibility_modes"`
-	HasWeight            *bool                   `json:"has_weight"` // omitted: default for the type
-	Weight               httpshared.WeightField  `json:"weight"`     // kg: number, "1,25" or null
-	TaxClass             *string                 `json:"tax_class"`  // "" or omitted: shop default (PR-1913e)
+	HasWeight            *bool                   `json:"has_weight"`      // omitted: default for the type
+	Weight               httpshared.WeightField  `json:"weight"`          // kg: number, "1,25" or null
+	TaxClass             *string                 `json:"tax_class"`       // "" or omitted: shop default (PR-1913e)
+	AttributeGroup       *string                 `json:"attribute_group"` // "" or omitted: none chosen (PR-2157)
 	Attributes           map[string]interface{}  `json:"attributes"`
 }
 
@@ -1040,9 +1058,10 @@ type updateProductRequest struct {
 	ExplodeOrderLines    *bool                   `json:"explode_order_lines"`
 	RequiresLinkedParent *bool                   `json:"requires_linked_parent"`
 	VisibilityModes      *visibilityModesRequest `json:"visibility_modes"`
-	HasWeight            *bool                   `json:"has_weight"` // omitted: unchanged
-	Weight               httpshared.WeightField  `json:"weight"`     // kg; omitted: unchanged, null/"": clear
-	TaxClass             *string                 `json:"tax_class"`  // omitted: unchanged; "": shop default (PR-1913e)
+	HasWeight            *bool                   `json:"has_weight"`      // omitted: unchanged
+	Weight               httpshared.WeightField  `json:"weight"`          // kg; omitted: unchanged, null/"": clear
+	TaxClass             *string                 `json:"tax_class"`       // omitted: unchanged; "": shop default (PR-1913e)
+	AttributeGroup       *string                 `json:"attribute_group"` // omitted: unchanged; "": none chosen (PR-2157)
 	Attributes           map[string]interface{}  `json:"attributes"`
 }
 
@@ -1143,6 +1162,18 @@ func (h *ProductAdminHandler) Create() http.HandlerFunc {
 		}
 		applyCreateProductWeight(&product, req)
 		applyProductTaxClass(&product, req.TaxClass)
+		if err := h.applyProductAttributeGroup(r.Context(), &product, req.AttributeGroup); err != nil {
+			h.auditor.LogAction(r.Context(), admin.AuditEntry{
+				AdminID:      adminID,
+				Action:       admin.AuditProductCreate,
+				ResourceType: "product",
+				Result:       "error",
+				Error:        adminAuditMessage(err),
+				Details:      details,
+			})
+			httpshared.JSONError(w, err)
+			return
+		}
 		if err := h.rejectDynamicOwnPrices(r.Context(), &product); err != nil {
 			h.auditor.LogAction(r.Context(), admin.AuditEntry{
 				AdminID:      adminID,
@@ -1383,6 +1414,40 @@ func applyUpdateProductWeight(product *catalog.Product, req updateProductRequest
 	}
 }
 
+// applyProductAttributeGroup sets the product's attribute group when the
+// request sends one (PR-2157). "" clears it. Another code must name a group
+// a product chooses (PerProduct); the code the product already has is kept
+// as it is, even if that group was deleted or put on every product since,
+// so a save of other fields is never refused for it.
+func (h *ProductAdminHandler) applyProductAttributeGroup(ctx context.Context, product *catalog.Product, raw *string) error {
+	if raw == nil {
+		return nil
+	}
+	code := strings.TrimSpace(*raw)
+	if code == "" || code == product.AttributeGroup {
+		product.AttributeGroup = code
+		return nil
+	}
+	if h.attributeGroups == nil {
+		return apperror.Internal("product admin: attribute groups are not configured")
+	}
+	groups, err := h.attributeGroups.ListGroups(ctx)
+	if err != nil {
+		return fmt.Errorf("product admin: list attribute groups: %w", err)
+	}
+	for _, g := range groups {
+		if g.Code != code {
+			continue
+		}
+		if !g.PerProduct {
+			return apperror.Validation(fmt.Sprintf("attribute group %q is on every product; untick On every product on the group to choose it for a product", code))
+		}
+		product.AttributeGroup = code
+		return nil
+	}
+	return apperror.Validation(fmt.Sprintf("attribute group %q does not exist", code))
+}
+
 // applyProductTaxClass sets the product's own tax class when the request
 // sends one (PR-1913e), lower-cased. An unknown class is kept as sent so
 // product.Validate refuses it with a 422.
@@ -1541,6 +1606,9 @@ func (h *ProductAdminHandler) updateProductWithTypeLock(ctx context.Context, pro
 	before, after, changed, err = applyProductVisibilityAndAttributes(product, req)
 	if err != nil {
 		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, apperror.Validation(err.Error())
+	}
+	if err := h.applyProductAttributeGroup(ctx, product, req.AttributeGroup); err != nil {
+		return catalog.VisibilityAxes{}, catalog.VisibilityAxes{}, false, false, err
 	}
 	// Scalars (name/slug/description) were applied on product before the lock
 	// in Update(); status was re-applied from the locked row when omitted.

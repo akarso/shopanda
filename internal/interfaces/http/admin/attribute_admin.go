@@ -91,12 +91,14 @@ type createAttributeGroupRequest struct {
 	Label      string   `json:"label"`
 	Attributes []string `json:"attributes"`
 	Hidden     bool     `json:"hidden"`
+	PerProduct bool     `json:"per_product"` // PR-2157: chosen per product, not on every product
 }
 
 type updateAttributeGroupRequest struct {
 	Label      string   `json:"label"`
 	Attributes []string `json:"attributes"`
 	Hidden     bool     `json:"hidden"`
+	PerProduct bool     `json:"per_product"`
 }
 
 type adminAttributeResponse struct {
@@ -116,6 +118,7 @@ type adminAttributeGroupResponse struct {
 	Label      string   `json:"label"`
 	Attributes []string `json:"attributes"`
 	Hidden     bool     `json:"hidden"`
+	PerProduct bool     `json:"per_product"`
 }
 
 func (h *AttributeAdminHandler) auditAttribute(r *http.Request, action admin.AuditAction, resourceID string, details map[string]interface{}, err error) {
@@ -172,6 +175,7 @@ func toGroupResponse(group catalog.AttributeGroup) adminAttributeGroupResponse {
 		Label:      group.Label,
 		Attributes: attrs,
 		Hidden:     group.Hidden,
+		PerProduct: group.PerProduct,
 	}
 }
 
@@ -215,6 +219,7 @@ func groupFromCreateRequest(req createAttributeGroupRequest) (catalog.AttributeG
 	}
 	group.Attributes = req.Attributes
 	group.Hidden = req.Hidden
+	group.PerProduct = req.PerProduct
 	return group, nil
 }
 
@@ -226,6 +231,7 @@ func groupFromUpdateRequest(req updateAttributeGroupRequest, code string) (catal
 	}
 	group.Attributes = req.Attributes
 	group.Hidden = req.Hidden
+	group.PerProduct = req.PerProduct
 	return group, nil
 }
 

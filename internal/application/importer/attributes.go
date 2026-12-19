@@ -270,7 +270,7 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	}
 	sort.Slice(attrSlice, func(i, j int) bool { return attrSlice[i].Code < attrSlice[j].Code })
 
-	storedHidden, err := imp.storedGroupHidden(ctx)
+	stored, err := imp.storedGroups(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +288,10 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 			continue
 		}
 		g.Attributes = gi.attrs
-		g.Hidden = storedHidden[code]
+		g.Hidden = stored[code].Hidden
+		// The file has no per-product column yet: keep the stored choice
+		// (PR-2157).
+		g.PerProduct = stored[code].PerProduct
 		if gi.hidden != "" {
 			g.Hidden = gi.hidden == "true"
 		}
@@ -324,13 +327,14 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	return result, nil
 }
 
-// storedGroupHidden returns the Hidden flag of each stored group.
-func (imp *AttributeImporter) storedGroupHidden(ctx context.Context) (map[string]bool, error) {
+// storedGroups returns each stored group by code, for the settings a file
+// leaves as they are (Hidden without a group_hidden cell, PerProduct).
+func (imp *AttributeImporter) storedGroups(ctx context.Context) (map[string]catalog.AttributeGroup, error) {
 	val, err := imp.config.Get(ctx, "catalog.attribute_groups")
 	if err != nil {
 		return nil, fmt.Errorf("attribute import: read groups: %w", err)
 	}
-	out := map[string]bool{}
+	out := map[string]catalog.AttributeGroup{}
 	if val == nil {
 		return out, nil
 	}
@@ -343,7 +347,7 @@ func (imp *AttributeImporter) storedGroupHidden(ctx context.Context) (map[string
 		return nil, fmt.Errorf("attribute import: decode groups: %w", err)
 	}
 	for _, g := range groups {
-		out[g.Code] = g.Hidden
+		out[g.Code] = g
 	}
 	return out, nil
 }
