@@ -112,10 +112,14 @@ func TestPromotionRepo_Grid(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].Name != "Alpha "+tag || !rows[0].Active || rows[0].Type != "cart" || rows[0].StartAt != nil || !rows[0].CreatedAt.Equal(base) {
 		t.Fatalf("row: %+v %v", rows, err)
 	}
-	for _, f := range []promotion.GridFilter{{Limit: 0}, {Limit: 101}, {Limit: 1, Offset: -1}} {
+	for _, f := range []promotion.GridFilter{{Limit: 0}, {Limit: 201}, {Limit: 1, Offset: -1}} {
 		if _, err := repo.ListPromotionGrid(ctx, f); err == nil {
 			t.Errorf("%+v: want error", f)
 		}
+	}
+	// PR-2152: admin grids page up to 200.
+	if _, err := repo.ListPromotionGrid(ctx, promotion.GridFilter{Limit: 200}); err != nil {
+		t.Errorf("limit 200: %v", err)
 	}
 
 	// Batch: an unknown id refuses the batch and nothing is written.

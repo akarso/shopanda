@@ -75,7 +75,7 @@ func (h *PriceGridAdminHandler) List() http.HandlerFunc {
 			httpshared.JSONError(w, apperror.Validation("currency context is required"))
 			return
 		}
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			h.audit(r, admin.AuditPriceRead, nil, err)
 			httpshared.JSONError(w, err)

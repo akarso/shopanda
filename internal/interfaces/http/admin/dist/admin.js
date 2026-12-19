@@ -10575,7 +10575,7 @@
     // PR-2239b: Storefront wording — merchant overrides of language pack
     // texts per store language, on the PR-2239 API. Helpers (filter, paging,
     // markup, request bodies) live in wording_admin_ui.js.
-    var WORDING_PAGE_SIZES = [20, 50, 100];
+    var WORDING_PAGE_SIZES = [20, 50, 100, 200];
 
     function renderWordingPage(container) {
         var W = window.ShopandaWordingAdminUI;

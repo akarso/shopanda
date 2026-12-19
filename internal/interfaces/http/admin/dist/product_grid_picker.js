@@ -10,7 +10,7 @@
 (function (root) {
     "use strict";
 
-    var PAGE_SIZES = [20, 50, 100];
+    var PAGE_SIZES = [20, 50, 100, 200]; // 200 since PR-2152
     var DEBOUNCE_MS = 300;
     var ACTION_CONCURRENCY = 5;
 

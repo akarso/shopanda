@@ -146,7 +146,7 @@ func (h *BackInStockAdminHandler) audit(r *http.Request, action adminapp.AuditAc
 // List handles GET /api/v1/admin/back-in-stock.
 func (h *BackInStockAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return

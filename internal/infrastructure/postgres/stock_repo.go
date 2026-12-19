@@ -296,8 +296,8 @@ func (r *StockRepo) ListInventory(ctx context.Context, offset, limit int, search
 	if limit <= 0 {
 		return nil, fmt.Errorf("stock_repo: list inventory: non-positive limit")
 	}
-	if limit > 100 {
-		limit = 100
+	if limit > maxGridLimit {
+		limit = maxGridLimit
 	}
 
 	search = strings.TrimSpace(search)

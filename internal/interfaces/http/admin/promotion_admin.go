@@ -440,7 +440,7 @@ func (h *PromotionAdminHandler) List() http.HandlerFunc {
 			httpshared.JSONError(w, err)
 			return
 		}
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return

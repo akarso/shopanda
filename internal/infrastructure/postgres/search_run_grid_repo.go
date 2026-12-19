@@ -10,7 +10,7 @@ import (
 
 var _ domainsearch.RunGridReader = (*SearchIndexRunRepo)(nil)
 
-const maxRunGridLimit = 100
+const maxRunGridLimit = maxGridLimit
 
 // runGridWhere is the filter clause of ListRunGrid and CountRunGrid.
 func runGridWhere(f domainsearch.RunGridFilter, args *gridArgs) string {

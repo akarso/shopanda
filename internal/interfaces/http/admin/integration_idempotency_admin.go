@@ -46,7 +46,7 @@ type integrationIdempotencyResp struct {
 // page and answers has_more instead of a total (PR-1918g3).
 func (h *IntegrationIdempotencyAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return

@@ -1684,7 +1684,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: search
           in: query
           required: false
@@ -1822,7 +1822,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: sku
           in: query
           required: false
@@ -1927,7 +1927,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - $ref: "#/components/parameters/ProductType"
         - name: weight_missing
           in: query
@@ -3104,7 +3104,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: status
           in: query
           required: false
@@ -3233,7 +3233,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: name
           in: query
           required: false
@@ -3350,7 +3350,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: status
           in: query
           schema:
@@ -3991,7 +3991,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: order
           in: query
           description: Part of the order id, ignoring case; at most 254 characters.
@@ -4083,7 +4083,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: order
           in: query
           description: Part of the order id, ignoring case; at most 254 characters.
@@ -4141,7 +4141,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: order_id
           in: query
           description: The order whose payment to return.
@@ -4209,7 +4209,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: name
           in: query
           description: Part of the name, ignoring case; at most 200 characters.
@@ -4314,7 +4314,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: code
           in: query
           description: Part of the code, ignoring case; at most 50 characters.
@@ -4412,7 +4412,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: code
           in: query
           description: >-
@@ -4484,7 +4484,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: q
           in: query
           schema:
@@ -4743,7 +4743,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: title
           in: query
           description: Part of the title, ignoring case; at most 200 characters.
@@ -4886,7 +4886,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: title
           in: query
           description: Part of the title, ignoring case; at most 200 characters.
@@ -5192,7 +5192,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: action
           in: query
           required: false
@@ -5447,7 +5447,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: key
           in: query
           required: false
@@ -5522,7 +5522,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: type
           in: query
           required: false
@@ -6348,7 +6348,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: id
           in: query
           required: false
@@ -6640,6 +6640,14 @@ components:
         type: integer
         default: 20
         maximum: 100
+    AdminLimit:
+      name: limit
+      in: query
+      description: Page size for admin grids (Per page 20, 50, 100 or 200). Larger values are cut to 200.
+      schema:
+        type: integer
+        default: 20
+        maximum: 200
     VisibilityAfter:
       name: after
       in: query

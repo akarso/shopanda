@@ -53,8 +53,8 @@ func (r *ReviewRepo) ListReviewGrid(ctx context.Context, f domainReview.GridFilt
 	if f.Offset < 0 {
 		return nil, fmt.Errorf("review_repo: review grid: negative offset")
 	}
-	if f.Limit <= 0 || f.Limit > 100 {
-		return nil, fmt.Errorf("review_repo: review grid: limit must be 1..100")
+	if f.Limit <= 0 || f.Limit > maxGridLimit {
+		return nil, fmt.Errorf("review_repo: review grid: limit must be 1..%d", maxGridLimit)
 	}
 	if f.Status != "" && !f.Status.IsValid() {
 		return nil, fmt.Errorf("review_repo: review grid: invalid status %q", f.Status)

@@ -8,10 +8,9 @@ import (
 	domainjobs "github.com/akarso/shopanda/internal/domain/jobs"
 )
 
-// maxListLimit bounds List's page size — same ceiling convention used by
-// admin-facing list endpoints elsewhere in this codebase (e.g. product,
-// audit log listings).
-const maxListLimit = 100
+// maxListLimit bounds List's page size: the admin jobs grid's largest Per
+// page (200, PR-2152), as for the other admin grids.
+const maxListLimit = 200
 
 // defaultListLimit is applied when the caller doesn't specify one
 // (filter.Limit <= 0) — keeps a naive "list everything" call from

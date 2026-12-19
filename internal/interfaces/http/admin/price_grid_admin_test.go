@@ -123,9 +123,14 @@ func TestPriceGridAdmin_ListCarriesPriceAndScope(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, withAdminFullScope(httptest.NewRequest(http.MethodGet, "/api/v1/admin/prices?limit=101", nil), "admin-1", "s-1", "pl", "PLN"))
-	if rec.Code != http.StatusOK || grid.filter.Limit != 100 {
-		t.Fatalf("limit 101: %d, limit %d; want clamped to 100", rec.Code, grid.filter.Limit)
+	mux.ServeHTTP(rec, withAdminFullScope(httptest.NewRequest(http.MethodGet, "/api/v1/admin/prices?limit=200", nil), "admin-1", "s-1", "pl", "PLN"))
+	if rec.Code != http.StatusOK || grid.filter.Limit != 200 {
+		t.Fatalf("limit 200: %d, limit %d; want 200 (PR-2152)", rec.Code, grid.filter.Limit)
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, withAdminFullScope(httptest.NewRequest(http.MethodGet, "/api/v1/admin/prices?limit=201", nil), "admin-1", "s-1", "pl", "PLN"))
+	if rec.Code != http.StatusOK || grid.filter.Limit != 200 {
+		t.Fatalf("limit 201: %d, limit %d; want clamped to 200", rec.Code, grid.filter.Limit)
 	}
 	for _, q := range []string{"limit=0", "sku=" + strings.Repeat("x", 101), "product=" + strings.Repeat("x", 101)} {
 		rec = httptest.NewRecorder()

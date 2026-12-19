@@ -55,7 +55,7 @@ func parseVoucherGridFilter(r *http.Request, offset, limit int) (domain.GridFilt
 
 // listGrid serves List with the grid reader. Not audited, as before.
 func (h *VoucherAdminHandler) listGrid(w http.ResponseWriter, r *http.Request) {
-	offset, limit, err := httpshared.ParsePagination(r)
+	offset, limit, err := httpshared.ParseAdminPagination(r)
 	if err != nil {
 		httpshared.JSONError(w, err)
 		return

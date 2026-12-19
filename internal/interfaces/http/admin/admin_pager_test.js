@@ -109,4 +109,5 @@ test("admin.js puts the shared pager on Storefront Wording", () => {
     assert.match(render, /ShopandaAdminPager\.bind\(grid, function \(page\) \{\s*state\.page = page;\s*paint\(true\);/);
     assert.match(render, /state\.size = size;\s*state\.page = 1;/);
     assert.doesNotMatch(render, /wording-pager|data-action="prev"/);
+    assert.match(src, /var WORDING_PAGE_SIZES = \[20, 50, 100, 200\];/, "200 a page (PR-2152)");
 });

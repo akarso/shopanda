@@ -70,9 +70,10 @@ func TestService_ListPage(t *testing.T) {
 	if rows, more, _, err := svc.ListPage(ctx, domainjobs.ListFilter{}); err != nil || more || len(rows) != 20 {
 		t.Fatalf("exactly a page: %d %v %v", len(rows), more, err)
 	}
-	r.listResult = summaries(101)
+	// PR-2152: up to 200 a page, as the admin Per page.
+	r.listResult = summaries(201)
 	rows, more, used, err = svc.ListPage(ctx, domainjobs.ListFilter{Limit: 500, Offset: -3})
-	if err != nil || !more || len(rows) != 100 || r.listFilter.Limit != 101 || r.listFilter.Offset != 0 || used.Limit != 100 || used.Offset != 0 {
+	if err != nil || !more || len(rows) != 200 || r.listFilter.Limit != 201 || r.listFilter.Offset != 0 || used.Limit != 200 || used.Offset != 0 {
 		t.Fatalf("bounds: %d %v %+v %+v", len(rows), more, r.listFilter, used)
 	}
 	r.listErr = errors.New("db down")

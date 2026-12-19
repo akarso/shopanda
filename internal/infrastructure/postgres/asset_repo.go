@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const maxAssetListLimit = 100
+const maxAssetListLimit = maxGridLimit
 
 // Compile-time check.
 var _ media.AssetCounter = (*AssetRepo)(nil)

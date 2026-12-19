@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const maxListLimit = 100
+const maxListLimit = maxGridLimit
 
 // productSelectColumns is the column list for product scans (keep in sync with scanProduct).
 const productSelectColumns = `id, name, slug, description, status, type, pricing_mode, stock_mode, explode_order_lines,

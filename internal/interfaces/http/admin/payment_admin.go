@@ -86,7 +86,7 @@ func toPaymentResponses(list []payment.Payment) []paymentResp {
 // List handles GET /api/v1/admin/payments.
 func (h *PaymentAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return

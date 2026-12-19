@@ -32,8 +32,8 @@ func paymentGridWhere(f payment.GridFilter, args *gridArgs) string {
 // ListPaymentGrid returns one page of the admin transactions grid
 // (PR-1918d3).
 func (r *PaymentRepo) ListPaymentGrid(ctx context.Context, f payment.GridFilter) ([]payment.Payment, error) {
-	if f.Limit <= 0 || f.Limit > 100 {
-		return nil, fmt.Errorf("payment_repo: grid: limit must be 1..100")
+	if f.Limit <= 0 || f.Limit > maxGridLimit {
+		return nil, fmt.Errorf("payment_repo: grid: limit must be 1..%d", maxGridLimit)
 	}
 	args := &gridArgs{}
 	dir := " ASC"

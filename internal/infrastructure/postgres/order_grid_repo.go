@@ -57,8 +57,8 @@ func orderGridWhere(f order.GridFilter, args *gridArgs) string {
 // ListOrderGrid returns one page of the admin order grid with items
 // (PR-1918d).
 func (r *OrderRepo) ListOrderGrid(ctx context.Context, f order.GridFilter) ([]order.GridRow, error) {
-	if f.Limit <= 0 || f.Limit > 100 {
-		return nil, fmt.Errorf("order_repo: order grid: limit must be 1..100")
+	if f.Limit <= 0 || f.Limit > maxGridLimit {
+		return nil, fmt.Errorf("order_repo: order grid: limit must be 1..%d", maxGridLimit)
 	}
 	args := &gridArgs{}
 	dir := " ASC"
