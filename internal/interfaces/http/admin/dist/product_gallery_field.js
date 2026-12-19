@@ -55,7 +55,7 @@
     function sectionHTML(list) {
         return '' +
             '<section class="product-media-field product-gallery-field">' +
-            '<h3>Gallery Images</h3>' +
+            '<h4>Gallery images</h4>' +
             '<p class="admin-form-hint">Shown after the featured image on the product page, in this order.</p>' +
             '<div id="product-gallery-items">' + itemsHTML(list) + '</div>' +
             '<div class="media-field-actions">' +

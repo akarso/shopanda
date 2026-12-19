@@ -1186,7 +1186,7 @@ dialog.admin-confirm button:focus-visible {
     margin: var(--space-5) 0;
 }
 
-#product-form > .product-media-field {
+.admin-form-section > .product-media-field {
     margin: 0;
 }
 
@@ -1309,7 +1309,7 @@ div.settings-scope-note {
 p:is(.settings-scope-note, .admin-form-hint, .hint):last-child,
 div.settings-scope-note:last-child,
 td :is(.settings-scope-note, .admin-form-hint, .hint),
-:is(.settings-grid form, .admin-form, .admin-form > fieldset, .admin-field, #tax-rates-save, #store-identity-form, #store-address-role-form, #settings-legal-form) > :is(.settings-scope-note, .admin-form-hint, .hint) {
+:is(.settings-grid form, .admin-form, .admin-form > fieldset, .admin-form-section, .admin-form-section > fieldset, .admin-field, #tax-rates-save, #store-identity-form, #store-address-role-form, #settings-legal-form) > :is(.settings-scope-note, .admin-form-hint, .hint) {
     margin-bottom: 0;
 }
 
@@ -1376,7 +1376,9 @@ form[data-add-category-form] {
    12rem, other one-line fields 40 characters, text areas 75. Buttons keep
    their own width (Pico makes a submit button full width). */
 .admin-form,
-.admin-form > fieldset {
+.admin-form > fieldset,
+.admin-form-section,
+.admin-form-section > fieldset {
     --admin-form-col-min: 15rem;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--admin-form-col-min)), 1fr));
@@ -1388,7 +1390,7 @@ form[data-add-category-form] {
     max-width: 72rem;
 }
 
-:is(.admin-form, .admin-form > fieldset) > :is(fieldset, section, details, div:not(.admin-field), p, h3, h4, small, button, .admin-form-hint, .settings-scope-note, .admin-form-wide, label:has(textarea), label:has(input[type="checkbox"]), label:has(input[type="file"])) {
+:is(.admin-form, .admin-form > fieldset, .admin-form-section, .admin-form-section > fieldset) > :is(fieldset, section, details, div:not(.admin-field), p, h3, h4, small, button, .admin-form-hint, .settings-scope-note, .admin-form-wide, label:has(textarea), label:has(input[type="checkbox"]), label:has(input[type="file"])) {
     grid-column: 1 / -1;
 }
 
@@ -1398,8 +1400,52 @@ form[data-add-category-form] {
     display: block;
 }
 
-.admin-form > fieldset {
+.admin-form > fieldset,
+.admin-form-section > fieldset {
     margin: 0;
+}
+
+/* A titled part of a page (PR-2156): a rule above it and its heading.
+   .admin-form-section is one inside an .admin-form, laying its fields
+   out on the form's columns; .admin-section is one outside a form (a
+   panel that saves on its own). */
+:is(.admin-section, .admin-form-section) {
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-5);
+}
+
+.admin-section {
+    margin-top: var(--space-6);
+}
+
+.admin-form-section {
+    margin: var(--space-3) 0 0;
+}
+
+.admin-form > .admin-form-section:first-child {
+    border-top: 0;
+    padding-top: 0;
+    margin-top: 0;
+}
+
+.admin-form-section > h3 {
+    margin: 0;
+}
+
+.admin-section > h3 {
+    margin: 0 0 var(--space-4);
+}
+
+/* The section title outranks the headings inside it (Pico sizes an h4
+   above the admin h3; .admin-content h3 sets 1rem further down). */
+.admin-content :is(.admin-section, .admin-form-section) > h3 {
+    --pico-font-size: 1.125rem;
+}
+
+:is(.admin-section, .admin-form-section) h4 {
+    --pico-font-size: var(--font-size-md);
+    --pico-line-height: 1.3;
+    font-weight: 600;
 }
 
 .admin-field {
@@ -1412,7 +1458,7 @@ form[data-add-category-form] {
     margin: 0;
 }
 
-:is(.admin-form, .admin-form > fieldset, .admin-field) > :is(p, small, .admin-form-hint, .settings-scope-note) {
+:is(.admin-form, .admin-form > fieldset, .admin-form-section, .admin-form-section > fieldset, .admin-field) > :is(p, small, .admin-form-hint, .settings-scope-note) {
     max-width: 75ch;
 }
 
@@ -1785,7 +1831,7 @@ legend {
 
 /* Grid forms space fields with the grid gap; drop Pico’s extra margin under
    each control so rows sit --space-4 apart, not twice that. */
-:is(.settings-grid form, .admin-form, .admin-form > fieldset, .admin-field, #tax-rates-save, #store-identity-form,
+:is(.settings-grid form, .admin-form, .admin-form > fieldset, .admin-form-section, .admin-form-section > fieldset, .admin-field, #tax-rates-save, #store-identity-form,
     #store-address-role-form, #settings-legal-form) > label > :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
     margin-bottom: 0;
 }

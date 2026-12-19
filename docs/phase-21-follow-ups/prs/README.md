@@ -41,7 +41,7 @@
 | [PR-2154](PR-2154.md) | done | Category tree on the menu's Categories link; generated tree or hand-nested categories, not both |
 | [PR-2155](PR-2155.md) | done | Shared admin form layout: fields in a grid, input widths by kind |
 | PR-2155b | planned | The other admin forms on the shared form layout |
-| PR-2156 | planned | Product form in sections: basics, attributes, price and tax, variants, stock rules, … |
+| [PR-2156](PR-2156.md) | done | Product page in titled sections: General, Attributes, Price and tax, Shipping, Media; then Variants, Stock rules, Categories, type sections, Extensions, Reviews |
 | PR-2157 | planned | Attribute group per product, changed from a dropdown on the form |
 | [PR-2158](PR-2158.md) | done | Related products search on the product page no longer types backwards |
 | [PR-2159](PR-2159.md) | done | One square icon button with the same arrows across admin, with spacing |

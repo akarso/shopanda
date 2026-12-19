@@ -10,7 +10,7 @@ import (
 // blocks take a row; inputs are capped by kind; buttons keep their width.
 func TestAdminFormLayout_CSS(t *testing.T) {
 	css := readAdminDist(t, "admin.css")
-	grid := cssRuleBody(t, css, ".admin-form > fieldset")
+	grid := cssRuleBody(t, css, ".admin-form-section > fieldset")
 	for _, want := range []string{
 		"--admin-form-col-min: 15rem;",
 		"display: grid;",
@@ -21,8 +21,11 @@ func TestAdminFormLayout_CSS(t *testing.T) {
 			t.Errorf(".admin-form grid missing %q", want)
 		}
 	}
-	if !strings.Contains(css, "\n.admin-form,\n.admin-form > fieldset {") {
-		t.Error("a fieldset in an admin form lays out its fields like the form")
+	if !strings.Contains(css, "\n.admin-form,\n.admin-form > fieldset,\n.admin-form-section,\n.admin-form-section > fieldset {") {
+		t.Error("a fieldset or a section in an admin form lays out its fields like the form (PR-2156 sections)")
+	}
+	if !strings.Contains(css, "\n.admin-form > fieldset,\n.admin-form-section > fieldset {\n    margin: 0;") {
+		t.Error("a fieldset in a form or form section keeps no outer margin; the grid gap spaces it")
 	}
 	if !strings.Contains(cssRuleBody(t, css, ".admin-form"), "max-width: 72rem;") {
 		t.Error(".admin-form needs its max width")
@@ -34,7 +37,7 @@ func TestAdminFormLayout_CSS(t *testing.T) {
 		`.admin-form :is(button, [type="submit"], [type="button"], [type="reset"])`:               "width: auto;",
 		`.admin-form label > :is(input:not([type="checkbox"], [type="radio"]), select, textarea)`: "display: block;",
 		".admin-field": "display: grid;",
-		`:is(.admin-form, .admin-form > fieldset, .admin-field) > :is(p, small, .admin-form-hint, .settings-scope-note)`: "max-width: 75ch;",
+		`:is(.admin-form, .admin-form > fieldset, .admin-form-section, .admin-form-section > fieldset, .admin-field) > :is(p, small, .admin-form-hint, .settings-scope-note)`: "max-width: 75ch;",
 		".product-grid-picker-filters label": "flex: 0 1 20rem;",
 		".product-visibility-row":            "grid-template-columns: minmax(8rem, 10rem) minmax(12rem, 24rem);",
 	} {
@@ -42,7 +45,7 @@ func TestAdminFormLayout_CSS(t *testing.T) {
 			t.Errorf("%s missing %q", sel, want)
 		}
 	}
-	wide := cssRuleBody(t, css, `:is(.admin-form, .admin-form > fieldset) > :is(fieldset, section, details, div:not(.admin-field), p, h3, h4, small, button, .admin-form-hint, .settings-scope-note, .admin-form-wide, label:has(textarea), label:has(input[type="checkbox"]), label:has(input[type="file"]))`)
+	wide := cssRuleBody(t, css, `:is(.admin-form, .admin-form > fieldset, .admin-form-section, .admin-form-section > fieldset) > :is(fieldset, section, details, div:not(.admin-field), p, h3, h4, small, button, .admin-form-hint, .settings-scope-note, .admin-form-wide, label:has(textarea), label:has(input[type="checkbox"]), label:has(input[type="file"]))`)
 	if !strings.Contains(wide, "grid-column: 1 / -1;") {
 		t.Error("blocks, buttons, hints, check boxes and text areas take a whole row")
 	}

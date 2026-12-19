@@ -100,6 +100,14 @@ Use the **Store / Language / Currency** switcher in the admin header when a scre
 1. Open `/admin/products`.
 2. Select **New Product**.
 3. Fill in the product form fields shown on screen, including **Type** (Simple, Virtual, Bundle, Grouped, Configurable, Downloadable). Virtual and downloadable products do not require physical shipping. Choosing **Bundle** shows pricing mode, stock mode, and explode order lines. Explode order lines can be turned on only when both modes are dynamic. Choosing **Grouped** shows a members panel after the product is saved. Linked eligibility is on the product edit form (PR-1073). A **Downloadable** product must have at least one file attached before it can be set to Active (and cannot be purchased without a file — including as a required component of a bundle). After save, the **Downloadable files** section lists attachments, uploads with Private download on, and optional grant expiry/limit overrides. Replacing a file asks whether to allow **global retarget** — grants move by asset (not this product only); shared files refuse unless you confirm. Customers download via their account (post-purchase grants). Support can list/revoke/re-issue grants on the order detail and customer detail pages.
+   The product page is in titled sections (PR-2156). The form that **Save Product** saves comes first:
+   - **General**: name, slug, description, type, status, requires linked parent;
+   - **Attributes**: one box per attribute group;
+   - **Price and tax**: the tax class (prices are set on each variant);
+   - **Shipping**: the weight;
+   - **Media**: the featured image and the gallery.
+
+   After **Save Product**, the parts that save on their own: **Variants**, **Stock rules**, **Categories**, then the sections for the product type (visibility, bundle or grouped members, linked eligibility, downloadable files, voucher settings), **Related products**, **Documents**, **Extensions** and **Reviews**.
 4. Save the product. On edit, changing **Type** asks for confirmation: it can alter shipping behavior and which type-specific panels apply. Bundle components and grouped members are edited after that type is saved: changing a product to bundle or grouped and saving opens that picker. The section lists the components (or members) already added. For a bundle component you can change the quantity and the required flag there, and each change saves at once. **Remove** takes the product out. Under the list, **Add components** (or **Add members**) is a product grid with SKU and name filters and pages. It shows only simple, virtual and downloadable products, and the products already added are marked and cannot be ticked. Tick products on any page and click **Add selected**. A new component starts at quantity 1 and required (PR-1947). Those links are not edited from the variant grid.
 
 The product form is schema-driven, so the exact fields can vary by deployment. Use the fields your store exposes rather than assuming every catalog uses the same product structure.
@@ -117,7 +125,7 @@ app import:downloadable-grant-settings grant-settings.csv
 
 ### Product weight
 
-The product form has a **Weight** section next to the **Basic** attribute group (PR-1992):
+The product form has a **Weight** box in its **Shipping** section (PR-1992, PR-2156):
 
 - **This item has weight** — on for physical items. Turn it off for downloads, services and other items without weight: weight-based shipping then skips the product. Virtual and downloadable products are always skipped. A new product starts with it on, except virtual and downloadable products.
 - **Weight (kg)** — type it with a comma or a dot, e.g. `1,25` or `1.25` (up to 3 decimals, stored in whole grams). Leave it empty to clear it. When the shop **Weight unit** under **Settings → Localization → Regional settings** is pounds, the field reads **Weight (lb)** and takes pounds, up to 2 decimals (PR-2214); the shop stores the converted grams, so `1.5` lb shows back as `1.5`. The shop setting counts here, not a store's, because a product weight is shared by every store.
@@ -129,7 +137,7 @@ After the upgrade, existing physical products have the box on and no weight, so 
 
 To find them, tick **Only products missing a weight** above the **Products** list. It lists the products shipping cannot weigh: **This item has weight** on, not virtual or downloadable, no product weight, and either no variants yet or at least one variant without its own weight. A product with no product weight but a weight on every variant is not listed, though its form still shows **Weight missing**. Paging and bulk selection work as usual with the filter on.
 
-**Tax class (PR-1913e):** under the Weight section, the product form has a **Tax class** select. **Shop default (…)** names the default class from Settings → Tax. The other options are Standard, Reduced, Zero and Digital, each with the rate it gives in the store's country. Pick Reduced for books, food or other goods taxed at a lower rate. The product's own class wins over its type: a downloadable product set to Reduced is taxed Reduced, and a bundle with its own class does not take the class from its components. The product page, cards, cart, checkout and orders all use it. Saving a product without touching the select keeps its class. To set it on many products at once, use **Update attributes** in the product list; new products from a CSV import take it from the `tax_class` column (PR-1913j).
+**Tax class (PR-1913e):** in the **Price and tax** section, the product form has a **Tax class** select. **Shop default (…)** names the default class from Settings → Tax. The other options are Standard, Reduced, Zero and Digital, each with the rate it gives in the store's country. Pick Reduced for books, food or other goods taxed at a lower rate. The product's own class wins over its type: a downloadable product set to Reduced is taxed Reduced, and a bundle with its own class does not take the class from its components. The product page, cards, cart, checkout and orders all use it. Saving a product without touching the select keeps its class. To set it on many products at once, use **Update attributes** in the product list; new products from a CSV import take it from the `tax_class` column (PR-1913j).
 
 ### Add or update variants
 

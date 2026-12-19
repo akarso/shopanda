@@ -208,7 +208,7 @@ func TestAdminHandler_StaticCSS(t *testing.T) {
 		".admin-form-actions button,",
 		".admin-button-danger:focus-visible",
 		`label:has(textarea), label:has(input[type="checkbox"])`,
-		"#product-form > .product-media-field",
+		".admin-form-section > .product-media-field",
 		"#product-form label:has(:required)::before",
 		"#tax-rates-save",
 		"--pico-form-element-selected-background-color:",

@@ -19,7 +19,7 @@ func TestAdminScopeNoteSpacing(t *testing.T) {
 		"p:is(.settings-scope-note, .admin-form-hint, .hint),\ndiv.settings-scope-note {\n    margin-bottom: var(--space-3);",
 		"p:is(.settings-scope-note, .admin-form-hint, .hint):last-child,\ndiv.settings-scope-note:last-child,",
 		"td :is(.settings-scope-note, .admin-form-hint, .hint),",
-		":is(.settings-grid form, .admin-form, .admin-form > fieldset, .admin-field,",
+		":is(.settings-grid form, .admin-form, .admin-form > fieldset, .admin-form-section, .admin-form-section > fieldset, .admin-field,",
 		"> :is(.settings-scope-note, .admin-form-hint, .hint) {\n    margin-bottom: 0;",
 	} {
 		if !strings.Contains(s, want) {
