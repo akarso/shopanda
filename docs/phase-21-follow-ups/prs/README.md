@@ -35,7 +35,7 @@
 | [PR-2146](PR-2146.md) | done | Drop zone free-shipping threshold and kg tier columns (FU30) |
 | [PR-2150](PR-2150.md) | done | Product page tax note reads "incl. 23% VAT (23,00 zł)" with rate and amount on |
 | [PR-2151](PR-2151.md) | done | Shared pager layout: Per page left, range centre, pages right; none on an empty list |
-| PR-2151b | planned | Numbered pages, First and Last on the lists still on Previous/Next |
+| [PR-2151b](PR-2151b.md) | done | Numbered pages, First and Last on the lists still on Previous/Next |
 | PR-2152 | planned | 200 rows per page in admin grids |
 | PR-2153 | planned | Space under hint paragraphs across admin (seen in the menu editor) |
 | PR-2154 | planned | Category tree on the menu's Categories link; generated tree or hand-nested categories, not both |

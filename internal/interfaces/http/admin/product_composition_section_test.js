@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_pager.js");
 require("./dist/product_grid_picker.js");
 const { installPickerDOM, waitFor } = require("./picker_fake_dom_helper.js");
 const ui = require("./dist/product_composition_section.js");

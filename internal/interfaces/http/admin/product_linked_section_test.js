@@ -1,5 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_pager.js");
 const ui = require("./dist/product_linked_section.js");
 const { installPickerDOM, waitFor } = require("./picker_fake_dom_helper.js");
 

@@ -2,12 +2,13 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_pager.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 require("./dist/stock_rules_admin_ui.js");
 const edit = require("./dist/admin_edit_grid.js");
 const grid = require("./dist/inventory_grid.js");
-const { installPickerDOM, waitFor } = require("./picker_fake_dom_helper.js");
+const { installPickerDOM, waitFor, pagerButton } = require("./picker_fake_dom_helper.js");
 
 const cfg = grid.config();
 
@@ -75,7 +76,7 @@ test("queryURL carries filters, status and sort; headers show the sort", () => {
     assert.match(html, /<span class="badge badge-danger">backorder<\/span>/);
     assert.match(html, /-3 \(owed\)/);
     assert.match(html, /out of stock/);
-    assert.match(html, /Page 1 of 1 \(3 variants\)/);
+    assert.match(html, /Variants 1–3 of 3/);
     assert.doesNotMatch(edit.gridHTML(s, cfg, { canWrite: false }), /data-edit-savebar/);
 });
 
@@ -175,7 +176,7 @@ test("mount: a page without items is an error; an emptied last page steps back",
         api: async (url) => { calls.push(url); return { data: { items: pages[Number(url.match(/offset=(\d+)/)[1])], total: 21 } }; },
         canWrite: true
     });
-    assert.ok(await waitFor(() => back.querySelector('[data-edit-page="next"]')));
+    assert.ok(await waitFor(() => pagerButton(back, "Next")));
     ui.state.offset = 20;
     ui.reload();
     assert.ok(await waitFor(() => ui.state.offset === 0 && back.querySelector('[data-edit-input="v1"]')));

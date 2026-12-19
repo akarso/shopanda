@@ -4,17 +4,19 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+require("./dist/admin_pager.js");
 const paging = require("./dist/product_list_paging.js");
 
-test("pageURL asks for one row more than a page to know if there is a next page", () => {
-    assert.equal(paging.pageURL(0, 20), "/admin/products?offset=0&limit=21");
-    assert.equal(paging.pageURL(40, 20), "/admin/products?offset=40&limit=21");
+test("pageURL asks for one page and its total (PR-2151b)", () => {
+    assert.equal(paging.pageURL(0, 20), "/admin/products?offset=0&limit=20&include_total=1");
+    assert.equal(paging.pageURL(40, 20), "/admin/products?offset=40&limit=20&include_total=1");
+    assert.equal(paging.pageURL(100, 50), "/admin/products?offset=100&limit=50&include_total=1");
 });
 
 test("pageURL adds the weight-missing filter only when it is on", () => {
-    assert.equal(paging.pageURL(0, 20, { weightMissing: true }), "/admin/products?offset=0&limit=21&weight_missing=true");
-    assert.equal(paging.pageURL(20, 20, { weightMissing: false }), "/admin/products?offset=20&limit=21");
-    assert.equal(paging.pageURL(0, 20, null), "/admin/products?offset=0&limit=21");
+    assert.equal(paging.pageURL(0, 20, { weightMissing: true }), "/admin/products?offset=0&limit=20&include_total=1&weight_missing=true");
+    assert.equal(paging.pageURL(20, 20, { weightMissing: false }), "/admin/products?offset=20&limit=20&include_total=1");
+    assert.equal(paging.pageURL(0, 20, null), "/admin/products?offset=0&limit=20&include_total=1");
 });
 
 test("filterHTML renders the weight-missing toggle in its current state", () => {
@@ -30,33 +32,23 @@ test("emptyText names the filter when the filtered list is empty", () => {
     assert.equal(paging.emptyText({ weightMissing: true }), "Every product that ships by weight has one.");
 });
 
-test("pageSlice keeps one page and reports the next page", () => {
-    const rows = Array.from({ length: 21 }, (_, i) => ({ id: "p" + i }));
-    const full = paging.pageSlice(rows, 20);
-    assert.equal(full.rows.length, 20);
-    assert.equal(full.rows[19].id, "p19");
-    assert.equal(full.hasNext, true);
-
-    const last = paging.pageSlice(rows.slice(0, 20), 20);
-    assert.equal(last.rows.length, 20);
-    assert.equal(last.hasNext, false);
-
-    assert.deepEqual(paging.pageSlice(null, 20), { rows: [], hasNext: false });
-});
-
-test("pagerHTML shows the range and enables only the possible moves", () => {
-    const first = paging.pagerHTML(0, 20, 20, true);
-    assert.match(first, /Products 1–20/);
-    assert.match(first, /data-products-page="prev"[^>]*disabled/);
-    assert.doesNotMatch(first, /data-products-page="next"[^>]*disabled/);
-
-    const middle = paging.pagerHTML(20, 20, 7, false);
-    assert.match(middle, /Products 21–27/);
-    assert.doesNotMatch(middle, /data-products-page="prev"[^>]*disabled/);
-    assert.match(middle, /data-products-page="next"[^>]*disabled/);
-
-    assert.match(paging.pagerHTML(0, 20, 0, false), /No products/);
-    assert.doesNotMatch(first, /\son[a-z]+=/, "no inline handlers (CSP)");
+// PR-2151b: Products uses the shared pager (numbered pages, First, Last,
+// Per page) with the list total, and its own pager helpers are gone.
+test("Products screen pages with the shared pager, the total and Per page", () => {
+    assert.equal(paging.pageSlice, undefined);
+    assert.equal(paging.pagerHTML, undefined);
+    const src = fs.readFileSync(path.join(__dirname, "dist", "admin.js"), "utf8");
+    const load = src.slice(src.indexOf("function loadProductsGridPage("), src.indexOf("function canBatchProductAttributes("));
+    assert.match(load, /paging\.pageURL\(state\.offset, state\.limit, state\)/);
+    assert.match(load, /productsResponse\.data\.total/);
+    assert.match(load, /ShopandaProductGridPicker\.pagerHTML\(state, total, "Products", "Product list pages"\)/);
+    assert.match(load, /ShopandaProductGridPicker\.goToPage\(state, Infinity, total\)/, "an emptied last page steps back to the new last page");
+    const bind = src.slice(src.indexOf("function bindProductsPager("), src.indexOf("function productBatchSelectAllHeader("));
+    assert.match(bind, /ShopandaAdminPager\.bind\(pagerBox,/);
+    assert.match(bind, /goToPage\(state, page, total\)/);
+    assert.match(bind, /setPageSize\(state, size\)/);
+    const render = src.slice(src.indexOf("function renderProductsGrid("), src.indexOf("function bindProductsFilters("));
+    assert.match(render, /limit: ShopandaProductGridPicker\.PAGE_SIZES\[0\]/);
 });
 
 test("selection keeps ids in the order they were picked, across pages", () => {
@@ -103,9 +95,9 @@ test("Stock filter: select, URL and empty text (PR-1983d)", () => {
     assert.match(paging.filterHTML({ stock: "backorder" }), /<option value="backorder" selected>On backorder/);
     assert.match(paging.filterHTML({ stock: "low" }), /<option value="" selected>All/);
     assert.match(html, /Grouped products have no stock of their own/);
-    assert.equal(paging.pageURL(0, 20, { stock: "out" }), "/admin/products?offset=0&limit=21&stock=out");
-    assert.equal(paging.pageURL(0, 20, { weightMissing: true, stock: "untracked" }), "/admin/products?offset=0&limit=21&weight_missing=true&stock=untracked");
-    assert.equal(paging.pageURL(0, 20, { stock: "low" }), "/admin/products?offset=0&limit=21");
+    assert.equal(paging.pageURL(0, 20, { stock: "out" }), "/admin/products?offset=0&limit=20&include_total=1&stock=out");
+    assert.equal(paging.pageURL(0, 20, { weightMissing: true, stock: "untracked" }), "/admin/products?offset=0&limit=20&include_total=1&weight_missing=true&stock=untracked");
+    assert.equal(paging.pageURL(0, 20, { stock: "low" }), "/admin/products?offset=0&limit=20&include_total=1");
     for (const v of ["in_stock", "out", "backorder", "untracked"]) {
         assert.equal(paging.stockValue(v), v);
     }

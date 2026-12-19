@@ -211,18 +211,12 @@
             (state.ask ? ' <button type="button" class="secondary" data-edit-stay>Stay</button>' : "");
     }
 
+    // pagerHTML is the shared admin pager with the page size choice
+    // (PR-2151b); cfg.rowNoun names the rows ("Prices").
     function pagerHTML(state, cfg) {
-        var info = paging().pageInfo(state, state.total);
-        var sizes = paging().PAGE_SIZES;
-        var html = '<div class="product-grid-picker-pager">' +
-            '<button type="button" class="secondary" data-edit-page="prev"' + (info.hasPrev ? "" : " disabled") + ">Previous</button> " +
-            "<span>Page " + info.page + " of " + info.pages + " (" + info.total + " " + esc(cfg.rowNoun || "rows") + ")</span> " +
-            '<button type="button" class="secondary" data-edit-page="next"' + (info.hasNext ? "" : " disabled") + ">Next</button> " +
-            '<label>Per page<select data-edit-page-size>';
-        for (var i = 0; i < sizes.length; i++) {
-            html += '<option value="' + sizes[i] + '"' + (sizes[i] === state.limit ? " selected" : "") + ">" + sizes[i] + "</option>";
-        }
-        return html + "</select></label></div>";
+        var noun = String(cfg.rowNoun || "rows");
+        noun = noun.charAt(0).toUpperCase() + noun.slice(1);
+        return paging().pagerHTML(state, state.total, noun, noun + " pages");
     }
 
     // headHTML renders the column headers; a column with a sort key is a
@@ -542,27 +536,22 @@
                     });
                 });
             });
-            Array.prototype.forEach.call(host.querySelectorAll("[data-edit-page]"), function (btn) {
-                btn.addEventListener("click", function () {
-                    var dir = btn.getAttribute("data-edit-page") === "next" ? 1 : -1;
-                    request("change the page", function () {
-                        paging().step(state, dir, state.total);
-                        load();
-                    });
+            root.ShopandaAdminPager.bind(host, function (page) {
+                request("change the page", function () {
+                    paging().goToPage(state, page, state.total);
+                    load();
+                });
+            }, function (value) {
+                request("change the page size", function () {
+                    paging().setPageSize(state, value);
+                    load();
+                }, function () {
+                    var size = host.querySelector("[data-pager-size]");
+                    if (size) {
+                        size.value = String(state.limit);
+                    }
                 });
             });
-            var size = host.querySelector("[data-edit-page-size]");
-            if (size) {
-                size.addEventListener("change", function () {
-                    var value = size.value;
-                    request("change the page size", function () {
-                        paging().setPageSize(state, value);
-                        load();
-                    }, function () {
-                        size.value = String(state.limit);
-                    });
-                });
-            }
             Array.prototype.forEach.call(host.querySelectorAll("[data-edit-input]"), function (input) {
                 var id = input.getAttribute("data-edit-input");
                 input.addEventListener("input", function () {

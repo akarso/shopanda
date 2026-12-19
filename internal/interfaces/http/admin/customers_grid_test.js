@@ -2,11 +2,12 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/admin_pager.js");
 require("./dist/product_grid_picker.js");
 require("./dist/admin_status.js");
 const form = require("./dist/batch_change_form.js");
 const grid = require("./dist/customers_grid.js");
-const { installPickerDOM, waitFor } = require("./picker_fake_dom_helper.js");
+const { installPickerDOM, waitFor, pagerButton } = require("./picker_fake_dom_helper.js");
 
 function customers() {
     return [
@@ -56,7 +57,7 @@ test("gridHTML: admin rows cannot be ticked; read-only has no ticks; sort header
     assert.match(html, /data-cust-row="c2" aria-label="Select bob@example.com" checked>/);
     assert.match(html, /aria-sort="descending"><button type="button" class="admin-sort-button" data-cust-sort="created_at">Created ↓/);
     assert.match(html, /data-cust-page-toggle aria-label="Select all customers on this page" data-indeterminate="1">/);
-    assert.match(html, /Page 1 of 3 \(45 customers\)/);
+    assert.match(html, /Customers 1–20 of 45/);
     assert.match(html, /1 selected/);
     assert.deepEqual(grid.selectableIDs(customers()), ["c1", "c2"]);
     const ro = grid.gridHTML(s, customers(), 3, { canWrite: false });
@@ -116,7 +117,7 @@ test("mount: ticks stay across pages; disabling asks, then one POST; selection c
     const { host, ui } = mountGrid(fake, (msg, o) => { asked.push([msg, o]); return Promise.resolve(answer); });
     assert.ok(await waitFor(() => host.querySelector('[data-cust-row="c1"]')));
     tick(host, "c1");
-    host.querySelector('[data-cust-page="next"]').dispatchEvent({ type: "click" });
+    pagerButton(host, "Next").dispatchEvent({ type: "click" });
     assert.ok(await waitFor(() => host.querySelector('[data-cust-row="c9"]')));
     tick(host, "c9");
     assert.deepEqual(ui.state.selected, ["c1", "c9"]);
@@ -175,8 +176,8 @@ test("mount: a refusal keeps the selection and names the customer; verifying doe
 test("mount: filters and sort reload from the first page", async () => {
     const fake = fakeAPI();
     const { host } = mountGrid(fake);
-    assert.ok(await waitFor(() => host.querySelector('[data-cust-page="next"]')));
-    host.querySelector('[data-cust-page="next"]').dispatchEvent({ type: "click" });
+    assert.ok(await waitFor(() => pagerButton(host, "Next")));
+    pagerButton(host, "Next").dispatchEvent({ type: "click" });
     assert.ok(await waitFor(() => host.querySelector('[data-cust-row="c9"]')));
     fake.calls.length = 1;
     const email = host.querySelector('[data-cust-filter="email"]');
@@ -188,6 +189,13 @@ test("mount: filters and sort reload from the first page", async () => {
     host.querySelector('[data-cust-sort="email_verified_at"]').dispatchEvent({ type: "click" });
     assert.ok(await waitFor(() => fake.calls.length === 3));
     assert.match(fake.calls[2].url, /sort=email_verified_at$/);
+    // PR-2151b: Per page on the shared pager reloads from the first page.
+    await waitFor(() => host.querySelector("[data-pager-size]"));
+    const size = host.querySelector("[data-pager-size]");
+    size.value = "50";
+    size.dispatchEvent({ type: "change" });
+    assert.ok(await waitFor(() => fake.calls.length === 4));
+    assert.match(fake.calls[3].url, /^\/admin\/customers\?offset=0&limit=50&/);
 });
 
 test("mount: an emptied last page steps back; a late answer to an older request is dropped", async () => {

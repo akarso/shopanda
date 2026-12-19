@@ -138,16 +138,7 @@
                 html += rowHTML(state, rows[i], view);
             }
         }
-        var info = grid().pageInfo(state, total);
-        html += "</tbody></table>" + '<div class="product-grid-picker-pager">' +
-            '<button type="button" class="secondary" data-cust-page="prev"' + (info.hasPrev ? "" : " disabled") + ">Previous</button> " +
-            "<span>Page " + info.page + " of " + info.pages + " (" + info.total + " customers)</span> " +
-            '<button type="button" class="secondary" data-cust-page="next"' + (info.hasNext ? "" : " disabled") + ">Next</button> " +
-            '<label>Per page<select data-cust-page-size>';
-        grid().PAGE_SIZES.forEach(function (n) {
-            html += '<option value="' + n + '"' + (n === state.limit ? " selected" : "") + ">" + n + "</option>";
-        });
-        html += "</select></label></div>";
+        html += "</tbody></table>" + grid().pagerHTML(state, total, "Customers", "Customer pages");
         if (view.canWrite) {
             var n = state.selected.length;
             html += '<div class="product-grid-picker-actions">' +
@@ -350,19 +341,13 @@
                     paint();
                 });
             }
-            Array.prototype.forEach.call(gridBox.querySelectorAll("[data-cust-page]"), function (btn) {
-                btn.addEventListener("click", function () {
-                    grid().step(state, btn.getAttribute("data-cust-page") === "next" ? 1 : -1, total);
-                    load();
-                });
+            root.ShopandaAdminPager.bind(gridBox, function (page) {
+                grid().goToPage(state, page, total);
+                load();
+            }, function (size) {
+                grid().setPageSize(state, size);
+                load();
             });
-            var size = gridBox.querySelector("[data-cust-page-size]");
-            if (size) {
-                size.addEventListener("change", function () {
-                    grid().setPageSize(state, size.value);
-                    load();
-                });
-            }
             var clear = gridBox.querySelector("[data-cust-clear]");
             if (clear) {
                 clear.addEventListener("click", function () {
