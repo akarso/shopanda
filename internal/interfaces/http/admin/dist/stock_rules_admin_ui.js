@@ -147,14 +147,14 @@
             settings.zero_stock_display === "out_of_stock" ? settings.zero_stock_display : "";
         var shopDisplay = settings.shop && settings.shop.zero_stock_display;
         return '' +
-            '<form data-stock-rules-form>' +
+            '<form data-stock-rules-form class="admin-form">' +
             trackStockHTML(settings) +
-            '<label>Backorders<select name="backorders">' + optionsHTML(PRODUCT_BACKORDER_CHOICES, mode) + "</select></label>" +
-            '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop>' + esc(shopLabel(shopMode)) + "</strong>. Allowed means the product stays on sale at zero stock and shows “Available on backorder”.</small>" +
-            '<label>Backorder limit<input name="backorder_limit" type="number" min="0" max="1000000" step="1" value="' + esc(limit) + '" placeholder="No limit"></label>' +
-            '<small class="admin-form-hint">Most units the stock may go below zero, per variant. Leave empty for no limit. Does not apply to grouped products or bundles with dynamic stock.</small>' +
-            '<label>When out of stock<select name="zero_stock_display">' + optionsHTML(PRODUCT_ZERO_STOCK_CHOICES, display) + "</select></label>" +
-            '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop-display>' + esc(zeroStockLabel(shopDisplay)) + "</strong>. Hide does not apply while the product allows backorders.</small>" +
+            '<div class="admin-field"><label>Backorders<select name="backorders">' + optionsHTML(PRODUCT_BACKORDER_CHOICES, mode) + "</select></label>" +
+            '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop>' + esc(shopLabel(shopMode)) + "</strong>. Allowed means the product stays on sale at zero stock and shows “Available on backorder”.</small></div>" +
+            '<div class="admin-field"><label>Backorder limit<input name="backorder_limit" type="number" min="0" max="1000000" step="1" value="' + esc(limit) + '" placeholder="No limit"></label>' +
+            '<small class="admin-form-hint">Most units the stock may go below zero, per variant. Leave empty for no limit. Does not apply to grouped products or bundles with dynamic stock.</small></div>' +
+            '<div class="admin-field"><label>When out of stock<select name="zero_stock_display">' + optionsHTML(PRODUCT_ZERO_STOCK_CHOICES, display) + "</select></label>" +
+            '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop-display>' + esc(zeroStockLabel(shopDisplay)) + "</strong>. Hide does not apply while the product allows backorders.</small></div>" +
             backInStockHTML(settings) +
             '<button type="submit">Save stock rules</button>' +
             "</form>";
@@ -163,10 +163,10 @@
     // trackStockHTML is the stock tracking part of the product section.
     function trackStockHTML(settings) {
         var shopOn = !(settings.shop && settings.shop.track_stock === false);
-        return '<label>Track stock<select name="track_stock">' + optionsHTML(PRODUCT_TRACK_STOCK_CHOICES, trackStockValue(settings.track_stock)) + "</select></label>" +
+        return '<div class="admin-field admin-form-wide"><label>Track stock<select name="track_stock">' + optionsHTML(PRODUCT_TRACK_STOCK_CHOICES, trackStockValue(settings.track_stock)) + "</select></label>" +
             '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop-track>' + (shopOn ? "Track stock" : "Don't track stock") + "</strong>. " +
             "Not tracked means the product is always for sale (made to order, drop-shipped): stock is not reserved or reduced, and the backorder and out-of-stock rules below do not apply. " +
-            "The stock quantity stays as it was; set it before you turn tracking back on.</small>";
+            "The stock quantity stays as it was; set it before you turn tracking back on.</small></div>";
     }
 
     var PRODUCT_BACK_IN_STOCK_CHOICES = [
@@ -185,9 +185,9 @@
                 esc(String(Number(w.confirmed) || 0)) + " waiting</strong>" +
                 ((Number(w.pending) || 0) > 0 ? ", " + esc(String(Number(w.pending))) + " not confirmed yet" : "") + ".</small>";
         }
-        return '<label>Back-in-stock alert<select name="back_in_stock">' + optionsHTML(PRODUCT_BACK_IN_STOCK_CHOICES, mode) + "</select></label>" +
+        return '<div class="admin-field"><label>Back-in-stock alert<select name="back_in_stock">' + optionsHTML(PRODUCT_BACK_IN_STOCK_CHOICES, mode) + "</select></label>" +
             '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop-bis>' + (shopOn ? "On" : "Off") + "</strong>. Off hides the “Notify me” form for this product.</small>" +
-            waiting;
+            waiting + "</div>";
     }
 
     function productPayloadFromForm(form) {

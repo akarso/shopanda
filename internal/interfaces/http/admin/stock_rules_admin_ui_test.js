@@ -89,7 +89,10 @@ test("track stock on the shop form (PR-1982b)", () => {
 
 test("track stock on the product section (PR-1982b)", () => {
     const html = ui.productSectionHTML({ track_stock: "off", shop: { track_stock: true } });
-    assert.match(html, /<form data-stock-rules-form><label>Track stock<select name="track_stock">/);
+    assert.match(html, /<form data-stock-rules-form class="admin-form"><div class="admin-field admin-form-wide"><label>Track stock<select name="track_stock">/);
+    // PR-2155: each rule and its hint share one grid cell.
+    assert.equal((html.match(/<div class="admin-field[ "][^>]*><label>/g) || []).length, 5);
+    assert.match(html, /Leave empty for no limit\. Does not apply to grouped products or bundles with dynamic stock\.<\/small><\/div>/);
     assert.match(html, /<option value="off" selected>Don't track stock/);
     assert.match(html, /data-stock-rules-shop-track>Track stock</);
     assert.match(html, /set it before you turn tracking back on/);

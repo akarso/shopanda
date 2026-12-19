@@ -1309,14 +1309,12 @@ div.settings-scope-note {
 p:is(.settings-scope-note, .admin-form-hint, .hint):last-child,
 div.settings-scope-note:last-child,
 td :is(.settings-scope-note, .admin-form-hint, .hint),
-:is(.settings-grid form, #product-form, .product-bundle-modes, form[data-grant-settings-form], form[data-attach-file-form], form[data-private-upload-form], form[data-add-parent-form], form[data-add-category-form], #tax-rates-save, #product-extensions-form, #store-identity-form, #store-address-role-form, #settings-legal-form) > :is(.settings-scope-note, .admin-form-hint, .hint) {
+:is(.settings-grid form, .admin-form, .admin-form > fieldset, .admin-field, #tax-rates-save, #store-identity-form, #store-address-role-form, #settings-legal-form) > :is(.settings-scope-note, .admin-form-hint, .hint) {
     margin-bottom: 0;
 }
 
 .settings-grid form > .admin-form-hint,
 .settings-grid form > .hint,
-#product-form > .admin-form-hint,
-.product-bundle-modes > .settings-scope-note,
 #store-identity-form > .settings-scope-note,
 #store-address-role-form > .settings-scope-note,
 #store-address-role-form > .admin-form-hint,
@@ -1332,15 +1330,7 @@ form[data-add-category-form] {
 }
 
 .settings-grid form,
-#product-form,
-.product-bundle-modes,
-form[data-grant-settings-form],
-form[data-attach-file-form],
-form[data-private-upload-form],
-form[data-add-parent-form],
-form[data-add-category-form],
 #tax-rates-save,
-#product-extensions-form,
 #store-identity-form,
 #store-address-role-form,
 #settings-legal-form {
@@ -1352,15 +1342,7 @@ form[data-add-category-form],
 
 @media (min-width: 900px) {
     .settings-grid form,
-    #product-form,
-    .product-bundle-modes,
-    form[data-grant-settings-form],
-    form[data-attach-file-form],
-    form[data-private-upload-form],
-    form[data-add-parent-form],
-    form[data-add-category-form],
     #tax-rates-save,
-    #product-extensions-form,
     #store-identity-form,
     #store-address-role-form,
     #settings-legal-form {
@@ -1371,10 +1353,6 @@ form[data-add-category-form],
     .settings-grid form > .admin-form-hint,
     .settings-grid form > .admin-form-actions,
     .settings-grid form > .settings-actions,
-    #product-form > .admin-form-actions,
-    .product-bundle-modes > .settings-scope-note,
-    form[data-grant-settings-form] > .admin-form-actions,
-    #product-extensions-form > .admin-form-actions,
     #store-identity-form > .admin-form-actions,
     #store-identity-form > .settings-scope-note,
     #store-address-role-form > .admin-form-actions,
@@ -1383,15 +1361,76 @@ form[data-add-category-form],
     #settings-legal-form > .admin-form-actions,
     #settings-legal-form > .admin-form-hint,
     .settings-grid form > label:has(textarea),
-    #product-form > label:has(textarea),
-    #product-form > label:has([name="description"]),
-    #product-form > .product-media-field,
     #tax-rates-save > .admin-form-actions,
-    .settings-grid form > label:has(input[type="checkbox"]),
-    #product-form > label:has(input[type="checkbox"]),
-    .product-bundle-modes > label:has(input[type="checkbox"]) {
+    .settings-grid form > label:has(input[type="checkbox"]) {
         grid-column: 1 / -1;
     }
+}
+
+/* The shared admin form layout (PR-2155). Fields flow in columns that scale
+   between --admin-form-col-min and an even share of the form's max width
+   (72rem: three columns of 15-24rem on a wide screen, one on a phone).
+   Blocks (fieldsets, sections, hints, actions, checkboxes, text areas) take
+   a whole row; a fieldset lays its own fields out the same way. A field and
+   its hint share a cell in .admin-field. Inputs are capped by kind: numbers
+   12rem, other one-line fields 40 characters, text areas 75. Buttons keep
+   their own width (Pico makes a submit button full width). */
+.admin-form,
+.admin-form > fieldset {
+    --admin-form-col-min: 15rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--admin-form-col-min)), 1fr));
+    gap: var(--space-4) var(--space-5);
+    align-items: start;
+}
+
+.admin-form {
+    max-width: 72rem;
+}
+
+:is(.admin-form, .admin-form > fieldset) > :is(fieldset, section, details, div:not(.admin-field), p, h3, h4, small, button, .admin-form-hint, .settings-scope-note, .admin-form-wide, label:has(textarea), label:has(input[type="checkbox"]), label:has(input[type="file"])) {
+    grid-column: 1 / -1;
+}
+
+/* A control sits under its label text, even when it is narrower than the
+   cell (a short number next to "Weight (kg)" would sit on the same line). */
+.admin-form label > :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    display: block;
+}
+
+.admin-form > fieldset {
+    margin: 0;
+}
+
+.admin-field {
+    display: grid;
+    gap: var(--space-1);
+    align-content: start;
+}
+
+.admin-field > label {
+    margin: 0;
+}
+
+:is(.admin-form, .admin-form > fieldset, .admin-field) > :is(p, small, .admin-form-hint, .settings-scope-note) {
+    max-width: 75ch;
+}
+
+.admin-form :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select) {
+    max-width: 40ch;
+}
+
+.admin-form :is(input[type="number"], input[inputmode="decimal"], input[inputmode="numeric"]) {
+    max-width: 12rem;
+}
+
+.admin-form textarea {
+    max-width: 75ch;
+}
+
+.admin-form :is(button, [type="submit"], [type="button"], [type="reset"]) {
+    width: auto;
+    justify-self: start;
 }
 
 .admin-form-actions,
@@ -1430,6 +1469,7 @@ form[data-add-category-form],
 }
 
 .settings-grid form label:has(:required)::before,
+.admin-form label:has(:required)::before,
 #product-form label:has(:required)::before,
 .product-bundle-modes label:has(:required)::before,
 form[data-grant-settings-form] label:has(:required)::before,
@@ -1461,7 +1501,7 @@ form[data-add-category-form] label:has(:required)::before,
 
 .product-visibility-row {
     display: grid;
-    grid-template-columns: minmax(8rem, 10rem) minmax(12rem, 1fr);
+    grid-template-columns: minmax(8rem, 10rem) minmax(12rem, 24rem);
     gap: var(--space-2) var(--space-3);
     align-items: center;
     margin-bottom: var(--space-3);
@@ -1745,9 +1785,7 @@ legend {
 
 /* Grid forms space fields with the grid gap; drop Pico’s extra margin under
    each control so rows sit --space-4 apart, not twice that. */
-:is(.settings-grid form, #product-form, .product-bundle-modes, form[data-grant-settings-form],
-    form[data-attach-file-form], form[data-private-upload-form], form[data-add-parent-form],
-    form[data-add-category-form], #tax-rates-save, #product-extensions-form, #store-identity-form,
+:is(.settings-grid form, .admin-form, .admin-form > fieldset, .admin-field, #tax-rates-save, #store-identity-form,
     #store-address-role-form, #settings-legal-form) > label > :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
     margin-bottom: 0;
 }
@@ -2431,7 +2469,8 @@ button.password-toggle[aria-pressed="true"] {
 }
 
 .product-grid-picker-filters label {
-    flex: 1 1 12rem;
+    flex: 0 1 20rem;
+    min-width: 12rem;
     margin: 0;
 }
 

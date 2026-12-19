@@ -66,7 +66,7 @@
         if (hints && hints.defaultClass && NAMES[hints.defaultClass]) {
             defaultName = " (" + optionLabel(hints.defaultClass, hints) + ")";
         }
-        var html = '<label>Tax class<select name="tax_class">' +
+        var html = '<div class="admin-field admin-form-wide"><label>Tax class<select name="tax_class">' +
             '<option value=""' + (current === "" ? " selected" : "") + ">" + esc("Shop default" + defaultName) + "</option>";
         var known = false;
         for (var i = 0; i < CLASSES.length; i++) {
@@ -81,7 +81,7 @@
         }
         html += "</select></label>" +
             '<small class="admin-form-hint">Shop default: the default class from ' + screenLink("/admin/settings/tax", "Settings → Tax") + '; downloadable products use Digital ' +
-            "and bundles follow their components. Choose a class here for goods taxed differently, such as books or food (Reduced).</small>";
+            "and bundles follow their components. Choose a class here for goods taxed differently, such as books or food (Reduced).</small></div>";
         return html;
     }
 

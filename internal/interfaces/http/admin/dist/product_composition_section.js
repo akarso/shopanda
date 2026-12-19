@@ -78,7 +78,7 @@
         var checked = enabled && modes.explode_order_lines ? " checked" : "";
         var disabled = enabled ? "" : " disabled";
         return '' +
-            '<div class="product-bundle-modes">' +
+            '<div class="product-bundle-modes admin-form">' +
             '<label>Pricing mode<select id="product-bundle-pricing-mode">' + selectOptions(modes.pricing_mode) + "</select></label>" +
             '<label>Stock mode<select id="product-bundle-stock-mode">' + selectOptions(modes.stock_mode) + "</select></label>" +
             '<label><input type="checkbox" id="product-bundle-explode-order-lines"' + checked + disabled + "> Explode order lines</label>" +

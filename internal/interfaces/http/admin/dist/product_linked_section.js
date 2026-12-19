@@ -65,7 +65,7 @@
             }
         }
         html += '</tbody></table>';
-        html += '<form data-add-parent-form>' +
+        html += '<form data-add-parent-form class="admin-form">' +
             '<label>Parent product id <input name="parent_product_id" required></label> ' +
             '<div class="admin-form-actions"><button type="submit">Add parent</button></div></form>' +
             '<p class="settings-scope-note">Paste a product id, or pick products in the grid below.</p>';
@@ -83,7 +83,7 @@
             }
         }
         html += '</tbody></table>';
-        html += '<form data-add-category-form>' +
+        html += '<form data-add-category-form class="admin-form">' +
             '<label>Category <select name="category_id"><option value="">Select…</option>';
         categoryOptions = categoryOptions || [];
         for (var j = 0; j < categoryOptions.length; j++) {
