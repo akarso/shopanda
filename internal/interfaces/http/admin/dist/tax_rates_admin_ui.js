@@ -21,7 +21,7 @@
 
     function pageHTML() {
         return '<h2>Tax</h2>' +
-            '<section class="tax-rules"><h3>Tax rules</h3><div id="tax-rules-msg"></div><form id="tax-rules-form"></form></section>' +
+            '<section class="tax-rules"><h3>Tax rules</h3><div id="tax-rules-msg"></div><form id="tax-rules-form" class="admin-form"></form></section>' +
             '<h3>Tax rates</h3>' +
             '<p>Rates are in hundredths of a percent: 2300 is 23%, 550 is 5.5%. Class <code>zero</code> is exactly 0. Other classes are 1 to 10000 (100%). ' +
             'A non-zero <code>standard</code> save creates a missing <code>digital</code> row and does not change a digital rate that is already stored, including 0. ' +
@@ -457,7 +457,7 @@
             '<p class="settings-scope-note">A tax class is a kind of goods, not a percentage. The percentage comes from the ' +
             '<a href="#tax-rates-table">rates below</a>, for the shipping country and the class. Products use the default class; ' +
             "downloadable products use Digital.</p>" +
-            '<label>Default tax class' + (badges["class"] || "") + '<select name="default_class"' + disabled + ">";
+            '<div class="admin-field admin-form-wide"><label>Default tax class' + (badges["class"] || "") + '<select name="default_class"' + disabled + ">";
         for (var i = 0; i < KNOWN_CLASSES.length; i++) {
             var cls = KNOWN_CLASSES[i];
             html += '<option value="' + cls + '"' + (cls === current ? " selected" : "") + ">" +
@@ -465,11 +465,11 @@
         }
         html += "</select></label>" +
             '<small class="admin-form-hint">Standard: most goods. Reduced: goods your country taxes at a lower rate, such as books or food. ' +
-            "Zero: goods taxed at 0% or exempt. Digital: electronic services and downloads.</small>" +
-            '<label><input type="checkbox" name="tax_included"' + (o.included ? " checked" : "") + disabled + "> Prices include tax" +
+            "Zero: goods taxed at 0% or exempt. Digital: electronic services and downloads.</small></div>" +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="tax_included"' + (o.included ? " checked" : "") + disabled + "> Prices include tax" +
             (badges.included || "") + "</label>" +
             '<small class="admin-form-hint">On: the prices you enter (products and shipping) already contain VAT; checkout shows the VAT part inside the total. ' +
-            "Off: VAT is added on top at checkout. Orders already placed keep their amounts.</small>" +
+            "Off: VAT is added on top at checkout. Orders already placed keep their amounts.</small></div>" +
             '<fieldset class="tax-display"><legend>Price on the product page</legend>' +
             '<small class="admin-form-hint">The product page always shows the price the shopper pays, with VAT. ' +
             "Choose what to show under it.</small>";

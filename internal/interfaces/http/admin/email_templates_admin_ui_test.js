@@ -37,7 +37,7 @@ test("editorShellHTML keeps add-locale and test-send outside the save form", fun
         selectedLocale: "",
         localeOptions: [""]
     });
-    var formStart = html.indexOf('<form id="email-template-form">');
+    var formStart = html.indexOf('<form id="email-template-form" class="admin-form">');
     var formEnd = html.indexOf("</form>", formStart);
     assert.ok(formStart >= 0 && formEnd > formStart);
     var formHTML = html.slice(formStart, formEnd);

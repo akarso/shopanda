@@ -19,8 +19,8 @@
             '<div id="assignment-admin-msg"></div>' +
             '<section>' +
             '<h3>Card (parent unit)</h3>' +
-            '<form id="assignment-parent-form">' +
-            '<label>Parent unit id <input name="parent_unit_id" required placeholder="order-uuid/variant-uuid" style="min-width:28rem"></label> ' +
+            '<form id="assignment-parent-form" class="admin-form">' +
+            '<label class="admin-form-wide">Parent unit id <input name="parent_unit_id" required placeholder="order-uuid/variant-uuid"></label> ' +
             '<label>Status <select name="status">' +
             '<option value="assigned" selected>assigned</option>' +
             '<option value="revoked">revoked</option>' +
@@ -30,19 +30,19 @@
             '</form>' +
             '<div id="assignment-parent-results"></div>' +
             '</section>' +
-            '<section style="margin-top:1.5rem">' +
+            '<section class="admin-section">' +
             '<h3>Ticket (child unit)</h3>' +
-            '<form id="assignment-child-form">' +
-            '<label>Child unit id <input name="child_unit_id" required placeholder="order-uuid/variant-uuid" style="min-width:28rem"></label> ' +
+            '<form id="assignment-child-form" class="admin-form">' +
+            '<label class="admin-form-wide">Child unit id <input name="child_unit_id" required placeholder="order-uuid/variant-uuid"></label> ' +
             '<button type="submit">Show current card</button>' +
             '</form>' +
             '<div id="assignment-child-results"></div>' +
             '</section>' +
-            '<section style="margin-top:1.5rem">' +
+            '<section class="admin-section">' +
             '<h3>Assign</h3>' +
-            '<form id="assignment-assign-form">' +
-            '<label>Child unit id <input name="child_unit_id" required></label> ' +
-            '<label>Parent unit id <input name="parent_unit_id" required></label> ' +
+            '<form id="assignment-assign-form" class="admin-form">' +
+            '<label class="admin-form-wide">Child unit id <input name="child_unit_id" required></label> ' +
+            '<label class="admin-form-wide">Parent unit id <input name="parent_unit_id" required></label> ' +
             '<label><input type="checkbox" name="force"> Force</label> ' +
             '<label>Reason <input name="reason" maxlength="500"></label> ' +
             '<button type="submit">Assign</button>' +

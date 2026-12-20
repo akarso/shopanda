@@ -3426,7 +3426,7 @@
                     '<div class="variant-extensions-panel">' +
                     '<p class="settings-scope-note">Custom fields registered for the variant scope.</p>' +
                     '<div class="variant-extensions-msg"></div>' +
-                    '<form class="variant-extensions-form" data-variant-id="' + esc(v.id) + '"><p>Loading extensions…</p></form>' +
+                    '<form class="variant-extensions-form admin-form" data-variant-id="' + esc(v.id) + '"><p>Loading extensions…</p></form>' +
                     '</div></td></tr>';
             }
         }
@@ -4425,7 +4425,7 @@
             '<p class="admin-back"><a href="/admin/content/navigation" data-link>Back to navigation</a></p>' +
             "<h2>Edit Menu</h2>" +
             '<div id="navigation-form-msg"></div>' +
-            '<form id="navigation-form"><p>Loading…</p></form>';
+            '<form id="navigation-form" class="admin-form"><p>Loading…</p></form>';
 
         var msg = document.getElementById("navigation-form-msg");
         var form = document.getElementById("navigation-form");
@@ -4461,7 +4461,7 @@
                 '<label><input type="checkbox" name="is_active"' + (menu.is_active ? " checked" : "") + "> Active</label>" +
                 "<h3>Menu items</h3>" +
                 '<div id="menu-items-editor"></div>' +
-                '<div style="margin-top:1rem"><button type="submit">Save menu</button></div>';
+                '<div class="admin-form-actions"><button type="submit">Save menu</button></div>';
 
             var editorRoot = document.getElementById("menu-items-editor");
             editorRoot.innerHTML = renderMenuItemsEditor(menuItems, categories, pages);
@@ -5952,7 +5952,7 @@
             '<h2>Account</h2>' +
             '<p>Update your admin name and password for the current signed-in account.</p>' +
             '<div id="admin-account-profile-msg"></div>' +
-            '<form id="admin-account-profile-form">' +
+            '<form id="admin-account-profile-form" class="admin-form">' +
             '<label>Email<input name="email" type="email" disabled></label>' +
             '<label>First Name<input name="first_name"></label>' +
             '<label>Last Name<input name="last_name"></label>' +
@@ -5960,9 +5960,9 @@
             '</form>' +
             '<hr>' +
             '<div id="admin-account-password-msg"></div>' +
-            '<form id="admin-account-password-form">' +
-            '<label>Current Password<input name="current_password" type="password" autocomplete="current-password" required></label>' +
-            '<label>New Password<input name="new_password" type="password" autocomplete="new-password" minlength="8" required></label>' +
+            '<form id="admin-account-password-form" class="admin-form">' +
+            '<div class="admin-field"><label>Current Password<input name="current_password" type="password" autocomplete="current-password" required></label></div>' +
+            '<div class="admin-field"><label>New Password<input name="new_password" type="password" autocomplete="new-password" minlength="8" required></label></div>' +
             '<button type="submit">Change Password</button>' +
             '</form>';
 
@@ -6249,7 +6249,7 @@
             '<p class="admin-back"><a href="/admin/customers/groups" data-link>Back to customer groups</a></p>' +
             "<h2>" + title + "</h2>" +
             '<div id="customer-group-form-msg"></div>' +
-            '<form id="customer-group-form"><p>Loading…</p></form>' +
+            '<form id="customer-group-form" class="admin-form"><p>Loading…</p></form>' +
             (isCreate ? "" : '<section class="admin-section"><h3>Members</h3><div id="customer-group-members"></div></section>');
 
         var msg = document.getElementById("customer-group-form-msg");
@@ -6258,12 +6258,12 @@
         function bindForm(group) {
             form.innerHTML =
                 (isCreate
-                    ? '<label>Code<input name="code" required pattern="[a-z0-9][a-z0-9_-]{0,48}[a-z0-9]" placeholder="wholesale"></label>' +
-                      '<p class="settings-scope-note">Lowercase letters, numbers, underscores, and hyphens.</p>'
+                    ? '<div class="admin-field"><label>Code<input name="code" required pattern="[a-z0-9][a-z0-9_-]{0,48}[a-z0-9]" placeholder="wholesale"></label>' +
+                      '<p class="settings-scope-note">Lowercase letters, numbers, underscores, and hyphens.</p></div>'
                     : '<p><strong>Code:</strong> <code>' + esc(group.code || "") + "</code></p>") +
                 '<label>Name<input name="name" value="' + esc(group ? (group.name || "") : "") + '" required></label>' +
                 '<label>Description<textarea name="description" rows="3">' + esc(group ? (group.description || "") : "") + "</textarea></label>" +
-                '<div style="margin-top:1rem"><button type="submit">Save</button>' +
+                '<div class="admin-form-actions"><button type="submit">Save</button>' +
                 (isCreate ? "" : ' <button type="button" id="delete-customer-group-btn" class="admin-button-danger">Delete</button>') +
                 "</div>";
 
@@ -6424,9 +6424,9 @@
                     }
 
                     var html = '<div id="customer-group-members-msg"></div>' +
-                        '<form id="customer-group-assign-form" style="margin-bottom:1rem">' +
+                        '<form id="customer-group-assign-form" class="admin-form" style="margin-bottom:1rem">' +
                         '<label>Assign customer<select name="customer_id" required>' + customerOptions + "</select></label>" +
-                        '<div style="margin-top:0.75rem"><button type="submit">Assign to group</button></div>' +
+                        '<div class="admin-form-actions"><button type="submit">Assign to group</button></div>' +
                         "</form>";
 
                     if (members.length === 0) {
@@ -6554,9 +6554,9 @@
                 mountEl.innerHTML =
                     '<div id="customer-group-panel-msg"></div>' +
                     "<p><strong>Current group:</strong> " + esc(currentGroup ? (currentGroup.name || currentGroup.code) : "None") + "</p>" +
-                    '<form id="customer-group-panel-form">' +
+                    '<form id="customer-group-panel-form" class="admin-form">' +
                     '<label>Assign group<select name="group_id">' + groupOptions + "</select></label>" +
-                    '<div style="margin-top:0.75rem"><button type="submit">Save group</button>' +
+                    '<div class="admin-form-actions"><button type="submit">Save group</button>' +
                     (currentGroup ? ' <button type="button" id="customer-group-panel-remove-btn" class="admin-button-danger">Remove from group</button>' : "") +
                     "</div></form>";
 
@@ -9113,45 +9113,45 @@
 
         var html = "";
         if (!field) {
-            html += "<label>Code<input name=\"code\" value=\"\" required placeholder=\"acme.gift.wrap_level\"></label>" +
-                "<p class=\"settings-scope-note\">Use a namespaced code: lowercase segments separated by dots (e.g. <code>vendor.field_name</code>).</p>";
+            html += "<div class=\"admin-field admin-form-wide\"><label>Code<input name=\"code\" value=\"\" required placeholder=\"acme.gift.wrap_level\"></label>" +
+                "<p class=\"settings-scope-note\">Use a namespaced code: lowercase segments separated by dots (e.g. <code>vendor.field_name</code>).</p></div>";
         } else {
             html += "<p><strong>Code:</strong> <code>" + esc(field.code || "") + "</code></p>";
         }
         html += "<label>Label<input name=\"label\" value=\"" + esc(field ? (field.label || "") : "") + "\" required></label>" +
             "<label>Description<textarea name=\"description\" rows=\"2\">" + esc(field ? (field.description || "") : "") + "</textarea></label>" +
-            "<label>Type<select name=\"type\">";
+            "<div class=\"admin-field admin-form-wide\"><label>Type<select name=\"type\">";
         for (var ti = 0; ti < extensionFieldTypeOptions.length; ti++) {
             var t = extensionFieldTypeOptions[ti];
             html += "<option value=\"" + esc(t.value) + "\"" + (fieldType === t.value ? " selected" : "") + ">" + esc(t.label) + "</option>";
         }
         html += "</select></label>" +
-            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.type + "</small>" +
-            "<label>Scope<select name=\"target_type\">";
+            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.type + "</small></div>" +
+            "<div class=\"admin-field admin-form-wide\"><label>Scope<select name=\"target_type\">";
         for (var si = 0; si < extensionFieldFormTargetTypes.length; si++) {
             var scopeOpt = extensionFieldFormTargetTypes[si];
             html += "<option value=\"" + esc(scopeOpt.value) + "\"" + (scope === scopeOpt.value ? " selected" : "") + ">" + esc(scopeOpt.label) + "</option>";
         }
         html += "</select></label>" +
-            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.scope + "</small>" +
-            "<label>Visibility<select name=\"visibility\">" +
+            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.scope + "</small></div>" +
+            "<div class=\"admin-field admin-form-wide\"><label>Visibility<select name=\"visibility\">" +
             "<option value=\"public\"" + (visibility === "public" ? " selected" : "") + ">Public</option>" +
             "<option value=\"private\"" + (visibility === "private" ? " selected" : "") + ">Private</option>" +
             "</select></label>" +
-            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.visibility + "</small>" +
-            "<label>Storage mode<select name=\"storage_mode\">" +
+            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.visibility + "</small></div>" +
+            "<div class=\"admin-field admin-form-wide\"><label>Storage mode<select name=\"storage_mode\">" +
             "<option value=\"stored\"" + (storageMode === "stored" ? " selected" : "") + ">Stored</option>" +
             "<option value=\"computed\"" + (storageMode === "computed" ? " selected" : "") + ">Computed</option>" +
             "<option value=\"snapshot\"" + (storageMode === "snapshot" ? " selected" : "") + ">Snapshot</option>" +
             "</select></label>" +
-            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.storage + "</small>" +
+            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.storage + "</small></div>" +
             "<fieldset class=\"attribute-options\" data-extension-options-box" + (fieldType === "enum" ? "" : " hidden") + " style=\"border:0;padding:0\">" +
             "<legend>Options</legend>" +
             "<p class=\"settings-scope-note\">The value is what is saved and what plugins read; it may contain commas. Shoppers see the label in their language, else the default label, else the value.</p>" +
             "<div data-extension-options><p>Loading…</p></div>" +
             "</fieldset>" +
             "<label><input type=\"checkbox\" name=\"required\"" + (required ? " checked" : "") + "> Required</label>" +
-            "<div style=\"margin-top:1rem\"><button type=\"submit\">Save</button>" +
+            "<div class=\"admin-form-actions\"><button type=\"submit\">Save</button>" +
             (field && userHasPermission("extensions.write") ? " <button type=\"button\" id=\"delete-extension-field-btn\" class=\"admin-button-danger\">Delete</button>" : "") +
             "</div>";
         return html;
@@ -9216,7 +9216,7 @@
             "<p class=\"admin-back\"><a href=\"/admin/settings/extension-fields\" data-link>Back to extension fields</a></p>" +
             "<h2>" + title + "</h2>" +
             "<div id=\"extension-field-form-msg\"></div>" +
-            "<form id=\"extension-field-form\"><p>Loading…</p></form>";
+            "<form id=\"extension-field-form\" class=\"admin-form\"><p>Loading…</p></form>";
 
         var msg = document.getElementById("extension-field-form-msg");
         var form = document.getElementById("extension-field-form");
@@ -9649,7 +9649,7 @@
             return;
         }
         var title = store ? 'Edit store ' + (store.name || store.code || store.id || '') : 'Add store';
-        host.innerHTML = '<section><h3>' + esc(title) + '</h3><form id="stores-editor-form">' +
+        host.innerHTML = '<section><h3>' + esc(title) + '</h3><form id="stores-editor-form" class="admin-form">' +
             storeInfoUI.generalStoreFieldsHTML() +
             '<div class="admin-form-actions"><button type="submit">Save store</button> ' +
             '<button type="button" class="secondary" id="stores-editor-cancel">Cancel</button></div>' +
@@ -9722,7 +9722,7 @@
         clearStoreEditQuery();
         host.innerHTML = '<section><h3>' + esc('Copy store ' + (source.name || source.code || source.id || '')) + '</h3>' +
             '<p class="settings-scope-note">Copies the store settings: country, language, currency, store information, addresses, tax IDs, site identity, email templates, and shipping and payment method settings. Prices and products are not copied. The copy has no domain and is not the default store.</p>' +
-            '<form id="stores-copy-form">' + storeInfoUI.storeCopyFieldsHTML(source.name || '') +
+            '<form id="stores-copy-form" class="admin-form">' + storeInfoUI.storeCopyFieldsHTML(source.name || '') +
             '<div class="admin-form-actions"><button type="submit">Copy store</button> ' +
             '<button type="button" class="secondary" id="stores-copy-cancel">Cancel</button></div>' +
             '</form></section>';
@@ -9862,11 +9862,11 @@
                     var html = "<div id=\"customer-store-credit-msg\"></div>" +
                         "<p><strong>Balance:</strong> " + esc(formatMoney(balanceAmount, balanceCurrency)) + "</p>" +
                         "<label>Currency <select id=\"customer-store-credit-currency\">" + currencyOptions + "</select></label>" +
-                        "<form id=\"customer-store-credit-issue-form\" style=\"margin-top:1rem\">" +
+                        "<form id=\"customer-store-credit-issue-form\" class=\"admin-form\" style=\"margin-top:1rem\">" +
                         "<label>Issue amount<input name=\"amount\" type=\"number\" min=\"" + esc(ShopandaAdminMoney.moneyStep(balanceCurrency)) + "\" step=\"" + esc(ShopandaAdminMoney.moneyStep(balanceCurrency)) + "\" required></label>" +
                         "<p class=\"settings-scope-note\">Enter the amount in major units (e.g. " + esc(formatMoney(ShopandaAdminMoney.toMinorUnits(25, balanceCurrency), balanceCurrency)) + ").</p>" +
                         "<label>Note<input name=\"note\" placeholder=\"Goodwill credit\"></label>" +
-                        "<div style=\"margin-top:0.75rem\"><button type=\"submit\">Issue credit</button></div>" +
+                        "<div class=\"admin-form-actions\"><button type=\"submit\">Issue credit</button></div>" +
                         "</form>" +
                         "<h4 style=\"margin-top:1.5rem\">Recent ledger</h4>";
 
@@ -10231,12 +10231,12 @@
         var isEdit = !!zone;
         host.innerHTML = '' +
             '<h4>' + (isEdit ? 'Edit zone' : 'New zone') + '</h4>' +
-            '<form id="shipping-zone-form">' +
+            '<form id="shipping-zone-form" class="admin-form">' +
             '<label>Name<input name="name" required value="' + esc(zone ? (zone.name || '') : '') + '"></label>' +
             '<label>Countries you sell to (ISO codes, comma-separated)<input name="countries" required value="' + esc(zone ? formatShippingCountries(zone.countries) : '') + '" placeholder="PL, DE"></label>' +
             '<label>Priority<input name="priority" type="number" value="' + esc(zone ? String(zone.priority || 0) : '0') + '"></label>' +
             (isEdit ? '<label><input type="checkbox" name="active"' + (zone.active ? ' checked' : '') + '> Active</label>' : '') +
-            '<div style="margin-top:0.75rem">' +
+            '<div class="admin-form-actions">' +
             '<button type="submit">' + (isEdit ? 'Save zone' : 'Create zone') + '</button> ' +
             '<button type="button" class="shipping-zone-form-cancel">Cancel</button>' +
             '</div></form>';
@@ -10329,12 +10329,12 @@
             }
             html += '</tbody></table>' +
                 '<h5>Add rate tier</h5>' +
-                '<form id="shipping-rate-create-form">' +
+                '<form id="shipping-rate-create-form" class="admin-form">' +
                 '<label>Min weight (' + unit + ')<input name="min_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
                 '<label>Max weight (' + unit + ', 0 = unlimited)<input name="max_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
                 '<label>Price, smallest currency unit (1999 = 19.99)<input name="price" type="number" min="0" required></label>' +
                 '<label>Currency<input name="currency" value="EUR"></label>' +
-                '<div style="margin-top:0.75rem"><button type="submit">Add rate</button></div>' +
+                '<div class="admin-form-actions"><button type="submit">Add rate</button></div>' +
                 '</form>';
 
             host.innerHTML = html;
@@ -13875,7 +13875,7 @@
         if (endpoint) {
             html += "<label><input type=\"checkbox\" name=\"rotate_secret\"> Rotate signing secret</label>";
         }
-        html += "<div style=\"margin-top:1rem\"><button type=\"submit\">Save</button>" +
+        html += "<div class=\"admin-form-actions\"><button type=\"submit\">Save</button>" +
             (endpoint ? " <button type=\"button\" id=\"delete-webhook-btn\" class=\"admin-button-danger\">Delete</button>" : "") +
             "</div>";
         return html;
@@ -13888,7 +13888,7 @@
             "<p class=\"admin-back\"><a href=\"/admin/integrations/webhooks\" data-link>Back to webhooks</a></p>" +
             "<h2>" + title + "</h2>" +
             "<div id=\"webhook-form-msg\"></div>" +
-            "<form id=\"webhook-form\"><p>Loading…</p></form>";
+            "<form id=\"webhook-form\" class=\"admin-form\"><p>Loading…</p></form>";
 
         var msg = document.getElementById("webhook-form-msg");
         var form = document.getElementById("webhook-form");
@@ -15761,7 +15761,7 @@
                 var next = getNextOrderStatuses(order.status);
                 var statusForm = '<p class="admin-muted">No further status transitions available.</p>';
                 if (next.length > 0) {
-                    statusForm = '<form id="order-status-form">' +
+                    statusForm = '<form id="order-status-form" class="admin-form">' +
                         '<label>Change Status<select name="status">';
                     for (var i = 0; i < next.length; i++) {
                         statusForm += '<option value="' + esc(next[i]) + '">' + esc(next[i]) + '</option>';
@@ -15933,15 +15933,15 @@
             }
             html += "</dl>";
             if (sh.status === "pending") {
-                html += '<form id="order-shipment-ship-form">' +
+                html += '<form id="order-shipment-ship-form" class="admin-form">' +
                     '<label>Tracking number <input name="tracking_number" required autocomplete="off"></label> ' +
                     '<label>Provider ref <input name="provider_ref" autocomplete="off"></label> ' +
                     '<div class="admin-form-actions"><button type="submit">Mark shipped</button></div></form>' +
                     '<p class="admin-form-hint">Cancel is permanent for this order (no re-ship without database repair).</p>' +
-                    '<form id="order-shipment-cancel-form">' +
+                    '<form id="order-shipment-cancel-form" class="admin-form">' +
                     '<div class="admin-form-actions"><button type="submit" class="admin-button-danger">Cancel shipment</button></div></form>';
             } else if (sh.status === "shipped") {
-                html += '<form id="order-shipment-deliver-form">' +
+                html += '<form id="order-shipment-deliver-form" class="admin-form">' +
                     '<div class="admin-form-actions"><button type="submit">Mark delivered</button></div></form>';
             } else if (sh.status === "cancelled") {
                 html += "<p>Shipment cancelled — cannot re-ship this order.</p>";
@@ -16435,7 +16435,7 @@
 
         container.innerHTML =
             '<h2>Search</h2>' +
-            '<form id="reindex-trigger-form" style="margin-bottom:1rem">' +
+            '<form id="reindex-trigger-form" class="admin-form" style="margin-bottom:1rem">' +
             '<label>Scope <select name="scope" id="reindex-scope-select">' +
             '<option value="all">All</option>' +
             '<option value="products">Products</option>' +
@@ -16649,7 +16649,7 @@
         if (modes.length > 0) {
             clearForm =
                 "<h3>Clear cache</h3>" +
-                '<form id="cache-clear-form">' +
+                '<form id="cache-clear-form" class="admin-form">' +
                 '<label>Mode <select name="mode" id="cache-clear-mode">' + modeOptionsHtml + "</select></label> " +
                 '<span id="cache-clear-value-field" class="cache-clear-value-field"><span id="cache-clear-choice"></span><label id="cache-clear-other">Value <input type="text" name="value" id="cache-clear-value" autocomplete="off"></label></span>' +
                 '<div id="cache-clear-all-confirm" class="cache-confirm-all" hidden>' +
