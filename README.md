@@ -66,7 +66,7 @@ Shopanda aims to provide a broad commerce foundation out of the box:
 | Returns (RMA) | Approve/reject/receive/refund workflow, tied to order and invoice state |
 | Reviews | Customer product reviews with moderation |
 | Customers & Auth | Email/password and token-based auth with plugin extension points |
-| B2B / Wholesale | Customer groups, group pricing, quotes (commercial module) |
+| B2B / Wholesale | Customer groups and group pricing; quotes and company accounts planned (paid module) |
 | Payments | Provider-agnostic payments with a manual default flow, Stripe core plugin |
 | Shipping | Flat rate default with pluggable shipping providers |
 | Invoicing | Immutable invoices, credit notes, PDF export |
@@ -131,7 +131,7 @@ Shopanda separates **core**, **core plugins**, and **external plugins**. All thr
 | **Core** | `internal/` | always | Commerce engine, default Postgres stack |
 | **Core plugin** | `plugins/core/` | config driver switches (`search.engine`, `cache.driver`, `queue.driver`, etc.) | Optional backends shipped with the repo |
 | **External plugin** | e.g. `plugins/example/` or your own module | compile-time import + config flag | Custom business rules without forking core |
-| **B2B module (commercial)** | `plugins/b2b/` | compile-time import + license key | Wholesale, groups, quotes — see [Commercial licensing](docs/COMMERCIAL.md) |
+| **B2B module (commercial)** | `plugins/b2b/` | compile-time import + license key | Wholesale: customer groups and group pricing — see [Commercial licensing](docs/COMMERCIAL.md) |
 
 ```go
 type Plugin interface {
@@ -306,7 +306,7 @@ Index: [`docs/README.md`](docs/README.md). Product guides live in [`docs/guides/
 
 ### Reference
 
-- [Commercial Licensing](docs/COMMERCIAL.md) — open core (GPL) vs paid B2B module
+- [Commercial Licensing](docs/COMMERCIAL.md) — open core (GPL) and paid modules (draft)
 - [C4 Context Diagram](docs/diagrams/c4-context.md) — system context
 - [C4 Container Diagram](docs/diagrams/c4-container.md) — runtime containers
 - [C4 Component Diagram](docs/diagrams/c4-component.md) — major component boundaries

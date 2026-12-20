@@ -113,7 +113,7 @@ Review of the free (GPL) / paid (B2B) split. No gap number; each PR fixes one fi
 | PR | Finding | Change | Status |
 | --- | --- | --- | --- |
 | PR-2160 | Core still has `internal/domain/customergroup` (`Group`, `GroupPrice` and their repository ports). Since PR-1552 the b2b plugin keeps its own copies in `plugins/b2b/groups` and `plugins/b2b/pricing`; only the core package's own tests use it. B2B code in the GPL tree blurs the line `docs/COMMERCIAL.md` draws. | Delete the core package. Its tests move to the plugin, which had none for `NewGroup`, `Group.Update` or `NewGroupPrice`. | [done](prs/PR-2160.md) |
-| PR-2161 | `docs/COMMERCIAL.md` sells one paid bundle named B2B, and so has nowhere for paid features that are not B2B (subscriptions, loyalty, a warehouse system). It also puts every customer group feature behind B2B, though small shops want simple segments too, and the README calls quotes shipped when they are planned. | Draft: free core plus separately licensed modules (B2B, Subscriptions, Loyalty, WMS, Connectors), the core ports each module needs first, and the open questions on licensing. Product doc only; no code. | planned |
+| PR-2161 | `docs/COMMERCIAL.md` sells one paid bundle named B2B, and so has nowhere for paid features that are not B2B (subscriptions, loyalty, a warehouse system). It also puts every customer group feature behind B2B, though small shops want simple segments too, and the README calls quotes shipped when they are planned. | Draft: free core plus separately licensed modules (B2B, Subscriptions, Loyalty, WMS, Connectors), the core ports each module needs first, and the open questions on licensing. Product doc only; no code. | [done](prs/PR-2161.md) |
 
 ## Deferred (not planned)
 
@@ -145,4 +145,4 @@ Recorded so they are not found again. No PR unless something changes.
 4. Tracks B, C and D in any order; each PR is independent. PR-2124 waits for Q3.
 5. Track F after the next promote to `main`.
 6. Track G in order: PR-2150, PR-2151, PR-2151b, then PR-2152 (it adds the size to the pager PR-2151b puts on every list). PR-2153 and PR-2154 are independent of them and of each other. PR-2155 (shared form layout, done), then PR-2156 (product form sections, done), then PR-2157 (attribute group per product, done), then PR-2157b (attribute group in bulk edit and CSV, done); PR-2155b (settings screens and editors, done), then PR-2155c (the remaining forms, done). PR-2159 (icon buttons) is independent; PR-2159b (sort marks) follows it (both done).
-7. Track H: PR-2160 (done), then PR-2161, stacked on it.
+7. Track H: PR-2160, then PR-2161, stacked on it (both done).
