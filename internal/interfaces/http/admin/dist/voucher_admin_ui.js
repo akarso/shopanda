@@ -75,7 +75,7 @@
             pack += '</p>';
         }
         return '' +
-            '<section style="margin-top:2rem" data-vouchers-panel>' +
+            '<section class="admin-section" data-vouchers-panel>' +
             '<h3>' + esc(title || "Vouchers") + '</h3>' +
             pack +
             '<div data-vouchers-msg></div>' +
@@ -86,12 +86,12 @@
     function settingsFormHTML(row) {
         row = row || {};
         return '' +
-            '<form data-voucher-settings-form>' +
+            '<form data-voucher-settings-form class="admin-form">' +
             '<label><input type="checkbox" name="enabled" ' + (row.enabled ? 'checked' : '') + '> Enable voucher issuance</label>' +
-            '<p><label>Codes per unit <input type="number" name="codes_per_unit" min="1" max="50" value="' +
-            esc(String(row.codes_per_unit != null ? row.codes_per_unit : 1)) + '"></label></p>' +
-            '<p><label>Max redemptions per code <input type="number" name="max_redemptions" min="1" max="1000" value="' +
-            esc(String(row.max_redemptions != null ? row.max_redemptions : 1)) + '"></label></p>' +
+            '<label>Codes per unit <input type="number" name="codes_per_unit" min="1" max="50" value="' +
+            esc(String(row.codes_per_unit != null ? row.codes_per_unit : 1)) + '"></label>' +
+            '<label>Max redemptions per code <input type="number" name="max_redemptions" min="1" max="1000" value="' +
+            esc(String(row.max_redemptions != null ? row.max_redemptions : 1)) + '"></label>' +
             '<button type="submit">Save voucher settings</button>' +
             '</form>';
     }

@@ -8,10 +8,9 @@ import (
 	domainjobs "github.com/akarso/shopanda/internal/domain/jobs"
 )
 
-// maxListLimit bounds List's page size — same ceiling convention used by
-// admin-facing list endpoints elsewhere in this codebase (e.g. product,
-// audit log listings).
-const maxListLimit = 100
+// maxListLimit bounds List's page size: the admin jobs grid's largest Per
+// page (200, PR-2152), as for the other admin grids.
+const maxListLimit = 200
 
 // defaultListLimit is applied when the caller doesn't specify one
 // (filter.Limit <= 0) — keeps a naive "list everything" call from
@@ -38,6 +37,7 @@ const maxListOffset = 100_000
 type Service struct {
 	reader domainjobs.Reader
 	admin  domainjobs.Admin
+	grid   domainjobs.GridAdmin // PR-1918g; nil = no types list or batch retry
 }
 
 // NewService creates a Service backed by reader and admin.
@@ -51,10 +51,40 @@ func NewService(reader domainjobs.Reader, admin domainjobs.Admin) (*Service, err
 	return &Service{reader: reader, admin: admin}, nil
 }
 
+// WithGrid wires the jobs grid's types list and batch retry (PR-1918g).
+func (s *Service) WithGrid(g domainjobs.GridAdmin) *Service {
+	s.grid = g
+	return s
+}
+
 // List returns a page of jobs matching filter, most recently created
 // first. filter.Limit is defaulted (if <= 0) and capped (if too large);
 // filter.Offset is floored at 0 and capped at maxListOffset.
 func (s *Service) List(ctx context.Context, filter domainjobs.ListFilter) ([]domainjobs.Summary, error) {
+	return s.reader.List(ctx, boundPage(filter))
+}
+
+// ListPage is List for a pager without a total (PR-1918g): it asks for one
+// row more than the page and reports whether there is a next page. It
+// returns the filter with the bounds applied.
+func (s *Service) ListPage(ctx context.Context, filter domainjobs.ListFilter) ([]domainjobs.Summary, bool, domainjobs.ListFilter, error) {
+	filter = boundPage(filter)
+	probe := filter
+	probe.Limit++
+	rows, err := s.reader.List(ctx, probe)
+	if err != nil {
+		return nil, false, filter, err
+	}
+	more := len(rows) > filter.Limit
+	if more {
+		rows = rows[:filter.Limit]
+	}
+	return rows, more, filter, nil
+}
+
+// boundPage applies the default and maximum page size and the offset
+// bounds.
+func boundPage(filter domainjobs.ListFilter) domainjobs.ListFilter {
 	switch {
 	case filter.Limit <= 0:
 		filter.Limit = defaultListLimit
@@ -67,7 +97,7 @@ func (s *Service) List(ctx context.Context, filter domainjobs.ListFilter) ([]dom
 	case filter.Offset > maxListOffset:
 		filter.Offset = maxListOffset
 	}
-	return s.reader.List(ctx, filter)
+	return filter
 }
 
 // Get returns a single job's full detail, or (nil, nil) if no job with

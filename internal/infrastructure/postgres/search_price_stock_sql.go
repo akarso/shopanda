@@ -34,12 +34,14 @@ func searchPriceSQL(productIDExpr, currencyExpr, storeIDExpr string) string {
 
 // searchInStockSQL is the search in_stock flag for the product row alias
 // (needs alias.id, alias.type, alias.stock_mode). Shared by the Postgres
-// driver and SearchProductSource (PR-1955).
+// driver and SearchProductSource (PR-1955). A product whose stock is not
+// tracked is in stock once it has a variant (PR-1982b).
 func searchInStockSQL(alias string) string {
 	return fmt.Sprintf(`CASE
 				WHEN %[1]s.type = 'grouped' THEN FALSE
 				WHEN %[1]s.type = 'bundle' AND %[1]s.stock_mode = 'dynamic' THEN
 					%[2]s
+				WHEN %[3]s THEN EXISTS(SELECT 1 FROM variants v WHERE v.product_id = %[1]s.id)
 				ELSE EXISTS(
 					-- stock.quantity is the sellable quantity: a reservation
 					-- already lowered it (D4, PR-1951), so holds are not
@@ -50,5 +52,5 @@ func searchInStockSQL(alias string) string {
 					WHERE v.product_id = %[1]s.id
 					  AND s.quantity > 0
 				)
-			END`, alias, dynamicBundleQuantityPositiveSQL(alias+".id"))
+			END`, alias, dynamicBundleQuantityPositiveSQL(alias+".id"), productUntrackedSQL(alias+".id"))
 }

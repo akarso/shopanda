@@ -42,6 +42,7 @@ const mergeRestoreAttempts = 3
 
 // Service orchestrates cart use cases.
 type Service struct {
+	taxConfig         tax.ConfigGetter
 	carts             domainCart.CartRepository
 	prices            pricing.PriceRepository
 	promotions        promotion.PromotionRepository
@@ -153,6 +154,18 @@ func (s *Service) WithDownloadableFiles(files catalogapp.DownloadableFileCounter
 		return nil
 	}
 	s.downloadableFiles = files
+	return s
+}
+
+// WithTaxConfig reads the store's tax rules (Settings → Tax): the default
+// tax class for lines whose type has no more specific class (PR-1913c) and
+// "Prices include tax" for the pricing tax mode (PR-1913g). Nil keeps
+// standard and exclusive.
+func (s *Service) WithTaxConfig(cfg tax.ConfigGetter) *Service {
+	if s == nil {
+		return nil
+	}
+	s.taxConfig = cfg
 	return s
 }
 
@@ -1520,7 +1533,11 @@ func (s *Service) recalculate(ctx context.Context, c *domainCart.Cart) error {
 		}
 		if _, ok := pctx.Meta["tax_country"]; ok {
 			if _, ok := pctx.Meta["tax_mode"]; !ok {
-				pctx.Meta["tax_mode"] = string(tax.ModeExclusive)
+				included, err := tax.PricesIncludeTax(ctx, s.taxConfig, st.ID)
+				if err != nil {
+					return fmt.Errorf("cart service: %w", err)
+				}
+				pctx.Meta["tax_mode"] = string(tax.ModeFor(included))
 			}
 		}
 	}
@@ -1620,7 +1637,7 @@ func (s *Service) ResolvePricingTaxClasses(ctx context.Context, c *domainCart.Ca
 		if p == nil {
 			return apperror.NotFound(fmt.Sprintf("product for variant %q not found", item.VariantID))
 		}
-		line := appPricing.LineTaxClass{VariantID: item.VariantID, ProductType: p.Type}
+		line := appPricing.LineTaxClass{VariantID: item.VariantID, ProductType: p.Type, ProductTaxClass: p.TaxClass}
 		if p.Type == catalog.TypeBundle {
 			types, ok := bundleTypes[p.ID]
 			if !ok {
@@ -1638,7 +1655,11 @@ func (s *Service) ResolvePricingTaxClasses(ctx context.Context, c *domainCart.Ca
 		}
 		lines = append(lines, line)
 	}
-	return appPricing.EnsureTaxClasses(meta, lines)
+	defaultClass, err := appPricing.StoreDefaultTaxClass(ctx, s.taxConfig)
+	if err != nil {
+		return fmt.Errorf("cart service: %w", err)
+	}
+	return appPricing.EnsureTaxClassesWithDefault(meta, lines, defaultClass)
 }
 
 func resultingLineQty(c *domainCart.Cart, variantID string, add int) (int, error) {

@@ -165,11 +165,27 @@ func TestCreateOrderStep_ExplodeInclusiveTaxMatchesPreTaxTotal(t *testing.T) {
 	}
 	pctx.Items[0].Total = netTotal
 	pctx.Items[0].Adjustments = append(pctx.Items[0].Adjustments, adj)
+	pctx.TaxTotal = tax
 	if err := step.Execute(context.Background(), cctx); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
-	if cctx.Order.TotalAmount.Amount() != 2000 {
-		t.Fatalf("order total = %d, want 2000 catalog rollup", cctx.Order.TotalAmount.Amount())
+	// PR-1913b: leaves keep catalog prices and carry the VAT inside them;
+	// the order net is the rollup minus VAT, and the grand total is the
+	// rollup the shopper saw.
+	if cctx.Order.TotalAmount.Amount() != 1800 {
+		t.Fatalf("order net total = %d, want 1800 (2000 rollup − 200 included VAT)", cctx.Order.TotalAmount.Amount())
+	}
+	grand, err := cctx.Order.GrandTotal()
+	if err != nil {
+		t.Fatalf("grand: %v", err)
+	}
+	if grand.Amount() != 2000 {
+		t.Fatalf("grand total = %d, want 2000", grand.Amount())
+	}
+	for _, it := range cctx.Order.Items() {
+		if !it.TaxIncluded {
+			t.Fatalf("leaf %s TaxIncluded = false, want true", it.VariantID)
+		}
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/akarso/shopanda/internal/infrastructure/postgres"
+	"github.com/akarso/shopanda/internal/platform/id"
 	"github.com/akarso/shopanda/internal/platform/migrate"
 )
 
@@ -278,5 +279,49 @@ func TestMigration154_CopiesPromotionTimeZoneToLocale(t *testing.T) {
 	run()
 	if v := get("locale.time_zone"); v != "Asia/Tokyo" {
 		t.Fatalf("locale.time_zone = %v, want Asia/Tokyo kept", v)
+	}
+}
+
+// PR-1913g: migration 159 pins every existing store to "prices exclude
+// tax", keeps a store's own value, and leaves stores created later unset
+// (they read the default, on).
+func TestMigration159_PinsExistingStoresTaxExclusive(t *testing.T) {
+	repo := setupConfigRepo(t)
+	db := testDB(t)
+	ctx := context.Background()
+	stmt, err := os.ReadFile("../../../migrations/159_pin_existing_stores_tax_exclusive.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	pinned, own, later := "tx-"+id.New()[:8], "tx-"+id.New()[:8], "tx-"+id.New()[:8]
+	t.Cleanup(func() { db.Exec("DELETE FROM stores WHERE id IN ($1, $2, $3)", pinned, own, later) })
+	for _, sid := range []string{pinned, own} {
+		mustExec(t, db, "INSERT INTO stores (id, code, name, currency, country) VALUES ($1,$1,'Tax test','PLN','PL')", sid)
+	}
+	if err := repo.Set(ctx, "store::"+own+"::tax.included", true); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	for i := 0; i < 2; i++ { // idempotent
+		if _, err := db.Exec(string(stmt)); err != nil {
+			t.Fatalf("run migration: %v", err)
+		}
+	}
+	mustExec(t, db, "INSERT INTO stores (id, code, name, currency, country) VALUES ($1,$1,'Tax test','PLN','PL')", later)
+
+	for _, tc := range []struct {
+		store string
+		want  interface{}
+	}{
+		{pinned, false},
+		{own, true},
+		{later, nil},
+	} {
+		v, err := repo.Get(ctx, "store::"+tc.store+"::tax.included")
+		if err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+		if v != tc.want {
+			t.Fatalf("store %s tax.included = %v, want %v", tc.store, v, tc.want)
+		}
 	}
 }

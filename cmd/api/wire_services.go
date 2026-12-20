@@ -81,6 +81,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/rbac"
 	"github.com/akarso/shopanda/internal/domain/search"
 	"github.com/akarso/shopanda/internal/domain/shipping"
+	domainTax "github.com/akarso/shopanda/internal/domain/tax"
 	"github.com/akarso/shopanda/internal/domain/translation"
 	domainvoucher "github.com/akarso/shopanda/internal/domain/voucher"
 	"github.com/akarso/shopanda/internal/infrastructure/imaging"
@@ -178,6 +179,8 @@ type serveRuntime struct {
 	linkedEligibilityAdmin         *admin.LinkedEligibilityAdminHandler
 	productRelations               *catalogApp.ProductRelations
 	productRelationsAdmin          *admin.ProductRelationsAdminHandler
+	productDocuments               *catalogApp.ProductDocuments
+	productDocumentsAdmin          *admin.ProductDocumentsAdminHandler
 	downloadableFileAdmin          *admin.DownloadableFileAdminHandler
 	downloadGrantAdmin             *admin.DownloadGrantAdminHandler
 	voucherAdmin                   *admin.VoucherAdminHandler
@@ -186,6 +189,7 @@ type serveRuntime struct {
 	productTranslationAdmin        *admin.ProductTranslationAdminHandler
 	productPriceAdmin              *admin.ProductPriceAdminHandler
 	priceCurrencyAdmin             *admin.PriceCurrencyAdminHandler
+	priceGridAdmin                 *admin.PriceGridAdminHandler
 	variantHandler                 *storefront.VariantHandler
 	cartHandler                    *storefront.CartHandler
 	orderHandler                   *storefront.OrderHandler
@@ -455,7 +459,9 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, fmt.Errorf("load extension fields: %w", err)
 	}
 	pluginApp.WarnUnownedPluginOnlyFields()
-	extensionFieldService := extensionApp.NewFieldService(extensionRegistry, repos.extensionFieldRepo)
+	// Enum option labels may only use store languages (PR-1957).
+	extensionFieldService := extensionApp.NewFieldService(extensionRegistry, repos.extensionFieldRepo).
+		WithLanguages(wordingapp.StoreLanguages{Stores: repos.storeRepo})
 	extensionValueService := extensionApp.NewValueService(extensionRegistry, repos.extensionValueRepo)
 	if ordersPort, ok := pluginApp.OrdersPort(); ok {
 		// Same Attach as runWorker (attachOrderLineExtensions); serve already
@@ -568,10 +574,15 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	if !ok {
 		return nil, fmt.Errorf("queue driver %q does not support job admin actions", cfg.Queue.Driver)
 	}
+	jobsGridPort, ok := jobQueue.(jobs.GridAdmin) // PR-1918g
+	if !ok {
+		return nil, fmt.Errorf("queue driver %q does not support the jobs grid", cfg.Queue.Driver)
+	}
 	jobsService, err := jobsApp.NewService(jobsReader, jobsAdminPort)
 	if err != nil {
 		return nil, fmt.Errorf("jobs service: %w", err)
 	}
+	jobsService.WithGrid(jobsGridPort)
 
 	// Scheduler admin (PR-1030) — always Postgres-backed (List/SetEnabled
 	// work regardless of which process registered/runs the scheduler; see
@@ -1030,7 +1041,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithVisibilityFacts(visibilityFacts, visibilityOpts).
 		WithAssignmentFlow(assignmentFlow).
 		WithDownloadableFiles(repos.downloadableFileRepo).
-		WithBackorders(stockRules)
+		WithBackorders(stockRules).
+		WithTaxConfig(repos.configRepo)
 	if err := pluginApp.BindCartPort(pluginsdk.NewCartPort(cartService)); err != nil {
 		return nil, err
 	}
@@ -1042,7 +1054,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithVisibilityFacts(visibilityFacts, visibilityOpts).
 		WithAssignmentFlow(assignmentFlow).
 		WithDownloadableFiles(repos.downloadableFileRepo).
-		WithBackorders(stockRules)
+		WithBackorders(stockRules).
+		WithTaxConfig(repos.configRepo)
 	recalculatePricingStep := checkoutApp.NewRecalculatePricingStep(pricingPipeline)
 	// PR-1913: price shipping + VAT before create_order so the order charges it.
 	quoteShippingStep := checkoutApp.NewQuoteShippingStep(methodAvailability)
@@ -1054,7 +1067,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithStockEventPublishing(bus, log).
 		WithAssignmentFlow(assignmentFlow, conn).
 		WithCouponUsage(repos.couponRepo, conn).
-		WithVoucherSettings(repos.voucherSettingsRepo)
+		WithVoucherSettings(repos.voucherSettingsRepo).
+		WithBackorders(stockRules)
 	selectShippingStep := checkoutApp.NewSelectShippingStep(shippingReg, repos.shippingRepo)
 	// Settled money marks the order paid (pending/confirmed → paid) and
 	// publishes order.paid; shared by checkout and payment webhooks.
@@ -1117,7 +1131,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	bus.OnAsync(order.EventOrderFailed, couponUseReleaser.HandleOrderFailed)
 	checkoutService := checkoutApp.NewService(repos.cartRepo, repos.cartRepo, checkoutWorkflow, log).
 		WithPricingPreview(recalculatePricingStep, cartService.ResolvePricingTaxClasses).
-		WithShippingZones(repos.zoneRepo)
+		WithShippingZones(repos.zoneRepo).
+		WithTaxConfig(repos.configRepo)
 	checkoutHandler := storefront.NewCheckoutHandler(checkoutService, extensionApp.AsValueAPI(extensionValueService))
 
 	// JWT.
@@ -1199,7 +1214,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, fmt.Errorf("register downloadable form section: %w", err)
 	}
 
-	attributeStore := adminApp.NewAttributeStore(repos.configRepo)
+	// Option labels may only use store languages (PR-1948).
+	attributeStore := adminApp.NewAttributeStore(repos.configRepo).WithLanguages(wordingSvc)
 
 	discoveryFacetSync := newDiscoveryFacetSyncer(attributeStore, searchEngine)
 	if err := discoveryFacetSync.Sync(context.Background()); err != nil {
@@ -1240,9 +1256,12 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithGrantSettings(repos.downloadableGrantSettingsRepo).
 		WithVariantPrices(repos.variantRepo, repos.priceRepo).
 		WithVariantStock(repos.stockRepo).
+		WithVariantSKUs(repos.variantRepo).
+		WithProductCounter(repos.productRepo).
+		WithAttributeGroups(attributeStore).
 		WithTxStarter(conn)
 	productBatchAttributesAdmin := admin.NewProductBatchAttributesHandler(
-		adminApp.NewProductAttributeBatch(attributeStore, repos.productRepo), bus, sharedAuditor)
+		adminApp.NewProductAttributeBatch(attributeStore, repos.productRepo).WithGroups(attributeStore), bus, sharedAuditor)
 	productCompositionAdmin := admin.NewProductCompositionAdminHandler(repos.productRepo, bundleService, groupedService, sharedAuditor)
 	productCompositionAdmin.WithConfigurableOptions(configurableOptionService)
 	productCompositionAdmin.WithConfigurableVariantBindings(configurableBindingService)
@@ -1257,7 +1276,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	voucherAdmin := admin.NewVoucherAdminHandler(voucherService, sharedAuditor).
 		WithPDFRenderer(voucherPDFRenderer).
 		WithIssuer(voucherIssuer).
-		WithEmailResender(notifSvc)
+		WithEmailResender(notifSvc).
+		WithGrid(repos.voucherRepo)
 	voucherSettingsAdmin := admin.NewVoucherSettingsAdminHandler(voucherService, repos.productRepo, sharedAuditor)
 	productTranslationAdmin := admin.NewProductTranslationAdminHandler(repos.productRepo, repos.contentTranslationRepo, sharedAuditor, log)
 	productPriceAdmin := admin.NewProductPriceAdminHandler(repos.productRepo, repos.variantRepo, repos.priceRepo, sharedAuditor, log)
@@ -1266,6 +1286,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	productPriceAdmin.WithHistory(repos.priceHistoryRepo) // catalog price change → price_history (same as CSV import)
 	priceCurrencyAdmin := admin.NewPriceCurrencyAdminHandler(repos.storeRepo, repos.priceCurrencyRepo, sharedAuditor)
 	priceCurrencyAdmin.SetBus(bus) // PR-1972: moved rows → search index / cache update
+	// PR-1972b: Bulk Prices grid (one read per page, one batch save).
+	priceGridAdmin := admin.NewPriceGridAdminHandler(repos.priceGridRepo, adminApp.NewPriceBatch(repos.priceGridRepo), sharedAuditor, bus)
 	variantHandler := storefront.NewVariantHandler(repos.productRepo, repos.variantRepo, bus).
 		WithVisibilityFacts(visibilityFacts).
 		WithOffers(catalogOffers)
@@ -1273,7 +1295,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	orderHandler := storefront.NewOrderHandler(repos.orderRepo, extensionApp.AsValueAPI(extensionValueService)).WithLog(log)
 	orderAdmin := admin.NewOrderAdminHandlerWithAuditor(repos.orderRepo, sharedAuditor, extensionApp.AsValueAPI(extensionValueService)).
 		WithEventBus(bus).
-		WithShipmentStatusService(shipmentStatusService)
+		WithShipmentStatusService(shipmentStatusService).
+		WithGrid(repos.orderRepo)
 	invoiceAdmin := admin.NewInvoiceAdminHandler(repos.invoiceRepo, repos.orderRepo, invoicePDFRenderer, mediaStorage).
 		WithLog(log)
 	invoiceSvc := invoiceapp.NewService(repos.orderRepo, repos.invoiceRepo, invoicePDFRenderer, mediaStorage, bus, log).
@@ -1370,7 +1393,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	downloadGrantIssuer.WithBlockingReturnChecker(returnService)
 	voucherIssuer.WithBlockingReturnChecker(returnService)
 	voucherService.WithBlockingReturnChecker(returnService)
-	returnAdmin := admin.NewReturnAdminHandler(returnService, sharedAuditor)
+	returnAdmin := admin.NewReturnAdminHandler(returnService, sharedAuditor).WithGrid(repos.returnRepo)
 	returnAccount := storefront.NewReturnAccountHandler(returnService)
 	assignmentAccount := storefront.NewAssignmentAccountHandler(assignmentFlow)
 	downloadAccount := storefront.NewDownloadAccountHandler(downloadGrantService, repos.assetRepo, mediaStorage, log)
@@ -1379,12 +1402,14 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithVisibilityGate(repos.productRepo, visibilityFacts)
 	reviewAccount := storefront.NewReviewAccountHandler(reviewService).
 		WithVisibilityGate(repos.productRepo, visibilityFacts)
-	reviewAdmin := admin.NewReviewAdminHandler(reviewService, sharedAuditor)
+	reviewAdmin := admin.NewReviewAdminHandler(reviewService, sharedAuditor).
+		WithGrid(repos.reviewRepo, adminApp.NewReviewModeration(repos.reviewModerationRepo))
 	eprExporter := exporter.NewEprExporter(repos.productRepo, repos.variantRepo, repos.configRepo)
 	eprReportAdmin := admin.NewEprReportHandler(eprExporter)
 	ossExporter := exporter.NewOssExporter(repos.orderRepo, repos.configRepo)
 	ossReportAdmin := admin.NewOssReportHandler(ossExporter).WithRegionalConfig(repos.configRepo)
 	paymentAdmin := admin.NewPaymentAdminHandler(repos.paymentRepo, sharedAuditor).
+		WithGrid(repos.paymentRepo).
 		WithStaffSettle(paymentsettle.NewStaff(repos.paymentRepo, repos.orderRepo, paymentSettle))
 
 	shippingRates := storefront.NewShippingRatesHandler(methodAvailability).
@@ -1402,7 +1427,10 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithAssetAttachments(repos.downloadableFileRepo).
 		WithAssetGrants(downloadGrantService).
 		WithProductImages(repos.productRepo).
+		WithAssetUses(repos.mediaUsageRepo).
 		WithTxStarter(conn)
+	productDocuments := catalogApp.NewProductDocuments(repos.productDocumentRepo, repos.productRepo, mediaService)
+	productDocumentsAdmin := admin.NewProductDocumentsAdminHandler(productDocuments, repos.productRepo, bus, sharedAuditor)
 	if thumbCfg := cfg.Media.Thumbnails; len(thumbCfg) > 0 {
 		names := make([]string, 0, len(thumbCfg))
 		for name := range thumbCfg {
@@ -1429,8 +1457,9 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 			})
 		}
 	}
-	mediaHandler := admin.NewMediaHandlerWithAuditor(mediaService, sharedAuditor)
-	mediaHandler.SetMaxUploadBytes(cfg.HTTP.MediaMaxBodyBytes)
+	mediaHandler := admin.NewMediaHandlerWithAuditor(mediaService, sharedAuditor).WithGrid(repos.assetRepo)
+	mediaHandler.SetMaxUploadBytes(cfg.HTTP.MediaUploadBodyBytes())
+	mediaService.SetFileLimits(cfg.HTTP.MediaMaxBodyBytes, cfg.HTTP.MediaPDFMaxBytes)
 
 	siteIdentitySvc := siteidentity.NewService(
 		repos.siteIdentityRepo,
@@ -1469,7 +1498,10 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 	})
 	notifSvc.SetSiteLogo(siteIdentitySvc)
 	siteIdentityAdmin := admin.NewSiteIdentityAdminHandlerWithAuditor(siteIdentitySvc, sharedAuditor)
-	taxRateAdmin := admin.NewTaxRateAdminHandlerWithAuditor(taxapp.NewService(repos.taxRateRepo, repos.storeRepo), sharedAuditor)
+	taxRateAdmin := admin.NewTaxRateAdminHandlerWithAuditor(taxapp.NewService(repos.taxRateRepo, repos.storeRepo), sharedAuditor).
+		WithAfterWrite(func(ctx context.Context) error {
+			return purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.TaxDisplayTag(), "tax_rate.tax_display.fpc_purged", nil)
+		})
 
 	configAdmin := admin.NewConfigAdminHandler(repos.configRepo, cfg, func(ctx context.Context, smtpCfg admin.SMTPTestConfig, to string) error {
 		mailer := smtpmail.New(smtpmail.Config{
@@ -1486,16 +1518,25 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		})
 	}, sharedAuditor, registry.ConfigRegistry()).
 		WithAfterSave(func(ctx context.Context, keys []string) error {
+			var recommendations, taxDisplay bool
 			for _, key := range keys {
-				if catalogApp.IsRecommendationSwitchKey(key) {
-					return purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.RecommendationsTag(), "config.recommendations.fpc_purged", nil)
+				recommendations = recommendations || catalogApp.IsRecommendationSwitchKey(key)
+				taxDisplay = taxDisplay || domainTax.IsShelfSettingKey(key)
+			}
+			if recommendations {
+				if err := purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.RecommendationsTag(), "config.recommendations.fpc_purged", nil); err != nil {
+					return err
 				}
+			}
+			if taxDisplay {
+				return purgeStorefrontTag(ctx, appCache, fpcObs, log, cacheApp.TaxDisplayTag(), "config.tax_display.fpc_purged", nil)
 			}
 			return nil
 		})
 	schemaHandler := admin.NewSchemaHandler(adminRegistry, attributeStore)
 	pageHandler := storefront.NewPageHandler(repos.pageRepo, contentTranslator)
-	pageAdmin := admin.NewPageAdminHandlerWithAuditor(repos.pageRepo, bus, sharedAuditor)
+	pageAdmin := admin.NewPageAdminHandlerWithAuditor(repos.pageRepo, bus, sharedAuditor).
+		WithGrid(repos.pageRepo, adminApp.NewPageBatch(repos.pageRepo))
 	menuHandler := storefront.NewMenuHandler(repos.menuRepo, menuResolver)
 	menuAdmin := admin.NewMenuAdminHandler(repos.menuRepo, sharedAuditor).
 		WithAfterSave(func(ctx context.Context, code string) error {
@@ -1505,9 +1546,12 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 			})
 		})
 	contentBlockHandler := storefront.NewContentBlockHandler(repos.contentBlockRepo, repos.pageRepo, blockResolver)
-	contentBlockAdmin := admin.NewContentBlockAdminHandler(repos.contentBlockRepo, sharedAuditor)
-	couponAdmin := admin.NewCouponAdminHandlerWithAuditor(repos.couponRepo, repos.promotionRepo, sharedAuditor)
-	promotionAdmin := admin.NewPromotionAdminHandlerWithAuditor(repos.promotionRepo, sharedAuditor).WithEvaluators(promotionEvaluators).WithRegionalConfig(repos.configRepo)
+	contentBlockAdmin := admin.NewContentBlockAdminHandler(repos.contentBlockRepo, sharedAuditor).
+		WithGrid(repos.contentBlockRepo, adminApp.NewBlockBatch(repos.contentBlockRepo))
+	couponAdmin := admin.NewCouponAdminHandlerWithAuditor(repos.couponRepo, repos.promotionRepo, sharedAuditor).
+		WithGrid(repos.couponRepo, adminApp.NewCouponBatch(repos.couponRepo))
+	promotionAdmin := admin.NewPromotionAdminHandlerWithAuditor(repos.promotionRepo, sharedAuditor).WithEvaluators(promotionEvaluators).WithRegionalConfig(repos.configRepo).
+		WithGrid(repos.promotionRepo, adminApp.NewPromotionBatch(repos.promotionRepo))
 	attributeAdmin := admin.NewAttributeAdminHandlerWithAuditor(attributeStore, sharedAuditor).
 		WithDiscoveryFacetSync(discoveryFacetSync)
 	extensionFieldAdmin := admin.NewExtensionFieldAdminHandlerWithAuditor(extensionFieldService, sharedAuditor)
@@ -1521,6 +1565,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		WithTxStarter(conn).
 		WithLogger(log)
 	inventoryAdmin.SetBus(bus) // PR-1036: stock adjustment → search index update
+	// PR-1972c: paged Inventory grid and its batch save.
+	inventoryAdmin.WithGrid(repos.stockRepo, adminApp.NewStockBatch(repos.inventoryBatchRepo))
 	storeAdmin := admin.NewStoreAdminHandlerWithAuditor(repos.storeRepo, bus, sharedAuditor)
 	storeAdmin.SetCopier(repos.storeRepo) // PR-1986: copy a store's settings
 	storeIdentityAdmin := admin.NewStoreIdentityAdminHandlerWithAuditor(storeIdentitySvc, sharedAuditor)
@@ -1557,7 +1603,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		return nil, fmt.Errorf("back in stock: %w", err)
 	}
 	backinstock.NewStockSubscriber(backInStockRepo, jobQueue, log).Register(bus)
-	auditLogAdmin := admin.NewAuditLogAdminHandler(repos.auditLogRepo, sharedAuditor)
+	auditLogAdmin := admin.NewAuditLogAdminHandler(repos.auditLogRepo, sharedAuditor).WithGrid(repos.auditLogRepo, repos.configRepo)
 	webhookService := webhookApp.NewService(repos.webhookEndpointRepo)
 	webhookEndpointAdmin := admin.NewWebhookEndpointAdminHandler(webhookService)
 	integrationIdempotencyAdmin := admin.NewIntegrationIdempotencyAdminHandler(repos.integrationIdempotencyRepo)
@@ -1567,7 +1613,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		checkoutMethodApp.NewAdmin(methodSettings, checkoutMethodApp.RegistryCatalog{Shipping: shippingReg, Payments: payRegistry}, repos.storeRepo, os.Getenv),
 		sharedAuditor)
 	accountService := accountApp.NewService(repos.customerRepo, repos.consentRepo, bus, log, conn)
-	customerAdmin := admin.NewCustomerAdminHandlerWithAuditorAndDeleter(repos.customerRepo, accountService, sharedAuditor)
+	customerAdmin := admin.NewCustomerAdminHandlerWithAuditorAndDeleter(repos.customerRepo, accountService, sharedAuditor).
+		WithGrid(repos.customerRepo, adminApp.NewCustomerBatch(repos.customerBatchRepo))
 	adminUserService := adminuserApp.NewService(repos.customerRepo)
 	adminUserHandler := admin.NewAdminUserHandler(adminUserService, sharedAuditor)
 	setupService := setupApp.NewService(
@@ -1597,7 +1644,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		Clear: adminRoleService.ClearCatalogCache,
 	}}).WithFPCObserver(fpcObs)
 	cacheAdmin := admin.NewCacheAdminHandler(cacheAdminService, sharedAuditor).WithStores(repos.storeRepo)
-	searchAdmin := admin.NewSearchAdminHandler(reindexService, searchIndexRunRepo, searchProductSource, searchCategorySource, searchEngine, sharedAuditor)
+	searchAdmin := admin.NewSearchAdminHandler(reindexService, searchIndexRunRepo, searchProductSource, searchCategorySource, searchEngine, sharedAuditor).WithGrid(searchIndexRunRepo)
 	scheduleAdmin := admin.NewScheduleAdminHandler(schedulerService, sharedAuditor)
 	accountHandler := storefront.NewAccountHandler(repos.customerRepo, repos.orderRepo, repos.consentRepo, accountService)
 	sitemapHandler := storefront.NewSitemapHandler(baseURL, repos.productRepo, repos.categoryRepo, repos.pageRepo).
@@ -1674,6 +1721,8 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		linkedEligibilityAdmin:         linkedEligibilityAdmin,
 		productRelations:               productRelations,
 		productRelationsAdmin:          productRelationsAdmin,
+		productDocuments:               productDocuments,
+		productDocumentsAdmin:          productDocumentsAdmin,
 		downloadableFileAdmin:          downloadableFileAdmin,
 		downloadGrantAdmin:             downloadGrantAdmin,
 		voucherAdmin:                   voucherAdmin,
@@ -1682,6 +1731,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		productTranslationAdmin:        productTranslationAdmin,
 		productPriceAdmin:              productPriceAdmin,
 		priceCurrencyAdmin:             priceCurrencyAdmin,
+		priceGridAdmin:                 priceGridAdmin,
 		variantHandler:                 variantHandler,
 		cartHandler:                    cartHandler,
 		orderHandler:                   orderHandler,
@@ -1730,7 +1780,7 @@ func wireServeRuntime(cfg *config.Config, log logger.Logger, conn *sql.DB, repos
 		extensionPortAdmin:             extensionPortAdmin,
 		inventoryAdmin:                 inventoryAdmin,
 		stockSettingsAdmin:             admin.NewStockSettingsAdminHandler(stockRules, repos.productRepo, sharedAuditor).WithBackInStockWaiting(backInStockSvc),
-		backInStockAdmin:               admin.NewBackInStockAdminHandler(backInStockRepo, sharedAuditor),
+		backInStockAdmin:               admin.NewBackInStockAdminHandler(backInStockRepo, adminApp.NewBackInStockUnsubscribe(backInStockRepo), sharedAuditor),
 		backInStock:                    backInStockSvc,
 		stockRules:                     stockRules,
 		storeAdmin:                     storeAdmin,

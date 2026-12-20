@@ -2,6 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+require("./dist/batch_change_form.js");
 const ui = require("./dist/product_batch_attributes_ui.js");
 
 const attrs = [
@@ -207,4 +208,126 @@ test("mount refuses more than max_products selected across pages", async () => {
     await page.openBtn.fire("click");
     await new Promise((r) => setImmediate(r));
     assert.match(page.panel.innerHTML, /Select at most 2 products at once/);
+});
+
+// PR-1913j: tax class row.
+test("formHTML puts a disabled Tax class row first when classes are listed", () => {
+    const html = ui.formHTML([], 2, ["standard", "reduced", "zero", "digital"]);
+    assert.match(html, /data-batch-tax-change/);
+    assert.match(html, /<select data-batch-tax-value[^>]*disabled><option value="">Shop default<\/option><option value="standard">Standard<\/option><option value="reduced">Reduced<\/option>/);
+    assert.doesNotMatch(html, /No attributes defined yet/);
+    assert.doesNotMatch(html, /type="submit" disabled/);
+    assert.doesNotMatch(ui.formHTML(attrs, 1), /data-batch-tax-change/, "no row without classes");
+});
+
+test("buildRequest sends tax_class only when its Change is ticked", () => {
+    assert.deepEqual(ui.buildRequest(attrs, {}, { change: true, value: "reduced" }),
+        { ok: true, body: { attributes: {}, tax_class: "reduced" } });
+    assert.deepEqual(ui.buildRequest(attrs, {}, { change: true, value: "" }).body.tax_class, "");
+    assert.deepEqual(ui.buildRequest(attrs, { color: { change: true, value: "red" } }, { change: false, value: "zero" }),
+        { ok: true, body: { attributes: { color: "red" } } });
+    const none = ui.buildRequest(attrs, {}, { change: false, value: "zero" });
+    assert.equal(none.ok, false);
+    assert.match(none.error, /tax class/);
+    assert.equal(ui.buildRequest(attrs, { weight: { change: true, value: "heavy" } }, { change: true, value: "zero" }).ok, false);
+});
+
+test("mount posts the tax class from the form", async () => {
+    const page = fakePage(["a"]);
+    page.rows[0].checked = true;
+    const posts = [];
+    ui.mount({
+        host: page.host,
+        gridBox: page.gridBox,
+        api: (url, options) => {
+            if (options && options.method === "POST") {
+                posts.push(JSON.parse(options.body));
+                return Promise.resolve({ data: { updated: 1 } });
+            }
+            return Promise.resolve({ data: { attributes: [], tax_classes: ["standard", "reduced"], max_products: 500 } });
+        },
+        errorMessage: (_, fallback) => fallback
+    });
+    const fields = {
+        "[data-batch-tax-change]": fakeEl({ checked: true }),
+        "[data-batch-tax-value]": { value: "reduced" },
+        'button[type="submit"]': fakeEl()
+    };
+    const form = fakeEl({
+        querySelector: (sel) => fields[sel] || fakeEl(),
+        querySelectorAll: () => []
+    });
+    page.panel.querySelector = () => form;
+    await page.openBtn.fire("click");
+    await new Promise((r) => setImmediate(r));
+    assert.match(page.panel.innerHTML, /data-batch-tax-change/);
+    await form.fire("submit");
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(posts, [{ product_ids: ["a"], attributes: {}, tax_class: "reduced" }]);
+});
+
+// PR-2157b: attribute group row.
+test("formHTML adds the Attribute group row after the tax class, with none and each group", () => {
+    const html = ui.formHTML([], 2, ["standard"], [{ code: "apparel", label: "Apparel" }, { code: "e&e", label: "" }]);
+    assert.match(html, /data-batch-tax-change[\s\S]*<td>Attribute group<\/td>/, "after the tax class row");
+    assert.match(html, /<input type="checkbox" data-batch-group-change aria-label="Change Attribute group"> Change/);
+    assert.match(html, /<select data-batch-group-value aria-label="Attribute group value" disabled><option value="">None: show every group<\/option><option value="apparel">Apparel<\/option><option value="e&amp;e">e&amp;e<\/option><\/select>/);
+    assert.doesNotMatch(ui.formHTML([], 1, ["standard"]), /data-batch-group-change/, "no row without groups");
+    assert.match(ui.formHTML([], 1, [], []), /<button type="submit" disabled>/, "no rows: nothing to apply");
+    assert.match(ui.formHTML([], 1, [], [{ code: "a", label: "A" }]), /<button type="submit">Apply/, "the group row alone can be applied");
+});
+
+test("buildRequest sends attribute_group only when its Change is ticked", () => {
+    assert.deepEqual(ui.buildRequest(attrs, {}, null, { change: true, value: "apparel" }),
+        { ok: true, body: { attributes: {}, attribute_group: "apparel" } });
+    assert.equal(ui.buildRequest(attrs, {}, null, { change: true, value: null }).body.attribute_group, "");
+    assert.deepEqual(ui.buildRequest(attrs, {}, { change: true, value: "zero" }, { change: false, value: "apparel" }).body,
+        { attributes: {}, tax_class: "zero" });
+    const none = ui.buildRequest(attrs, {}, { change: false }, { change: false, value: "apparel" });
+    assert.equal(none.ok, false);
+    assert.match(none.error, /the attribute group/);
+});
+
+test("readGroupEntry reads the group row", () => {
+    const fields = { "[data-batch-group-change]": { checked: true }, "[data-batch-group-value]": { value: "apparel" } };
+    assert.deepEqual(ui.readGroupEntry({ querySelector: (sel) => fields[sel] || null }), { change: true, value: "apparel" });
+    assert.deepEqual(ui.readGroupEntry({ querySelector: () => null }), { change: false, value: "" });
+});
+
+test("mount shows the group row from the server and posts the group", async () => {
+    const page = fakePage(["a"]);
+    page.rows[0].checked = true;
+    const posts = [];
+    ui.mount({
+        host: page.host,
+        gridBox: page.gridBox,
+        api: (url, options) => {
+            if (options && options.method === "POST") {
+                posts.push(JSON.parse(options.body));
+                return Promise.resolve({ data: { updated: 1 } });
+            }
+            return Promise.resolve({ data: { attributes: [], tax_classes: [], attribute_groups: [{ code: "apparel", label: "Apparel" }], max_products: 500 } });
+        },
+        errorMessage: (_, fallback) => fallback
+    });
+    const groupChange = fakeEl({ checked: true });
+    const groupValue = { value: "apparel", disabled: true };
+    const fields = {
+        "[data-batch-group-change]": groupChange,
+        "[data-batch-group-value]": groupValue,
+        'button[type="submit"]': fakeEl()
+    };
+    const form = fakeEl({
+        querySelector: (sel) => fields[sel] || fakeEl(),
+        querySelectorAll: () => []
+    });
+    page.panel.querySelector = () => form;
+    await page.openBtn.fire("click");
+    await new Promise((r) => setImmediate(r));
+    assert.match(page.panel.innerHTML, /data-batch-group-change/);
+    await groupChange.fire("change");
+    assert.equal(groupValue.disabled, false, "ticking Change enables the value");
+    await form.fire("submit");
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(posts, [{ product_ids: ["a"], attributes: {}, attribute_group: "apparel" }]);
 });

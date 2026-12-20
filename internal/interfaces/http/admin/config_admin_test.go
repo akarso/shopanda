@@ -388,6 +388,97 @@ func TestConfigAdmin_Update_InvalidKey(t *testing.T) {
 	}
 }
 
+// PR-1913c: the default tax class is one of the known classes; "" (store:
+// use the shop value) is allowed; values are stored lower-case.
+func TestConfigAdmin_Update_TaxDefaultClass(t *testing.T) {
+	for _, tc := range []struct {
+		value  string
+		status int
+		stored interface{}
+	}{
+		{`"Reduced"`, http.StatusOK, "reduced"},
+		{`""`, http.StatusOK, ""},
+		{`"23%"`, http.StatusUnprocessableEntity, nil},
+		{`"luxury"`, http.StatusUnprocessableEntity, nil},
+		{`23`, http.StatusUnprocessableEntity, nil},
+	} {
+		repo := newMockConfigRepo()
+		h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":`+tc.value+`}}`))
+		req.Header.Set("Content-Type", "application/json")
+		h.Update().ServeHTTP(rec, req)
+		if rec.Code != tc.status {
+			t.Fatalf("%s: status = %d, want %d; body: %s", tc.value, rec.Code, tc.status, rec.Body.String())
+		}
+		if got := repo.entries["tax.default_class"]; got != tc.stored {
+			t.Fatalf("%s: stored %v, want %v", tc.value, got, tc.stored)
+		}
+	}
+}
+
+// PR-1913d: unset tax switches read as their defaults (prices include tax
+// and the rate shows; net price and VAT amount hidden), all store-scoped.
+func TestConfigAdmin_TaxSwitchDefaults(t *testing.T) {
+	repo := newMockConfigRepo()
+	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
+
+	rec := httptest.NewRecorder()
+	h.Get().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/config?group=tax", nil))
+	var envelope struct {
+		Data struct {
+			Entries     map[string]interface{} `json:"entries"`
+			FieldScopes map[string]string      `json:"field_scopes"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("unmarshal: %v; body: %s", err, rec.Body.String())
+	}
+	want := map[string]interface{}{
+		"tax.included":           true,
+		"tax.display_tax_rate":   true,
+		"tax.display_net_price":  false,
+		"tax.display_tax_amount": false,
+	}
+	for key, v := range want {
+		if got := envelope.Data.Entries[key]; got != v {
+			t.Errorf("default %s = %v, want %v", key, got, v)
+		}
+		if got := envelope.Data.FieldScopes[key]; got != "store" {
+			t.Errorf("scope %s = %q, want store", key, got)
+		}
+	}
+}
+
+// PR-1913d: the tax switches take booleans only.
+func TestConfigAdmin_Update_TaxSwitchesAreBoolean(t *testing.T) {
+	for _, key := range []string{"tax.included", "tax.display_net_price", "tax.display_tax_amount", "tax.display_tax_rate"} {
+		for _, tc := range []struct {
+			value  string
+			status int
+			stored interface{}
+		}{
+			{`true`, http.StatusOK, true},
+			{`false`, http.StatusOK, false},
+			{`"true"`, http.StatusUnprocessableEntity, nil},
+			{`1`, http.StatusUnprocessableEntity, nil},
+		} {
+			repo := newMockConfigRepo()
+			h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"`+key+`":`+tc.value+`}}`))
+			req.Header.Set("Content-Type", "application/json")
+			h.Update().ServeHTTP(rec, req)
+			if rec.Code != tc.status {
+				t.Fatalf("%s=%s: status = %d, want %d; body: %s", key, tc.value, rec.Code, tc.status, rec.Body.String())
+			}
+			if got := repo.entries[key]; got != tc.stored {
+				t.Fatalf("%s=%s: stored %v, want %v", key, tc.value, got, tc.stored)
+			}
+		}
+	}
+}
+
 func TestConfigAdmin_TestEmail_OK(t *testing.T) {
 	repo := newMockConfigRepo()
 	repo.entries["mail.smtp.host"] = "smtp.db.test"
@@ -507,7 +598,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 
 	// Write global value first.
 	globalRec := httptest.NewRecorder()
-	globalReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{currency} {amount}"}}`))
+	globalReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"standard"}}`))
 	globalReq.Header.Set("Content-Type", "application/json")
 	h.Update().ServeHTTP(globalRec, globalReq)
 	if globalRec.Code != http.StatusOK {
@@ -516,7 +607,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 
 	// Write store override with explicit scoped context.
 	scopedRec := httptest.NewRecorder()
-	scopedReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{amount} {currency}"}}`))
+	scopedReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"reduced"}}`))
 	scopedReq.Header.Set("Content-Type", "application/json")
 	scopedReq = withAdminStoreScope(scopedReq, "store-eu")
 	h.Update().ServeHTTP(scopedRec, scopedReq)
@@ -540,8 +631,8 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 	if err := json.Unmarshal(scopedGetRec.Body.Bytes(), &scopedEnv); err != nil {
 		t.Fatalf("unmarshal scoped get: %v", err)
 	}
-	if scopedEnv.Data.Entries["tax.default_class"] != "{amount} {currency}" {
-		t.Fatalf("scoped tax.default_class = %v, want {amount} {currency}", scopedEnv.Data.Entries["tax.default_class"])
+	if scopedEnv.Data.Entries["tax.default_class"] != "reduced" {
+		t.Fatalf("scoped tax.default_class = %v, want reduced", scopedEnv.Data.Entries["tax.default_class"])
 	}
 
 	// Global read keeps global value.
@@ -559,8 +650,8 @@ func TestConfigAdmin_ScopedUpdateAndRead_BackwardFallback(t *testing.T) {
 	if err := json.Unmarshal(globalGetRec.Body.Bytes(), &globalEnv); err != nil {
 		t.Fatalf("unmarshal global get: %v", err)
 	}
-	if globalEnv.Data.Entries["tax.default_class"] != "{currency} {amount}" {
-		t.Fatalf("global tax.default_class = %v, want {currency} {amount}", globalEnv.Data.Entries["tax.default_class"])
+	if globalEnv.Data.Entries["tax.default_class"] != "standard" {
+		t.Fatalf("global tax.default_class = %v, want standard", globalEnv.Data.Entries["tax.default_class"])
 	}
 }
 
@@ -569,7 +660,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
 
 	globalRec := httptest.NewRecorder()
-	globalReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{currency} {amount}"}}`))
+	globalReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"standard"}}`))
 	globalReq.Header.Set("Content-Type", "application/json")
 	h.Update().ServeHTTP(globalRec, globalReq)
 	if globalRec.Code != http.StatusOK {
@@ -577,7 +668,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	}
 
 	euRec := httptest.NewRecorder()
-	euReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{amount} EUR"}}`))
+	euReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"reduced"}}`))
 	euReq.Header.Set("Content-Type", "application/json")
 	euReq = withAdminStoreScope(euReq, "store-eu")
 	h.Update().ServeHTTP(euRec, euReq)
@@ -586,7 +677,7 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	}
 
 	usRec := httptest.NewRecorder()
-	usReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"USD {amount}"}}`))
+	usReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"zero"}}`))
 	usReq.Header.Set("Content-Type", "application/json")
 	usReq = withAdminStoreScope(usReq, "store-us")
 	h.Update().ServeHTTP(usRec, usReq)
@@ -616,8 +707,8 @@ func TestConfigAdmin_ScopedUpdateAndRead_ContextScopeOverridesConflictingQuery(t
 	if conflictEnv.Data.Scope.StoreID != "store-us" {
 		t.Fatalf("resolved store scope = %q, want %q", conflictEnv.Data.Scope.StoreID, "store-us")
 	}
-	if conflictEnv.Data.Entries["tax.default_class"] != "USD {amount}" {
-		t.Fatalf("tax.default_class = %v, want USD {amount}", conflictEnv.Data.Entries["tax.default_class"])
+	if conflictEnv.Data.Entries["tax.default_class"] != "zero" {
+		t.Fatalf("tax.default_class = %v, want zero", conflictEnv.Data.Entries["tax.default_class"])
 	}
 }
 
@@ -662,7 +753,7 @@ func TestConfigAdmin_Update_ScopeIncludesLanguageAndCurrency(t *testing.T) {
 	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"{amount} {currency}"}}`))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config", strings.NewReader(`{"entries":{"tax.default_class":"reduced"}}`))
 	req.Header.Set("Content-Type", "application/json")
 	req = withAdminScope(req, "store-eu", "en", "EUR")
 	h.Update().ServeHTTP(rec, req)
@@ -699,7 +790,7 @@ func TestConfigAdmin_Update_UsesQueryStoreScopeWhenContextStoreIsEmpty(t *testin
 	h := testConfigAdminHandler(repo, func(context.Context, admin.SMTPTestConfig, string) error { return nil })
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config?store_id=store-eu", strings.NewReader(`{"entries":{"tax.default_class":"{amount} EUR"}}`))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/config?store_id=store-eu", strings.NewReader(`{"entries":{"tax.default_class":"reduced"}}`))
 	req.Header.Set("Content-Type", "application/json")
 	req = withAdminScope(req, "", "en", "EUR")
 	h.Update().ServeHTTP(rec, req)
@@ -707,8 +798,8 @@ func TestConfigAdmin_Update_UsesQueryStoreScopeWhenContextStoreIsEmpty(t *testin
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
-	if repo.entries["store::store-eu::tax.default_class"] != "{amount} EUR" {
-		t.Fatalf("scoped entry = %v, want %v", repo.entries["store::store-eu::tax.default_class"], "{amount} EUR")
+	if repo.entries["store::store-eu::tax.default_class"] != "reduced" {
+		t.Fatalf("scoped entry = %v, want %v", repo.entries["store::store-eu::tax.default_class"], "reduced")
 	}
 
 	var envelope struct {

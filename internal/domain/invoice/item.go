@@ -17,6 +17,11 @@ type Item struct {
 	// DiscountAmount is the line discount copied from the order line
 	// (PR-1917). The zero value means no discount.
 	DiscountAmount shared.Money
+	// IncludedTaxAmount is the VAT inside UnitPrice and DiscountAmount when
+	// the order line was priced tax-inclusive (PR-1913b). LineTotal takes it
+	// out, so the invoice subtotal stays net. The zero value means the line
+	// was priced exclusive (VAT on top), as every invoice before PR-1913b.
+	IncludedTaxAmount shared.Money
 }
 
 // validateItemFields checks the basic field constraints shared by NewItem and Validate.
@@ -64,7 +69,35 @@ func (it Item) Validate(currency string) error {
 	if it.UnitPrice.Currency() != currency {
 		return errors.New("invoice item: currency mismatch")
 	}
-	return it.validateDiscount(it.Discount())
+	if err := it.validateDiscount(it.Discount()); err != nil {
+		return err
+	}
+	_, err := it.LineTotal()
+	return err
+}
+
+// SetIncludedTax records the VAT already inside the line price. It must be
+// in the unit price currency, non-negative and not above the discounted
+// line.
+func (it *Item) SetIncludedTax(amount shared.Money) error {
+	next := *it
+	next.IncludedTaxAmount = amount
+	if _, err := next.LineTotal(); err != nil {
+		return err
+	}
+	it.IncludedTaxAmount = amount
+	return nil
+}
+
+// IncludedTax returns the VAT inside the line price, or zero in the unit
+// price currency.
+func (it Item) IncludedTax() shared.Money {
+	if it.IncludedTaxAmount.Currency() == "" {
+		if zero, err := shared.Zero(it.UnitPrice.Currency()); err == nil {
+			return zero
+		}
+	}
+	return it.IncludedTaxAmount
 }
 
 // SetDiscount records the line discount. It must be in the unit price
@@ -92,8 +125,8 @@ func (it Item) Discount() shared.Money {
 	return it.DiscountAmount
 }
 
-// LineTotal returns the line net: GrossTotal minus Discount. The invoice
-// subtotal is the sum of line nets.
+// LineTotal returns the line net: GrossTotal minus Discount minus the
+// included VAT. The invoice subtotal is the sum of line nets.
 func (it Item) LineTotal() (shared.Money, error) {
 	gross, err := it.GrossTotal()
 	if err != nil {
@@ -102,7 +135,21 @@ func (it Item) LineTotal() (shared.Money, error) {
 	if err := it.validateDiscount(it.Discount()); err != nil {
 		return shared.Money{}, err
 	}
-	return gross.Sub(it.Discount())
+	net, err := gross.Sub(it.Discount())
+	if err != nil {
+		return shared.Money{}, err
+	}
+	included := it.IncludedTax()
+	if included.Currency() != it.UnitPrice.Currency() {
+		return shared.Money{}, errors.New("invoice item: included tax currency mismatch")
+	}
+	if included.IsNegative() {
+		return shared.Money{}, errors.New("invoice item: included tax must be non-negative")
+	}
+	if included.Amount() > net.Amount() {
+		return shared.Money{}, errors.New("invoice item: included tax exceeds line total")
+	}
+	return net.Sub(included)
 }
 
 func (it Item) validateDiscount(amount shared.Money) error {

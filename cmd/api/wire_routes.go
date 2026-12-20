@@ -16,6 +16,7 @@ import (
 	cacheApp "github.com/akarso/shopanda/internal/application/cache"
 	catalogApp "github.com/akarso/shopanda/internal/application/catalog"
 	orderApp "github.com/akarso/shopanda/internal/application/order"
+	appPricing "github.com/akarso/shopanda/internal/application/pricing"
 	storeidentity "github.com/akarso/shopanda/internal/application/storeidentity"
 	themeapp "github.com/akarso/shopanda/internal/application/theme"
 	"github.com/akarso/shopanda/internal/domain/mail"
@@ -48,7 +49,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Use(shophttp.RateLimitMiddlewareWithFactory(cfg.RateLimit, log, rt.rateLimitFactory))
 	// Logging wraps BodyLimit so 413 from MaxBytesReader is captured in access logs.
 	router.Use(shophttp.LoggingMiddleware(log))
-	router.Use(shophttp.BodyLimitMiddleware(cfg.HTTP.MaxBodyBytes, cfg.HTTP.MediaMaxBodyBytes))
+	router.Use(shophttp.BodyLimitMiddleware(cfg.HTTP.MaxBodyBytes, cfg.HTTP.MediaUploadBodyBytes()))
 	router.Use(storefront.AuthMiddleware(rt.tokenParser))
 	router.Use(admin.AdminContextMiddleware())
 	router.Use(shophttp.CSRFMiddleware(cfg.RateLimit.TrustedProxies...))
@@ -119,6 +120,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	requireSearchReindex := admin.RequirePermission(rbac.SearchReindex)
 	requireCacheRead := admin.RequirePermission(rbac.CacheRead)
 	requireCacheClear := admin.RequireAnyPermission(rbac.CacheWrite, rbac.CacheClearAll)
+	requireCacheWrite := admin.RequirePermission(rbac.CacheWrite)
 	requireCachePurgeURL := admin.RequirePermission(rbac.CachePurgeURL)
 
 	// Auth routes.
@@ -192,6 +194,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("PUT /api/v1/admin/products/{id}/variants/{variantId}/price", requireProductsWrite(rt.productPriceAdmin.Update()))
 	router.Handle("GET /api/v1/admin/stores/{id}/price-currency", requireProductsRead(rt.priceCurrencyAdmin.Mix()))
 	router.Handle("POST /api/v1/admin/stores/{id}/price-currency/relabel", requireProductsWrite(rt.priceCurrencyAdmin.Relabel()))
+	router.Handle("GET /api/v1/admin/prices", requireProductsRead(rt.priceGridAdmin.List()))
+	router.Handle("PUT /api/v1/admin/prices/batch", requireProductsWrite(rt.priceGridAdmin.SaveBatch()))
 	router.Handle("GET /api/v1/admin/products/{id}/bundle-components", requireProductsRead(rt.productCompositionAdmin.ListBundleComponents()))
 	router.Handle("POST /api/v1/admin/products/{id}/bundle-components", requireProductsWrite(rt.productCompositionAdmin.AddBundleComponent()))
 	router.Handle("DELETE /api/v1/admin/products/{id}/bundle-components/{componentId}", requireProductsWrite(rt.productCompositionAdmin.RemoveBundleComponent()))
@@ -204,6 +208,8 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("PUT /api/v1/admin/products/{id}/configurable-variant-bindings", requireProductsWrite(rt.productCompositionAdmin.ReplaceConfigurableVariantBindings()))
 	router.Handle("GET /api/v1/admin/products/{id}/relations", requireProductsRead(rt.productRelationsAdmin.Get()))
 	router.Handle("PUT /api/v1/admin/products/{id}/relations", requireProductsWrite(rt.productRelationsAdmin.Put()))
+	router.Handle("GET /api/v1/admin/products/{id}/documents", requireProductsRead(rt.productDocumentsAdmin.Get()))
+	router.Handle("PUT /api/v1/admin/products/{id}/documents", requireProductsWrite(rt.productDocumentsAdmin.Put()))
 	router.Handle("GET /api/v1/admin/products/{id}/linked-eligible-parents", requireProductsRead(rt.linkedEligibilityAdmin.ListParents()))
 	router.Handle("POST /api/v1/admin/products/{id}/linked-eligible-parents", requireProductsWrite(rt.linkedEligibilityAdmin.AddParent()))
 	router.Handle("DELETE /api/v1/admin/products/{id}/linked-eligible-parents/{parentId}", requireProductsWrite(rt.linkedEligibilityAdmin.RemoveParent()))
@@ -240,17 +246,25 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/customers", requireCustomersRead(rt.customerAdmin.List()))
 	router.Handle("GET /api/v1/admin/customers/{customerId}", requireCustomersRead(rt.customerAdmin.Get()))
 	router.Handle("DELETE /api/v1/admin/customers/{customerId}", requireCustomersWrite(rt.customerAdmin.Delete()))
+	router.Handle("POST /api/v1/admin/customers/batch", requireCustomersWrite(rt.customerAdmin.Batch()))
 	router.Handle("POST /api/v1/admin/customers/{customerId}/revoke-sessions", requireCustomersWrite(rt.customerAdmin.RevokeSessions()))
 	router.Handle("GET /api/v1/admin/customers/{customerId}/store-credit", requireCustomersRead(rt.storeCreditAdmin.Get()))
 	// Back-in-stock sign-ups hold customer addresses (PR-2114).
 	router.Handle("GET /api/v1/admin/back-in-stock", requireCustomersRead(rt.backInStockAdmin.List()))
 	router.Handle("GET /api/v1/admin/back-in-stock/export", requireCustomersRead(rt.backInStockAdmin.Export()))
+	router.Handle("POST /api/v1/admin/back-in-stock/export", requireCustomersRead(rt.backInStockAdmin.Export()))
+	router.Handle("POST /api/v1/admin/back-in-stock/unsubscribe", requireCustomersWrite(rt.backInStockAdmin.Unsubscribe()))
 	router.Handle("POST /api/v1/admin/customers/{customerId}/store-credit/issue", requireStoreCreditWrite(rt.storeCreditAdmin.Issue()))
 	router.Handle("GET /api/v1/admin/jobs", requireJobsRead(rt.jobAdmin.List()))
+	router.Handle("GET /api/v1/admin/jobs/types", requireJobsRead(rt.jobAdmin.Types()))
+	router.Handle("POST /api/v1/admin/jobs/batch", requireJobsWrite(rt.jobAdmin.Batch()))
 	router.Handle("GET /api/v1/admin/jobs/{id}", requireJobsRead(rt.jobAdmin.Get()))
 	router.Handle("POST /api/v1/admin/jobs/{id}/retry", requireJobsWrite(rt.jobAdmin.Retry()))
 	router.Handle("POST /api/v1/admin/jobs/{id}/cancel", requireJobsWrite(rt.jobAdmin.Cancel()))
 	router.Handle("GET /api/v1/admin/cache/stats", requireCacheRead(rt.cacheAdmin.Stats()))
+	router.Handle("GET /api/v1/admin/cache/catalog", requireCacheRead(rt.cacheAdmin.Catalog()))
+	router.Handle("GET /api/v1/admin/cache/keys", requireCacheWrite(rt.cacheAdmin.Keys()))
+	router.Handle("GET /api/v1/admin/cache/count", requireCacheWrite(rt.cacheAdmin.Count()))
 	router.Handle("POST /api/v1/admin/cache/clear", requireCacheClear(rt.cacheAdmin.Clear()))
 	router.Handle("POST /api/v1/admin/cache/purge-url", requireCachePurgeURL(rt.cacheAdmin.PurgeURL()))
 	router.Handle("POST /api/v1/admin/search/reindex", requireSearchReindex(rt.searchAdmin.Trigger()))
@@ -283,6 +297,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("POST /api/v1/admin/returns/{returnId}/refund", requireOrdersWrite(rt.returnAdmin.Refund()))
 	router.Handle("GET /api/v1/admin/reviews", requireProductsRead(rt.reviewAdmin.List()))
 	router.Handle("GET /api/v1/admin/reviews/{reviewId}", requireProductsRead(rt.reviewAdmin.Get()))
+	router.Handle("POST /api/v1/admin/reviews/batch", requireProductsWrite(rt.reviewAdmin.Batch()))
 	router.Handle("POST /api/v1/admin/reviews/{reviewId}/approve", requireProductsWrite(rt.reviewAdmin.Approve()))
 	router.Handle("POST /api/v1/admin/reviews/{reviewId}/reject", requireProductsWrite(rt.reviewAdmin.Reject()))
 	router.Handle("GET /api/v1/admin/reports/epr", requireProductsRead(rt.eprReportAdmin.Export()))
@@ -294,6 +309,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/media", requireMediaRead(rt.mediaHandler.List()))
 	router.Handle("POST /api/v1/admin/media", requireMediaWrite(rt.mediaHandler.Upload()))
 	router.Handle("POST /api/v1/admin/media/upload", requireMediaWrite(rt.mediaHandler.Upload()))
+	router.Handle("POST /api/v1/admin/media/batch", requireMediaWrite(rt.mediaHandler.Batch()))
 	router.Handle("DELETE /api/v1/admin/media/{assetId}", requireMediaWrite(rt.mediaHandler.Delete()))
 	// Register local media routes only for concrete *localfs.Storage so a
 	// wrapper cannot advertise URLs this process does not serve.
@@ -328,6 +344,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	}
 	router.Handle("GET /api/v1/admin/audit", requireAuditRead(rt.auditLogAdmin.List()))
 	router.Handle("GET /api/v1/admin/audit/export", requireAuditRead(rt.auditLogAdmin.Export()))
+	router.Handle("GET /api/v1/admin/audit/facets", requireAuditRead(rt.auditLogAdmin.Facets()))
 	router.Handle("GET /api/v1/admin/webhooks/events", requireSettingsRead(rt.webhookEndpointAdmin.Catalog()))
 	router.Handle("GET /api/v1/admin/webhooks", requireSettingsRead(rt.webhookEndpointAdmin.List()))
 	router.Handle("POST /api/v1/admin/webhooks", requireSettingsWrite(rt.webhookEndpointAdmin.Create()))
@@ -341,6 +358,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/grids/{name}", requireAuth(rt.schemaHandler.GetGrid()))
 	router.Handle("GET /api/v1/admin/pages", requireContentRead(rt.pageAdmin.List()))
 	router.Handle("POST /api/v1/admin/pages", requireContentWrite(rt.pageAdmin.Create()))
+	router.Handle("POST /api/v1/admin/pages/batch", requireContentWrite(rt.pageAdmin.Batch()))
 	router.Handle("PUT /api/v1/admin/pages/{id}", requireContentWrite(rt.pageAdmin.Update()))
 	router.Handle("DELETE /api/v1/admin/pages/{id}", requireContentWrite(rt.pageAdmin.Delete()))
 	router.Handle("GET /api/v1/admin/menus", requireContentRead(rt.menuAdmin.List()))
@@ -348,6 +366,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("PUT /api/v1/admin/menus/{id}", requireContentWrite(rt.menuAdmin.Update()))
 	router.Handle("GET /api/v1/admin/content-blocks", requireContentRead(rt.contentBlockAdmin.List()))
 	router.Handle("POST /api/v1/admin/content-blocks", requireContentWrite(rt.contentBlockAdmin.Create()))
+	router.Handle("POST /api/v1/admin/content-blocks/batch", requireContentWrite(rt.contentBlockAdmin.Batch()))
 	router.Handle("GET /api/v1/admin/content-blocks/{id}", requireContentRead(rt.contentBlockAdmin.Get()))
 	router.Handle("PUT /api/v1/admin/content-blocks/{id}", requireContentWrite(rt.contentBlockAdmin.Update()))
 	router.Handle("DELETE /api/v1/admin/content-blocks/{id}", requireContentWrite(rt.contentBlockAdmin.Delete()))
@@ -367,6 +386,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/coupons", requireProductsRead(rt.couponAdmin.List()))
 	router.Handle("GET /api/v1/admin/coupons/{id}", requireProductsRead(rt.couponAdmin.Get()))
 	router.Handle("POST /api/v1/admin/coupons", requireProductsWrite(rt.couponAdmin.Create()))
+	router.Handle("POST /api/v1/admin/coupons/batch", requireProductsWrite(rt.couponAdmin.Batch()))
 	router.Handle("PUT /api/v1/admin/coupons/{id}", requireProductsWrite(rt.couponAdmin.Update()))
 	router.Handle("DELETE /api/v1/admin/coupons/{id}", requireProductsWrite(rt.couponAdmin.Delete()))
 	router.Handle("GET /api/v1/admin/promotions", requireProductsRead(rt.promotionAdmin.List()))
@@ -375,7 +395,9 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("POST /api/v1/admin/promotions", requireProductsWrite(rt.promotionAdmin.Create()))
 	router.Handle("PUT /api/v1/admin/promotions/{id}", requireProductsWrite(rt.promotionAdmin.Update()))
 	router.Handle("DELETE /api/v1/admin/promotions/{id}", requireProductsWrite(rt.promotionAdmin.Delete()))
+	router.Handle("POST /api/v1/admin/promotions/batch", requireProductsWrite(rt.promotionAdmin.Batch()))
 	router.Handle("GET /api/v1/admin/attributes", requireCategoriesRead(rt.attributeAdmin.ListAttributes()))
+	router.Handle("GET /api/v1/admin/attribute-languages", requireCategoriesRead(rt.attributeAdmin.OptionLanguages()))
 	router.Handle("GET /api/v1/admin/attributes/{code}", requireCategoriesRead(rt.attributeAdmin.GetAttribute()))
 	router.Handle("POST /api/v1/admin/attributes", requireCategoriesWrite(rt.attributeAdmin.CreateAttribute()))
 	router.Handle("PUT /api/v1/admin/attributes/{code}", requireCategoriesWrite(rt.attributeAdmin.UpdateAttribute()))
@@ -386,6 +408,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("PUT /api/v1/admin/attribute-groups/{code}", requireCategoriesWrite(rt.attributeAdmin.UpdateGroup()))
 	router.Handle("DELETE /api/v1/admin/attribute-groups/{code}", requireCategoriesWrite(rt.attributeAdmin.DeleteGroup()))
 	router.Handle("GET /api/v1/admin/extensions/fields", requireExtensionsRead(rt.extensionFieldAdmin.ListFields()))
+	router.Handle("GET /api/v1/admin/extensions/option-languages", requireExtensionsRead(rt.extensionFieldAdmin.OptionLanguages()))
 	router.Handle("GET /api/v1/admin/extensions/fields/{code}", requireExtensionsRead(rt.extensionFieldAdmin.GetField()))
 	router.Handle("POST /api/v1/admin/extensions/fields", requireExtensionsWrite(rt.extensionFieldAdmin.CreateField()))
 	router.Handle("PUT /api/v1/admin/extensions/fields/{code}", requireExtensionsWrite(rt.extensionFieldAdmin.UpdateField()))
@@ -400,6 +423,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 	router.Handle("GET /api/v1/admin/extensions/ports", requireExtensionsRead(rt.extensionPortAdmin.ListPorts()))
 	router.Handle("GET /api/v1/admin/inventory", requireProductsRead(rt.inventoryAdmin.List()))
 	router.Handle("PUT /api/v1/admin/inventory/{variantId}", requireProductsWrite(rt.inventoryAdmin.Adjust()))
+	router.Handle("PUT /api/v1/admin/inventory/batch", requireProductsWrite(rt.inventoryAdmin.SaveBatch()))
 	// PR-1982: shop and product stock rules (backorders).
 	router.Handle("GET /api/v1/admin/stock-settings", requireSettingsRead(rt.stockSettingsAdmin.GetShop()))
 	router.Handle("PUT /api/v1/admin/stock-settings", requireSettingsWrite(rt.stockSettingsAdmin.UpdateShop()))
@@ -540,6 +564,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithWordingOverrides(rt.wording).
 			WithBus(rt.bus).
 			WithLegalConfig(rt.repos.configRepo).
+			WithShelfTax(appPricing.NewShelfTaxResolver(rt.repos.taxRateRepo, rt.repos.configRepo)).
 			WithStoreIdentity(rt.storeIdentitySvc).
 			WithSiteIdentity(rt.siteIdentitySvc).
 			WithMenus(rt.repos.menuRepo, rt.menuResolver).
@@ -547,6 +572,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithCart(rt.repos.variantRepo, rt.cartService).
 			WithStockRules(rt.repos.stockRepo, rt.stockRules).
 			WithZeroStockDisplay(rt.stockRules).
+			WithInStockFilter(rt.stockRules).
 			WithBackInStock(rt.backInStock).
 			WithBundleComponents(rt.repos.bundleComponentRepo).
 			WithConfigurable(rt.repos.configurableOptionRepo, rt.configurableBindingService).
@@ -570,6 +596,7 @@ func buildServeHandler(cfg *config.Config, log logger.Logger, rt *serveRuntime, 
 			WithImageRenditions(rt.mediaService).
 			WithSimilarProducts(catalogApp.NewSimilarProducts(rt.repos.productRepo, rt.repos.configRepo).WithVisibility(rt.visibilityFacts, rt.visibilityOpts)).
 			WithProductRelations(rt.productRelations).
+			WithProductDocuments(rt.productDocuments).
 			WithCSPEnabled(cfg.Frontend.CSPEnabled)
 		sfHandler = attachStorefrontClaimAPI(sfHandler, rt, cfg)
 		if cfg.Cache.FullPage.Enabled && rt.appCache != nil {

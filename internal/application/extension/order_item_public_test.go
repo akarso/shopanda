@@ -59,7 +59,7 @@ func TestPublicOrderItemAPIByVariant(t *testing.T) {
 	if m["acme.gift.message"] != "hi" {
 		t.Fatalf("map = %+v", m)
 	}
-	rows := extensionapp.ExtensionDisplayRows(reg, items)
+	rows := extensionapp.ExtensionDisplayRows(reg, items, "")
 	if len(rows) != 1 || rows[0].Label != "Gift" || rows[0].Value != "hi" {
 		t.Fatalf("rows = %+v", rows)
 	}

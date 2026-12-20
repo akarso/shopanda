@@ -97,6 +97,10 @@ func newCacheAdminRouterWithCheck(h *admin.CacheAdminHandler, has func(identity.
 	withAdminContext := admin.AdminContextMiddleware()
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/v1/admin/cache/stats", withAdminContext(requireRead(h.Stats())))
+	mux.Handle("GET /api/v1/admin/cache/catalog", withAdminContext(requireRead(h.Catalog())))
+	requireWrite := admin.RequirePermissionUsing(has, rbac.CacheWrite)
+	mux.Handle("GET /api/v1/admin/cache/keys", withAdminContext(requireWrite(h.Keys())))
+	mux.Handle("GET /api/v1/admin/cache/count", withAdminContext(requireWrite(h.Count())))
 	mux.Handle("POST /api/v1/admin/cache/clear", withAdminContext(requireClear(h.Clear())))
 	mux.Handle("POST /api/v1/admin/cache/purge-url", withAdminContext(requirePurgeURL(h.PurgeURL())))
 	return mux
@@ -180,6 +184,63 @@ func TestCacheAdminHandler_Stats_Forbidden(t *testing.T) {
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403; body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// PR-1906c: the catalog for the clear form, behind cache.read, not audited.
+func TestCacheAdminHandler_Catalog(t *testing.T) {
+	h, repo := newCacheAdminHandlerWithAudit(t, newMemCache(), nil)
+	mux := newCacheAdminRouter(h)
+	req := testhelper.AdminRequest(httptest.NewRequest(http.MethodGet, "/api/v1/admin/cache/catalog", nil), "admin-1")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Data struct {
+			Tags     []map[string]interface{} `json:"tags"`
+			Prefixes []map[string]interface{} `json:"prefixes"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	want := cacheapp.ClearCatalog()
+	if len(resp.Data.Tags) != len(want.Tags) || len(resp.Data.Prefixes) != len(want.Prefixes) {
+		t.Fatalf("catalog = %s", rec.Body.String())
+	}
+	product := resp.Data.Tags[0]
+	if product["code"] != "product" || product["prefix"] != "product:" || product["picker"] != "product" || product["value"] != nil || product["label"] != "Product" {
+		t.Fatalf("product tag = %+v", product)
+	}
+	lang := map[string]interface{}{}
+	for _, e := range resp.Data.Tags {
+		if e["code"] == "lang" {
+			lang = e
+		}
+	}
+	last := resp.Data.Tags[len(resp.Data.Tags)-1]
+	if lang["lower_case_id"] != true || last["value"] != "fpc:stock-rules" {
+		t.Fatalf("tags = %+v", resp.Data.Tags)
+	}
+	for _, k := range []string{"picker", "prefix", "suffix", "lower_case_id"} {
+		if _, has := last[k]; has {
+			t.Fatalf("a fixed tag has no %s: %+v", k, last)
+		}
+	}
+	if p := resp.Data.Prefixes[1]; p["suffix"] != ":" || p["picker"] != "product" {
+		t.Fatalf("product prefix = %+v", p)
+	}
+	if len(repo.records) != 0 {
+		t.Fatalf("catalog reads are not audited: %+v", repo.records)
+	}
+
+	req = testhelper.AuthenticatedRequest(httptest.NewRequest(http.MethodGet, "/api/v1/admin/cache/catalog", nil), "support-1", identity.RoleSupport)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("support: status = %d", rec.Code)
 	}
 }
 

@@ -40,10 +40,13 @@ type integrationIdempotencyResp struct {
 	ExpiresAt      string          `json:"expires_at"`
 }
 
-// List handles GET /api/v1/admin/integrations/idempotency.
+// List handles GET /api/v1/admin/integrations/idempotency: plugin,
+// completed, key (part of the key, case ignored) and sort (created_at or
+// -created_at, newest first by default). It asks for one row more than the
+// page and answers has_more instead of a total (PR-1918g3).
 func (h *IntegrationIdempotencyAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return
@@ -54,15 +57,32 @@ func (h *IntegrationIdempotencyAdminHandler) List() http.HandlerFunc {
 			return
 		}
 
+		key := strings.TrimSpace(r.URL.Query().Get("key"))
+		if utf8.RuneCountInString(key) > domainintegration.MaxIdempotencyKeyLen {
+			httpshared.JSONError(w, apperror.Validation("key must be at most 255 characters"))
+			return
+		}
+		ascending, err := domainintegration.ParseIdempotencySort(strings.TrimSpace(r.URL.Query().Get("sort")))
+		if err != nil {
+			httpshared.JSONError(w, apperror.Validation(err.Error()))
+			return
+		}
+
 		items, err := h.repo.List(r.Context(), domainintegration.IdempotencyListFilter{
 			PluginSlug: strings.TrimSpace(r.URL.Query().Get("plugin")),
 			Completed:  completed,
+			Key:        key,
+			Ascending:  ascending,
 			Offset:     offset,
-			Limit:      limit,
+			Limit:      limit + 1,
 		})
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return
+		}
+		more := len(items) > limit
+		if more {
+			items = items[:limit]
 		}
 
 		resp := make([]integrationIdempotencyResp, 0, len(items))
@@ -70,9 +90,10 @@ func (h *IntegrationIdempotencyAdminHandler) List() http.HandlerFunc {
 			resp = append(resp, toIntegrationIdempotencyResp(item, false))
 		}
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
-			"records": resp,
-			"offset":  offset,
-			"limit":   limit,
+			"records":  resp,
+			"offset":   offset,
+			"limit":    limit,
+			"has_more": more,
 		})
 	}
 }

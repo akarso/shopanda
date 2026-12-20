@@ -26,8 +26,9 @@ type MenuResolver struct {
 type resolveTargets struct {
 	categories map[string]*catalog.Category
 	pages      map[string]*domaincms.Page
-	// childCategories holds child categories by parent ID, sorted by
-	// position then name. Loaded only when an item shows a category tree.
+	// childCategories holds child categories by parent ID ("" for top-level
+	// categories), sorted by position then name. Loaded only when an item
+	// shows a category tree.
 	childCategories map[string][]catalog.Category
 }
 
@@ -155,7 +156,14 @@ func (r *MenuResolver) resolveItem(item *domaincms.MenuItem, children map[string
 		}
 	}
 	if item.ShowCategoryTree() {
-		resolved.Children = mergeCategoryTree(resolved.Children, categoryTree(targets.childCategories, item.LinkTarget(), MaxCategoryTreeDepth))
+		// The Categories link lists every top-level category (PR-2154).
+		parentID := item.LinkTarget()
+		if item.IsCategoriesLink() {
+			parentID = ""
+		}
+		// Since PR-2154 a menu with both the tree and items nested by hand
+		// cannot be saved; one saved before keeps the PR-2123 merge here.
+		resolved.Children = mergeCategoryTree(resolved.Children, categoryTree(targets.childCategories, parentID, MaxCategoryTreeDepth))
 	}
 	return &resolved, nil
 }
@@ -200,10 +208,11 @@ func anyShowsCategoryTree(items []*domaincms.MenuItem) bool {
 func groupChildCategories(all []catalog.Category) map[string][]catalog.Category {
 	children := make(map[string][]catalog.Category)
 	for _, c := range all {
-		if c.ParentID == nil || *c.ParentID == "" {
-			continue
+		parentID := ""
+		if c.ParentID != nil {
+			parentID = *c.ParentID
 		}
-		children[*c.ParentID] = append(children[*c.ParentID], c)
+		children[parentID] = append(children[parentID], c)
 	}
 	for id := range children {
 		list := children[id]

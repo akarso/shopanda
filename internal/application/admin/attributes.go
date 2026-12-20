@@ -21,8 +21,22 @@ const (
 
 // AttributeStore manages attribute and attribute-group definitions in config storage.
 type AttributeStore struct {
-	config config.Repository
-	mu     sync.Mutex
+	config    config.Repository
+	languages AttributeLanguages
+	mu        sync.Mutex
+}
+
+// AttributeLanguages lists the store languages an option label may use.
+type AttributeLanguages interface {
+	Languages(ctx context.Context) ([]string, error)
+}
+
+// WithLanguages makes saves refuse option labels for a language no store
+// offers, and spell each key as the store does (PR-1948). Without it, any
+// language key is kept.
+func (s *AttributeStore) WithLanguages(l AttributeLanguages) *AttributeStore {
+	s.languages = l
+	return s
 }
 
 type validationError struct {
@@ -143,17 +157,45 @@ func validateAttributeDefinition(attr catalog.Attribute) error {
 func normalizeAttribute(attr catalog.Attribute) catalog.Attribute {
 	attr.Code = strings.TrimSpace(attr.Code)
 	attr.Label = strings.TrimSpace(attr.Label)
-	if attr.Options != nil {
-		opts := make([]string, 0, len(attr.Options))
-		for _, o := range attr.Options {
-			o = strings.TrimSpace(o)
-			if o != "" {
-				opts = append(opts, o)
-			}
-		}
-		attr.Options = opts
-	}
+	attr.Options = catalog.NormalizeAttributeOptions(attr.Options)
 	return attr
+}
+
+// checkOptions validates normalized options and maps label languages to
+// the stores' spelling (catalog.ResolveOptionLanguages): a label the option
+// already had for a language no store offers any more is kept (PR-1948b); a
+// new one is refused.
+func (s *AttributeStore) checkOptions(ctx context.Context, attr *catalog.Attribute, prev []catalog.AttributeOption) error {
+	if err := catalog.ValidateAttributeOptions(attr.Options); err != nil {
+		return validationErr("%s", err.Error())
+	}
+	if s.languages == nil || !catalog.AttributeOptionsHaveLanguageLabels(attr.Options) {
+		return nil
+	}
+	langs, err := s.languages.Languages(ctx)
+	if err != nil {
+		return fmt.Errorf("attribute options: store languages: %w", err)
+	}
+	if err := catalog.ResolveOptionLanguages(attr.Options, langs, prev); err != nil {
+		return validationErr("%s", err.Error())
+	}
+	return nil
+}
+
+// Languages are the store languages option labels may use; none without a
+// language source.
+func (s *AttributeStore) Languages(ctx context.Context) ([]string, error) {
+	if s.languages == nil {
+		return []string{}, nil
+	}
+	langs, err := s.languages.Languages(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("attribute option languages: %w", err)
+	}
+	if langs == nil {
+		langs = []string{}
+	}
+	return langs, nil
 }
 
 func normalizeGroup(group catalog.AttributeGroup) catalog.AttributeGroup {
@@ -269,6 +311,9 @@ func (s *AttributeStore) CreateAttribute(ctx context.Context, attr catalog.Attri
 	if err := validateAttributeDefinition(attr); err != nil {
 		return err
 	}
+	if err := s.checkOptions(ctx, &attr, nil); err != nil {
+		return err
+	}
 	if _, err := catalog.NewAttribute(attr.Code, attr.Label, attr.Type); err != nil {
 		return validationErr("%s", err.Error())
 	}
@@ -307,6 +352,9 @@ func (s *AttributeStore) UpdateAttribute(ctx context.Context, code string, attr 
 	idx := findAttributeIndex(attrs, code)
 	if idx < 0 {
 		return fmt.Errorf("attribute %q not found", code)
+	}
+	if err := s.checkOptions(ctx, &attr, attrs[idx].Options); err != nil {
+		return err
 	}
 	attrs[idx] = attr
 	return s.saveAttributes(ctx, attrs)

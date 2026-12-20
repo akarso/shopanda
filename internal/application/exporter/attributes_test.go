@@ -56,7 +56,7 @@ func (m *mockConfigRepoForAttrExport) All(_ context.Context) ([]config.Entry, er
 func TestAttrExport_Basic(t *testing.T) {
 	repo := newMockConfigRepoForAttrExport()
 	repo.store["catalog.attributes"] = []catalog.Attribute{
-		{Code: "color", Label: "Color", Type: catalog.AttributeTypeSelect, Required: true, Options: []string{"red", "blue"}},
+		{Code: "color", Label: "Color", Type: catalog.AttributeTypeSelect, Required: true, Options: catalog.AttributeOptionsFromValues("red", "blue")},
 		{Code: "weight", Label: "Weight", Type: catalog.AttributeTypeNumber},
 	}
 	repo.store["catalog.attribute_groups"] = []catalog.AttributeGroup{
@@ -77,7 +77,7 @@ func TestAttrExport_Basic(t *testing.T) {
 	if len(records) != 3 { // header + 2 rows
 		t.Fatalf("rows = %d, want 3", len(records))
 	}
-	if strings.Join(records[0], ",") != "code,label,type,required,options,use_in_advanced_search,use_in_layered_nav,use_in_promo_rules,group,group_label,group_hidden" {
+	if strings.Join(records[0], ",") != "code,label,type,required,options,use_in_advanced_search,use_in_layered_nav,use_in_promo_rules,group,group_label,group_hidden,group_per_product" {
 		t.Errorf("header = %v", records[0])
 	}
 	// First data row is color (sorted by code).
@@ -124,7 +124,7 @@ func TestAttrExport_Empty(t *testing.T) {
 func TestAttrExport_MultiGroup(t *testing.T) {
 	repo := newMockConfigRepoForAttrExport()
 	repo.store["catalog.attributes"] = []catalog.Attribute{
-		{Code: "color", Label: "Color", Type: catalog.AttributeTypeSelect, Options: []string{"red"}},
+		{Code: "color", Label: "Color", Type: catalog.AttributeTypeSelect, Options: catalog.AttributeOptionsFromValues("red")},
 	}
 	repo.store["catalog.attribute_groups"] = []catalog.AttributeGroup{
 		{Code: "apparel", Label: "Apparel", Attributes: []string{"color"}},
@@ -169,7 +169,7 @@ func TestAttrExport_ConfigError(t *testing.T) {
 func TestAttrExport_FormulaInjection(t *testing.T) {
 	repo := newMockConfigRepoForAttrExport()
 	repo.store["catalog.attributes"] = []catalog.Attribute{
-		{Code: "=cmd", Label: "+Inject", Type: catalog.AttributeTypeSelect, Options: []string{"=evil"}},
+		{Code: "=cmd", Label: "+Inject", Type: catalog.AttributeTypeSelect, Options: catalog.AttributeOptionsFromValues("=evil")},
 	}
 
 	exp := exporter.NewAttributeExporter(repo)
@@ -191,5 +191,24 @@ func TestAttrExport_FormulaInjection(t *testing.T) {
 	}
 	if !strings.HasPrefix(records[1][4], "'") {
 		t.Errorf("options = %q, expected formula injection prefix", records[1][4])
+	}
+}
+
+// PR-1948c: options are "|" rows with their labels.
+func TestAttrExport_OptionRows(t *testing.T) {
+	repo := newMockConfigRepoForAttrExport()
+	repo.store["catalog.attributes"] = []catalog.Attribute{
+		{Code: "genre", Label: "Genre", Type: catalog.AttributeTypeSelect, Options: []catalog.AttributeOption{
+			{Value: "vinyl"},
+			{Value: "books, magazines", Label: "Books", Labels: map[string]string{"pl": "Książki"}},
+		}},
+	}
+	var buf bytes.Buffer
+	if _, err := exporter.NewAttributeExporter(repo).Export(context.Background(), &buf); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	records := parseCSV(t, &buf)
+	if got := records[1][4]; got != "vinyl|books, magazines::Books::pl=Książki" {
+		t.Fatalf("options = %q", got)
 	}
 }

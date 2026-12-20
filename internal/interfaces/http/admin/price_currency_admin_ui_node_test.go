@@ -29,7 +29,7 @@ func TestAdminHandler_PriceCurrencyAdminUIScript(t *testing.T) {
 	h.ServeHTTP(adminJS, httptest.NewRequest(http.MethodGet, "/admin/admin.js", nil))
 	body := adminJS.Body.String()
 	if !strings.Contains(body, "setupStorePriceCurrencyWarning(form, store);") || !strings.Contains(body, "ui.confirmText(mix)") || !strings.Contains(body, "currency: mix.store_currency") {
-		t.Fatal("admin.js must show the price currency warning on Settings → Store and confirm before relabel")
+		t.Fatal("admin.js must show the price currency warning in the store editor and confirm before relabel")
 	}
 }
 

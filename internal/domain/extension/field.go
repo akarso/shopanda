@@ -3,6 +3,8 @@ package extension
 import (
 	"regexp"
 	"strings"
+
+	"github.com/akarso/shopanda/internal/domain/translation"
 )
 
 // FieldType is the typed payload kind for an extension field.
@@ -90,6 +92,71 @@ type Validation struct {
 	Max      *int64   `json:"max,omitempty"`
 	Regex    string   `json:"regex,omitempty"`
 	Options  []string `json:"options,omitempty"`
+	// OptionLabels are the merchant's texts for enum options, keyed by the
+	// option value (PR-1957). Options stays the value list, so plugins and
+	// API readers see no change. A value without an entry shows as itself.
+	OptionLabels map[string]OptionLabel `json:"option_labels,omitempty"`
+}
+
+// OptionLabel is the text of one enum option: Label is the default, Labels
+// the text per store language (pl, de, …).
+type OptionLabel struct {
+	Label  string            `json:"label,omitempty"`
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// OptionText is the shopper text for an enum value in lang: its label for
+// that language (or base language), else its default label, else the value.
+func (v Validation) OptionText(value, lang string) string {
+	ol, ok := v.OptionLabels[value]
+	if !ok {
+		return value
+	}
+	if text, ok := translation.LabelFor(ol.Labels, lang); ok {
+		return text
+	}
+	if ol.Label != "" {
+		return ol.Label
+	}
+	return value
+}
+
+// normalizeOptionLabels trims texts and keeps entries only for values in
+// options that still have a text; nil when none is left.
+func normalizeOptionLabels(labels map[string]OptionLabel, options []string) map[string]OptionLabel {
+	known := make(map[string]struct{}, len(options))
+	for _, o := range options {
+		known[o] = struct{}{}
+	}
+	var out map[string]OptionLabel
+	for value, ol := range labels {
+		if _, ok := known[value]; !ok {
+			continue
+		}
+		label := strings.TrimSpace(ol.Label)
+		if label == value {
+			label = ""
+		}
+		var langs map[string]string
+		for k, text := range ol.Labels {
+			k, text = strings.TrimSpace(k), strings.TrimSpace(text)
+			if k == "" || text == "" {
+				continue
+			}
+			if langs == nil {
+				langs = make(map[string]string, len(ol.Labels))
+			}
+			langs[k] = text
+		}
+		if label == "" && langs == nil {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]OptionLabel, len(labels))
+		}
+		out[value] = OptionLabel{Label: label, Labels: langs}
+	}
+	return out
 }
 
 // EnumOptions builds validation constraints for an enum field.
@@ -219,6 +286,10 @@ func NewExtensionField(def FieldDef) (ExtensionField, error) {
 		opts := make([]string, len(validation.Options))
 		copy(opts, validation.Options)
 		validation.Options = opts
+	}
+	validation.OptionLabels = nil
+	if def.Type == FieldTypeEnum {
+		validation.OptionLabels = normalizeOptionLabels(def.Validation.OptionLabels, validation.Options)
 	}
 
 	access := def.Access

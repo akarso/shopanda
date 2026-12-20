@@ -251,3 +251,100 @@ describe("tax rates admin ui", () => {
         assert.ok(uiPos >= 0 && adminPos > uiPos);
     });
 });
+
+describe("tax rules (PR-1913c)", () => {
+    const rates = [
+        { country: "PL", class: "standard", store_id: "", rate: 2300 },
+        { country: "PL", class: "reduced", store_id: "", rate: 800 },
+        { country: "PL", class: "reduced", store_id: "store-pl", rate: 500 },
+        { country: "DE", class: "reduced", store_id: "", rate: 700 },
+        { country: "PL", class: "zero", store_id: "", rate: 0 },
+    ];
+
+    it("formats basis points as a percentage", () => {
+        assert.equal(ui.formatRatePercent(2300), "23%");
+        assert.equal(ui.formatRatePercent(550), "5.5%");
+        assert.equal(ui.formatRatePercent(0), "0%");
+        assert.equal(ui.formatRatePercent(1234), "12.34%");
+    });
+
+    it("finds the store's rate before the global one", () => {
+        assert.equal(ui.rateFor(rates, "PL", "reduced", "store-pl").rate, 500);
+        assert.equal(ui.rateFor(rates, "pl", "reduced", "store-other").rate, 800);
+        assert.equal(ui.rateFor(rates, "PL", "digital", ""), null);
+    });
+
+    it("labels each class with the rate it gives in the store country", () => {
+        assert.equal(ui.classOptionLabel("standard", rates, "PL", ""), "Standard — 23% in PL");
+        assert.equal(ui.classOptionLabel("reduced", rates, "PL", "store-pl"), "Reduced — 5% in PL");
+        assert.equal(ui.classOptionLabel("digital", rates, "PL", ""), "Digital — no rate for PL yet");
+        assert.equal(ui.classOptionLabel("zero", rates, "", ""), "Zero");
+    });
+
+    it("renders a select of the four known classes with the current one chosen", () => {
+        const html = ui.rulesFormHTML({ defaultClass: "reduced", included: true, rates: rates, country: "PL", storeID: "", canWrite: true });
+        const options = html.match(/<option value="([a-z]+)"/g).map((o) => o.slice(15, -1));
+        assert.deepEqual(options, ["standard", "reduced", "zero", "digital"]);
+        assert.match(html, /<option value="reduced" selected>Reduced — 8% in PL<\/option>/);
+        assert.match(html, /name="tax_included" checked/);
+        assert.match(html, /not a percentage/);
+        assert.match(html, /href="#tax-rates-table"/);
+        assert.doesNotMatch(html, /<input name="default_class"/);
+    });
+
+    it("treats free text saved before the select as standard", () => {
+        const html = ui.rulesFormHTML({ defaultClass: "23%", included: false, rates: [], country: "PL", storeID: "", canWrite: true });
+        assert.match(html, /<option value="standard" selected>/);
+        assert.doesNotMatch(html, /name="tax_included" checked/);
+    });
+
+    it("explains what Prices include tax changes (PR-1913g)", () => {
+        const html = ui.rulesFormHTML({ defaultClass: "standard", included: true, rates: [], country: "PL", storeID: "", canWrite: true });
+        assert.match(html, /already contain VAT/);
+        assert.match(html, /Orders already placed keep their amounts/);
+    });
+
+    it("is read only without settings.write", () => {
+        const html = ui.rulesFormHTML({ defaultClass: "standard", included: false, rates: [], country: "PL", storeID: "", canWrite: false });
+        assert.match(html, /<select name="default_class" disabled>/);
+        assert.doesNotMatch(html, /type="submit"/);
+    });
+
+    it("escapes the country in hints", () => {
+        assert.doesNotMatch(ui.rulesFormHTML({ defaultClass: "standard", rates: [], country: "<x>", canWrite: true }), /<x>/);
+    });
+
+    it("builds the config entries to save", () => {
+        assert.deepEqual(ui.rulesSaveEntries({ default_class: "Reduced", tax_included: true, display_tax_rate: true }), {
+            "tax.default_class": "reduced",
+            "tax.included": true,
+            "tax.display_tax_rate": true,
+            "tax.display_net_price": false,
+            "tax.display_tax_amount": false,
+        });
+    });
+
+    // PR-1913d: product page VAT note switches.
+    it("renders the product page switches as given", () => {
+        const html = ui.rulesFormHTML({
+            defaultClass: "standard", included: true, rates: [], country: "PL", canWrite: true,
+            displayTaxRate: true, displayNetPrice: false, displayTaxAmount: true,
+            badges: { display_net_price: '<span class="badge">store</span>' },
+        });
+        assert.match(html, /name="display_tax_rate" checked>/);
+        assert.match(html, /name="display_net_price"> Show net price<span class="badge">store<\/span>/);
+        assert.match(html, /name="display_tax_amount" checked>/);
+        assert.match(html, /always shows the price the shopper pays, with VAT/);
+    });
+
+    it("disables the product page switches without write access", () => {
+        const html = ui.rulesFormHTML({ defaultClass: "standard", rates: [], country: "PL", canWrite: false });
+        for (const name of ["display_tax_rate", "display_net_price", "display_tax_amount"]) {
+            assert.match(html, new RegExp('name="' + name + '" disabled>'));
+        }
+    });
+
+    it("lists each switch with its config key", () => {
+        assert.deepEqual(ui.displaySwitches.map((sw) => sw[2]), ["tax.display_tax_rate", "tax.display_net_price", "tax.display_tax_amount"]);
+    });
+});

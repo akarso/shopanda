@@ -67,6 +67,9 @@ var listingQueryKeys = map[string]struct{}{
 	"category":  {},
 	"price_min": {},
 	"price_max": {},
+	// "In stock only" (PR-1983b): kept so the handler sees it and
+	// in_stock=1 / in_stock=0 are their own entries (PR-2141).
+	"in_stock": {},
 }
 
 // Vary is the coarse cache dimension set. AuthState is guest vs
@@ -221,6 +224,11 @@ func NavigationTag() string { return "fpc:navigation" }
 // RecommendationsTag marks product pages whose recommendation blocks
 // consulted the shop switches (PR-1979). Purge it when a switch changes.
 func RecommendationsTag() string { return "fpc:recommendations" }
+
+// TaxDisplayTag marks product pages whose price consulted the tax settings
+// (prices include tax, default class, VAT note switches; PR-1913d). Purge
+// it when one of them changes.
+func TaxDisplayTag() string { return "fpc:tax-display" }
 
 // BrandingTag marks pages whose chrome rendered Site Identity (title,
 // tagline, logo, favicon). Purge on Site Identity save (PR-1223).

@@ -381,7 +381,8 @@ func TestMediaHandler_Delete(t *testing.T) {
 	svc := mediaApp.NewService(hMockStorage{}, repo, bus, hMockLogger{}).
 		WithAssetAttachments(hMockAssetAttachments{count: 0}).
 		WithAssetGrants(hMockAssetGrants{count: 0}).
-		WithProductImages(hNoProductImages{})
+		WithProductImages(hNoProductImages{}).
+		WithAssetUses(hNoAssetUses{})
 	handler := admin.NewMediaHandler(svc)
 
 	rec := httptest.NewRecorder()
@@ -482,7 +483,8 @@ func TestMediaHandler_Delete_AuditsScope(t *testing.T) {
 	svc := mediaApp.NewService(hMockStorage{}, repo, bus, hMockLogger{}).
 		WithAssetAttachments(hMockAssetAttachments{count: 0}).
 		WithAssetGrants(hMockAssetGrants{count: 0}).
-		WithProductImages(hNoProductImages{})
+		WithProductImages(hNoProductImages{}).
+		WithAssetUses(hNoAssetUses{})
 	handler := admin.NewMediaHandlerWithAuditor(svc, adminapp.NewAuditor(rec0))
 
 	rec := httptest.NewRecorder()
@@ -500,5 +502,11 @@ func TestMediaHandler_Delete_AuditsScope(t *testing.T) {
 type hNoProductImages struct{}
 
 func (hNoProductImages) ListUsingImage(context.Context, string, string, int) ([]catalog.Product, error) {
+	return nil, nil
+}
+
+type hNoAssetUses struct{}
+
+func (hNoAssetUses) ListAssetUses(context.Context, string, string, int) ([]domainMedia.AssetUse, error) {
 	return nil, nil
 }

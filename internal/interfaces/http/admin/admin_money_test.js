@@ -38,3 +38,10 @@ test("a value entered and sent reads back the same", () => {
         assert.equal(money.formatMoney(money.toMinorUnits(entered, code), code, "en-US"), shown);
     }
 });
+
+// PR-1906d: price fields explain the smallest unit by example.
+test("minorUnitsExample shows 1999 in the currency", () => {
+    assert.equal(money.minorUnitsExample("USD", "en-US"), "1999 = $19.99");
+    assert.equal(money.minorUnitsExample("JPY", "en-US"), "1999 = ¥1,999");
+    assert.equal(money.minorUnitsExample("", "en-US"), "1999 = 19.99");
+});

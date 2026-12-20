@@ -21,7 +21,9 @@
 
     function pageHTML() {
         return '<h2>Tax</h2>' +
-            '<p>Rates are whole basis points. Class <code>zero</code> is exactly 0. Other classes are 1 to 10000 (100%). ' +
+            '<section class="tax-rules"><h3>Tax rules</h3><div id="tax-rules-msg"></div><form id="tax-rules-form" class="admin-form"></form></section>' +
+            '<h3>Tax rates</h3>' +
+            '<p>Rates are in hundredths of a percent: 2300 is 23%, 550 is 5.5%. Class <code>zero</code> is exactly 0. Other classes are 1 to 10000 (100%). ' +
             'A non-zero <code>standard</code> save creates a missing <code>digital</code> row and does not change a digital rate that is already stored, including 0. ' +
             'A digital rate of 0 still blocks digital checkout. The list flags that, and a standard rate with no digital row. ' +
             'Store is a known store, or global. Remove deletes that one row. Removing standard does not remove digital.</p>' +
@@ -47,7 +49,7 @@
         if (rows.length === 0) {
             return "<p>No tax rates stored yet.</p>";
         }
-        var html = "<table class='admin-table admin-table-list'><thead><tr><th>Country</th><th>Class</th><th>Store</th><th>Rate (bps)</th>";
+        var html = "<table class='admin-table admin-table-list'><thead><tr><th>Country</th><th>Class</th><th>Store</th><th>Rate (2300 = 23%)</th>";
         if (canWrite) {
             html += "<th></th>";
         }
@@ -58,7 +60,7 @@
             html += "<tr><td>" + escText(row.country) + "</td><td>" + escText(row.class) +
                 "</td><td>" + escText(store) + "</td><td>" + escText(row.rate) + "</td>";
             if (canWrite && row.id) {
-                html += '<td><button type="button" data-tax-rate-delete="' + escAttr(row.id) + '">Remove</button></td>';
+                html += '<td><button type="button" class="admin-button-danger" data-tax-rate-delete="' + escAttr(row.id) + '">Remove</button></td>';
             } else if (canWrite) {
                 html += "<td></td>";
             }
@@ -108,7 +110,7 @@
         for (var i = 0; i < choices.length; i++) {
             options += '<option value="' + escAttr(choices[i].id) + '">' + escText(choices[i].label) + "</option>";
         }
-        return '<form id="tax-rates-save">' +
+        return '<form id="tax-rates-save" class="admin-form">' +
             '<label>Country <input name="country" maxlength="2" required></label> ' +
             '<label>Class <select name="class">' +
             '<option value="standard">standard</option>' +
@@ -117,7 +119,7 @@
             '<option value="zero">zero</option>' +
             '</select></label> ' +
             '<label>Store <select name="store_id">' + options + "</select></label> " +
-            '<label>Rate (bps) <input name="rate" inputmode="numeric" required></label> ' +
+            '<label>Rate (2300 = 23%) <input name="rate" inputmode="numeric" required></label> ' +
             '<div class="admin-form-actions"><button type="submit">Save rate</button></div>' +
             "</form>";
     }
@@ -128,11 +130,11 @@
             return { error: "Rate is required." };
         }
         if (!/^-?\d+$/.test(raw)) {
-            return { error: "Rate must be a whole number of basis points." };
+            return { error: "Rate must be a whole number: 2300 for 23%." };
         }
         var rate = Number(raw);
         if (!Number.isSafeInteger(rate)) {
-            return { error: "Rate must be a whole number of basis points." };
+            return { error: "Rate must be a whole number: 2300 for 23%." };
         }
         if (rate < 0) {
             return { error: "Rate must not be negative." };
@@ -145,7 +147,7 @@
         } else if (rate === 0) {
             return { error: "A rate of 0 is allowed only for class zero. Remove the row to clear a rate." };
         } else if (rate > MAX_BPS) {
-            return { error: "Rate must be at most 10000 basis points." };
+            return { error: "Rate must be at most 10000 (100%)." };
         }
         return {
             body: {
@@ -381,6 +383,119 @@
         });
     }
 
+    // --- Tax rules: default class and "Prices include tax" (PR-1913c) ---
+
+    var KNOWN_CLASSES = ["standard", "reduced", "zero", "digital"];
+    var CLASS_NAMES = { standard: "Standard", reduced: "Reduced", zero: "Zero", digital: "Digital" };
+
+    // formatRatePercent turns basis points into a percentage: 2300 → "23%".
+    function formatRatePercent(bps) {
+        var n = Number(bps) || 0;
+        var whole = Math.floor(n / 100);
+        var rest = n % 100;
+        if (rest === 0) {
+            return whole + "%";
+        }
+        return whole + "." + (rest < 10 ? "0" + rest : String(rest)).replace(/0$/, "") + "%";
+    }
+
+    // rateFor returns the rate row that applies to a store: its own row for
+    // the country and class, else the global one, else null.
+    function rateFor(rates, country, cls, storeID) {
+        var rows = Array.isArray(rates) ? rates : [];
+        var c = String(country || "").toUpperCase();
+        var global = null;
+        for (var i = 0; i < rows.length; i++) {
+            var row = rows[i] || {};
+            if (String(row.country || "").toUpperCase() !== c || row.class !== cls) {
+                continue;
+            }
+            if (storeID && row.store_id === storeID) {
+                return row;
+            }
+            if (!row.store_id) {
+                global = row;
+            }
+        }
+        return global;
+    }
+
+    function classOptionLabel(cls, rates, country, storeID) {
+        var name = CLASS_NAMES[cls] || cls;
+        var c = String(country || "").toUpperCase();
+        if (!c) {
+            return name;
+        }
+        var row = rateFor(rates, c, cls, storeID);
+        if (!row) {
+            return name + " — no rate for " + c + " yet";
+        }
+        return name + " — " + formatRatePercent(row.rate) + " in " + c;
+    }
+
+    // DISPLAY_SWITCHES are the product page VAT note switches (PR-1913d):
+    // form field, option name, config key, label.
+    var DISPLAY_SWITCHES = [
+        ["display_tax_rate", "displayTaxRate", "tax.display_tax_rate", "Show tax rate (\u201cincl. 23% VAT\u201d)"],
+        ["display_net_price", "displayNetPrice", "tax.display_net_price", "Show net price"],
+        ["display_tax_amount", "displayTaxAmount", "tax.display_tax_amount", "Show tax amount"]
+    ];
+
+    // rulesFormHTML renders the Tax rules form. o: defaultClass, included,
+    // displayTaxRate, displayNetPrice, displayTaxAmount, rates, country
+    // (store country for the hints), storeID, canWrite, scopeNote (trusted
+    // HTML from admin.js), badges {class, included, display_*}.
+    function rulesFormHTML(o) {
+        o = o || {};
+        var current = String(o.defaultClass || "").trim().toLowerCase();
+        if (KNOWN_CLASSES.indexOf(current) < 0) {
+            current = "standard";
+        }
+        var badges = o.badges || {};
+        var disabled = o.canWrite ? "" : " disabled";
+        var html = (o.scopeNote || "") +
+            '<p class="settings-scope-note">A tax class is a kind of goods, not a percentage. The percentage comes from the ' +
+            '<a href="#tax-rates-table">rates below</a>, for the shipping country and the class. Products use the default class; ' +
+            "downloadable products use Digital.</p>" +
+            '<div class="admin-field admin-form-wide"><label>Default tax class' + (badges["class"] || "") + '<select name="default_class"' + disabled + ">";
+        for (var i = 0; i < KNOWN_CLASSES.length; i++) {
+            var cls = KNOWN_CLASSES[i];
+            html += '<option value="' + cls + '"' + (cls === current ? " selected" : "") + ">" +
+                escText(classOptionLabel(cls, o.rates, o.country, o.storeID)) + "</option>";
+        }
+        html += "</select></label>" +
+            '<small class="admin-form-hint">Standard: most goods. Reduced: goods your country taxes at a lower rate, such as books or food. ' +
+            "Zero: goods taxed at 0% or exempt. Digital: electronic services and downloads.</small></div>" +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="tax_included"' + (o.included ? " checked" : "") + disabled + "> Prices include tax" +
+            (badges.included || "") + "</label>" +
+            '<small class="admin-form-hint">On: the prices you enter (products and shipping) already contain VAT; checkout shows the VAT part inside the total. ' +
+            "Off: VAT is added on top at checkout. Orders already placed keep their amounts.</small></div>" +
+            '<fieldset class="tax-display"><legend>Price on the product page</legend>' +
+            '<small class="admin-form-hint">The product page always shows the price the shopper pays, with VAT. ' +
+            "Choose what to show under it.</small>";
+        for (var d = 0; d < DISPLAY_SWITCHES.length; d++) {
+            var sw = DISPLAY_SWITCHES[d];
+            html += '<label><input type="checkbox" name="' + sw[0] + '"' + (o[sw[1]] ? " checked" : "") + disabled + "> " +
+                escText(sw[3]) + (badges[sw[0]] || "") + "</label>";
+        }
+        html += "</fieldset>";
+        if (o.canWrite) {
+            html += '<div class="admin-form-actions"><button type="submit">Save tax rules</button></div>';
+        }
+        return html;
+    }
+
+    function rulesSaveEntries(values) {
+        values = values || {};
+        return {
+            "tax.default_class": String(values.default_class || "").trim().toLowerCase(),
+            "tax.included": !!values.tax_included,
+            "tax.display_tax_rate": !!values.display_tax_rate,
+            "tax.display_net_price": !!values.display_net_price,
+            "tax.display_tax_amount": !!values.display_tax_amount
+        };
+    }
+
     var api = {
         escText: escText,
         escAttr: escAttr,
@@ -399,7 +514,13 @@
         afterDelete: afterDelete,
         afterLoad: afterLoad,
         pageUpdateFailure: pageUpdateFailure,
-        refreshAfterWrite: refreshAfterWrite
+        refreshAfterWrite: refreshAfterWrite,
+        formatRatePercent: formatRatePercent,
+        rateFor: rateFor,
+        classOptionLabel: classOptionLabel,
+        displaySwitches: DISPLAY_SWITCHES,
+        rulesFormHTML: rulesFormHTML,
+        rulesSaveEntries: rulesSaveEntries
     };
 
     if (typeof module !== "undefined" && module.exports) {

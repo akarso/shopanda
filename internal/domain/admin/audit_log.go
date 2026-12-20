@@ -28,8 +28,25 @@ type AuditLogFilter struct {
 	ResourceID   string
 	From         *time.Time
 	To           *time.Time
-	Offset       int
-	Limit        int
+	// ActionSearch keeps entries whose action code contains it, or whose
+	// code is one of ActionCodes (the codes whose name matched; PR-1918i2).
+	ActionSearch string
+	ActionCodes  []string
+	// Resource keeps entries whose resource id is it, or whose resource
+	// (of a type in NamedResourceTypes) has a name containing it.
+	Resource string
+	// Admin keeps entries whose admin id, or that admin's email or name,
+	// contains it, case ignored (PR-1918i).
+	Admin string
+	// Result keeps one result (AuditResultSuccess or AuditResultError).
+	Result string
+	// ExcludeReads leaves out views (IsViewAction).
+	ExcludeReads bool
+	// Sort and Desc order the list; Sort "" is newest first.
+	Sort   AuditSort
+	Desc   bool
+	Offset int
+	Limit  int
 }
 
 // AuditLogRepository persists and queries admin audit entries.

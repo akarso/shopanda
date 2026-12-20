@@ -10,6 +10,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/checkoutmethod"
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/order"
+	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/shipping"
 	"github.com/akarso/shopanda/internal/domain/store"
@@ -26,6 +27,7 @@ type Service struct {
 	previewPricing    *RecalculatePricingStep
 	previewTaxClasses func(context.Context, *cart.Cart, map[string]interface{}) error
 	zones             shipping.ZoneRepository
+	taxConfig         tax.ConfigGetter
 	log               logger.Logger
 }
 
@@ -66,6 +68,15 @@ func (s *Service) WithShippingZones(zones shipping.ZoneRepository) *Service {
 	return s
 }
 
+// WithTaxConfig reads "Prices include tax" (Settings → Tax, PR-1913g) for
+// the pricing tax mode. Nil keeps exclusive pricing.
+func (s *Service) WithTaxConfig(cfg tax.ConfigGetter) *Service {
+	if s != nil {
+		s.taxConfig = cfg
+	}
+	return s
+}
+
 // WithPricingPreview enables read-only subtotal previews using the checkout pricing step.
 func (s *Service) WithPricingPreview(pricing *RecalculatePricingStep, taxClasses func(context.Context, *cart.Cart, map[string]interface{}) error) *Service {
 	s.previewPricing = pricing
@@ -76,6 +87,13 @@ func (s *Service) WithPricingPreview(pricing *RecalculatePricingStep, taxClasses
 type PricingPreview struct {
 	DiscountedSubtotal shared.Money
 	GrandTotal         shared.Money
+	// Tax display (PR-1913i): whether entered prices include VAT (the tax
+	// mode priced with), each line's rate by variant, the VAT per rate and
+	// the discounts. Zero values when the preview had no tax country.
+	TaxIncluded    bool
+	LineRates      map[string]int
+	TaxByRate      []pricing.RateTax
+	DiscountsTotal shared.Money
 }
 
 func (s *Service) PreviewCheckoutSubtotal(ctx context.Context, c *cart.Cart, country string) (*shared.Money, error) {
@@ -102,7 +120,9 @@ func (s *Service) PreviewCheckoutPricing(ctx context.Context, c *cart.Cart, coun
 	}
 	preview := NewContext(c.ID, c.CustomerID, c.Currency)
 	preview.Cart = c
-	setPricingScope(ctx, preview, normalized)
+	if err := s.setPricingScope(ctx, preview, normalized); err != nil {
+		return nil, err
+	}
 	if s.previewTaxClasses != nil {
 		if err := s.previewTaxClasses(ctx, c, preview.Meta); err != nil {
 			if apperror.Is(err, apperror.CodeNotFound) || apperror.Is(err, apperror.CodeValidation) {
@@ -122,17 +142,41 @@ func (s *Service) PreviewCheckoutPricing(ctx context.Context, c *cart.Cart, coun
 	if err != nil {
 		return nil, err
 	}
-	return &PricingPreview{DiscountedSubtotal: subtotal, GrandTotal: priced.GrandTotal}, nil
+	out := &PricingPreview{DiscountedSubtotal: subtotal, GrandTotal: priced.GrandTotal, DiscountsTotal: priced.DiscountsTotal}
+	if mode, ok := preview.GetMeta("tax_mode"); ok {
+		out.TaxIncluded = mode == string(tax.ModeInclusive)
+	}
+	out.LineRates = make(map[string]int, len(priced.Items))
+	for _, item := range priced.Items {
+		bps, err := pricing.LineTaxRateBps(item)
+		if err != nil {
+			return nil, err
+		}
+		out.LineRates[item.VariantID] = bps
+	}
+	if out.TaxByRate, err = pricing.TaxByRate(priced); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
-func setPricingScope(ctx context.Context, cctx *Context, country string) {
-	if country != "" {
-		cctx.SetMeta("tax_country", country)
-		cctx.SetMeta("tax_mode", string(tax.ModeExclusive))
-	}
+// setPricingScope sets the tax country, the tax mode from the store's
+// "Prices include tax" (PR-1913g) and the store id for pricing.
+func (s *Service) setPricingScope(ctx context.Context, cctx *Context, country string) error {
+	storeID := ""
 	if st := store.FromContext(ctx); st != nil {
+		storeID = st.ID
 		cctx.SetMeta("store_id", st.ID)
 	}
+	if country != "" {
+		included, err := tax.PricesIncludeTax(ctx, s.taxConfig, storeID)
+		if err != nil {
+			return fmt.Errorf("checkout: %w", err)
+		}
+		cctx.SetMeta("tax_country", country)
+		cctx.SetMeta("tax_mode", string(tax.ModeFor(included)))
+	}
+	return nil
 }
 
 // StartCheckout loads the cart, validates it, closes it (active →
@@ -209,7 +253,9 @@ func (s *Service) StartCheckout(ctx context.Context, cartID, customerID string, 
 	if err := s.rejectOutsideSellTo(ctx, country); err != nil {
 		return nil, err
 	}
-	setPricingScope(ctx, cctx, country)
+	if err := s.setPricingScope(ctx, cctx, country); err != nil {
+		return nil, err
+	}
 
 	s.log.Info("checkout.started", map[string]interface{}{
 		"cart_id":           cartID,

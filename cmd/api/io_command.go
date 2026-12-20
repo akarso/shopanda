@@ -35,6 +35,9 @@ type ioRegs struct {
 	Export *exportctxApp.Registry
 	// ImportApp is the initialised plugin app of an import with hooks.
 	ImportApp *plugin.App
+	// ExportApp is the same for an export (media storage for documents,
+	// PR-1962c3).
+	ExportApp *plugin.App
 }
 
 // ioOutcome is the per-command result returned by an IO hook.
@@ -178,11 +181,12 @@ func runIOCommand(cfg *config.Config, log logger.Logger, opts ioCommandOpts, hoo
 			regs.Import = importReg
 			regs.ImportApp = importApp
 		case ioExport:
-			exportReg, err := bootstrapExportRegistry(cfg, log)
+			exportReg, exportApp, err := bootstrapExportRegistry(cfg, log)
 			if err != nil {
 				return err
 			}
 			regs.Export = exportReg
+			regs.ExportApp = exportApp
 		}
 	}
 

@@ -1,7 +1,8 @@
-{{/* Product details: description, specifications, reviews (PR-1333).
-     A child theme can override this partial alone, for example to show the
-     sections as tabs. Keep the pdp.details slot and the section ids
-     (product-description-label, product-specs-label, product-reviews-label);
+{{/* Product details: description, specifications, documents (PR-1962c2),
+     reviews (PR-1333). A child theme can override this partial alone, for
+     example to show the sections as tabs, or leave out Documents. Keep the
+     pdp.details slot and the section ids (product-description-label,
+     product-specs-label, product-documents-label, product-reviews-label);
      plugins and deep links use them. */}}
 {{slot_container "pdp.details"}}
 <section class="product-details">
@@ -22,6 +23,16 @@
             </div>
             {{ end }}
         </dl>
+    </article>
+    {{ end }}
+    {{ if .Documents }}
+    <article class="product-details__section product-documents" aria-labelledby="product-documents-label">
+        <h2 id="product-documents-label">{{ t "Documents" }}</h2>
+        <ul class="product-documents__list">
+            {{ range .Documents }}
+            <li><a href="{{ .URL }}" target="_blank" rel="noopener">{{ .Title }}</a> <span class="product-documents__meta">{{ t "PDF, {size}" "size" .Size }}</span></li>
+            {{ end }}
+        </ul>
     </article>
     {{ end }}
     <article class="product-details__section product-reviews" aria-labelledby="product-reviews-label">
@@ -63,7 +74,7 @@
                 <textarea name="body" rows="4" required></textarea>
             </label>
             <button type="submit">{{ t "Submit review" }}</button>
-            <p class="muted-note" data-review-status role="status"></p>
+            <p class="status-message" data-review-status role="status"></p>
         </form>
         <script src="{{ static_url "js/pdp-reviews.js" }}"{{ if .Layout.CSPEnabled }} nonce="{{ .Layout.CSPNonce }}"{{ end }} defer></script>
         {{ else }}

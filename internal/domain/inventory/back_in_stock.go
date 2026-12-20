@@ -85,26 +85,78 @@ type BackInStockWaiting struct {
 }
 
 // BackInStockListFilter selects sign-ups for the staff list and export
-// (PR-2114). Empty fields do not filter.
+// (PR-2114, PR-1918c2). Empty fields do not filter. Email, Customer and
+// Product are case-insensitive substrings: of the address, of the linked
+// account's full name, and of the product name or one of its SKUs.
 type BackInStockListFilter struct {
 	Status    SubscriptionStatus
-	Email     string // whole address, compared in lower case
+	Email     string
+	Customer  string
+	Product   string
 	ProductID string
+	IDs       []string // only these sign-ups (export selected)
+	Oldest    bool     // oldest first; the default is newest first
 	Offset    int
 	Limit     int
 }
 
-// BackInStockListRow is one sign-up with its product, for staff.
+// BackInStockListRow is one sign-up with its product (and linked
+// account's name), for staff.
 type BackInStockListRow struct {
 	BackInStockSubscription
 	ProductName    string
 	ProductSlug    string
+	CustomerName   string
 	UnsubscribedAt *time.Time
 }
 
-// BackInStockLister lists sign-ups, newest first.
+// BackInStockLister lists sign-ups, newest first unless the filter asks
+// for oldest first; ties go by id in the same direction.
 type BackInStockLister interface {
 	ListBackInStock(ctx context.Context, f BackInStockListFilter) ([]BackInStockListRow, error)
+}
+
+// BackInStockGrid is the staff list: rows and the count the same filter
+// matches (PR-1918c2).
+type BackInStockGrid interface {
+	BackInStockLister
+	CountBackInStock(ctx context.Context, f BackInStockListFilter) (int, error)
+}
+
+// IsOpen reports whether a subscription still waits (pending or
+// confirmed): only those can be unsubscribed.
+func (s SubscriptionStatus) IsOpen() bool {
+	return s == SubscriptionPending || s == SubscriptionConfirmed
+}
+
+// MaxBackInStockBatch is the most sign-ups one batch unsubscribe or
+// export of a selection may name (PR-1918c2).
+const MaxBackInStockBatch = 500
+
+// BackInStockRowError names a sign-up a batch refused.
+type BackInStockRowError struct {
+	SignupID string
+	Message  string
+}
+
+// BackInStockRefusedError is returned when one or more sign-ups cannot be
+// used. Nothing was written.
+type BackInStockRefusedError struct {
+	Rows []BackInStockRowError
+}
+
+func (e *BackInStockRefusedError) Error() string {
+	if len(e.Rows) == 1 {
+		return "1 sign-up could not be unsubscribed; nothing was changed"
+	}
+	return fmt.Sprintf("%d sign-ups could not be unsubscribed; nothing was changed", len(e.Rows))
+}
+
+// BackInStockUnsubscriber unsubscribes many sign-ups in one transaction,
+// all or nothing: unknown sign-ups and ones no longer open are refused
+// with *BackInStockRefusedError.
+type BackInStockUnsubscriber interface {
+	UnsubscribeBackInStockBatch(ctx context.Context, ids []string, at time.Time) error
 }
 
 // BackInStockRepository stores back-in-stock subscriptions.

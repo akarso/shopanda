@@ -186,8 +186,8 @@ func (r *InvoiceRepo) SavePreparing(ctx context.Context, inv *invoice.Invoice, b
 	items := inv.Items()
 	if len(items) > 0 {
 		const insertItem = `INSERT INTO invoice_items
-			(invoice_id, variant_id, sku, name, quantity, unit_price, currency, discount_amount)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+			(invoice_id, variant_id, sku, name, quantity, unit_price, currency, discount_amount, included_tax_amount)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 		stmt, err := tx.PrepareContext(ctx, insertItem)
 		if err != nil {
 			return fmt.Errorf("invoice_repo: prepare item insert: %w", err)
@@ -197,7 +197,7 @@ func (r *InvoiceRepo) SavePreparing(ctx context.Context, inv *invoice.Invoice, b
 			it := &items[i]
 			_, err = stmt.ExecContext(ctx,
 				inv.ID(), it.VariantID, it.SKU, it.Name, it.Quantity,
-				it.UnitPrice.Amount(), it.UnitPrice.Currency(), it.Discount().Amount(),
+				it.UnitPrice.Amount(), it.UnitPrice.Currency(), it.Discount().Amount(), it.IncludedTax().Amount(),
 			)
 			if err != nil {
 				return fmt.Errorf("invoice_repo: insert item %q: %w", it.VariantID, err)
@@ -267,7 +267,7 @@ func (r *InvoiceRepo) Delete(ctx context.Context, id string) error {
 
 // loadItems fetches all items for an invoice.
 func (r *InvoiceRepo) loadItems(ctx context.Context, invoiceID string) ([]invoice.Item, error) {
-	const q = `SELECT variant_id, sku, name, quantity, unit_price, currency, discount_amount
+	const q = `SELECT variant_id, sku, name, quantity, unit_price, currency, discount_amount, included_tax_amount
 		FROM invoice_items WHERE invoice_id = $1`
 	rows, err := r.db.QueryContext(ctx, q, invoiceID)
 	if err != nil {
@@ -285,8 +285,8 @@ func scanInvoiceItems(rows *sql.Rows) ([]invoice.Item, error) {
 		var quantity int
 		var priceAmount int64
 		var priceCurrency string
-		var discountAmount int64
-		if err := rows.Scan(&variantID, &sku, &name, &quantity, &priceAmount, &priceCurrency, &discountAmount); err != nil {
+		var discountAmount, includedTaxAmount int64
+		if err := rows.Scan(&variantID, &sku, &name, &quantity, &priceAmount, &priceCurrency, &discountAmount, &includedTaxAmount); err != nil {
 			return nil, fmt.Errorf("invoice_repo: scan item: %w", err)
 		}
 		unitPrice, err := shared.NewMoney(priceAmount, priceCurrency)
@@ -297,13 +297,18 @@ func scanInvoiceItems(rows *sql.Rows) ([]invoice.Item, error) {
 		if err != nil {
 			return nil, fmt.Errorf("invoice_repo: item discount: %w", err)
 		}
+		includedTax, err := shared.NewMoney(includedTaxAmount, priceCurrency)
+		if err != nil {
+			return nil, fmt.Errorf("invoice_repo: item included tax: %w", err)
+		}
 		items = append(items, invoice.Item{
-			VariantID:      variantID,
-			SKU:            sku,
-			Name:           name,
-			Quantity:       quantity,
-			UnitPrice:      unitPrice,
-			DiscountAmount: discount,
+			VariantID:         variantID,
+			SKU:               sku,
+			Name:              name,
+			Quantity:          quantity,
+			UnitPrice:         unitPrice,
+			DiscountAmount:    discount,
+			IncludedTaxAmount: includedTax,
 		})
 	}
 	if err := rows.Err(); err != nil {

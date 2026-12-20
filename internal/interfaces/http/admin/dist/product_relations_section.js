@@ -182,9 +182,13 @@
                 (row.slug ? ' <code>' + esc(row.slug) + '</code>' : '') +
                 (row.status && row.status !== "active" ? ' <em>(' + esc(row.status) + ')</em>' : '');
             if (canWrite) {
-                html += ' <button type="button" data-relation-move="-1" data-kind="' + kind + '" data-id="' + esc(row.id) + '"' + (i === 0 ? ' disabled' : '') + ' aria-label="Move ' + esc(row.name || row.id) + ' up">↑</button>' +
-                    '<button type="button" data-relation-move="1" data-kind="' + kind + '" data-id="' + esc(row.id) + '"' + (i === rows.length - 1 ? ' disabled' : '') + ' aria-label="Move ' + esc(row.name || row.id) + ' down">↓</button>' +
-                    '<button type="button" data-relation-remove data-kind="' + kind + '" data-id="' + esc(row.id) + '">Remove</button>';
+                // PR-2159: the admin icon buttons (admin_icon_button.js).
+                var icons = root.ShopandaAdminIcons;
+                var ref = 'data-kind="' + kind + '" data-id="' + esc(row.id) + '"';
+                html += ' ' + icons.group(
+                    icons.button("arrow-up", "Move " + (row.name || row.id) + " up", { attrs: 'data-relation-move="-1" ' + ref, disabled: i === 0 }) +
+                    icons.button("arrow-down", "Move " + (row.name || row.id) + " down", { attrs: 'data-relation-move="1" ' + ref, disabled: i === rows.length - 1 })) +
+                    ' <button type="button" data-relation-remove ' + ref + '>Remove</button>';
             }
             html += '</li>';
         }
@@ -200,6 +204,15 @@
         return html ? '<ul class="product-relations__results">' + html + '</ul>' : '';
     }
 
+    // searchResultsHTML is the search status and the products to add for one
+    // kind. It is redrawn alone while typing, so the search box is never
+    // replaced under the cursor (PR-2158).
+    function searchResultsHTML(state, kind) {
+        var rows = state.lists[kind] || [];
+        return searchStatusHTML(state, kind) +
+            resultsHTML(kind, pickCandidates((state.results || {})[kind], state.productID, rows));
+    }
+
     function sectionHTML(state) {
         var html = '<h3>Related products</h3><div data-relations-msg></div>';
         KINDS.forEach(function (k) {
@@ -208,9 +221,8 @@
                 '<h4>' + esc(k.title) + '</h4><p class="settings-scope-note">' + esc(k.hint) + ' Up to ' + MAX_RELATED + ', in this order.</p>' +
                 listHTML(k.kind, rows, state.canWrite);
             if (state.canWrite) {
-                html += '<label>Add a product <input type="search" data-relation-search data-kind="' + k.kind + '" placeholder="Name, slug or SKU" value="' + esc(state.search[k.kind] || "") + '"></label>' +
-                    searchStatusHTML(state, k.kind) +
-                    resultsHTML(k.kind, pickCandidates((state.results || {})[k.kind], state.productID, rows));
+                html += '<div class="admin-form"><label>Add a product <input type="search" data-relation-search data-kind="' + k.kind + '" placeholder="Name, slug or SKU" value="' + esc(state.search[k.kind] || "") + '"></label></div>' +
+                    '<div data-relation-results data-kind="' + k.kind + '">' + searchResultsHTML(state, k.kind) + '</div>';
             }
             html += '</section>';
         });
@@ -238,11 +250,10 @@
             status: {},
             errors: {}
         };
-        var focusKind = "";
         var searcher = createSearch({
             api: opts.api,
             debounceMs: opts.debounceMs,
-            onChange: function () { render(); }
+            onChange: function (kind) { renderResults(kind); }
         });
 
         function setMessage(text, isError) {
@@ -262,26 +273,14 @@
             });
         }
 
-        function render() {
-            ["upsell", "cross_sell"].forEach(function (kind) {
-                state.results[kind] = searcher.results(kind);
-                state.status[kind] = searcher.status(kind);
-                state.errors[kind] = searcher.error(kind);
-            });
-            host.innerHTML = sectionHTML(state);
-            host.querySelectorAll("[data-relation-search]").forEach(function (input) {
-                input.addEventListener("input", function () {
-                    var kind = input.getAttribute("data-kind");
-                    state.search[kind] = input.value || "";
-                    focusKind = kind;
-                    searcher.set(kind, state.search[kind]);
-                    render();
-                });
-                if (input.getAttribute("data-kind") === focusKind && typeof input.focus === "function") {
-                    input.focus();
-                }
-            });
-            host.querySelectorAll("[data-relation-add]").forEach(function (btn) {
+        function readSearch(kind) {
+            state.results[kind] = searcher.results(kind);
+            state.status[kind] = searcher.status(kind);
+            state.errors[kind] = searcher.error(kind);
+        }
+
+        function bindAdd(scope) {
+            scope.querySelectorAll("[data-relation-add]").forEach(function (btn) {
                 btn.addEventListener("click", function () {
                     var kind = btn.getAttribute("data-kind");
                     var id = btn.getAttribute("data-id");
@@ -290,8 +289,38 @@
                     state.search[kind] = "";
                     searcher.set(kind, "");
                     render();
+                    var input = host.querySelector('[data-relation-search][data-kind="' + kind + '"]');
+                    if (input && typeof input.focus === "function") {
+                        input.focus();
+                    }
                 });
             });
+        }
+
+        // renderResults redraws one kind's status and results only; the
+        // search box keeps its text, cursor and focus.
+        function renderResults(kind) {
+            readSearch(kind);
+            var box = host.querySelector('[data-relation-results][data-kind="' + kind + '"]');
+            if (!box) {
+                return;
+            }
+            box.innerHTML = searchResultsHTML(state, kind);
+            bindAdd(box);
+        }
+
+        function render() {
+            KINDS.forEach(function (k) { readSearch(k.kind); });
+            host.innerHTML = sectionHTML(state);
+            host.querySelectorAll("[data-relation-search]").forEach(function (input) {
+                input.addEventListener("input", function () {
+                    var kind = input.getAttribute("data-kind");
+                    state.search[kind] = input.value || "";
+                    searcher.set(kind, state.search[kind]);
+                    renderResults(kind);
+                });
+            });
+            bindAdd(host);
             host.querySelectorAll("[data-relation-move]").forEach(function (btn) {
                 btn.addEventListener("click", function () {
                     var kind = btn.getAttribute("data-kind");

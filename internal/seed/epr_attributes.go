@@ -34,7 +34,7 @@ func (s *EprAttributesSeeder) Seed(ctx context.Context, deps Deps) error {
 			Code:    legal.AttrEprPackagingMaterial,
 			Label:   "Packaging material",
 			Type:    catalog.AttributeTypeSelect,
-			Options: legal.EprMaterialOptions(),
+			Options: catalog.AttributeOptionsFromValues(legal.EprMaterialOptions()...),
 		},
 		{
 			Code:  legal.AttrEprPackagingWeightG,

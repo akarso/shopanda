@@ -193,6 +193,14 @@ func (r *Renderer) Render(inv invoice.Invoice, seller invoice.SellerBlock) ([]by
 	pdf.CellFormat(20, 7, tr.T("Total:"), "", 0, "R", false, 0, "")
 	pdf.CellFormat(25, 7, money.Money(inv.TotalAmount()), "", 0, "R", false, 0, "")
 
+	// PR-1913b: tax-inclusive lines show the shelf price; say so, because
+	// their Net column is that price less discount and VAT.
+	if invoiceHasIncludedTax(inv.Items()) {
+		pdf.Ln(9)
+		pdf.SetFont(fontFamily, "", 9)
+		writeWrapped(pdf, tr.T("Unit prices and discounts include VAT."), rowLine)
+	}
+
 	if err := pdf.Error(); err != nil {
 		return nil, fmt.Errorf("invoicepdf: build: %w", err)
 	}
@@ -202,6 +210,15 @@ func (r *Renderer) Render(inv invoice.Invoice, seller invoice.SellerBlock) ([]by
 		return nil, fmt.Errorf("invoicepdf: write: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+func invoiceHasIncludedTax(items []invoice.Item) bool {
+	for i := range items {
+		if items[i].IncludedTax().IsPositive() {
+			return true
+		}
+	}
+	return false
 }
 
 func writeWrapped(pdf *fpdf.Fpdf, text string, lineHt float64) {

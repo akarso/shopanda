@@ -981,7 +981,7 @@ Widget,widget,SKU-001,XL
 `
 	reg := catalog.NewAttributeRegistry()
 	sizeAttr, _ := catalog.NewAttribute("size", "Size", catalog.AttributeTypeSelect)
-	sizeAttr.Options = []string{"S", "M", "L"}
+	sizeAttr.Options = catalog.AttributeOptionsFromValues("S", "M", "L")
 	reg.RegisterAttribute(sizeAttr)
 	_ = reg.RegisterGroup(catalog.AttributeGroup{Code: "sizing", Label: "Sizing", Attributes: []string{"size"}})
 
@@ -1092,7 +1092,7 @@ Widget,widget,SKU-001,XL
 `
 	reg := catalog.NewAttributeRegistry()
 	attr, _ := catalog.NewAttribute("size", "Size", catalog.AttributeTypeSelect)
-	attr.Options = []string{"S", "M", "L"}
+	attr.Options = catalog.AttributeOptionsFromValues("S", "M", "L")
 	reg.RegisterAttribute(attr)
 
 	imp := importer.NewProductImporter(&mockProductRepo{}, &mockVariantRepo{}, nil)

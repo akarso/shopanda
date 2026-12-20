@@ -50,6 +50,8 @@ type extensionFieldValidationRequest struct {
 	Max      *int64   `json:"max,omitempty"`
 	Regex    string   `json:"regex,omitempty"`
 	Options  []string `json:"options,omitempty"`
+	// OptionLabels: enum option texts keyed by value (PR-1957).
+	OptionLabels map[string]domainext.OptionLabel `json:"option_labels,omitempty"`
 }
 
 type extensionFieldRequestBody struct {
@@ -104,6 +106,20 @@ func (h *ExtensionFieldAdminHandler) auditField(r *http.Request, action admin.Au
 	})
 }
 
+// OptionLanguages handles GET /api/v1/admin/extensions/option-languages:
+// the store languages enum option labels may use, for the option rows
+// editor (PR-1957).
+func (h *ExtensionFieldAdminHandler) OptionLanguages() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		langs, err := h.service.Languages(r.Context())
+		if err != nil {
+			httpshared.JSONError(w, apperror.Internal("failed to load store languages"))
+			return
+		}
+		httpshared.JSON(w, http.StatusOK, map[string]interface{}{"languages": langs})
+	}
+}
+
 func toExtensionFieldResponse(field domainext.ExtensionField) extensionFieldResponse {
 	return extensionFieldResponse{
 		Code:        field.Code,
@@ -119,11 +135,12 @@ func toExtensionFieldResponse(field domainext.ExtensionField) extensionFieldResp
 			PluginOnlyWrite: field.Access.PluginOnlyWrite,
 		},
 		Validation: extensionFieldValidationRequest{
-			Required: field.Validation.Required,
-			Min:      field.Validation.Min,
-			Max:      field.Validation.Max,
-			Regex:    field.Validation.Regex,
-			Options:  field.Validation.Options,
+			Required:     field.Validation.Required,
+			Min:          field.Validation.Min,
+			Max:          field.Validation.Max,
+			Regex:        field.Validation.Regex,
+			Options:      field.Validation.Options,
+			OptionLabels: field.Validation.OptionLabels,
 		},
 	}
 }
@@ -144,11 +161,12 @@ func fieldDefFromRequestBody(code string, body extensionFieldRequestBody) domain
 			PluginOnlyWrite: body.Access.PluginOnlyWrite,
 		},
 		Validation: domainext.Validation{
-			Required: body.Validation.Required,
-			Min:      body.Validation.Min,
-			Max:      body.Validation.Max,
-			Regex:    strings.TrimSpace(body.Validation.Regex),
-			Options:  body.Validation.Options,
+			Required:     body.Validation.Required,
+			Min:          body.Validation.Min,
+			Max:          body.Validation.Max,
+			Regex:        strings.TrimSpace(body.Validation.Regex),
+			Options:      body.Validation.Options,
+			OptionLabels: body.Validation.OptionLabels,
 		},
 	}
 }

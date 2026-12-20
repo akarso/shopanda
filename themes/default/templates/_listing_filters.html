@@ -32,7 +32,7 @@
         {{ else }}
         <div class="facet-list">
             {{ range .Values }}
-            <a class="chip{{ if .Selected }} chip--active{{ end }}" href="{{ .URL }}"{{ if .Selected }} aria-current="true"{{ end }}>{{ .Label }} <strong>{{ .Count }}</strong></a>
+            <a class="chip{{ if .Selected }} chip--active{{ end }}" href="{{ .URL }}"{{ if .Selected }} aria-current="true"{{ end }}>{{ .Label }}{{ if .Count }} <strong>{{ .Count }}</strong>{{ end }}</a>
             {{ end }}
         </div>
         {{ end }}

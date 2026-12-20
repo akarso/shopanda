@@ -92,3 +92,97 @@ func TestAttrImport_GroupHiddenConflictAndInvalid(t *testing.T) {
 		})
 	}
 }
+
+// PR-2157: the file has no per-product column; each stored group keeps its
+// PerProduct choice, and a group new in the file is on every product.
+func TestAttrImport_GroupPerProductKept(t *testing.T) {
+	repo := newMockConfigRepoForAttrImport()
+	repo.store["catalog.attribute_groups"] = []interface{}{
+		map[string]interface{}{"Code": "apparel", "Label": "Apparel", "Attributes": []interface{}{"size"}, "PerProduct": true},
+		map[string]interface{}{"Code": "basic", "Label": "Basic", "Attributes": []interface{}{"ean"}},
+	}
+	csv := "code,label,type,group,group_hidden\nsize,Size,text,apparel,true\nean,EAN,text,basic,\ncolor,Color,text,paint,\n"
+	res, err := importer.NewAttributeImporter(repo).Import(context.Background(), strings.NewReader(csv))
+	if err != nil || len(res.Errors) > 0 {
+		t.Fatalf("Import: %+v %v", res, err)
+	}
+	groups := storedGroups(t, repo)
+	for code, want := range map[string]bool{"apparel": true, "basic": false, "paint": false} {
+		if g, ok := groups[code]; !ok || g.PerProduct != want {
+			t.Errorf("group %s = %+v (found %v), want per product %v", code, g, ok, want)
+		}
+	}
+	if !groups["apparel"].Hidden {
+		t.Error("group_hidden still applies next to the kept per-product choice")
+	}
+}
+
+// PR-2157b: group_per_product sets the choice; blank cells keep the stored
+// one; rows of one group must agree; an invalid cell skips the row.
+func TestAttrImport_GroupPerProductColumn(t *testing.T) {
+	stored := func() *mockConfigRepoForAttrImport {
+		repo := newMockConfigRepoForAttrImport()
+		repo.store["catalog.attribute_groups"] = []interface{}{
+			map[string]interface{}{"Code": "apparel", "Label": "Apparel", "Attributes": []interface{}{"size"}, "PerProduct": true, "Hidden": true},
+			map[string]interface{}{"Code": "basic", "Label": "Basic", "Attributes": []interface{}{"ean"}},
+		}
+		return repo
+	}
+	for name, tc := range map[string]struct {
+		csv        string
+		perProduct map[string]bool
+		hidden     map[string]bool
+	}{
+		"set values win": {
+			"code,label,type,group,group_per_product\nsize,Size,text,apparel,false\nean,EAN,text,basic,TRUE\nvolt,Volt,text,electronics,true\n",
+			map[string]bool{"apparel": false, "basic": true, "electronics": true},
+			map[string]bool{"apparel": true, "basic": false, "electronics": false},
+		},
+		"blank keeps stored": {
+			"code,label,type,group,group_hidden,group_per_product\nsize,Size,text,apparel,,\nean,EAN,text,basic,,\n",
+			map[string]bool{"apparel": true, "basic": false},
+			map[string]bool{"apparel": true, "basic": false},
+		},
+		"one set cell sets the group, next to group_hidden": {
+			"code,label,type,group,group_hidden,group_per_product\nean,EAN,text,basic,true,\nwarranty,Warranty,text,basic,,true\n",
+			map[string]bool{"basic": true},
+			map[string]bool{"basic": true},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := stored()
+			res, err := importer.NewAttributeImporter(repo).Import(context.Background(), strings.NewReader(tc.csv))
+			if err != nil || len(res.Errors) > 0 {
+				t.Fatalf("Import: %+v %v", res, err)
+			}
+			groups := storedGroups(t, repo)
+			for code, want := range tc.perProduct {
+				if g, ok := groups[code]; !ok || g.PerProduct != want || g.Hidden != tc.hidden[code] {
+					t.Errorf("group %s = %+v (found %v), want per product %v hidden %v", code, g, ok, want, tc.hidden[code])
+				}
+			}
+		})
+	}
+	for name, tc := range map[string]struct{ csv, want string }{
+		"conflict":        {"code,label,type,group,group_per_product\nean,EAN,text,basic,true\nweight,Weight,text,basic,false\n", `group "basic": conflicting group_per_product values (true, false)`},
+		"invalid":         {"code,label,type,group,group_per_product\nean,EAN,text,basic,sometimes\n", `line 2: invalid group_per_product "sometimes" (use true or false)`},
+		"hidden invalid":  {"code,label,type,group,group_hidden,group_per_product\nean,EAN,text,basic,maybe,sometimes\n", `line 2: invalid group_hidden "maybe"`},
+		"hidden conflict": {"code,label,type,group,group_hidden\nean,EAN,text,basic,true\nw,W,text,basic,false\nx,X,text,basic,true\n", `group "basic": conflicting group_hidden values (true, false)`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := stored()
+			res, err := importer.NewAttributeImporter(repo).Import(context.Background(), strings.NewReader(tc.csv))
+			if err != nil {
+				t.Fatalf("Import: %v", err)
+			}
+			if !strings.Contains(strings.Join(res.Errors, "\n"), tc.want) {
+				t.Fatalf("errors = %v, want %q", res.Errors, tc.want)
+			}
+		})
+	}
+	// A row without a group ignores both cells.
+	res, err := importer.NewAttributeImporter(stored()).Import(context.Background(), strings.NewReader("code,label,type,group,group_per_product\nnote,Note,text,,whatever\n"))
+	if err != nil || len(res.Errors) > 0 {
+		t.Fatalf("ungrouped row: %+v %v", res, err)
+	}
+}

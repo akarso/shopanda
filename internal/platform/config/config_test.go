@@ -100,6 +100,41 @@ http:
 	}
 }
 
+// PR-1962c: the PDF limit, its env override, and the upload body cap.
+func TestHTTPConfig_MediaPDFMaxBytes(t *testing.T) {
+	withTestBaseURL(t)
+	cfg, err := loadCfg(t, writeYAML(t, "http: {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HTTP.MediaPDFMaxBytes != 20<<20 || DefaultHTTPMediaPDFMaxBytes != 20<<20 {
+		t.Fatalf("default = %d", cfg.HTTP.MediaPDFMaxBytes)
+	}
+	if got := cfg.HTTP.MediaUploadBodyBytes(); got != 20<<20+64<<10 {
+		t.Fatalf("body cap = %d", got)
+	}
+	if got := Flatten(cfg)["http.media_pdf_max_bytes"]; got != "20971520" {
+		t.Fatalf("flatten = %q", got)
+	}
+	cfg, err = loadCfg(t, writeYAML(t, "http:\n  media_max_body_bytes: 50000000\n  media_pdf_max_bytes: 3000000\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HTTP.MediaPDFMaxBytes != 3000000 || cfg.HTTP.MediaUploadBodyBytes() != 50000000+64<<10 {
+		t.Fatalf("yaml = %d, cap %d", cfg.HTTP.MediaPDFMaxBytes, cfg.HTTP.MediaUploadBodyBytes())
+	}
+	t.Setenv("SHOPANDA_HTTP_MEDIA_PDF_MAX_BYTES", "1234")
+	cfg, err = loadCfg(t, writeYAML(t, "http:\n  media_pdf_max_bytes: 3000000\n"))
+	if err != nil || cfg.HTTP.MediaPDFMaxBytes != 1234 {
+		t.Fatalf("env = %d %v", cfg.HTTP.MediaPDFMaxBytes, err)
+	}
+	t.Setenv("SHOPANDA_HTTP_MEDIA_PDF_MAX_BYTES", "-5")
+	cfg, err = loadCfg(t, writeYAML(t, "http:\n  media_pdf_max_bytes: 0\n"))
+	if err != nil || cfg.HTTP.MediaPDFMaxBytes != DefaultHTTPMediaPDFMaxBytes {
+		t.Fatalf("bad env and zero fall back to the default: %d %v", cfg.HTTP.MediaPDFMaxBytes, err)
+	}
+}
+
 func TestLoad_YAMLOverridesDefaults(t *testing.T) {
 	withTestBaseURL(t)
 	yaml := `
@@ -779,6 +814,9 @@ func TestLoad_PublicBaseURL_RejectsWildcardHost(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "wildcard bind address") {
 		t.Errorf("error = %q, want mention of wildcard bind address", err)
+	}
+	if !strings.Contains(err.Error(), "SHOPANDA_SERVER_PUBLIC_BASE_URL") {
+		t.Errorf("error = %q, want the env var to set", err)
 	}
 }
 
@@ -1764,6 +1802,57 @@ func TestLoad_DotEnvUsedFalse(t *testing.T) {
 
 	if result.DotEnvUsed {
 		t.Error("DotEnvUsed = true, want false when no .env exists")
+	}
+}
+
+func TestLoad_EnvFileReplacesDotEnv(t *testing.T) {
+	withTestBaseURL(t)
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(cfgPath, []byte("# empty\n"), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	// A dev .env beside the config must not be read when an env file is named.
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("SHOPANDA_LOG_LEVEL=warn\n"), 0644); err != nil {
+		t.Fatalf("write .env: %v", err)
+	}
+	envFile := filepath.Join(t.TempDir(), "shopanda.env")
+	if err := os.WriteFile(envFile, []byte("SHOPANDA_LOG_LEVEL=debug\n"), 0640); err != nil {
+		t.Fatalf("write env file: %v", err)
+	}
+	t.Setenv("SHOPANDA_LOG_LEVEL", "")
+	os.Unsetenv("SHOPANDA_LOG_LEVEL")
+	t.Setenv(EnvFileVar, envFile)
+	t.Chdir(dir)
+
+	result, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if result.EnvFilePath != envFile {
+		t.Errorf("EnvFilePath = %q, want %q", result.EnvFilePath, envFile)
+	}
+	if result.DotEnvUsed {
+		t.Error("DotEnvUsed = true, want false when SHOPANDA_ENV_FILE is set")
+	}
+	if result.Config.Log.Level != "debug" {
+		t.Errorf("Log.Level = %q, want debug from the env file", result.Config.Log.Level)
+	}
+}
+
+func TestLoad_EnvFileMissingIsError(t *testing.T) {
+	withTestBaseURL(t)
+	path := writeYAML(t, "")
+	t.Chdir(filepath.Dir(path))
+	missing := filepath.Join(t.TempDir(), "nope.env")
+	t.Setenv(EnvFileVar, missing)
+
+	_, err := Load(path)
+	if err == nil {
+		t.Fatal("Load() expected error for a missing SHOPANDA_ENV_FILE")
+	}
+	if !strings.Contains(err.Error(), EnvFileVar+"="+missing) {
+		t.Errorf("error = %q, want the variable and path", err)
 	}
 }
 

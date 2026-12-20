@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/akarso/shopanda/internal/domain/inventory"
@@ -216,68 +215,6 @@ func (r *BackInStockRepo) CountBackInStockWaiting(ctx context.Context, productID
 // maxBackInStockListLimit caps one page of ListBackInStock (the CSV export
 // reads pages of this size).
 const maxBackInStockListLimit = 500
-
-// ListBackInStock returns sign-ups with their product, newest first.
-func (r *BackInStockRepo) ListBackInStock(ctx context.Context, f inventory.BackInStockListFilter) ([]inventory.BackInStockListRow, error) {
-	if f.Offset < 0 || f.Limit <= 0 {
-		return nil, fmt.Errorf("back_in_stock: list: offset must be >= 0 and limit > 0")
-	}
-	if f.Limit > maxBackInStockListLimit {
-		f.Limit = maxBackInStockListLimit
-	}
-	out := []inventory.BackInStockListRow{}
-	var where []string
-	var args []interface{}
-	arg := func(v interface{}) string {
-		args = append(args, v)
-		return fmt.Sprintf("$%d", len(args))
-	}
-	if f.ProductID != "" {
-		if !id.IsUUID(f.ProductID) {
-			return out, nil
-		}
-		where = append(where, "s.product_id = "+arg(f.ProductID))
-	}
-	if f.Status != "" {
-		where = append(where, "s.status = "+arg(string(f.Status)))
-	}
-	if email := strings.ToLower(strings.TrimSpace(f.Email)); email != "" {
-		where = append(where, "s.email = "+arg(email))
-	}
-	q := `SELECT ` + backInStockColumnsAlias("s") + `, p.name, p.slug, s.unsubscribed_at
-		FROM back_in_stock_subscriptions s
-		JOIN products p ON p.id = s.product_id`
-	if len(where) > 0 {
-		q += ` WHERE ` + strings.Join(where, " AND ")
-	}
-	q += ` ORDER BY s.created_at DESC, s.id DESC LIMIT ` + arg(f.Limit) + ` OFFSET ` + arg(f.Offset)
-
-	rows, err := r.db.QueryContext(ctx, q, args...)
-	if err != nil {
-		return nil, fmt.Errorf("back_in_stock: list: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var row inventory.BackInStockListRow
-		var unsubscribed sql.NullTime
-		sub, err := scanBackInStock(func(dest ...interface{}) error {
-			return rows.Scan(append(dest, &row.ProductName, &row.ProductSlug, &unsubscribed)...)
-		})
-		if err != nil {
-			return nil, fmt.Errorf("back_in_stock: list scan: %w", err)
-		}
-		row.BackInStockSubscription = sub
-		if unsubscribed.Valid {
-			t := unsubscribed.Time
-			row.UnsubscribedAt = &t
-		}
-		out = append(out, row)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("back_in_stock: list rows: %w", err)
-	}
-	return out, nil
-}
 
 // CountBackInStockSince counts sign-ups for email since the given time.
 func (r *BackInStockRepo) CountBackInStockSince(ctx context.Context, email string, since time.Time) (int, error) {

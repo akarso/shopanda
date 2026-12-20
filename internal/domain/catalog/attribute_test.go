@@ -103,7 +103,7 @@ func TestAttribute_Validate_Boolean(t *testing.T) {
 
 func TestAttribute_Validate_Select(t *testing.T) {
 	a, _ := catalog.NewAttribute("color", "Color", catalog.AttributeTypeSelect)
-	a.Options = []string{"red", "blue", "green"}
+	a.Options = catalog.AttributeOptionsFromValues("red", "blue", "green")
 
 	if err := a.Validate("red"); err != nil {
 		t.Errorf("valid option: %v", err)
@@ -205,7 +205,7 @@ func TestAttributeRegistry_RegisterAndRetrieve(t *testing.T) {
 	reg := catalog.NewAttributeRegistry()
 
 	a, _ := catalog.NewAttribute("color", "Color", catalog.AttributeTypeSelect)
-	a.Options = []string{"red", "blue"}
+	a.Options = catalog.AttributeOptionsFromValues("red", "blue")
 	reg.RegisterAttribute(a)
 
 	got, ok := reg.Attribute("color")
@@ -220,10 +220,10 @@ func TestAttributeRegistry_RegisterAndRetrieve(t *testing.T) {
 	}
 
 	// retrieval returns deep copy
-	got.Options[0] = "mutated"
+	got.Options[0].Value = "mutated"
 	original, _ := reg.Attribute("color")
-	if original.Options[0] != "red" {
-		t.Errorf("deep copy broken: got %q, want %q", original.Options[0], "red")
+	if original.Options[0].Value != "red" {
+		t.Errorf("deep copy broken: got %q, want %q", original.Options[0].Value, "red")
 	}
 }
 
@@ -307,7 +307,7 @@ func TestAttributeRegistry_GroupAttributes(t *testing.T) {
 	reg := catalog.NewAttributeRegistry()
 	a1, _ := catalog.NewAttribute("color", "Color", catalog.AttributeTypeText)
 	a2, _ := catalog.NewAttribute("size", "Size", catalog.AttributeTypeSelect)
-	a2.Options = []string{"S", "M", "L"}
+	a2.Options = catalog.AttributeOptionsFromValues("S", "M", "L")
 	reg.RegisterAttribute(a1)
 	reg.RegisterAttribute(a2)
 
@@ -465,11 +465,11 @@ func TestAttributeRegistry_ValidateAttributes_UndeclaredKey(t *testing.T) {
 func TestAttributeRegistry_DeepCopyAttribute(t *testing.T) {
 	reg := catalog.NewAttributeRegistry()
 	a, _ := catalog.NewAttribute("color", "Color", catalog.AttributeTypeSelect)
-	a.Options = []string{"red", "blue"}
+	a.Options = catalog.AttributeOptionsFromValues("red", "blue")
 	reg.RegisterAttribute(a)
 
 	got, _ := reg.Attribute("color")
-	got.Options = append(got.Options, "mutated")
+	got.Options = append(got.Options, catalog.AttributeOption{Value: "mutated"})
 
 	original, _ := reg.Attribute("color")
 	if len(original.Options) != 2 {
@@ -490,7 +490,7 @@ func TestAttributeRegistry_CloneZeroLengthSlice(t *testing.T) {
 
 	// Now test with zero-length-but-non-nil
 	a2, _ := catalog.NewAttribute("tag", "Tag", catalog.AttributeTypeText)
-	a2.Options = []string{}
+	a2.Options = catalog.AttributeOptionsFromValues()
 	reg.RegisterAttribute(a2)
 
 	got2, _ := reg.Attribute("tag")

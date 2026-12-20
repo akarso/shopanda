@@ -40,7 +40,7 @@ func basicAttributeDefinitions() []catalog.Attribute {
 		{Code: "width_cm", Label: "Width (cm)", Type: catalog.AttributeTypeNumber},
 		{Code: "height_cm", Label: "Height (cm)", Type: catalog.AttributeTypeNumber},
 		{Code: "warranty_months", Label: "Warranty (months)", Type: catalog.AttributeTypeNumber},
-		{Code: "condition", Label: "Condition", Type: catalog.AttributeTypeSelect, Options: []string{"new", "used"}},
+		{Code: "condition", Label: "Condition", Type: catalog.AttributeTypeSelect, Options: catalog.AttributeOptionsFromValues("new", "used")},
 	}
 }
 

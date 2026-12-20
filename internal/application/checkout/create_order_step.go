@@ -11,6 +11,7 @@ import (
 
 	assignmentapp "github.com/akarso/shopanda/internal/application/assignment"
 	catalogapp "github.com/akarso/shopanda/internal/application/catalog"
+	appinventory "github.com/akarso/shopanda/internal/application/inventory"
 	orderapp "github.com/akarso/shopanda/internal/application/order"
 	pricingapp "github.com/akarso/shopanda/internal/application/pricing"
 	"github.com/akarso/shopanda/internal/domain/cart"
@@ -75,6 +76,29 @@ type CreateOrderStep struct {
 	// coupons counts the cart coupon's use in the order-save transaction
 	// (PR-1912). Nil skips counting.
 	coupons couponUsageBinder
+	// backorders tells untracked products (PR-1982b): their lines are not
+	// restockable and have no reservation. Nil tracks every product.
+	backorders appinventory.BackorderPolicyReader
+}
+
+// WithBackorders reads the product stock rules, so lines of untracked
+// products (PR-1982b) match what ReserveInventoryStep held. Pass the same
+// reader as the reserve step.
+func (s *CreateOrderStep) WithBackorders(r appinventory.BackorderPolicyReader) *CreateOrderStep {
+	if s == nil {
+		return nil
+	}
+	s.backorders = r
+	return s
+}
+
+// untracked reports that the product's stock is not counted (PR-1982b).
+func (s *CreateOrderStep) untracked(ctx context.Context, productID string) (bool, error) {
+	policy, err := appinventory.ResolveBackorderPolicy(ctx, s.backorders, productID)
+	if err != nil {
+		return false, fmt.Errorf("create_order: %w", err)
+	}
+	return policy.Untracked, nil
 }
 
 type assignmentTxBeginner interface {
@@ -891,10 +915,22 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 		if err != nil {
 			return nil, false, orderLinesValidation(fmt.Sprintf("item %s tax: %v", ci.VariantID, err))
 		}
+		included, err := pricingLineTaxIncluded(pi)
+		if err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s tax: %v", ci.VariantID, err))
+		}
+		oi.TaxIncluded = included
 		if err := oi.SetTax(tax); err != nil {
 			return nil, false, orderLinesValidation(fmt.Sprintf("item %s: %v", ci.VariantID, err))
 		}
-		oi.Restockable = orderLineRestockable(product.Type)
+		if _, err := oi.LineTotal(); err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s: %v", ci.VariantID, err))
+		}
+		untracked, err := s.untracked(ctx, product.ID)
+		if err != nil {
+			return nil, false, err
+		}
+		oi.Restockable = orderLineRestockable(product.Type) && !untracked
 		// Dynamic stock is reserved on the leaves. The parent line must not
 		// be restocked on return. Fixed-stock bundles and every other type
 		// keep orderLineRestockable.
@@ -928,6 +964,10 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 	if err != nil {
 		return nil, false, fmt.Errorf("create_order: component prices: %w", err)
 	}
+	policies, err := appinventory.LeafPolicies(ctx, s.backorders, leaves)
+	if err != nil {
+		return nil, false, fmt.Errorf("create_order: %w", err)
+	}
 	leafLines := make([]order.Item, 0, len(leaves))
 	for i, leaf := range leaves {
 		qty, err := checkedMulQty(leaf.Component.Quantity, ci.Quantity)
@@ -948,7 +988,7 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 		if leaf.Product == nil {
 			return nil, false, orderLinesValidation(fmt.Sprintf("component %s product is missing", leaf.Component.ComponentProductID))
 		}
-		item.Restockable = orderLineRestockable(leaf.Product.Type)
+		item.Restockable = appinventory.ClassifyLeaf(leaf.Product, policies) == appinventory.LeafGated
 		if err := s.applyVoucherSnapshot(ctx, leaf.Product, &item); err != nil {
 			return nil, false, err
 		}
@@ -979,11 +1019,23 @@ func (s *CreateOrderStep) linesForCartItem(ctx context.Context, cctx *Context, c
 	if !sum.Equal(expected) {
 		return nil, false, orderLinesValidation(fmt.Sprintf("exploded total for variant %s does not match cart line total", ci.VariantID))
 	}
+	included, err := pricingLineTaxIncluded(pi)
+	if err != nil {
+		return nil, false, orderLinesValidation(fmt.Sprintf("exploded tax %s: %v", ci.VariantID, err))
+	}
+	for i := range merged {
+		merged[i].TaxIncluded = included
+	}
 	if err := splitExplodedDiscount(merged, pi); err != nil {
 		return nil, false, orderLinesValidation(fmt.Sprintf("exploded discount %s: %v", ci.VariantID, err))
 	}
 	if err := splitExplodedTax(merged, pi); err != nil {
 		return nil, false, orderLinesValidation(fmt.Sprintf("exploded tax %s: %v", ci.VariantID, err))
+	}
+	for i := range merged {
+		if _, err := merged[i].LineTotal(); err != nil {
+			return nil, false, orderLinesValidation(fmt.Sprintf("item %s: %v", merged[i].VariantID, err))
+		}
 	}
 	return merged, true, nil
 }
@@ -1009,6 +1061,24 @@ func pricingLineTax(pi pricing.PricingItem) (shared.Money, error) {
 		}
 	}
 	return total, nil
+}
+
+// pricingLineTaxIncluded reports whether the line's VAT is inside its shelf
+// price (PR-1913b): every tax adjustment on the line is Included. A line
+// with no tax is not included. A line mixing included and added tax cannot
+// be stored as one order line and is refused.
+func pricingLineTaxIncluded(pi pricing.PricingItem) (bool, error) {
+	seen, included := false, false
+	for _, adj := range pi.Adjustments {
+		if adj.Type != pricing.AdjustmentTax {
+			continue
+		}
+		if seen && adj.Included != included {
+			return false, fmt.Errorf("line mixes included and added tax")
+		}
+		seen, included = true, adj.Included
+	}
+	return included, nil
 }
 
 // splitExplodedTax spreads the parent line's VAT over the component lines
@@ -1160,6 +1230,9 @@ func mergeOrderItems(groups [][]order.Item) ([]order.Item, error) {
 				if !merged[i].UnitPrice.Equal(item.UnitPrice) {
 					return nil, orderLinesValidation(fmt.Sprintf("variant %s has conflicting unit prices", item.VariantID))
 				}
+				if merged[i].TaxIncluded != item.TaxIncluded {
+					return nil, orderLinesValidation(fmt.Sprintf("variant %s has conflicting tax-included flags", item.VariantID))
+				}
 				if merged[i].Restockable != item.Restockable {
 					return nil, orderLinesValidation(fmt.Sprintf("variant %s has conflicting restockable flags", item.VariantID))
 				}
@@ -1249,9 +1322,10 @@ func reservedQtyMatch(got, want map[string]int) bool {
 
 // keptReservedQty is the quantity map ReserveInventoryStep.reserveTargets
 // stores for a cart line that was not exploded. A dynamic-stock bundle
-// reserves each required simple leaf for component.quantity * line quantity
-// and skips digital leaves. Every other line reserves the cart variant for
-// the cart quantity, including virtual and downloadable.
+// reserves each required tracked simple leaf for component.quantity * line
+// quantity and skips digital and untracked leaves. An untracked product
+// (PR-1982b) reserves nothing. Every other line reserves the cart variant
+// for the cart quantity, including virtual and downloadable.
 func (s *CreateOrderStep) keptReservedQty(ctx context.Context, cctx *Context, ci cart.Item) (map[string]int, error) {
 	v := cartVariantFromMeta(cctx, ci.VariantID)
 	if v == nil {
@@ -1278,6 +1352,13 @@ func (s *CreateOrderStep) keptReservedQty(ctx context.Context, cctx *Context, ci
 	if product.Type == catalog.TypeBundle && product.StockMode == catalog.StockModeDynamic {
 		return s.dynamicBundleReservedQty(linePurchaseContext(ctx, ci), product.ID, ci.Quantity)
 	}
+	untracked, err := s.untracked(ctx, product.ID)
+	if err != nil {
+		return nil, err
+	}
+	if untracked {
+		return map[string]int{}, nil
+	}
 	return map[string]int{ci.VariantID: ci.Quantity}, nil
 }
 
@@ -1289,15 +1370,19 @@ func (s *CreateOrderStep) dynamicBundleReservedQty(ctx context.Context, bundlePr
 		}
 		return nil, fmt.Errorf("create_order: %w", err)
 	}
+	policies, err := appinventory.LeafPolicies(ctx, s.backorders, leaves)
+	if err != nil {
+		return nil, fmt.Errorf("create_order: %w", err)
+	}
 	qty := make(map[string]int)
 	for _, leaf := range leaves {
 		if leaf.Product == nil {
 			return nil, orderLinesValidation(fmt.Sprintf("component %s product is missing", leaf.Component.ComponentProductID))
 		}
-		switch leaf.Product.Type {
-		case catalog.TypeVirtual, catalog.TypeDownloadable:
+		switch appinventory.ClassifyLeaf(leaf.Product, policies) {
+		case appinventory.LeafNotGated:
 			continue
-		case catalog.TypeSimple:
+		case appinventory.LeafGated:
 			need, err := checkedMulQty(leaf.Component.Quantity, itemQty)
 			if err != nil {
 				return nil, orderLinesValidation(fmt.Sprintf("component %s quantity: %v", leaf.Component.ComponentProductID, err))

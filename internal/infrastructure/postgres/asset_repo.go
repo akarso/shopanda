@@ -13,9 +13,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const maxAssetListLimit = 100
+const maxAssetListLimit = maxGridLimit
 
 // Compile-time check.
+var _ media.AssetCounter = (*AssetRepo)(nil)
+
 var _ media.AssetRepository = (*AssetRepo)(nil)
 
 // AssetRepo implements media.AssetRepository using PostgreSQL.
@@ -158,8 +160,50 @@ func (r *AssetRepo) FindByIDs(ctx context.Context, ids []string) ([]media.Asset,
 	return assets, nil
 }
 
-// List returns a page of assets, newest first. f.Search matches part of the
-// filename, ignoring case; LIKE wildcards in it match literally.
+// assetListWhere is the filter clause of List and Count. Search matches
+// part of the filename, ignoring case; LIKE wildcards in it match
+// literally. Type keeps a group of mime types (PR-1918f3).
+func assetListWhere(f media.ListFilter, args *gridArgs) string {
+	var where []string
+	if f.Search != "" {
+		where = append(where, `filename ILIKE `+args.add("%"+escapeLike(f.Search)+"%")+` ESCAPE '\'`)
+	}
+	switch f.Type {
+	case media.TypeImage:
+		where = append(where, `mime_type LIKE 'image/%'`)
+	case media.TypePDF:
+		where = append(where, `mime_type = 'application/pdf'`)
+	case media.TypeZIP:
+		where = append(where, `mime_type = 'application/zip'`)
+	}
+	if len(where) == 0 {
+		return ""
+	}
+	return " WHERE " + strings.Join(where, " AND ")
+}
+
+// assetListOrder is the ORDER BY list; ties by id in the same direction.
+// No Sort is the newest first.
+func assetListOrder(f media.ListFilter) string {
+	if f.Sort == "" {
+		return "created_at DESC, id DESC"
+	}
+	dir := " ASC"
+	if f.Desc {
+		dir = " DESC"
+	}
+	col := "created_at"
+	switch f.Sort {
+	case media.SortFilename:
+		col = "lower(filename)"
+	case media.SortSize:
+		col = "size"
+	}
+	return col + dir + ", id" + dir
+}
+
+// List returns a page of assets, newest first unless f.Sort says
+// otherwise, narrowed by the filename search and type.
 func (r *AssetRepo) List(ctx context.Context, f media.ListFilter) ([]media.Asset, error) {
 	limit, offset := f.Limit, f.Offset
 	if limit <= 0 {
@@ -172,11 +216,11 @@ func (r *AssetRepo) List(ctx context.Context, f media.ListFilter) ([]media.Asset
 		offset = 0
 	}
 
-	const q = `SELECT id, path, filename, mime_type, size, meta, thumbnails, created_at
-		FROM assets
-		WHERE $3 = '' OR filename ILIKE '%' || $3 || '%' ESCAPE '\'
-		ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2`
-	rows, err := r.queryer().QueryContext(ctx, q, limit, offset, escapeLike(f.Search))
+	args := &gridArgs{}
+	q := `SELECT id, path, filename, mime_type, size, meta, thumbnails, created_at
+		FROM assets` + assetListWhere(f, args) + ` ORDER BY ` + assetListOrder(f) +
+		` LIMIT ` + args.add(limit) + ` OFFSET ` + args.add(offset)
+	rows, err := r.queryer().QueryContext(ctx, q, args.vals...)
 	if err != nil {
 		return nil, fmt.Errorf("asset_repo: list: %w", err)
 	}
@@ -196,6 +240,16 @@ func (r *AssetRepo) List(ctx context.Context, f media.ListFilter) ([]media.Asset
 	return assets, nil
 }
 
+// Count counts the assets the filter matches, paging ignored (PR-1918f3).
+func (r *AssetRepo) Count(ctx context.Context, f media.ListFilter) (int, error) {
+	args := &gridArgs{}
+	var n int
+	if err := r.queryer().QueryRowContext(ctx, `SELECT COUNT(*) FROM assets`+assetListWhere(f, args), args.vals...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("asset_repo: count: %w", err)
+	}
+	return n, nil
+}
+
 // Delete removes an asset record by ID.
 func (r *AssetRepo) Delete(ctx context.Context, id string) error {
 	if id == "" {
@@ -212,6 +266,10 @@ func (r *AssetRepo) Delete(ctx context.Context, id string) error {
 			// mapping covers a concurrent attach/grant after the counts.
 			if strings.Contains(pgErr.ConstraintName, "download_grants") {
 				return apperror.Validation("asset is referenced by a download grant")
+			}
+			if strings.Contains(pgErr.ConstraintName, "product_documents") {
+				// A product listed it after media delete checked (PR-1962c2).
+				return apperror.Validation("asset is listed as a product document")
 			}
 			return apperror.Validation("asset is still attached to a downloadable product")
 		}

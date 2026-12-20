@@ -74,13 +74,20 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "i18n" {
 		return runI18n(os.Stdout, os.Args[2:])
 	}
+	// Help must work even when config is invalid or env is missing: it is
+	// what an operator reaches for when the binary refuses to start.
+	if len(os.Args) > 1 && isHelpArg(os.Args[1]) {
+		runHelp(os.Stdout, os.Stderr)
+		return nil
+	}
 	result, err := config.Load(config.FindConfigFile())
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
 	cfg := result.Config
 
-	log := logger.New(cfg.Log.Level)
+	service := isServiceCommand(os.Args[1:])
+	log := commandLogger(service, cfg.Log.Level)
 
 	if result.DotEnvUsed {
 		log.Warn("app.config.dotenv", map[string]interface{}{
@@ -91,9 +98,17 @@ func run() error {
 		})
 	}
 
-	log.Info("app.config.loaded", map[string]interface{}{
-		"config": cfg.String(),
-	})
+	// Boot lines belong in a service log; a CLI run prints only its own result.
+	if service {
+		if result.EnvFilePath != "" {
+			log.Info("app.config.env_file", map[string]interface{}{
+				"path": result.EnvFilePath,
+			})
+		}
+		log.Info("app.config.loaded", map[string]interface{}{
+			"config": cfg.String(),
+		})
+	}
 
 	// Subcommand dispatch.
 	if len(os.Args) > 1 {
@@ -109,9 +124,6 @@ func run() error {
 			return cachedPluginCLI, nil
 		}
 		switch os.Args[1] {
-		case "help":
-			printHelp(cfg, log, pluginCLIRegistryFn)
-			return nil
 		case "setup":
 			return runSetup(cfg, log)
 		case "migrate":
@@ -884,8 +896,54 @@ func registerDefaultSeeders(reg *seed.Registry) {
 	reg.Register(&seed.BasicAttributesSeeder{})
 }
 
-func printHelp(cfg *config.Config, log logger.Logger, pluginCLIRegistryFn func() (*pluginCLIRuntime, error)) {
-	fmt.Print(appendPluginCLIHelp(pluginCLIRegistryFn, `Usage: app <command> [arguments]
+// isServiceCommand reports whether args start a long-running process (no
+// command means serve). Everything else is a CLI run.
+func isServiceCommand(args []string) bool {
+	if len(args) == 0 {
+		return true
+	}
+	switch args[0] {
+	case "serve", "dev", "worker", "scheduler":
+		return true
+	}
+	return false
+}
+
+// commandLogger logs services to stdout, as before. CLI runs log to stderr so
+// stdout carries only the command's output (e.g. config:export > file).
+func commandLogger(service bool, level string) *logger.JSONLogger {
+	if service {
+		return logger.New(level)
+	}
+	return logger.NewWithWriter(os.Stderr, level)
+}
+
+func isHelpArg(arg string) bool {
+	switch arg {
+	case "help", "--help", "-help", "-h":
+		return true
+	}
+	return false
+}
+
+// runHelp prints core usage, plus plugin commands when config loads. A config
+// error does not block help; it is reported on errw as the reason plugin
+// commands are not listed.
+func runHelp(w, errw io.Writer) {
+	result, err := config.Load(config.FindConfigFile())
+	if err != nil {
+		fmt.Fprint(w, coreHelp)
+		fmt.Fprintf(errw, "\nnote: plugin commands not listed: load config: %v\n", err)
+		return
+	}
+	log := commandLogger(false, result.Config.Log.Level)
+	registryFn := func() (*pluginCLIRuntime, error) {
+		return bootstrapPluginCLIRegistry(result.Config, log)
+	}
+	fmt.Fprint(w, appendPluginCLIHelp(registryFn, coreHelp))
+}
+
+const coreHelp = `Usage: app <command> [arguments]
 
 Commands:
   dev                  Start HTTP server with embedded worker and scheduler (local dev)
@@ -952,9 +1010,8 @@ Commands:
                        Disable an admin account and end its sessions (not the last active admin)
   admin:set-password --email <e> [--password-stdin]
                        Set an admin's password (min 8 characters) and end its older sessions
-  help                 Show this help message
-`))
-}
+  help                 Show this help message (also --help, -h)
+`
 
 type storefrontOrderClaimEmailer struct {
 	mailer    mail.Mailer

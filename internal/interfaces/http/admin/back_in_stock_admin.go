@@ -2,9 +2,13 @@ package admin
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
 
@@ -15,23 +19,30 @@ import (
 	"github.com/akarso/shopanda/internal/platform/id"
 )
 
-// BackInStockAdminHandler lists and exports back-in-stock sign-ups for
-// staff (PR-2114).
+// maxBackInStockTextFilterRunes caps the customer and product filters.
+const maxBackInStockTextFilterRunes = 100
+
+// maxBackInStockBatchBodyBytes fits inventory.MaxBackInStockBatch ids.
+const maxBackInStockBatchBodyBytes = 64 << 10
+
+// BackInStockAdminHandler lists, exports and unsubscribes back-in-stock
+// sign-ups for staff (PR-2114, PR-1918c2).
 type BackInStockAdminHandler struct {
-	lister   inventory.BackInStockLister
+	grid     inventory.BackInStockGrid
+	unsub    *adminapp.BackInStockUnsubscribe
 	exporter *exporter.BackInStockExporter
 	auditor  *adminapp.Auditor
 }
 
 // NewBackInStockAdminHandler creates a BackInStockAdminHandler.
-func NewBackInStockAdminHandler(lister inventory.BackInStockLister, auditor *adminapp.Auditor) *BackInStockAdminHandler {
-	if lister == nil {
-		panic("http: back-in-stock lister must not be nil")
+func NewBackInStockAdminHandler(grid inventory.BackInStockGrid, unsub *adminapp.BackInStockUnsubscribe, auditor *adminapp.Auditor) *BackInStockAdminHandler {
+	if grid == nil || unsub == nil {
+		panic("http: back-in-stock grid and unsubscribe must not be nil")
 	}
 	if auditor == nil {
 		panic("http: auditor must not be nil")
 	}
-	return &BackInStockAdminHandler{lister: lister, exporter: exporter.NewBackInStockExporter(lister), auditor: auditor}
+	return &BackInStockAdminHandler{grid: grid, unsub: unsub, exporter: exporter.NewBackInStockExporter(grid), auditor: auditor}
 }
 
 type backInStockSignupJSON struct {
@@ -41,6 +52,7 @@ type backInStockSignupJSON struct {
 	ProductSlug    string     `json:"product_slug"`
 	Email          string     `json:"email"`
 	CustomerID     string     `json:"customer_id"`
+	CustomerName   string     `json:"customer_name"`
 	Status         string     `json:"status"`
 	ConsentText    string     `json:"consent_text"`
 	CreatedAt      time.Time  `json:"created_at"`
@@ -57,7 +69,10 @@ func utcPtr(t *time.Time) *time.Time {
 	return &u
 }
 
-// parseBackInStockFilter reads status, email (whole address) and product_id.
+// parseBackInStockFilter reads status, email (part of the address),
+// customer (part of the linked account's name), product (part of the
+// product name or a SKU), product_id and sort (-created_at, the default,
+// or created_at for oldest first).
 func parseBackInStockFilter(r *http.Request) (inventory.BackInStockListFilter, error) {
 	q := r.URL.Query()
 	var f inventory.BackInStockListFilter
@@ -71,17 +86,39 @@ func parseBackInStockFilter(r *http.Request) (inventory.BackInStockListFilter, e
 	if len(f.Email) > 254 {
 		return f, apperror.Validation("email is too long")
 	}
+	for _, t := range []struct {
+		key  string
+		dest *string
+	}{{"customer", &f.Customer}, {"product", &f.Product}} {
+		*t.dest = strings.TrimSpace(q.Get(t.key))
+		if utf8.RuneCountInString(*t.dest) > maxBackInStockTextFilterRunes {
+			return f, apperror.Validation(fmt.Sprintf("%s must be at most %d characters", t.key, maxBackInStockTextFilterRunes))
+		}
+	}
 	f.ProductID = strings.TrimSpace(q.Get("product_id"))
 	if f.ProductID != "" && !id.IsUUID(f.ProductID) {
 		return f, apperror.Validation("product_id must be a product id")
 	}
+	switch strings.TrimSpace(q.Get("sort")) {
+	case "", "-created_at":
+	case "created_at":
+		f.Oldest = true
+	default:
+		return f, apperror.Validation("sort must be created_at or -created_at")
+	}
 	return f, nil
 }
 
-// filterDetails never holds the address itself: the audit log says that
-// one was searched, not whose.
+// filterDetails never holds the searched address or name: the audit log
+// says that one was searched, not whose.
 func filterDetails(f inventory.BackInStockListFilter) map[string]interface{} {
-	d := map[string]interface{}{"email_filter": f.Email != ""}
+	d := map[string]interface{}{"email_filter": f.Email != "", "customer_filter": f.Customer != ""}
+	if f.Product != "" {
+		d["product"] = f.Product
+	}
+	if f.Oldest {
+		d["sort"] = "created_at"
+	}
 	if f.Status != "" {
 		d["status"] = string(f.Status)
 	}
@@ -109,7 +146,7 @@ func (h *BackInStockAdminHandler) audit(r *http.Request, action adminapp.AuditAc
 // List handles GET /api/v1/admin/back-in-stock.
 func (h *BackInStockAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return
@@ -124,7 +161,11 @@ func (h *BackInStockAdminHandler) List() http.HandlerFunc {
 		details := filterDetails(f)
 		details["offset"], details["limit"] = offset, limit
 
-		rows, err := h.lister.ListBackInStock(r.Context(), f)
+		rows, err := h.grid.ListBackInStock(r.Context(), f)
+		var total int
+		if err == nil {
+			total, err = h.grid.CountBackInStock(r.Context(), f)
+		}
 		if err != nil {
 			h.audit(r, adminapp.AuditBackInStockRead, details, err)
 			httpshared.JSONError(w, apperror.Internal("back-in-stock list failed"))
@@ -134,28 +175,56 @@ func (h *BackInStockAdminHandler) List() http.HandlerFunc {
 		for _, s := range rows {
 			out = append(out, backInStockSignupJSON{
 				ID: s.ID, ProductID: s.ProductID, ProductName: s.ProductName, ProductSlug: s.ProductSlug,
-				Email: s.Email, CustomerID: s.CustomerID, Status: string(s.Status), ConsentText: s.ConsentText,
+				Email: s.Email, CustomerID: s.CustomerID, CustomerName: s.CustomerName, Status: string(s.Status), ConsentText: s.ConsentText,
 				CreatedAt: s.CreatedAt.UTC(), ConfirmedAt: utcPtr(s.ConfirmedAt), NotifiedAt: utcPtr(s.NotifiedAt),
 				UnsubscribedAt: utcPtr(s.UnsubscribedAt),
 			})
 		}
 		details["count"] = len(out)
 		h.audit(r, adminapp.AuditBackInStockRead, details, nil)
-		httpshared.JSON(w, http.StatusOK, map[string]interface{}{"signups": out})
+		httpshared.JSON(w, http.StatusOK, map[string]interface{}{"signups": out, "total": total})
 	}
 }
 
+type backInStockSelection struct {
+	SignupIDs []string `json:"signup_ids"`
+}
+
+// decodeBackInStockSelection reads {signup_ids} (unknown fields refused).
+func decodeBackInStockSelection(w http.ResponseWriter, r *http.Request) ([]string, error) {
+	var req backInStockSelection
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBackInStockBatchBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		return nil, apperror.Validation("invalid request body")
+	}
+	return req.SignupIDs, nil
+}
+
 // Export handles GET /api/v1/admin/back-in-stock/export (CSV of every
-// matching sign-up).
+// sign-up the filters match) and POST with {signup_ids} (CSV of the
+// selected sign-ups, PR-1918c2).
 func (h *BackInStockAdminHandler) Export() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		f, err := parseBackInStockFilter(r)
+		var f inventory.BackInStockListFilter
+		var err error
+		if r.Method == http.MethodPost {
+			var ids []string
+			if ids, err = decodeBackInStockSelection(w, r); err == nil {
+				f.IDs, err = adminapp.BackInStockSelection(ids)
+			}
+		} else {
+			f, err = parseBackInStockFilter(r)
+		}
 		if err != nil {
 			h.audit(r, adminapp.AuditBackInStockExport, nil, err)
 			httpshared.JSONError(w, err)
 			return
 		}
 		details := filterDetails(f)
+		if f.IDs != nil {
+			details["selected"] = len(f.IDs)
+		}
 		var buf bytes.Buffer
 		count, err := h.exporter.Export(r.Context(), &buf, f)
 		if err != nil {
@@ -168,5 +237,42 @@ func (h *BackInStockAdminHandler) Export() http.HandlerFunc {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="back-in-stock-signups.csv"`)
 		_, _ = w.Write(buf.Bytes())
+	}
+}
+
+// Unsubscribe handles POST /api/v1/admin/back-in-stock/unsubscribe
+// (PR-1918c2): unsubscribes the listed sign-ups, all or nothing, the same
+// transition as the shopper's link. Unknown sign-ups and ones that are no
+// longer pending or confirmed are refused (422, error.details.rows). One
+// audit entry, with ids but no addresses.
+func (h *BackInStockAdminHandler) Unsubscribe() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		details := map[string]interface{}{}
+		ids, err := decodeBackInStockSelection(w, r)
+		if err == nil {
+			details["count"] = len(ids)
+			ids, err = h.unsub.Apply(r.Context(), ids)
+		}
+		if err != nil {
+			var refused *inventory.BackInStockRefusedError
+			if errors.As(err, &refused) {
+				list := make([]interface{}, 0, len(refused.Rows))
+				bad := make([]string, 0, len(refused.Rows))
+				for _, row := range refused.Rows {
+					list = append(list, map[string]interface{}{"signup_id": row.SignupID, "message": row.Message})
+					bad = append(bad, row.SignupID)
+				}
+				details["refused_signup_ids"] = bad
+				h.audit(r, adminapp.AuditBackInStockUnsubscribe, details, refused)
+				httpshared.JSONError(w, apperror.Validation(refused.Error()).WithDetails(map[string]interface{}{"rows": list}))
+				return
+			}
+			h.audit(r, adminapp.AuditBackInStockUnsubscribe, details, err)
+			httpshared.JSONError(w, err)
+			return
+		}
+		details["signup_ids"] = ids
+		h.audit(r, adminapp.AuditBackInStockUnsubscribe, details, nil)
+		httpshared.JSON(w, http.StatusOK, map[string]interface{}{"unsubscribed": len(ids), "signup_ids": ids})
 	}
 }

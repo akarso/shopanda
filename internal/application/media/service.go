@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,12 +22,30 @@ import (
 
 // AllowedMimeTypes lists the file types accepted for public media uploads.
 // image/x-icon is a favicon: it is stored as-is and not thumbnailed.
+// application/pdf (PR-1962c) is a document: stored as-is, not thumbnailed,
+// served inline in a sandbox.
+// SVG is not listed: sniffing never reports it. It is found by parsing
+// (svgCandidate, svg.go) and stored sanitised (PR-1962b), not thumbnailed.
 var AllowedMimeTypes = map[string]bool{
-	"image/jpeg":   true,
-	"image/png":    true,
-	"image/gif":    true,
-	"image/webp":   true,
-	"image/x-icon": true,
+	"image/jpeg":      true,
+	"image/png":       true,
+	"image/gif":       true,
+	"image/webp":      true,
+	"image/x-icon":    true,
+	"application/pdf": true,
+}
+
+// svgCandidate reports sniffed types an SVG can come in as: XML with a
+// declaration, plain text (starting with <svg), or HTML (starting with a
+// comment).
+func svgCandidate(detected string) bool {
+	base, _, _ := strings.Cut(detected, ";")
+	switch base {
+	case "text/xml", "text/plain", "text/html":
+		return true
+	default:
+		return false
+	}
 }
 
 // thumbnailMime reports types the image processor can decode and re-encode.
@@ -76,6 +95,15 @@ type productImageUsage interface {
 // productImagesListed is how many products the in-use error names.
 const productImagesListed = 10
 
+// assetUses lists where an asset is a store logo or favicon or a hero block
+// image (PR-1918f3). *postgres.MediaUsageRepo implements it.
+type assetUses interface {
+	ListAssetUses(ctx context.Context, assetID, url string, limit int) ([]domainMedia.AssetUse, error)
+}
+
+// assetUsesListed is how many uses the in-use error names.
+const assetUsesListed = 10
+
 // TxStarter begins the transaction that wraps grant purge + live count +
 // asset row delete (PR-1075). *sql.DB satisfies it.
 type TxStarter interface {
@@ -98,6 +126,7 @@ type Service struct {
 	assetAttachments assetAttachmentCounter
 	assetGrants      assetGrantCounter
 	productImages    productImageUsage
+	assetUses        assetUses
 	txStarter        TxStarter
 	bus              *event.Bus
 	log              logger.Logger
@@ -105,6 +134,15 @@ type Service struct {
 	presets          []domainMedia.ThumbnailPreset
 	webpEnabled      bool
 	webpQuality      int
+	maxFileBytes     int64 // 0 = no limit here (the HTTP body cap applies)
+	maxPDFBytes      int64
+}
+
+// SetFileLimits holds each upload to its type's size (PR-1962c): a PDF to
+// maxPDF, any other file to maxFile. Zero leaves that type unchecked.
+func (s *Service) SetFileLimits(maxFile, maxPDF int64) {
+	s.maxFileBytes = maxFile
+	s.maxPDFBytes = maxPDF
 }
 
 // NewService creates a media application service.
@@ -172,6 +210,14 @@ func (s *Service) WithProductImages(p productImageUsage) *Service {
 	return s
 }
 
+// WithAssetUses wires the store logo / favicon and hero block check of
+// Delete (PR-1918f3). Nil fails closed — Delete refuses, like the product
+// image check.
+func (s *Service) WithAssetUses(u assetUses) *Service {
+	s.assetUses = u
+	return s
+}
+
 // WithTxStarter wires the transaction used by Delete for grant purge +
 // live count + asset row delete. Without it (or without TX-capable repos),
 // Delete counts live grants first so a rejected delete does not erase
@@ -199,6 +245,10 @@ type UploadResult struct {
 	Asset      domainMedia.Asset
 	URL        string
 	Thumbnails map[string]string // preset name → public URL
+	// SVGRemoved is how many elements and attributes were left out of an
+	// SVG; Sanitized is true for an SVG (PR-1962b).
+	Sanitized  bool
+	SVGRemoved int
 }
 
 // AssetView represents an asset plus resolved public URLs.
@@ -237,7 +287,8 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (*UploadResult,
 	if input.PrivateDownload {
 		allowed = AllowedPrivateDownloadMimeTypes
 	}
-	if !allowed[detected] {
+	maybeSVG := !input.PrivateDownload && svgCandidate(detected)
+	if !allowed[detected] && !maybeSVG {
 		return nil, apperror.Validation(fmt.Sprintf("unsupported file type: %s", detected))
 	}
 
@@ -248,12 +299,44 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (*UploadResult,
 		return nil, apperror.Validation("unable to read file content")
 	}
 	fileBytes := fileBuf.Bytes()
-	fileSize := int64(len(fileBytes))
 
 	// Sanitize filename: strip directory components, reject traversal attempts.
 	safeFilename := filepath.Base(input.Filename)
 	if safeFilename == "." || safeFilename == ".." || strings.ContainsAny(safeFilename, "/\\") {
 		return nil, apperror.Validation("invalid filename")
+	}
+
+	var svg *svgResult
+	if maybeSVG {
+		if len(fileBytes) > MaxSVGBytes {
+			return nil, apperror.Validation(fmt.Sprintf("SVG files may be at most %d bytes", MaxSVGBytes))
+		}
+		clean, svgErr := sanitizeSVG(fileBytes)
+		if errors.Is(svgErr, errNotSVG) {
+			return nil, apperror.Validation(fmt.Sprintf("unsupported file type: %s", detected))
+		}
+		if svgErr != nil {
+			return nil, apperror.Validation(svgErr.Error())
+		}
+		svg = &clean
+		detected = "image/svg+xml"
+		fileBytes = clean.Data
+		safeFilename = strings.TrimSuffix(safeFilename, filepath.Ext(safeFilename)) + ".svg"
+	} else if ext := strings.ToLower(filepath.Ext(safeFilename)); ext == ".svg" || ext == ".svgz" {
+		// Served by extension: a non-SVG named .svg would be sent as SVG.
+		return nil, apperror.Validation("the file is named " + ext + " but is not an SVG image")
+	} else if detected == "application/pdf" {
+		// Served by extension: a PDF keeps a .pdf name (PR-1962c).
+		safeFilename = strings.TrimSuffix(safeFilename, filepath.Ext(safeFilename)) + ".pdf"
+	} else if ext == ".pdf" {
+		return nil, apperror.Validation("the file is named .pdf but is not a PDF")
+	}
+	fileSize := int64(len(fileBytes))
+	if detected == "application/pdf" && s.maxPDFBytes > 0 && fileSize > s.maxPDFBytes {
+		return nil, apperror.Validation(fmt.Sprintf("PDF files may be at most %d bytes", s.maxPDFBytes))
+	}
+	if detected != "application/pdf" && s.maxFileBytes > 0 && fileSize > s.maxFileBytes {
+		return nil, apperror.Validation(fmt.Sprintf("file exceeds maximum upload size of %d bytes", s.maxFileBytes))
 	}
 
 	assetID := id.New()
@@ -356,6 +439,10 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (*UploadResult,
 	if thumbnailMime(detected) {
 		recordImageSize(&asset, fileBytes)
 	}
+	if svg != nil && svg.Width > 0 { // svgSize gives both sides or neither
+		asset.Meta[MetaWidth] = svg.Width // NewAsset makes the map
+		asset.Meta[MetaHeight] = svg.Height
+	}
 
 	if err := s.assets.Save(ctx, &asset); err != nil {
 		if delErr := s.storage.Delete(path); delErr != nil {
@@ -395,11 +482,16 @@ func (s *Service) Upload(ctx context.Context, input UploadInput) (*UploadResult,
 		thumbURLs[name] = s.storage.URL(tp)
 	}
 
-	return &UploadResult{
+	res := &UploadResult{
 		Asset:      asset,
 		URL:        s.storage.URL(asset.Path),
 		Thumbnails: thumbURLs,
-	}, nil
+	}
+	if svg != nil {
+		res.Sanitized = true
+		res.SVGRemoved = svg.Removed
+	}
+	return res, nil
 }
 
 // List returns a page of assets with resolved public URLs.
@@ -415,9 +507,11 @@ func (s *Service) List(ctx context.Context, f domainMedia.ListFilter) ([]AssetVi
 	return views, nil
 }
 
-// PublicURL returns the permanent public URL for an asset id.
-// Private-download / private-blob assets are rejected (site branding must be public).
-func (s *Service) PublicURL(ctx context.Context, assetID string) (string, error) {
+// PublicImageURL returns the permanent public URL for an image asset id.
+// Private-download / private-blob assets are rejected (site branding must be
+// public), and so are public files that are not images, such as a PDF
+// (PR-1962c).
+func (s *Service) PublicImageURL(ctx context.Context, assetID string) (string, error) {
 	assetID = strings.TrimSpace(assetID)
 	if assetID == "" {
 		return "", apperror.Validation("media asset id must not be empty")
@@ -431,6 +525,9 @@ func (s *Service) PublicURL(ctx context.Context, assetID string) (string, error)
 	}
 	if domainMedia.IsPrivatePath(asset.Path) {
 		return "", apperror.Validation("media asset is not publicly addressable")
+	}
+	if !strings.HasPrefix(asset.MimeType, "image/") {
+		return "", apperror.Validation("media asset is not an image")
 	}
 	return s.storage.URL(asset.Path), nil
 }
@@ -450,17 +547,7 @@ func (s *Service) Delete(ctx context.Context, assetID string) error {
 		return apperror.NotFound("asset not found")
 	}
 
-	if s.assetAttachments == nil {
-		return apperror.Internal("media: asset attachment counter is not configured")
-	}
-	n, err := s.assetAttachments.CountByAssetID(ctx, asset.ID)
-	if err != nil {
-		return fmt.Errorf("media: count asset attachments: %w", err)
-	}
-	if n > 0 {
-		return apperror.Validation("asset is still attached to a downloadable product")
-	}
-	if err := s.checkProductImages(ctx, asset); err != nil {
+	if err := s.checkInUse(ctx, asset); err != nil {
 		return err
 	}
 	if s.assetGrants == nil {
@@ -516,6 +603,26 @@ func (s *Service) Delete(ctx context.Context, assetID string) error {
 	return nil
 }
 
+// checkInUse refuses an asset that a downloadable product, a product image,
+// a store logo or favicon, or a hero block uses (live download grants are
+// counted by Delete inside its transaction).
+func (s *Service) checkInUse(ctx context.Context, asset *domainMedia.Asset) error {
+	if s.assetAttachments == nil {
+		return apperror.Internal("media: asset attachment counter is not configured")
+	}
+	n, err := s.assetAttachments.CountByAssetID(ctx, asset.ID)
+	if err != nil {
+		return fmt.Errorf("media: count asset attachments: %w", err)
+	}
+	if n > 0 {
+		return apperror.Validation("asset is still attached to a downloadable product")
+	}
+	if err := s.checkProductImages(ctx, asset); err != nil {
+		return err
+	}
+	return s.checkAssetUses(ctx, asset)
+}
+
 // checkProductImages refuses to delete an asset that products still show as
 // featured or gallery image, naming up to productImagesListed of them. A
 // product saved with the asset after this check keeps a broken image (no
@@ -544,6 +651,46 @@ func (s *Service) checkProductImages(ctx context.Context, asset *domainMedia.Ass
 		list += " and more"
 	}
 	return apperror.Conflict("media file is used as a product image: " + list + "; remove it from those products first")
+}
+
+// useLabels names each kind of use in the in-use error.
+var useLabels = map[domainMedia.AssetUseKind]string{
+	domainMedia.UseStoreLogo:       "store logo",
+	domainMedia.UseStoreFavicon:    "store favicon",
+	domainMedia.UseHeroBlock:       "hero block",
+	domainMedia.UseProductDocument: "product document",
+}
+
+// checkAssetUses refuses to delete an asset that a store shows as its logo
+// or favicon, a hero block shows as its image, or a product lists as a
+// document (PR-1962c2), naming up to
+// assetUsesListed of them. Without it the logo would silently go (the
+// site identity row keeps ON DELETE SET NULL) and the hero would lose its
+// image.
+func (s *Service) checkAssetUses(ctx context.Context, asset *domainMedia.Asset) error {
+	if s.assetUses == nil {
+		return apperror.Internal("media: asset use check is not configured")
+	}
+	uses, err := s.assetUses.ListAssetUses(ctx, asset.ID, s.storage.URL(asset.Path), assetUsesListed+1)
+	if err != nil {
+		return fmt.Errorf("media: list asset uses: %w", err)
+	}
+	if len(uses) == 0 {
+		return nil
+	}
+	more := len(uses) > assetUsesListed
+	if more {
+		uses = uses[:assetUsesListed]
+	}
+	names := make([]string, len(uses))
+	for i, u := range uses {
+		names[i] = fmt.Sprintf("%s (%s)", useLabels[u.Kind], u.Name)
+	}
+	list := strings.Join(names, ", ")
+	if more {
+		list += " and more"
+	}
+	return apperror.Conflict("media file is in use: " + list + "; choose another file there first")
 }
 
 // deleteAssetRowPurgingGrants removes expired/revoked grant rows then the

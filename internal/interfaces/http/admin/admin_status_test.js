@@ -5,8 +5,8 @@ const status = require("./dist/admin_status.js");
 const cases = {
     warning: ["pending", "draft", "low stock", "low-stock", "inactive", "on hold", "refunded", "expired"],
     accent: ["confirmed", "processing", "running", "queued", "issued"],
-    success: ["paid", "done", "completed", "shipped", "delivered", "active", "approved", "in stock", "enabled", "redeemed", "assigned", "live"],
-    danger: ["cancelled", "canceled", "failed", "rejected", "out of stock", "disabled", "void", "revoked", "exhausted"],
+    success: ["paid", "done", "completed", "shipped", "delivered", "success", "active", "approved", "in stock", "enabled", "redeemed", "assigned", "live"],
+    danger: ["cancelled", "canceled", "failed", "rejected", "out of stock", "disabled", "void", "revoked", "exhausted", "error"],
     muted: ["", null, "unknown", "approximate", "unassigned"]
 };
 

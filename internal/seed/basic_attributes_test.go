@@ -93,7 +93,7 @@ func TestSeedBasicAttributes_CreatesOptionalGroup(t *testing.T) {
 	if byCode["brand"].Type != catalog.AttributeTypeSelect {
 		t.Errorf("brand type = %q, want select", byCode["brand"].Type)
 	}
-	if c := byCode["condition"]; c.Type != catalog.AttributeTypeSelect || len(c.Options) != 2 || c.Options[0] != "new" || c.Options[1] != "used" {
+	if c := byCode["condition"]; c.Type != catalog.AttributeTypeSelect || len(c.Options) != 2 || c.Options[0].Value != "new" || c.Options[1].Value != "used" {
 		t.Errorf("condition = %+v, want select new/used", c)
 	}
 	for _, code := range []string{"length_cm", "width_cm", "height_cm", "warranty_months"} {

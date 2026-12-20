@@ -123,19 +123,26 @@ func (h *ProductRelationsAdminHandler) load(ctx context.Context, productID strin
 // publishProductUpdated lets the product's cached page and search entry
 // refresh. Like other admin side effects it never fails the response.
 func (h *ProductRelationsAdminHandler) publishProductUpdated(ctx context.Context, productID string) {
-	if h.bus == nil {
+	publishProductUpdatedByID(ctx, h.bus, h.products, "product.relations", productID)
+}
+
+// publishProductUpdatedByID publishes product.updated for productID from
+// source (relations, documents). Nothing when bus is nil or the product
+// cannot be read.
+func publishProductUpdatedByID(ctx context.Context, bus *event.Bus, products catalogApp.RelatedProductLister, source, productID string) {
+	if bus == nil {
 		return
 	}
-	found, err := h.products.ListByIDs(catalog.WithOperatorProductReadScope(ctx), []string{productID})
+	found, err := products.ListByIDs(catalog.WithOperatorProductReadScope(ctx), []string{productID})
 	if err != nil || found[productID] == nil {
 		return
 	}
 	p := found[productID]
-	evt := event.New(catalog.EventProductUpdated, "product.relations", catalog.ProductUpdatedData{
+	evt := event.New(catalog.EventProductUpdated, source, catalog.ProductUpdatedData{
 		ProductID: p.ID, Name: p.Name, Slug: p.Slug, Status: p.Status,
 	})
-	if err := h.bus.Publish(ctx, evt); err != nil {
-		h.bus.PublishAsync(ctx, evt)
+	if err := bus.Publish(ctx, evt); err != nil {
+		bus.PublishAsync(ctx, evt)
 	}
 }
 

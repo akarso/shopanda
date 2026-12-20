@@ -48,6 +48,8 @@ type ProductStockSettings struct {
 	ZeroStockDisplay ZeroStockDisplay
 	// BackInStock is "" (follow the shop) or "off" (PR-1984).
 	BackInStock BackInStockMode
+	// TrackStock is "" (follow the shop), "on" or "off" (PR-1982b).
+	TrackStock TrackStockMode
 }
 
 // Validate checks the mode and the limit range.
@@ -61,6 +63,9 @@ func (s ProductStockSettings) Validate() error {
 	if !s.BackInStock.IsValid() {
 		return fmt.Errorf("stock settings: invalid back in stock %q", s.BackInStock)
 	}
+	if !s.TrackStock.IsValid() {
+		return fmt.Errorf("stock settings: invalid track stock %q", s.TrackStock)
+	}
 	if !s.ZeroStockDisplay.IsValid() {
 		return fmt.Errorf("stock settings: invalid zero stock display %q", s.ZeroStockDisplay)
 	}
@@ -70,11 +75,17 @@ func (s ProductStockSettings) Validate() error {
 	return nil
 }
 
-// BackorderPolicy is the resolved backorder rule for one product.
+// BackorderPolicy is the resolved stock rule for one product: backorders
+// (PR-1982) and stock tracking (PR-1982b).
 type BackorderPolicy struct {
 	Allowed bool
 	// Limit is the most units stock may go below zero; nil = no limit.
 	Limit *int
+	// Untracked means the product's stock is not counted (PR-1982b): it
+	// always sells, nothing is reserved or taken from its stock, and it
+	// is never on backorder. Products without stock of their own
+	// (grouped, dynamic-stock bundles) ignore it.
+	Untracked bool
 }
 
 // ResolveBackorderPolicy applies the product choice over the shop choice.
@@ -105,8 +116,12 @@ func (p BackorderPolicy) Floor() int {
 }
 
 // Sellable is how many units can be sold from quantity (stock.quantity,
-// which may be negative when units are owed). Never below 0.
+// which may be negative when units are owed). Never below 0. An untracked
+// product sells UntrackedSellable whatever the quantity.
 func (p BackorderPolicy) Sellable(quantity int) int {
+	if p.Untracked {
+		return UntrackedSellable
+	}
 	n := quantity - p.Floor()
 	if n < 0 {
 		return 0
@@ -115,7 +130,7 @@ func (p BackorderPolicy) Sellable(quantity int) int {
 }
 
 // OnBackorder reports that quantity has no units on hand but the policy
-// still sells at least one.
+// still sells at least one. An untracked product is never on backorder.
 func (p BackorderPolicy) OnBackorder(quantity int) bool {
-	return quantity <= 0 && p.Sellable(quantity) > 0
+	return !p.Untracked && quantity <= 0 && p.Sellable(quantity) > 0
 }

@@ -65,7 +65,7 @@
     </tr>
     {{end}}
     <tr>
-      <td colspan="2" align="right" style="padding: 8px;">{{ t "Tax" }}</td>
+      <td colspan="2" align="right" style="padding: 8px;">{{if .Data.TaxIncluded}}{{ t "Including VAT" }}{{else}}{{ t "Tax" }}{{end}}</td>
       <td align="right" style="padding: 8px;">{{.Data.Tax}}</td>
     </tr>
     {{end}}

@@ -8,6 +8,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/search"
 	"github.com/akarso/shopanda/internal/domain/store"
+	"github.com/akarso/shopanda/internal/domain/translation"
 )
 
 const storefrontAttributeQueryPrefix = "attr_"
@@ -46,6 +47,9 @@ func storefrontBuildSearchQuery(params storefrontListingParams, filterAttrs []ca
 		Filters: map[string]interface{}{},
 	}
 	search.HideZeroStock(&query) // PR-1983
+	if params.InStockOnly {
+		query.Filters[search.FilterInStock] = true
+	}
 	if params.CategoryID != "" {
 		query.Filters["category"] = params.CategoryID
 	}
@@ -133,6 +137,7 @@ func storefrontAttributeFilterGroups(r *http.Request, params storefrontListingPa
 			continue
 		}
 		selectedValue := params.AttributeFilters[attr.Code]
+		lang := translation.LanguageFromContext(r.Context())
 		group := StorefrontFilterGroup{
 			Name:   attr.Label,
 			Values: make([]StorefrontFilterValue, 0, len(values)),
@@ -148,7 +153,7 @@ func storefrontAttributeFilterGroups(r *http.Request, params storefrontListingPa
 			seen[facet.Value] = struct{}{}
 			selected := facet.Value == selectedValue
 			group.Values = append(group.Values, StorefrontFilterValue{
-				Label:    facet.Value,
+				Label:    attr.OptionLabel(facet.Value, lang),
 				Count:    facet.Count,
 				URL:      storefrontAttributeFacetURL(r, params, attr.Code, facet.Value, selected),
 				Selected: selected,

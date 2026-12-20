@@ -65,7 +65,7 @@ type siteMemAssets struct {
 	urls map[string]string
 }
 
-func (m siteMemAssets) PublicURL(_ context.Context, assetID string) (string, error) {
+func (m siteMemAssets) PublicImageURL(_ context.Context, assetID string) (string, error) {
 	u, ok := m.urls[assetID]
 	if !ok {
 		return "", apperror.Validation("media asset not found")

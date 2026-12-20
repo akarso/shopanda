@@ -274,16 +274,19 @@
         }
     }
 
-    var MOVE_LABELS = { up: "Move up", down: "Move down", "in": "Move in", out: "Move out" };
     var MOVE_ARIA = { up: " up", down: " down", "in": " in, under the item above", out: " out, after its parent" };
+    // PR-1905: in points right (under the item above), out points left.
+    var MOVE_ICONS = { up: "arrow-up", down: "arrow-down", "in": "arrow-right", out: "arrow-left" };
 
-    // moveButtons renders the keyboard alternative for one row. name must
-    // already be HTML-escaped.
+    // moveButtons renders the keyboard alternative for one row as admin icon
+    // buttons (PR-2159, admin_icon_button.js); the words are the aria-label
+    // and the title. name is plain text: the icon button escapes it. The
+    // caller wraps the buttons in ShopandaAdminIcons.group.
     function moveButtons(moves, name) {
+        var icons = root.ShopandaAdminIcons;
         var html = "";
         for (var i = 0; i < moves.length; i++) {
-            html += '<button type="button" class="tree-move-btn" data-tree-move="' + moves[i] + '" aria-label="Move ' +
-                name + MOVE_ARIA[moves[i]] + '">' + MOVE_LABELS[moves[i]] + "</button>";
+            html += icons.button(MOVE_ICONS[moves[i]], "Move " + name + MOVE_ARIA[moves[i]], { attrs: 'data-tree-move="' + moves[i] + '"' });
         }
         return html;
     }
