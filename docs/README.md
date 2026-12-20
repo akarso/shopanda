@@ -11,7 +11,7 @@ These must stay complete on a clone of `main`. A default-branch checkout has to 
 | [README.md](../README.md), [PLUGINS.md](../PLUGINS.md), [RUNBOOK.md](../RUNBOOK.md) | Operators, integrators, plugin authors |
 | [guides/](guides/) | Merchant, deployment, developer, theme, headless, extension |
 | [diagrams/](diagrams/) | Current C4 (context → container → component → code) |
-| [COMMERCIAL.md](COMMERCIAL.md) | Open core vs paid B2B |
+| [COMMERCIAL.md](COMMERCIAL.md) | Open core and paid modules (draft) |
 | [GOVULN_BASELINE.md](GOVULN_BASELINE.md) | CI fail-closed vuln exceptions |
 | [PRODUCT_OWNED.md](PRODUCT_OWNED.md) | Product-owned vs upstream-hook path manifest |
 
