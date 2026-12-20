@@ -25,7 +25,7 @@ Modules run in the **same binary** as the open core and are switched on by confi
 ## What stays open (always)
 
 - Catalog, cart, checkout (guest and account), orders, inventory, promotions, vouchers and coupons
-- **Store credit and gift cards**
+- **Store credit**, and gift cards (planned)
 - **Simple customer segments** (a VIP or staff discount, a newsletter offer). See [Open questions](#open-questions).
 - **Saved payment methods** in the payment plugins (planned), so a shopper does not type the card again
 - **Stock in more than one location** (planned), so a shop with a shop floor and a back room can sell from both
