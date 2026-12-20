@@ -1,6 +1,8 @@
 package admin_test
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -167,5 +169,95 @@ func TestAdminFormLayout_SettingsAndEditors(t *testing.T) {
 		if strings.Contains(css, old) {
 			t.Errorf("admin.css still lays out a settings form by name: %q", old)
 		}
+	}
+}
+
+// PR-2155c: every admin form uses the layout. The exceptions are not page
+// forms: the login page, dialogs, the media picker search bar and the two
+// bulk edit tables (one row per field, laid out by the table).
+func TestAdminFormLayout_EveryForm(t *testing.T) {
+	exceptions := []string{
+		`<form id="login-form"`,
+		`<form method="dialog"`,
+		`<form class="media-picker-search"`,
+		`<form data-cust-form>`,
+		`<form data-batch-attributes-form>`,
+	}
+	entries, err := os.ReadDir("dist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag := regexp.MustCompile(`<form[^>]*>`)
+	seen := 0
+	for _, e := range entries {
+		name := e.Name()
+		if !(strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".html")) || strings.HasSuffix(name, "_test.js") {
+			continue
+		}
+		for _, form := range tag.FindAllString(readAdminDist(t, name), -1) {
+			seen++
+			if strings.Contains(form, "admin-form") {
+				continue
+			}
+			allowed := false
+			for _, ex := range exceptions {
+				if strings.HasPrefix(strings.ReplaceAll(form, `\"`, `"`), ex) {
+					allowed = true
+				}
+			}
+			if !allowed {
+				t.Errorf("%s: %s does not use .admin-form", name, form)
+			}
+		}
+	}
+	if seen < 60 {
+		t.Fatalf("found %d form tags; the scan is not reading the admin files", seen)
+	}
+}
+
+// PR-2155c: the remaining forms, their field cells and Save rows.
+func TestAdminFormLayout_RemainingForms(t *testing.T) {
+	for file, wants := range map[string][]string{
+		"admin.js": {
+			`<div class="admin-field"><label>Code<input name="code" required pattern=`,
+			`<div class="admin-field"><label>Current Password`,
+			`<div class="admin-field"><label>New Password`,
+			`"<div class=\"admin-field admin-form-wide\"><label>Code<input name=\"code\" value=\"\" required placeholder=\"acme.gift.wrap_level\">`,
+			`<div class=\"admin-field admin-form-wide\"><label>Storage mode`,
+			`EXTENSION_FIELD_HINTS.storage + "</small></div>"`,
+			`'<div class="admin-form-actions"><button type="submit">Add rate</button></div>'`,
+			`'<div class="admin-form-actions"><button type="submit">Save menu</button></div>'`,
+			`"<div class=\"admin-form-actions\"><button type=\"submit\">Issue credit</button></div>"`,
+		},
+		"tax_rates_admin_ui.js":         {`<div class="admin-field admin-form-wide"><label>Default tax class`, `<div class="admin-field admin-form-wide"><label><input type="checkbox" name="tax_included"`},
+		"store_information_admin_ui.js": {`<div class="admin-field admin-form-wide"><label>Other languages`},
+		"email_templates_admin_ui.js":   {`<div class="admin-form-actions" id="email-template-write-actions">`},
+		"assignment_admin_ui.js":        {`<label class="admin-form-wide">Parent unit id <input name="parent_unit_id" required placeholder=`, `<section class="admin-section">`},
+	} {
+		src := readAdminDist(t, file)
+		for _, want := range wants {
+			if !strings.Contains(src, want) {
+				t.Errorf("%s missing %q", file, want)
+			}
+		}
+	}
+	for file, bad := range map[string][]string{
+		"admin.js":               {`<div style="margin-top:0.75rem">`, `<div style=\"margin-top:0.75rem\">`, `<div style="margin-top:1rem"><button type="submit">Save`, `<div style=\"margin-top:1rem\"><button type=\"submit\">Save`},
+		"assignment_admin_ui.js": {`min-width:28rem`, `<section style=`},
+		"voucher_admin_ui.js":    {`<p><label>`},
+	} {
+		src := readAdminDist(t, file)
+		for _, b := range bad {
+			if strings.Contains(src, b) {
+				t.Errorf("%s still has %q", file, b)
+			}
+		}
+	}
+	css := readAdminDist(t, "admin.css")
+	if !strings.Contains(cssRuleBody(t, css, `.admin-form label.admin-form-wide > input:not([type="checkbox"], [type="radio"], [type="file"])`), "max-width: 75ch;") {
+		t.Error("a long one-line value on its own row gets 75 characters")
+	}
+	if !strings.Contains(cssRuleBody(t, css, ".order-detail-side"), "grid-template-columns: minmax(0, 1fr);") {
+		t.Error("the order side column must not grow to the shipment form's columns")
 	}
 }

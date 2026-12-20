@@ -154,7 +154,7 @@
         var writeActions = "";
         if (canWrite) {
             writeActions =
-                '<div style="margin-top:1rem" id="email-template-write-actions">' +
+                '<div class="admin-form-actions" id="email-template-write-actions">' +
                 '<button type="submit" id="email-template-save">Save</button> ' +
                 '<button type="button" id="email-template-revert" class="admin-button-danger">Revert to default</button>' +
                 "</div>";
@@ -177,7 +177,7 @@
         return banner +
             localeBar +
             meta +
-            '<form id="email-template-form">' +
+            '<form id="email-template-form" class="admin-form">' +
             '<label>Subject<input name="subject" id="email-template-subject" value=""' + disabled + " required></label>" +
             '<label>Body (HTML)<textarea name="body" id="email-template-body" rows="16"' + disabled + "></textarea></label>" +
             writeActions +

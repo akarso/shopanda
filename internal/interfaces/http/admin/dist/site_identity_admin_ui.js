@@ -91,7 +91,7 @@
             ? '<button type="submit">Save</button>'
             : '<p class="theme-card-meta">Read only — settings.write required</p>';
         return (
-            '<form id="site-identity-form" class="settings-form" data-logo-dirty="false" data-favicon-dirty="false">' +
+            '<form id="site-identity-form" class="settings-form admin-form" data-logo-dirty="false" data-favicon-dirty="false">' +
             '<label>Site title<input type="text" name="title" maxlength="255" value="' + escAttr(p.title) + '"' + disabled + '></label>' +
             '<label>Tagline<input type="text" name="tagline" maxlength="255" value="' + escAttr(p.tagline) + '"' + disabled + '></label>' +
             '<fieldset class="site-identity-media">' +

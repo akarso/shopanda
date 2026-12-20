@@ -1423,6 +1423,12 @@ form[data-add-category-form] {
     max-width: 40ch;
 }
 
+/* A long one-line value (an orderID/variantID unit id) on its own row
+   (PR-2155c): up to 75 characters. */
+.admin-form label.admin-form-wide > input:not([type="checkbox"], [type="radio"], [type="file"]) {
+    max-width: 75ch;
+}
+
 .admin-form :is(input[type="number"], input[inputmode="decimal"], input[inputmode="numeric"]) {
     max-width: 12rem;
 }
@@ -2011,6 +2017,9 @@ dialog.admin-confirm button {
 .order-detail-main,
 .order-detail-side {
     display: grid;
+    /* One track that never grows past the column (PR-2155c): an auto track
+       sizes to the shipment form's columns and overflows the 20rem side. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
     min-width: 0;
 }
