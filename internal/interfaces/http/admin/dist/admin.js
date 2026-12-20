@@ -897,8 +897,8 @@
             '<p class="admin-back"><a href="/admin/catalog/categories" data-link>Back to categories</a></p>' +
             '<h2>' + title + '</h2>' +
             '<div id="category-form-msg"></div>' +
-            '<form id="category-form"><p>Loading…</p></form>' +
-            '<section id="category-products-panel" style="display:none; margin-top:2rem;">' +
+            '<form id="category-form" class="admin-form"><p>Loading…</p></form>' +
+            '<section id="category-products-panel" class="admin-section" style="display:none;">' +
             '<h3>Products</h3>' +
             '<div id="category-products-msg"></div>' +
             '<div id="category-products-body"></div>' +
@@ -4550,7 +4550,7 @@
         return "<p class=\"admin-back\"><a href=\"/admin/content/blocks\" data-link>Back to blocks</a></p>" +
             "<h2>" + heading + "</h2>" +
             "<div id=\"block-form-msg\"></div>" +
-            "<form id=\"block-form\"><p>Loading…</p></form>";
+            "<form id=\"block-form\" class=\"admin-form\"><p>Loading…</p></form>";
     }
 
     function renderBlockFormBaseFields(block, isCreate) {
@@ -4565,9 +4565,9 @@
         } else {
             html += "<p><strong>Type:</strong> " + esc(formatBlockTypeLabel(block.block_type)) + "</p>";
         }
-        html += "<div id=\"block-config-fields\"></div>" +
+        html += "<div id=\"block-config-fields\" class=\"admin-form-fields\"></div>" +
             "<label><input type=\"checkbox\" name=\"is_active\"" + (isActive ? " checked" : "") + "> Active</label>" +
-            "<div style=\"margin-top:1rem\"><button type=\"submit\">Save</button>" +
+            "<div class=\"admin-form-actions\"><button type=\"submit\">Save</button>" +
             (isCreate ? "" : " <button type=\"button\" id=\"delete-block-btn\" class=\"admin-button-danger\">Delete</button>") +
             "</div>";
         return html;
@@ -6250,7 +6250,7 @@
             "<h2>" + title + "</h2>" +
             '<div id="customer-group-form-msg"></div>' +
             '<form id="customer-group-form"><p>Loading…</p></form>' +
-            (isCreate ? "" : '<section style="margin-top:2rem"><h3>Members</h3><div id="customer-group-members"></div></section>');
+            (isCreate ? "" : '<section class="admin-section"><h3>Members</h3><div id="customer-group-members"></div></section>');
 
         var msg = document.getElementById("customer-group-form-msg");
         var form = document.getElementById("customer-group-form");
@@ -7541,7 +7541,7 @@
             '<option value="rules"' + (template === 'rules' ? ' selected' : '') + '>Rules editor (any conditions)</option>' +
             '<option value="advanced"' + (template === 'advanced' ? ' selected' : '') + '>Advanced JSON</option>' +
             '</select></label>' +
-            '<div id="promotion-guided-panel">' +
+            '<div id="promotion-guided-panel" class="admin-form-fields">' +
             '<label>Name<input name="name" value="' + esc(promotion ? (promotion.name || '') : '') + '" required></label>' +
             '<label>Type<select name="type">' +
             '<option value="catalog"' + (type === 'catalog' ? ' selected' : '') + '>Catalog (line item)</option>' +
@@ -7555,12 +7555,12 @@
             '<option value="min_cart_total"' + (conditionType === 'min_cart_total' ? ' selected' : '') + '>Minimum cart total (cart)</option>' +
             '</select></label>' +
             '<div id="promotion-condition-value-wrap">' +
-            '<label>Threshold<input name="condition_value" type="number" min="0" value="' + esc(promotion ? String(promotion.condition_value || 0) : '0') + '"></label>' +
-            '<p class="hint">For min_cart_total use minor currency units (e.g. 5000 = $50.00).</p>' +
+            '<div class="admin-field admin-form-wide"><label>Threshold<input name="condition_value" type="number" min="0" value="' + esc(promotion ? String(promotion.condition_value || 0) : '0') + '"></label>' +
+            '<p class="hint">For min_cart_total use minor currency units (e.g. 5000 = $50.00).</p></div>' +
             '</div></fieldset>' +
             '<div id="promotion-currency-wrap">' +
-            '<label>Currency<input name="currency" maxlength="3" placeholder="EUR" value="' + esc(promotion ? String(promotion.currency || '') : '') + '"></label>' +
-            '<p class="hint">Required for a fixed amount or a minimum cart total. The promotion applies only to carts in this currency.</p>' +
+            '<div class="admin-field admin-form-wide"><label>Currency<input name="currency" maxlength="3" placeholder="EUR" value="' + esc(promotion ? String(promotion.currency || '') : '') + '"></label>' +
+            '<p class="hint">Required for a fixed amount or a minimum cart total. The promotion applies only to carts in this currency.</p></div>' +
             '</div>' +
             '<fieldset><legend>Discount</legend>' +
             '<label>Discount type<select name="action_type">' +
@@ -7593,11 +7593,11 @@
             '<button type="button" class="secondary" id="promotion-sync-json-btn">Sync from guided fields</button>' +
             '</div>' +
             '<label>Start at<input name="start_at" value="' + esc(promotionLocalTime(promotion, 'start_at')) + '" placeholder="2026-01-01T00:00"></label>' +
-            '<label>End at<input name="end_at" value="' + esc(promotionLocalTime(promotion, 'end_at')) + '" placeholder="2026-12-31T23:59"></label>' +
-            '<small class="admin-form-hint">Start and end are in the shop time zone' + (promotion && promotion.time_zone ? ' (' + esc(promotion.time_zone) + ')' : '') + ', set under ' + adminScreenLink('/admin/settings/localization') + '.</small>' +
+            '<div class="admin-field"><label>End at<input name="end_at" value="' + esc(promotionLocalTime(promotion, 'end_at')) + '" placeholder="2026-12-31T23:59"></label>' +
+            '<small class="admin-form-hint">Start and end are in the shop time zone' + (promotion && promotion.time_zone ? ' (' + esc(promotion.time_zone) + ')' : '') + ', set under ' + adminScreenLink('/admin/settings/localization') + '.</small></div>' +
             '<label><input type="checkbox" name="active"' + (isActive ? ' checked' : '') + '> Active</label>' +
             '<label><input type="checkbox" name="coupon_bound"' + (couponBound ? ' checked' : '') + '> Requires coupon code</label>' +
-            '<div style="margin-top:1rem"><button type="submit">Save</button>' +
+            '<div class="admin-form-actions"><button type="submit">Save</button>' +
             (promotion ? ' <button type="button" id="delete-promotion-btn" class="admin-button-danger">Delete</button>' : '') +
             '</div>';
     }
@@ -7860,7 +7860,7 @@
             '<p class="admin-back"><a href="/admin/marketing/promotions" data-link>Back to promotions</a></p>' +
             '<h2>' + title + '</h2>' +
             '<div id="promotion-form-msg"></div>' +
-            '<form id="promotion-form"><p>Loading…</p></form>';
+            '<form id="promotion-form" class="admin-form"><p>Loading…</p></form>';
 
         var msg = document.getElementById('promotion-form-msg');
         var form = document.getElementById('promotion-form');
@@ -7989,13 +7989,13 @@
                 '</option>';
         }
         return '' +
-            '<label>Code<input name="code" value="' + esc(coupon ? (coupon.code || '') : '') + '" required placeholder="SAVE10"></label>' +
-            '<p class="hint">Uppercase letters, digits, and hyphens (min 3 characters).</p>' +
+            '<div class="admin-field"><label>Code<input name="code" value="' + esc(coupon ? (coupon.code || '') : '') + '" required placeholder="SAVE10"></label>' +
+            '<p class="hint">Uppercase letters, digits, and hyphens (min 3 characters).</p></div>' +
             '<label>Promotion<select name="promotion_id" required>' + promotionOptions + '</select></label>' +
-            '<label>Usage limit<input name="usage_limit" type="number" min="0" value="' + esc(coupon ? String(coupon.usage_limit || 0) : '0') + '"></label>' +
-            '<p class="hint">0 means unlimited redemptions.</p>' +
+            '<div class="admin-field"><label>Usage limit<input name="usage_limit" type="number" min="0" value="' + esc(coupon ? String(coupon.usage_limit || 0) : '0') + '"></label>' +
+            '<p class="hint">0 means unlimited redemptions.</p></div>' +
             '<label><input type="checkbox" name="active"' + (isActive ? ' checked' : '') + '> Active</label>' +
-            '<div style="margin-top:1rem"><button type="submit">Save</button>' +
+            '<div class="admin-form-actions"><button type="submit">Save</button>' +
             (coupon ? ' <button type="button" id="delete-coupon-btn" class="admin-button-danger">Delete</button>' : '') +
             '</div>';
     }
@@ -8006,7 +8006,7 @@
             '<p class="admin-back"><a href="/admin/marketing/coupons" data-link>Back to coupons</a></p>' +
             '<h2>' + title + '</h2>' +
             '<div id="coupon-form-msg"></div>' +
-            '<form id="coupon-form"><p>Loading…</p></form>';
+            '<form id="coupon-form" class="admin-form"><p>Loading…</p></form>';
 
         var msg = document.getElementById('coupon-form-msg');
         var form = document.getElementById('coupon-form');
@@ -8241,7 +8241,7 @@
             '<label><input type="checkbox" name="use_in_layered_nav"' + (useLayered ? ' checked' : '') + '> Use in layered navigation</label>' +
             '<label><input type="checkbox" name="use_in_promo_rules"' + (usePromo ? ' checked' : '') + '> Use in promotion rules</label>' +
             '</fieldset>' +
-            '<div style="margin-top:1rem"><button type="submit">Save</button>' +
+            '<div class="admin-form-actions"><button type="submit">Save</button>' +
             (attribute ? ' <button type="button" id="delete-attribute-btn" class="admin-button-danger">Delete</button>' : '') +
             '</div>';
     }
@@ -8260,7 +8260,7 @@
             '<p class="admin-back"><a href="/admin/catalog/attributes" data-link>Back to attributes</a></p>' +
             '<h2>' + title + '</h2>' +
             '<div id="attribute-form-msg"></div>' +
-            '<form id="attribute-form"><p>Loading…</p></form>';
+            '<form id="attribute-form" class="admin-form"><p>Loading…</p></form>';
 
         var msg = document.getElementById('attribute-form-msg');
         var form = document.getElementById('attribute-form');
@@ -8387,7 +8387,7 @@
             '<p class="admin-back"><a href="/admin/catalog/attributes" data-link>Back to attributes</a></p>' +
             '<h2>' + title + '</h2>' +
             '<div id="attribute-group-form-msg"></div>' +
-            '<form id="attribute-group-form"><p>Loading…</p></form>';
+            '<form id="attribute-group-form" class="admin-form"><p>Loading…</p></form>';
 
         var msg = document.getElementById('attribute-group-form-msg');
         var form = document.getElementById('attribute-group-form');
@@ -8415,7 +8415,7 @@
             html += '</fieldset>' +
                 renderAttributeGroupHiddenField(group) +
                 renderAttributeGroupEveryProductField(group) +
-                '<div style="margin-top:1rem"><button type="submit">Save</button>' +
+                '<div class="admin-form-actions"><button type="submit">Save</button>' +
                 (group ? ' <button type="button" id="delete-attribute-group-btn" class="admin-button-danger">Delete</button>' : '') +
                 '</div>';
             form.innerHTML = html;
@@ -9455,7 +9455,7 @@
             '<label>Language<input name="language" value="' + esc(defaultLanguage) + '" placeholder="e.g. en, fr (blank = default)"></label>' +
             '<label>Body<textarea name="content" rows="12">' + esc(page ? (page.content || '') : '') + '</textarea></label>' +
             '<label><input type="checkbox" name="is_active"' + (isActive ? ' checked' : '') + '> Active</label>' +
-            '<div style="margin-top:1rem"><button type="submit">Save</button>' +
+            '<div class="admin-form-actions"><button type="submit">Save</button>' +
             (page ? ' <button type="button" id="delete-page-btn" class="admin-button-danger">Delete</button>' : '') +
             '</div>';
     }
@@ -9466,8 +9466,8 @@
             '<p class="admin-back"><a href="/admin/content/pages" data-link>Back to pages</a></p>' +
             '<h2>' + title + '</h2>' +
             '<div id="page-form-msg"></div>' +
-            '<form id="page-form"><p>Loading…</p></form>' +
-            (pageID ? '<section style="margin-top:2rem"><h3>Content blocks</h3>' +
+            '<form id="page-form" class="admin-form"><p>Loading…</p></form>' +
+            (pageID ? '<section class="admin-section"><h3>Content blocks</h3>' +
                 '<p class="settings-scope-note">Blocks render on this page in addition to the body above.</p>' +
                 '<div id="page-block-placements"></div></section>' : '');
 
@@ -9981,8 +9981,8 @@
                 '<p><strong>Updated:</strong> ' + esc(formatDate(customer.updated_at)) + '</p>' +
                 '<p><strong>Customer ID:</strong> ' + esc(customer.id || '') + '</p>' +
                 '</div>' +
-                '<section style="margin-top:2rem"><h3>Customer Group</h3><div id="customer-group-panel"></div></section>' +
-                '<section style="margin-top:2rem"><h3>Store Credit</h3><div id="customer-store-credit"></div></section>' +
+                '<section class="admin-section"><h3>Customer Group</h3><div id="customer-group-panel"></div></section>' +
+                '<section class="admin-section"><h3>Store Credit</h3><div id="customer-store-credit"></div></section>' +
                 '<div id="customer-download-grants-panel"></div>';
             mountCustomerGroupPanel(document.getElementById("customer-group-panel"), customerID);
             mountCustomerStoreCreditPanel(document.getElementById("customer-store-credit"), customerID);
@@ -10052,8 +10052,8 @@
             // PR-1971b: store details are edited on Store → Stores only.
             settingsScope.storeDetailsMovedHTML(adminScreenLink('/admin/store')) +
             '<div class="settings-grid">' +
-            '<section id="settings-email"><h3>Email</h3><div id="settings-email-msg"></div><form id="settings-email-form"></form></section>' +
-            '<section><h3>Media</h3><div id="settings-media-msg"></div><form id="settings-media-form"></form></section>' +
+            '<section id="settings-email"><h3>Email</h3><div id="settings-email-msg"></div><form id="settings-email-form" class="admin-form"></form></section>' +
+            '<section><h3>Media</h3><div id="settings-media-msg"></div><form id="settings-media-form" class="admin-form"></form></section>' +
             '</div>';
 
         Promise.all([
@@ -10541,7 +10541,7 @@
             '<section><h3>Shipping methods</h3><div id="shipping-methods-msg"></div><div id="shipping-methods-panel"></div></section>' +
             '<section><h3>Tax rules</h3><p>Default tax class and whether prices include tax are set on ' +
             adminScreenLink('/admin/settings/tax') + ', next to the tax rates.</p></section>' +
-            '<section><h3>EU Price Indication (Omnibus)</h3><div id="settings-legal-msg"></div><form id="settings-legal-form"></form></section>' +
+            '<section><h3>EU Price Indication (Omnibus)</h3><div id="settings-legal-msg"></div><form id="settings-legal-form" class="admin-form"></form></section>' +
             '<section><h3>Shipping Zones</h3><div id="shipping-zones-msg"></div><div id="shipping-zones-panel"></div></section>' +
             '</div>';
 
@@ -10568,7 +10568,7 @@
             '<div id="payments-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
             '<section><h3>Payment methods</h3><div id="payment-methods-msg"></div><div id="payment-methods-panel"></div></section>' +
-            '<section><h3>Currency & Display</h3><div id="settings-currency-msg"></div><form id="settings-currency-form"></form></section>' +
+            '<section><h3>Currency & Display</h3><div id="settings-currency-msg"></div><form id="settings-currency-form" class="admin-form"></form></section>' +
             '</div>';
 
         // The methods panel must not depend on the currency settings call: a failure there
@@ -11473,7 +11473,7 @@
             '<h2>Abandoned Cart</h2>' +
             '<p class="admin-form-hint">Send reminder emails to signed-in customers who leave items in their cart.</p>' +
             '<div class="settings-grid">' +
-            '<section><h3>Recovery emails</h3><div id="abandoned-cart-msg"></div><form id="abandoned-cart-form"></form></section>' +
+            '<section><h3>Recovery emails</h3><div id="abandoned-cart-msg"></div><form id="abandoned-cart-form" class="admin-form"></form></section>' +
             '</div>';
 
         api('/admin/config?group=marketing').then(function (body) {
@@ -11504,10 +11504,10 @@
         var enabled = truthy(valueOf(settings, 'marketing.cart_recovery.enabled', true));
         var delayHours = valueOf(settings, 'marketing.cart_recovery.delay_hours', 24);
         form.innerHTML = '' +
-            '<label><input type="checkbox" name="cart_recovery_enabled" ' + (enabled ? 'checked' : '') + '> Send abandoned cart recovery emails</label>' +
-            '<small class="admin-form-hint">When disabled, the scheduled recovery job skips sending emails. Carts stay active so shoppers can return anytime.</small>' +
-            '<label>Delay (hours)<input type="number" name="cart_recovery_delay_hours" min="1" max="720" step="1" value="' + esc(String(delayHours)) + '"></label>' +
-            '<small class="admin-form-hint">Hours of inactivity before the first recovery email is sent (1–720).</small>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="cart_recovery_enabled" ' + (enabled ? 'checked' : '') + '> Send abandoned cart recovery emails</label>' +
+            '<small class="admin-form-hint">When disabled, the scheduled recovery job skips sending emails. Carts stay active so shoppers can return anytime.</small></div>' +
+            '<div class="admin-field"><label>Delay (hours)<input type="number" name="cart_recovery_delay_hours" min="1" max="720" step="1" value="' + esc(String(delayHours)) + '"></label>' +
+            '<small class="admin-form-hint">Hours of inactivity before the first recovery email is sent (1–720).</small></div>' +
             '<p class="admin-form-hint">Email template: <a href="/admin/content/email-templates/cart_recovery" data-link><strong>cart_recovery</strong></a> (“You left items in your cart”). Configure SMTP under ' + adminScreenLink('/admin/settings', { suffix: ' → Email', fragment: 'settings-email' }) + '.</p>' +
             '<button type="submit">Save</button>';
         form.addEventListener('submit', function (e) {
@@ -11530,7 +11530,7 @@
             '<h2>Recommendations</h2>' +
             '<p class="admin-form-hint">Choose which product suggestions the storefront shows.</p>' +
             '<div class="settings-grid">' +
-            '<section><h3>Product page</h3><div id="recommendations-msg"></div><form id="recommendations-form"></form></section>' +
+            '<section><h3>Product page</h3><div id="recommendations-msg"></div><form id="recommendations-form" class="admin-form"></form></section>' +
             '</div>';
 
         api('/admin/config?group=marketing').then(function (body) {
@@ -11561,12 +11561,12 @@
         var upsell = truthy(valueOf(settings, 'marketing.upsell.enabled', true));
         var crossSell = truthy(valueOf(settings, 'marketing.cross_sell.enabled', true));
         form.innerHTML = '' +
-            '<label><input type="checkbox" name="similar_products_enabled" ' + (similar ? 'checked' : '') + '> Show similar products on the product page</label>' +
-            '<small class="admin-form-hint">Up to 8 products from the same category, the ones sharing the most attribute values first. Hidden and not purchasable products are left out.</small>' +
-            '<label><input type="checkbox" name="upsell_enabled" ' + (upsell ? 'checked' : '') + '> Show upsells on the product page</label>' +
-            '<small class="admin-form-hint">The products picked under Related products → Upsells on each product form (' + adminScreenLink('/admin/products') + '), in that order.</small>' +
-            '<label><input type="checkbox" name="cross_sell_enabled" ' + (crossSell ? 'checked' : '') + '> Show cross-sells in the cart</label>' +
-            '<small class="admin-form-hint">The cross-sells of the products in the cart, without products already in it.</small>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="similar_products_enabled" ' + (similar ? 'checked' : '') + '> Show similar products on the product page</label>' +
+            '<small class="admin-form-hint">Up to 8 products from the same category, the ones sharing the most attribute values first. Hidden and not purchasable products are left out.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="upsell_enabled" ' + (upsell ? 'checked' : '') + '> Show upsells on the product page</label>' +
+            '<small class="admin-form-hint">The products picked under Related products → Upsells on each product form (' + adminScreenLink('/admin/products') + '), in that order.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="cross_sell_enabled" ' + (crossSell ? 'checked' : '') + '> Show cross-sells in the cart</label>' +
+            '<small class="admin-form-hint">The cross-sells of the products in the cart, without products already in it.</small></div>' +
             '<button type="submit">Save</button>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -12520,7 +12520,7 @@
             '<div id="store-info-scope-banner" class="settings-scope-banner"></div>' +
             '<div id="store-info-global-msg"></div>' +
             '<div class="settings-grid">' +
-            '<section><h3>Legal &amp; contact</h3><div id="store-identity-msg"></div><form id="store-identity-form"></form></section>' +
+            '<section><h3>Legal &amp; contact</h3><div id="store-identity-msg"></div><form id="store-identity-form" class="admin-form"></form></section>' +
             '<section><h3>Tax identifiers</h3><div id="store-tax-msg"></div><div id="store-tax-panel"></div></section>' +
             '</div>';
 
@@ -12871,7 +12871,7 @@
             }
         }
         html += '</tbody></table>';
-        html += '<form id="store-tax-form">' +
+        html += '<form id="store-tax-form" class="admin-form">' +
             '<label>Type<select name="type" required>' +
             '<option value="">Select type…</option>' +
             '<optgroup label="Applicable">' + renderTaxTypeOptions(applicable) + '</optgroup>' +
@@ -13386,7 +13386,7 @@
             "<h2>" + esc(meta.label || "Store Address") + "</h2>" +
             '<div id="store-addresses-scope-banner" class="settings-scope-banner"></div>' +
             '<div id="store-address-role-msg"></div>' +
-            '<form id="store-address-role-form" data-role="' + storeAddressesUI.escAttr(normalizedRole) + '"><p class="settings-scope-note">Loading…</p></form>';
+            '<form id="store-address-role-form" class="admin-form" data-role="' + storeAddressesUI.escAttr(normalizedRole) + '"><p class="settings-scope-note">Loading…</p></form>';
 
         var reqs = [api("/admin/stores")];
         if (storeID) {
@@ -13589,8 +13589,8 @@
             '<h2>Localization</h2>' +
             '<div id="localization-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
-            '<section><h3>Currency & Display</h3><div id="settings-currency-msg"></div><form id="settings-currency-form"></form></section>' +
-            '<section><h3>Regional settings</h3><div id="settings-regional-msg"></div><form id="settings-regional-form"></form></section>' +
+            '<section><h3>Currency & Display</h3><div id="settings-currency-msg"></div><form id="settings-currency-form" class="admin-form"></form></section>' +
+            '<section><h3>Regional settings</h3><div id="settings-regional-msg"></div><form id="settings-regional-form" class="admin-form"></form></section>' +
             '<section><h3>Store Languages</h3><div id="localization-language-grid"></div></section>' +
             '</div>';
 
@@ -14117,17 +14117,18 @@
             } else {
                 inputHTML = '<input type="' + esc(inputType) + '" id="plugin-' + esc(field.key) + '" data-plugin-key="' + esc(field.key) + '" value="' + esc(value) + '">';
             }
-            fieldsHTML += '<label for="plugin-' + esc(field.key) + '"><strong>' + esc(field.label || field.key) + '</strong></label>';
+            // One cell per field (PR-2155b): label, description, control and plugin.
+            fieldsHTML += '<div class="admin-field admin-form-wide"><label for="plugin-' + esc(field.key) + '"><strong>' + esc(field.label || field.key) + '</strong></label>';
             if (field.description) {
                 fieldsHTML += '<p class="hint">' + esc(field.description) + '</p>';
             }
             fieldsHTML += inputHTML;
-            fieldsHTML += '<p class="hint">Plugin: ' + esc(field.plugin || '') + '</p>';
+            fieldsHTML += '<p class="hint">Plugin: ' + esc(field.plugin || '') + '</p></div>';
         }
 
         return '<section>' +
             '<h3>Plugin Settings</h3>' +
-            '<form id="integrations-plugin-form" class="settings-form">' +
+            '<form id="integrations-plugin-form" class="settings-form admin-form">' +
             fieldsHTML +
             '<button type="submit">Save plugin settings</button>' +
             '<div id="integrations-plugin-msg"></div>' +
@@ -14358,7 +14359,7 @@
             '<label>SMTP Host' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.host') + '<input name="host" value="' + esc(valueOf(settings, 'mail.smtp.host', '')) + '"></label>' +
             '<label>SMTP Port' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.port') + '<input name="port" type="number" min="1" value="' + esc(String(valueOf(settings, 'mail.smtp.port', 0) || '')) + '"></label>' +
             '<label>SMTP User' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.user') + '<input name="user" value="' + esc(valueOf(settings, 'mail.smtp.user', '')) + '"></label>' +
-            '<label>SMTP Password' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.password') + '<input name="password" type="password" value="' + esc(passwordValue) + '"></label>' +
+            '<div class="admin-field"><label>SMTP Password' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.password') + '<input name="password" type="password" value="' + esc(passwordValue) + '"></label></div>' +
             '<label>From Address' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.from') + '<input name="from" value="' + esc(valueOf(settings, 'mail.smtp.from', '')) + '"></label>' +
             '<label>Test Recipient<input name="test_to" type="email" placeholder="merchant@example.com"></label>' +
             '<div class="admin-form-actions settings-actions">' +
@@ -14441,8 +14442,8 @@
         var form = document.getElementById('settings-currency-form');
         form.innerHTML = '' +
             renderFormScopeNote(fieldScopes, ['default_currency'], activeStoreID) +
-            '<label>Default Currency' + renderFieldScopeBadge(fieldScopes, 'default_currency') + '<input name="default_currency" value="' + esc(valueOf(settings, 'default_currency', 'EUR')) + '"></label>' +
-            '<small class="admin-form-hint">Shoppers see prices formatted for the store language and country, for example "$1,234.50" or "1234,50 zł".</small>' +
+            '<div class="admin-field admin-form-wide"><label>Default Currency' + renderFieldScopeBadge(fieldScopes, 'default_currency') + '<input name="default_currency" value="' + esc(valueOf(settings, 'default_currency', 'EUR')) + '"></label>' +
+            '<small class="admin-form-hint">Shoppers see prices formatted for the store language and country, for example "$1,234.50" or "1234,50 zł".</small></div>' +
             '<div class="admin-form-actions"><button type="submit">Save Currency Settings</button></div>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -14475,11 +14476,11 @@
         };
         form.innerHTML = '' +
             renderFormScopeNote(fieldScopes, keys, activeStoreID) +
-            '<label>Format locale' + renderFieldScopeBadge(fieldScopes, 'locale.format') + '<input name="format" value="' + esc(valueOf(settings, 'locale.format', '')) + '" placeholder="Automatic, e.g. en-US"></label>' +
-            '<small class="admin-form-hint">A locale such as en-US or pl-PL. Leave blank to use the store language and country.</small>' +
-            '<label>Time zone' + renderFieldScopeBadge(fieldScopes, 'locale.time_zone') + '<input name="time_zone" list="settings-regional-zones" value="' + esc(valueOf(settings, 'locale.time_zone', 'Europe/Warsaw')) + '"' + (activeStoreID ? '' : ' required') + '></label>' +
+            '<div class="admin-field admin-form-wide"><label>Format locale' + renderFieldScopeBadge(fieldScopes, 'locale.format') + '<input name="format" value="' + esc(valueOf(settings, 'locale.format', '')) + '" placeholder="Automatic, e.g. en-US"></label>' +
+            '<small class="admin-form-hint">A locale such as en-US or pl-PL. Leave blank to use the store language and country.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label>Time zone' + renderFieldScopeBadge(fieldScopes, 'locale.time_zone') + '<input name="time_zone" list="settings-regional-zones" value="' + esc(valueOf(settings, 'locale.time_zone', 'Europe/Warsaw')) + '"' + (activeStoreID ? '' : ' required') + '></label>' +
             '<datalist id="settings-regional-zones">' + zoneOptions + '</datalist>' +
-            '<small class="admin-form-hint">An IANA name such as Europe/Warsaw. Promotion date, day of the week and time of day conditions use the time zone of the cart\'s store.' + (activeStoreID ? ' Leave blank to use the shop time zone.' : '') + '</small>' +
+            '<small class="admin-form-hint">An IANA name such as Europe/Warsaw. Promotion date, day of the week and time of day conditions use the time zone of the cart\'s store.' + (activeStoreID ? ' Leave blank to use the shop time zone.' : '') + '</small></div>' +
             '<label>Weight unit' + renderFieldScopeBadge(fieldScopes, 'locale.weight_unit') + choice('weight_unit', String(valueOf(settings, 'locale.weight_unit', '')), [['', 'Automatic (lb in US, LR, MM; else kg)'], ['kg', 'Kilograms (kg)'], ['lb', 'Pounds (lb)']]) + '</label>' +
             '<label>First day of the week' + renderFieldScopeBadge(fieldScopes, 'locale.first_day_of_week') + choice('first_day_of_week', String(valueOf(settings, 'locale.first_day_of_week', '')), [['', 'Automatic (from the store country)'], ['monday', 'Monday'], ['sunday', 'Sunday'], ['saturday', 'Saturday']]) + '</label>' +
             '<div class="admin-form-actions"><button type="submit">Save Regional Settings</button></div>';
@@ -14579,21 +14580,21 @@
         var form = document.getElementById('settings-legal-form');
         form.innerHTML = '' +
             renderFormScopeNote(fieldScopes, ['legal.omnibus_enabled', 'legal.weee_enabled', 'legal.weee_producer_registration', 'legal.epr_enabled', 'legal.epr_scheme_registration_id', 'legal.gpsr_enabled', 'legal.gpsr_manufacturer_name', 'legal.gpsr_manufacturer_contact', 'legal.oss_enabled'], activeStoreID) +
-            '<label><input type="checkbox" name="omnibus_enabled" ' + (truthy(valueOf(settings, 'legal.omnibus_enabled', true)) ? 'checked' : '') + '> Show lowest price in last 30 days on discounted products (EU Omnibus)' + renderFieldScopeBadge(fieldScopes, 'legal.omnibus_enabled') + '</label>' +
-            '<small class="admin-form-hint">When enabled, product and listing pages show the lowest prior price when the current price is reduced.</small>' +
-            '<label><input type="checkbox" name="weee_enabled" ' + (truthy(valueOf(settings, 'legal.weee_enabled', false)) ? 'checked' : '') + '> Show WEEE recycling disclosure on product pages' + renderFieldScopeBadge(fieldScopes, 'legal.weee_enabled') + '</label>' +
-            '<small class="admin-form-hint">Enable for electronics sellers. Configure per-product WEEE fields via ' + adminScreenLink('/admin/catalog/attributes') + ' and the product form.</small>' +
-            '<label>Default producer registration number' + renderFieldScopeBadge(fieldScopes, 'legal.weee_producer_registration') + '<input name="weee_producer_registration" value="' + esc(valueOf(settings, 'legal.weee_producer_registration', '')) + '" placeholder="e.g. PL-WEEE-12345"></label>' +
-            '<small class="admin-form-hint">Used on the storefront footer and as a fallback when a product has no producer registration attribute.</small>' +
-            '<label><input type="checkbox" name="epr_enabled" ' + (truthy(valueOf(settings, 'legal.epr_enabled', false)) ? 'checked' : '') + '> Track EPR packaging metadata' + renderFieldScopeBadge(fieldScopes, 'legal.epr_enabled') + '</label>' +
-            '<small class="admin-form-hint">Enable for merchants reporting packaging placed on market. Configure fields via ' + adminScreenLink('/admin/catalog/attributes') + ' and export below.</small>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="omnibus_enabled" ' + (truthy(valueOf(settings, 'legal.omnibus_enabled', true)) ? 'checked' : '') + '> Show lowest price in last 30 days on discounted products (EU Omnibus)' + renderFieldScopeBadge(fieldScopes, 'legal.omnibus_enabled') + '</label>' +
+            '<small class="admin-form-hint">When enabled, product and listing pages show the lowest prior price when the current price is reduced.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="weee_enabled" ' + (truthy(valueOf(settings, 'legal.weee_enabled', false)) ? 'checked' : '') + '> Show WEEE recycling disclosure on product pages' + renderFieldScopeBadge(fieldScopes, 'legal.weee_enabled') + '</label>' +
+            '<small class="admin-form-hint">Enable for electronics sellers. Configure per-product WEEE fields via ' + adminScreenLink('/admin/catalog/attributes') + ' and the product form.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label>Default producer registration number' + renderFieldScopeBadge(fieldScopes, 'legal.weee_producer_registration') + '<input name="weee_producer_registration" value="' + esc(valueOf(settings, 'legal.weee_producer_registration', '')) + '" placeholder="e.g. PL-WEEE-12345"></label>' +
+            '<small class="admin-form-hint">Used on the storefront footer and as a fallback when a product has no producer registration attribute.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="epr_enabled" ' + (truthy(valueOf(settings, 'legal.epr_enabled', false)) ? 'checked' : '') + '> Track EPR packaging metadata' + renderFieldScopeBadge(fieldScopes, 'legal.epr_enabled') + '</label>' +
+            '<small class="admin-form-hint">Enable for merchants reporting packaging placed on market. Configure fields via ' + adminScreenLink('/admin/catalog/attributes') + ' and export below.</small></div>' +
             '<label>Default EPR scheme registration ID' + renderFieldScopeBadge(fieldScopes, 'legal.epr_scheme_registration_id') + '<input name="epr_scheme_registration_id" value="' + esc(valueOf(settings, 'legal.epr_scheme_registration_id', '')) + '" placeholder="e.g. DE-LUCID-12345"></label>' +
-            '<label><input type="checkbox" name="gpsr_enabled" ' + (truthy(valueOf(settings, 'legal.gpsr_enabled', false)) ? 'checked' : '') + '> Show GPSR product safety disclosure on product pages' + renderFieldScopeBadge(fieldScopes, 'legal.gpsr_enabled') + '</label>' +
-            '<small class="admin-form-hint">Enable for EU product safety (GPSR). Configure per-product fields via ' + adminScreenLink('/admin/catalog/attributes') + ' and the product form.</small>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="gpsr_enabled" ' + (truthy(valueOf(settings, 'legal.gpsr_enabled', false)) ? 'checked' : '') + '> Show GPSR product safety disclosure on product pages' + renderFieldScopeBadge(fieldScopes, 'legal.gpsr_enabled') + '</label>' +
+            '<small class="admin-form-hint">Enable for EU product safety (GPSR). Configure per-product fields via ' + adminScreenLink('/admin/catalog/attributes') + ' and the product form.</small></div>' +
             '<label>Default manufacturer name' + renderFieldScopeBadge(fieldScopes, 'legal.gpsr_manufacturer_name') + '<input name="gpsr_manufacturer_name" value="' + esc(valueOf(settings, 'legal.gpsr_manufacturer_name', '')) + '" placeholder="e.g. Demo Apparel GmbH"></label>' +
             '<label>Default manufacturer EU contact' + renderFieldScopeBadge(fieldScopes, 'legal.gpsr_manufacturer_contact') + '<input name="gpsr_manufacturer_contact" value="' + esc(valueOf(settings, 'legal.gpsr_manufacturer_contact', '')) + '" placeholder="e.g. safety@merchant.example"></label>' +
-            '<label><input type="checkbox" name="oss_enabled" ' + (truthy(valueOf(settings, 'legal.oss_enabled', false)) ? 'checked' : '') + '> Enable OSS/IOSS tax export helpers' + renderFieldScopeBadge(fieldScopes, 'legal.oss_enabled') + '</label>' +
-            '<small class="admin-form-hint">Export paid-order VAT breakdown by shipping destination country for OSS return filing (external accounting).</small>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="oss_enabled" ' + (truthy(valueOf(settings, 'legal.oss_enabled', false)) ? 'checked' : '') + '> Enable OSS/IOSS tax export helpers' + renderFieldScopeBadge(fieldScopes, 'legal.oss_enabled') + '</label>' +
+            '<small class="admin-form-hint">Export paid-order VAT breakdown by shipping destination country for OSS return filing (external accounting).</small></div>' +
             '<label>OSS report from<input type="date" name="oss_from"></label>' +
             '<label>OSS report to<input type="date" name="oss_to"></label>' +
             '<div class="admin-form-actions">' +
@@ -15382,7 +15383,7 @@
             return;
         }
         if (!ui) {
-            mountEl.innerHTML = '<section style="margin-top:2rem"><h3>Download grants</h3><p role="alert">Download grant UI failed to load.</p></section>';
+            mountEl.innerHTML = '<section class="admin-section"><h3>Download grants</h3><p role="alert">Download grant UI failed to load.</p></section>';
             return;
         }
         mountEl.innerHTML = ui.panelHTML("Download grants");
@@ -15413,7 +15414,7 @@
             return;
         }
         if (!ui) {
-            mountEl.innerHTML = '<section style="margin-top:2rem"><h3>Download grants</h3><p role="alert">Download grant UI failed to load.</p></section>';
+            mountEl.innerHTML = '<section class="admin-section"><h3>Download grants</h3><p role="alert">Download grant UI failed to load.</p></section>';
             return;
         }
         mountEl.innerHTML = ui.panelHTML("Download grants");

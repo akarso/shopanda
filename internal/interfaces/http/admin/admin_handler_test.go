@@ -210,7 +210,6 @@ func TestAdminHandler_StaticCSS(t *testing.T) {
 		`label:has(textarea), label:has(input[type="checkbox"])`,
 		".admin-form-section > .product-media-field",
 		"#product-form label:has(:required)::before",
-		"#tax-rates-save",
 		"--pico-form-element-selected-background-color:",
 		"--pico-contrast-hover-background: var(--surface-wash)",
 	} {

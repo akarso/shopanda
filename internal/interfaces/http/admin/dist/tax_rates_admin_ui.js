@@ -110,7 +110,7 @@
         for (var i = 0; i < choices.length; i++) {
             options += '<option value="' + escAttr(choices[i].id) + '">' + escText(choices[i].label) + "</option>";
         }
-        return '<form id="tax-rates-save">' +
+        return '<form id="tax-rates-save" class="admin-form">' +
             '<label>Country <input name="country" maxlength="2" required></label> ' +
             '<label>Class <select name="class">' +
             '<option value="standard">standard</option>' +

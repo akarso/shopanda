@@ -183,7 +183,7 @@
             writeActions +
             "</form>" +
             testBlock +
-            '<section style="margin-top:2rem">' +
+            '<section class="admin-section">' +
             "<h3>Preview</h3>" +
             '<p class="admin-form-hint">Uses the live render chain (requested locale → default override → file). Saved content only.</p>' +
             '<button type="button" id="email-template-preview-btn">Refresh preview</button>' +
