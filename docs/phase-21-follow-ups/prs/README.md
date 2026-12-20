@@ -40,7 +40,8 @@
 | [PR-2153](PR-2153.md) | done | Space under hint paragraphs across admin (seen in the menu editor) |
 | [PR-2154](PR-2154.md) | done | Category tree on the menu's Categories link; generated tree or hand-nested categories, not both |
 | [PR-2155](PR-2155.md) | done | Shared admin form layout: fields in a grid, input widths by kind |
-| PR-2155b | planned | The other admin forms on the shared form layout |
+| [PR-2155b](PR-2155b.md) | done | Settings screens and catalog and content editors on the shared form layout; old two-column list removed |
+| PR-2155c | planned | The remaining admin forms (orders, shipping zones, customers, stores, webhooks, extension fields, account) on the shared form layout |
 | [PR-2156](PR-2156.md) | done | Product page in titled sections: General, Attributes, Price and tax, Shipping, Media; then Variants, Stock rules, Categories, type sections, Extensions, Reviews |
 | [PR-2157](PR-2157.md) | done | Attribute group per product: groups on every product or chosen per product, dropdown on the form, hidden values kept |
 | [PR-2157b](PR-2157b.md) | done | Attribute group in Update attributes and product CSV; attribute CSV `group_per_product` |

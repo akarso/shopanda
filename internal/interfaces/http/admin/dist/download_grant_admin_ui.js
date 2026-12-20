@@ -60,7 +60,7 @@
 
     function panelHTML(title) {
         return '' +
-            '<section style="margin-top:2rem" data-download-grants-panel>' +
+            '<section class="admin-section" data-download-grants-panel>' +
             '<h3>' + esc(title || "Download grants") + '</h3>' +
             '<div data-download-grants-msg></div>' +
             '<div data-download-grants-body>Loading…</div>' +

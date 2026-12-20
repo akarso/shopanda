@@ -75,7 +75,7 @@
             pack += '</p>';
         }
         return '' +
-            '<section style="margin-top:2rem" data-vouchers-panel>' +
+            '<section class="admin-section" data-vouchers-panel>' +
             '<h3>' + esc(title || "Vouchers") + '</h3>' +
             pack +
             '<div data-vouchers-msg></div>' +
