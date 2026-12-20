@@ -1,14 +1,15 @@
-package customergroup_test
+package groups_test
 
 import (
 	"testing"
 
-	"github.com/akarso/shopanda/internal/domain/customergroup"
-	"github.com/akarso/shopanda/internal/platform/id"
+	"github.com/google/uuid"
+
+	"github.com/akarso/shopanda/plugins/b2b/groups"
 )
 
 func TestNewGroup_Success(t *testing.T) {
-	g, err := customergroup.NewGroup(id.New(), "wholesale", "Wholesale buyers", "Tier 1")
+	g, err := groups.NewGroup(uuid.NewString(), "wholesale", "Wholesale buyers", "Tier 1")
 	if err != nil {
 		t.Fatalf("NewGroup: %v", err)
 	}
@@ -18,21 +19,21 @@ func TestNewGroup_Success(t *testing.T) {
 }
 
 func TestNewGroup_InvalidID(t *testing.T) {
-	_, err := customergroup.NewGroup("not-a-uuid", "wholesale", "Name", "")
+	_, err := groups.NewGroup("not-a-uuid", "wholesale", "Name", "")
 	if err == nil {
 		t.Fatal("expected invalid id error")
 	}
 }
 
 func TestNewGroup_InvalidCode(t *testing.T) {
-	_, err := customergroup.NewGroup(id.New(), "Bad Code", "Name", "")
+	_, err := groups.NewGroup(uuid.NewString(), "Bad Code", "Name", "")
 	if err == nil {
 		t.Fatal("expected invalid code error")
 	}
 }
 
 func TestGroup_Update(t *testing.T) {
-	g, err := customergroup.NewGroup(id.New(), "vip", "VIP", "")
+	g, err := groups.NewGroup(uuid.NewString(), "vip", "VIP", "")
 	if err != nil {
 		t.Fatalf("NewGroup: %v", err)
 	}

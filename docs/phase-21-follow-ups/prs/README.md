@@ -48,5 +48,7 @@
 | [PR-2158](PR-2158.md) | done | Related products search on the product page no longer types backwards |
 | [PR-2159](PR-2159.md) | done | One square icon button with the same arrows across admin, with spacing |
 | [PR-2159b](PR-2159b.md) | done | Sort direction marks in grid headers use the sprite arrows |
+| [PR-2160](PR-2160.md) | done | Dead customer group copy removed from core; its tests move to the b2b plugin |
+| PR-2161 | planned | `COMMERCIAL.md` draft: free core plus separate paid modules |
 
 A PR spec (`PR-<id>.md`) is written when the PR is done.
