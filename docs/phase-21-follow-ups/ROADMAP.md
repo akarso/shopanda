@@ -106,6 +106,15 @@ Reported by the shop owner on the live shop. No gap number; each PR fixes one re
 | PR-2159 | Arrow buttons look different from screen to screen: text arrows under Upsells, Cross-sells and product documents, icons in the category tree. On Catalog → Categories the row buttons are not square and touch each other. | One icon button for the whole admin: an icon from the admin sprite (`icons.svg`), square, two sizes, colour only from the button kind (plain, primary, danger), a gap between neighbours. Reorder buttons on related products, product documents, attribute options and the category and menu trees use it. Arrows inside link text ("Open … →") stay text. The size follows the control height (36px, 28px in tables): the row buttons were 28 wide and 36 tall because the text button min-height beat the icon button rule. | [done](prs/PR-2159.md) |
 | PR-2159b | The sort direction mark in grid headers is a text arrow (" ↑" / " ↓"), unlike the icon buttons. | The same sprite arrows (`ShopandaAdminIcons.svg`, hidden from screen readers; `aria-sort` already names the direction) in the sort header of every admin grid (about 19 grid modules). Split from PR-2159 to keep that PR small. | [done](prs/PR-2159b.md) |
 
+## Track H — Open core and paid modules (2026-12-19)
+
+Review of the free (GPL) / paid (B2B) split. No gap number; each PR fixes one finding.
+
+| PR | Finding | Change | Status |
+| --- | --- | --- | --- |
+| PR-2160 | Core still has `internal/domain/customergroup` (`Group`, `GroupPrice` and their repository ports). Since PR-1552 the b2b plugin keeps its own copies in `plugins/b2b/groups` and `plugins/b2b/pricing`; only the core package's own tests use it. B2B code in the GPL tree blurs the line `docs/COMMERCIAL.md` draws. | Delete the core package. Its tests move to the plugin, which had none for `NewGroup`, `Group.Update` or `NewGroupPrice`. | [done](prs/PR-2160.md) |
+| PR-2161 | `docs/COMMERCIAL.md` sells one paid bundle named B2B, and so has nowhere for paid features that are not B2B (subscriptions, loyalty, a warehouse system). It also puts every customer group feature behind B2B, though small shops want simple segments too, and the README calls quotes shipped when they are planned. | Draft: free core plus separately licensed modules (B2B, Subscriptions, Loyalty, WMS, Connectors), the core ports each module needs first, and the open questions on licensing. Product doc only; no code. | planned |
+
 ## Deferred (not planned)
 
 | Gap | Source | Why not now |
@@ -136,3 +145,4 @@ Recorded so they are not found again. No PR unless something changes.
 4. Tracks B, C and D in any order; each PR is independent. PR-2124 waits for Q3.
 5. Track F after the next promote to `main`.
 6. Track G in order: PR-2150, PR-2151, PR-2151b, then PR-2152 (it adds the size to the pager PR-2151b puts on every list). PR-2153 and PR-2154 are independent of them and of each other. PR-2155 (shared form layout, done), then PR-2156 (product form sections, done), then PR-2157 (attribute group per product, done), then PR-2157b (attribute group in bulk edit and CSV, done); PR-2155b (settings screens and editors, done), then PR-2155c (the remaining forms, done). PR-2159 (icon buttons) is independent; PR-2159b (sort marks) follows it (both done).
+7. Track H: PR-2160 (done), then PR-2161, stacked on it.
