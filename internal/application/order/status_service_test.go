@@ -64,7 +64,6 @@ func (s *statusRepoStub) ListCreatedSince(context.Context, time.Time, string, in
 	return nil, nil
 }
 
-
 func testOrder(t *testing.T) domainOrder.Order {
 	t.Helper()
 	price := shared.MustNewMoney(1000, "EUR")

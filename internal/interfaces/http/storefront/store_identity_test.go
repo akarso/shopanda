@@ -62,7 +62,7 @@ func (r *pubStoreRepo) FindByID(_ context.Context, id string) (*store.Store, err
 	}
 	return nil, nil
 }
-func (r *pubStoreRepo) FindByCode(context.Context, string) (*store.Store, error)  { return nil, nil }
+func (r *pubStoreRepo) FindByCode(context.Context, string) (*store.Store, error)   { return nil, nil }
 func (r *pubStoreRepo) FindByDomain(context.Context, string) (*store.Store, error) { return nil, nil }
 func (r *pubStoreRepo) FindDefault(context.Context) (*store.Store, error)          { return nil, nil }
 func (r *pubStoreRepo) FindAll(context.Context) ([]store.Store, error)             { return nil, nil }

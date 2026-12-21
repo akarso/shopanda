@@ -86,7 +86,6 @@ func (r *stubCartRepo) DeleteEmptyGuestIfUnchanged(_ context.Context, cartID str
 	return true, nil
 }
 
-
 func (r *stubCartRepo) FindRecoveryCandidates(_ context.Context, _ time.Time, _ int) ([]*domainCart.Cart, error) {
 	return nil, nil
 }

@@ -38,8 +38,10 @@ func (m *memPriceRepo) FindByVariantCurrencyAndStore(_ context.Context, variantI
 func (m *memPriceRepo) FindByVariantsCurrencyAndStore(context.Context, []string, string, string) (map[string]*pricing.Price, error) {
 	return nil, nil
 }
-func (m *memPriceRepo) ListByVariantID(context.Context, string) ([]pricing.Price, error) { return nil, nil }
-func (m *memPriceRepo) List(context.Context, int, int) ([]pricing.Price, error)          { return nil, nil }
+func (m *memPriceRepo) ListByVariantID(context.Context, string) ([]pricing.Price, error) {
+	return nil, nil
+}
+func (m *memPriceRepo) List(context.Context, int, int) ([]pricing.Price, error) { return nil, nil }
 func (m *memPriceRepo) Upsert(_ context.Context, p *pricing.Price) error {
 	if m.byKey == nil {
 		m.byKey = map[string]*pricing.Price{}
