@@ -112,3 +112,98 @@ func TestStockSettingsAdmin_Product(t *testing.T) {
 		t.Fatalf("get = %+v", body.Data)
 	}
 }
+
+// PR-1982b: the shop default and the product choice for stock tracking.
+func TestStockSettingsAdmin_TrackStock(t *testing.T) {
+	rules := &fakeStockRules{shop: appinventory.ShopStockSettings{TrackStock: true, BackInStock: true}, product: map[string]inventory.ProductStockSettings{}}
+	h := stockSettingsHandler(rules)
+
+	putShop := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.UpdateShop()(rec, httptest.NewRequest(http.MethodPut, "/api/v1/admin/stock-settings", strings.NewReader(body)))
+		return rec
+	}
+	if rec := putShop(`{"backorders":"refuse"}`); rec.Code != http.StatusOK || !rules.shop.TrackStock || !rules.shop.BackInStock {
+		t.Fatalf("omitted: status %d, saved %+v; want tracking kept", rec.Code, rules.shop)
+	}
+	rec := putShop(`{"backorders":"refuse","track_stock":false}`)
+	if rec.Code != http.StatusOK || rules.shop.TrackStock {
+		t.Fatalf("off: status %d, saved %+v", rec.Code, rules.shop)
+	}
+	if !strings.Contains(rec.Body.String(), `"track_stock":false`) {
+		t.Fatalf("put body = %s", rec.Body.String())
+	}
+	if rec := putShop(`{"backorders":"refuse","track_stock":true}`); rec.Code != http.StatusOK || !rules.shop.TrackStock {
+		t.Fatalf("on: status %d, saved %+v", rec.Code, rules.shop)
+	}
+	rec = httptest.NewRecorder()
+	h.GetShop()(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/stock-settings", nil))
+	if !strings.Contains(rec.Body.String(), `"track_stock":true`) {
+		t.Fatalf("get body = %s", rec.Body.String())
+	}
+
+	putProduct := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/products/p1/stock-settings", strings.NewReader(body))
+		req.SetPathValue("id", "p1")
+		rec := httptest.NewRecorder()
+		h.UpdateProduct()(rec, req)
+		return rec
+	}
+	if rec := putProduct(`{"track_stock":"maybe"}`); rec.Code == http.StatusOK {
+		t.Fatal("unknown track_stock accepted")
+	}
+	rec = putProduct(`{"track_stock":" off "}`)
+	if rec.Code != http.StatusOK || rules.product["p1"].TrackStock != inventory.TrackStockOff {
+		t.Fatalf("off: status %d, saved %+v", rec.Code, rules.product["p1"])
+	}
+	if !strings.Contains(rec.Body.String(), `"track_stock":"off"`) {
+		t.Fatalf("put body = %s", rec.Body.String())
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/products/p1/stock-settings", nil)
+	req.SetPathValue("id", "p1")
+	rec = httptest.NewRecorder()
+	h.GetProduct()(rec, req)
+	var body struct {
+		Data struct {
+			TrackStock string `json:"track_stock"`
+			Shop       struct {
+				TrackStock *bool `json:"track_stock"`
+			} `json:"shop"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Data.TrackStock != "off" || body.Data.Shop.TrackStock == nil || !*body.Data.Shop.TrackStock {
+		t.Fatalf("get = %+v", body.Data)
+	}
+	if rec := putProduct(`{}`); rec.Code != http.StatusOK || rules.product["p1"].TrackStock != inventory.TrackStockInherit {
+		t.Fatalf("omitted: status %d, saved %+v; want use shop", rec.Code, rules.product["p1"])
+	}
+}
+
+// PR-1983c: in_stock_filter is read back, set, refused when unknown, and
+// omitted keeps it (empty to the service).
+func TestStockSettingsAdmin_InStockFilter(t *testing.T) {
+	rules := &fakeStockRules{shop: appinventory.ShopStockSettings{InStockFilter: inventory.InStockFilterHide}, product: map[string]inventory.ProductStockSettings{}}
+	h := stockSettingsHandler(rules)
+	rec := httptest.NewRecorder()
+	h.GetShop()(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/stock-settings", nil))
+	if !strings.Contains(rec.Body.String(), `"in_stock_filter":"hide"`) {
+		t.Fatalf("get body = %s", rec.Body.String())
+	}
+	putShop := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.UpdateShop()(rec, httptest.NewRequest(http.MethodPut, "/api/v1/admin/stock-settings", strings.NewReader(body)))
+		return rec
+	}
+	if rec := putShop(`{"backorders":"refuse","in_stock_filter":"off"}`); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `in stock filter must be`) || rules.shop.InStockFilter != inventory.InStockFilterHide {
+		t.Fatalf("unknown: status %d, body %s, saved %+v", rec.Code, rec.Body.String(), rules.shop)
+	}
+	if rec := putShop(`{"backorders":"refuse","in_stock_filter":" on "}`); rec.Code != http.StatusOK || rules.shop.InStockFilter != inventory.InStockFilterOn || !strings.Contains(rec.Body.String(), `"in_stock_filter":"on"`) {
+		t.Fatalf("on: status %d, saved %+v", rec.Code, rules.shop)
+	}
+	if rec := putShop(`{"backorders":"refuse"}`); rec.Code != http.StatusOK || rules.shop.InStockFilter != "" {
+		t.Fatalf("omitted: status %d, saved %+v; want empty (keep)", rec.Code, rules.shop)
+	}
+}

@@ -135,6 +135,7 @@ type StorefrontAccountOrderDetailPageData struct {
 	ShippingText     string // empty when the order charged no shipping
 	FeesText         string // empty when the order charged no fees (PR-1927)
 	TaxText          string // includes the shipping VAT
+	TaxIncluded      bool   // PR-1913g: subtotal and shipping contain VAT; TaxText is the VAT inside the total
 	Items            []StorefrontAccountOrderItem
 	Returns          []StorefrontAccountOrderReturnRow
 	ReturnableLines  []StorefrontAccountReturnableLine

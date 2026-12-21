@@ -357,3 +357,67 @@ func TestMenuAdminHandlerUpdate_ShowCategoryTree(t *testing.T) {
 		t.Fatalf("response items = %s", rec.Body.String())
 	}
 }
+
+// PR-2154: the Categories link keeps "show category tree"; a save that
+// nests a non-category under a category link, or anything under a tree
+// item, is refused with the reason and nothing is saved.
+func TestMenuAdminHandlerUpdate_CategoryNesting(t *testing.T) {
+	now := time.Now().UTC()
+	menu := cms.NewMenuFromDB("menu-header", "header", "Header", true, now, now)
+	var saved *cms.MenuWithItems
+	repo := &mockMenuRepo{
+		findByIDFn: func(_ context.Context, menuID string) (*cms.MenuWithItems, error) {
+			return &cms.MenuWithItems{Menu: menu}, nil
+		},
+		saveFn: func(_ context.Context, data *cms.MenuWithItems) error {
+			saved = data
+			return nil
+		},
+	}
+	h := admin.NewMenuAdminHandler(repo, adminapp.NewAuditor(logger.New("error")))
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/v1/admin/menus/{id}", h.Update())
+	put := func(items []map[string]interface{}) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(map[string]interface{}{"title": "Header", "items": items})
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("PUT", "/api/v1/admin/menus/"+menu.ID(), bytes.NewReader(raw)))
+		return rec
+	}
+
+	rec := put([]map[string]interface{}{
+		{"id": "all", "label": "Categories", "link_type": "url", "link_target": "/categories", "show_category_tree": true},
+	})
+	if rec.Code != http.StatusOK || saved == nil || !saved.Items[0].ShowCategoryTree() {
+		t.Fatalf("Categories link with tree: status=%d saved=%+v body=%s", rec.Code, saved, rec.Body.String())
+	}
+
+	for _, c := range []struct {
+		items []map[string]interface{}
+		want  string
+	}{
+		{[]map[string]interface{}{
+			{"id": "all", "label": "Categories", "link_type": "url", "link_target": "/categories"},
+			{"id": "x", "parent_id": "all", "label": "About", "link_type": "url", "link_target": "/about"},
+		}, `menu items: only categories can be nested under "Categories"; move "About" out`},
+		{[]map[string]interface{}{
+			{"id": "s", "label": "Shoes", "link_type": "category", "link_target": "cat-1", "show_category_tree": true},
+			{"id": "b", "parent_id": "s", "label": "Boots", "link_type": "category", "link_target": "cat-2"},
+		}, `menu items: "Shoes" shows its category tree, so nothing can be nested under it; turn off Show category tree or move "Boots" out`},
+	} {
+		saved = nil
+		rec := put(c.items)
+		var env struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &env)
+		if rec.Code != http.StatusUnprocessableEntity && rec.Code != http.StatusBadRequest {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		if env.Error.Message != c.want || saved != nil {
+			t.Fatalf("message=%q saved=%v, want %q and no save", env.Error.Message, saved != nil, c.want)
+		}
+	}
+}

@@ -403,6 +403,9 @@ func normalizeHTTP(h *HTTPConfig) {
 	if h.MediaMaxBodyBytes <= 0 {
 		h.MediaMaxBodyBytes = DefaultHTTPMediaMaxBodyBytes
 	}
+	if h.MediaPDFMaxBytes <= 0 {
+		h.MediaPDFMaxBytes = DefaultHTTPMediaPDFMaxBytes
+	}
 	// Caps stay independent: a high JSON limit must not raise the media upload cap.
 }
 

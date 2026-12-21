@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/akarso/shopanda/internal/platform/cli"
@@ -37,7 +38,11 @@ func defaultPluginCLIDeps() pluginCLIDeps {
 }
 
 func bootstrapPluginCLIRegistry(cfg *config.Config, log logger.Logger) (*pluginCLIRuntime, error) {
-	registry := plugin.NewRegistry(log)
+	// The registry only finds plugin commands. It runs without a database, so
+	// plugins that need one (core/postgres-*) fail Init here by design: their
+	// lifecycle lines would bury the command's own output. A plugin whose Init
+	// fails has no commands; serve logs why. Plugin commands still get log.
+	registry := plugin.NewRegistry(logger.NewWithWriter(io.Discard, "error"))
 	registerPlugins(registry, cfg)
 	app := &plugin.App{
 		Logger: log,

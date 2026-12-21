@@ -71,6 +71,7 @@
                 <span>{{ t "Subtotal" }}</span>
                 <strong>{{ .Summary.SubtotalText }}</strong>
             </div>
+            {{ template "_summary_tax.html" .Summary }}
             {{ if .SelectedRate }}
             <div class="checkout-summary-panel__totals">
                 <span>{{ .SelectedRate.Label }}</span>

@@ -20,6 +20,8 @@ type PageAdminHandler struct {
 	pages   cms.PageRepository
 	bus     *event.Bus
 	auditor *admin.Auditor
+	grid    cms.GridReader
+	batch   *admin.PageBatch
 }
 
 // NewPageAdminHandler creates a PageAdminHandler with a default auditor.
@@ -115,9 +117,14 @@ func (h *PageAdminHandler) audit(r *http.Request, action admin.AuditAction, reso
 // List handles GET /api/v1/admin/pages.
 func (h *PageAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
+			return
+		}
+
+		if h.grid != nil {
+			h.listGrid(w, r, offset, limit)
 			return
 		}
 

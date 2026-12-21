@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"sort"
-	"strings"
 
 	exportctx "github.com/akarso/shopanda/internal/application/exportctx"
 	"github.com/akarso/shopanda/internal/domain/catalog"
@@ -43,7 +42,8 @@ func (exp *AttributeExporter) WithRowHooks(registry *exportctx.Registry) *Attrib
 //
 // CSV columns: code, label, type, required, options, use_in_advanced_search,
 // use_in_layered_nav, use_in_promo_rules, group, group_label, group_hidden
-// (the group's "Hide on product form" flag; empty without a group).
+// (the group's "Hide on product form" flag), group_per_product (true: a
+// group a product chooses, PR-2157b); both empty without a group.
 // An attribute belonging to multiple groups produces one row per group.
 func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*AttributeResult, error) {
 	attrs, err := exp.loadAttributes(ctx)
@@ -57,14 +57,15 @@ func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*Attribu
 
 	// Build reverse mapping: attribute code → [(groupCode, groupLabel)].
 	type groupRef struct {
-		code   string
-		label  string
-		hidden bool
+		code       string
+		label      string
+		hidden     bool
+		perProduct bool
 	}
 	attrGroups := make(map[string][]groupRef)
 	for _, g := range groups {
 		for _, ac := range g.Attributes {
-			attrGroups[ac] = append(attrGroups[ac], groupRef{code: g.Code, label: g.Label, hidden: g.Hidden})
+			attrGroups[ac] = append(attrGroups[ac], groupRef{code: g.Code, label: g.Label, hidden: g.Hidden, perProduct: g.PerProduct})
 		}
 	}
 
@@ -72,7 +73,7 @@ func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*Attribu
 	if err := writer.Write([]string{
 		"code", "label", "type", "required", "options",
 		"use_in_advanced_search", "use_in_layered_nav", "use_in_promo_rules",
-		"group", "group_label", "group_hidden",
+		"group", "group_label", "group_hidden", "group_per_product",
 	}); err != nil {
 		return nil, fmt.Errorf("attribute export: write header: %w", err)
 	}
@@ -85,20 +86,21 @@ func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*Attribu
 	header := []string{
 		"code", "label", "type", "required", "options",
 		"use_in_advanced_search", "use_in_layered_nav", "use_in_promo_rules",
-		"group", "group_label", "group_hidden",
+		"group", "group_label", "group_hidden", "group_per_product",
 	}
 	for _, a := range attrs {
 		reqStr := boolCSV(a.Required)
 		advStr := boolCSV(a.UseInAdvancedSearch)
 		navStr := boolCSV(a.UseInLayeredNav)
 		promoStr := boolCSV(a.UseInPromoRules)
-		optStr := strings.Join(a.Options, ",")
+		optStr := catalog.FormatAttributeOptionsCell(a.Options) // PR-1948c: "|" rows with labels
 
 		refs := attrGroups[a.Code]
 		writeRow := func(ref groupRef) error {
-			hidden := ""
+			hidden, perProduct := "", ""
 			if ref.code != "" {
 				hidden = boolCSV(ref.hidden)
+				perProduct = boolCSV(ref.perProduct)
 			}
 			rowIndex++
 			rowMap := map[string]string{
@@ -113,6 +115,7 @@ func (exp *AttributeExporter) Export(ctx context.Context, w io.Writer) (*Attribu
 				"group":                  ref.code,
 				"group_label":            ref.label,
 				"group_hidden":           hidden,
+				"group_per_product":      perProduct,
 			}
 			if exp.rowHooks != nil && exp.rowHooks.Enabled() {
 				var cont bool

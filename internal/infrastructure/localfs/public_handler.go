@@ -24,6 +24,13 @@ func (s *Storage) PublicPathPrefix() string {
 	return p
 }
 
+// SVGContentSecurityPolicy is sent with every public SVG (PR-1962b).
+const SVGContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+
+// PDFContentSecurityPolicy is sent with every public PDF (PR-1962c). The
+// browser's PDF viewer still shows it.
+const PDFContentSecurityPolicy = "sandbox"
+
 // PublicHandler serves GET {PublicPathPrefix}/{key} for non-private objects.
 // private/downloads and private/blobs stay on the signed route. Callers must
 // mount this handler only at PublicPathPrefix; do not FileServer basePath.
@@ -56,8 +63,20 @@ func (s *Storage) PublicHandler() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		// nosniff would otherwise keep a host mime of image/vnd.microsoft.icon
 		// or octet-stream. The storefront link type is image/x-icon.
-		if strings.EqualFold(path.Ext(st.Name()), ".ico") {
+		switch strings.ToLower(path.Ext(st.Name())) {
+		case ".ico":
 			w.Header().Set("Content-Type", "image/x-icon")
+		case ".svg":
+			// Stored sanitised (PR-1962b); opened directly, it still cannot
+			// run script or load anything in the shop's origin.
+			w.Header().Set("Content-Type", "image/svg+xml")
+			w.Header().Set("Content-Security-Policy", SVGContentSecurityPolicy)
+		case ".pdf":
+			// Shown in the browser's viewer (PR-1962c), sandboxed so it cannot
+			// run script in the shop's origin.
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Header().Set("Content-Security-Policy", PDFContentSecurityPolicy)
+			w.Header().Set("Content-Disposition", media.ContentDispositionInline(st.Name()))
 		}
 		http.ServeContent(w, r, st.Name(), st.ModTime(), f)
 	})

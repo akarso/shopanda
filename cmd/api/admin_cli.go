@@ -208,6 +208,10 @@ func adminAuditID(c *customer.Customer, fallback string) string {
 
 // runAdminCreate handles `app admin:create`.
 func runAdminCreate(w io.Writer, cfg *config.Config, log logger.Logger, args []string) error {
+	// A usage error is not an admin action: no database, no audit entry.
+	if _, err := parseAdminCLIFlags("admin:create", adminCreateUsage, args, true, true); err != nil {
+		return err
+	}
 	users, conn, err := openAdminCLIUsers(cfg)
 	if err != nil {
 		return err
@@ -221,6 +225,9 @@ func runAdminCreate(w io.Writer, cfg *config.Config, log logger.Logger, args []s
 
 // runAdminDisable handles `app admin:disable`.
 func runAdminDisable(w io.Writer, cfg *config.Config, log logger.Logger, args []string) error {
+	if _, err := parseAdminCLIFlags("admin:disable", adminDisableUsage, args, false, false); err != nil {
+		return err
+	}
 	users, conn, err := openAdminCLIUsers(cfg)
 	if err != nil {
 		return err
@@ -234,6 +241,9 @@ func runAdminDisable(w io.Writer, cfg *config.Config, log logger.Logger, args []
 
 // runAdminSetPassword handles `app admin:set-password`.
 func runAdminSetPassword(w io.Writer, cfg *config.Config, log logger.Logger, args []string) error {
+	if _, err := parseAdminCLIFlags("admin:set-password", adminSetPasswordUsage, args, false, true); err != nil {
+		return err
+	}
 	users, conn, err := openAdminCLIUsers(cfg)
 	if err != nil {
 		return err

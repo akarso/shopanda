@@ -57,6 +57,7 @@ import (
 type StorefrontHandler struct {
 	wordingOverrides     wordingOverrides       // PR-2239, storefront_i18n.go
 	stockRules           storefrontStockRules   // PR-1982, storefront_stock_rules.go
+	inStockFilter        inStockFilterReader    // PR-1983c, storefront_in_stock_filter.go
 	backInStock          backInStockService     // PR-1984, storefront_back_in_stock.go
 	engine               *theme.Engine          // default store's theme; stores without their own use it
 	storeEngines         map[string]storeEngine // PR-2220: stores with their own active theme
@@ -110,6 +111,7 @@ type StorefrontHandler struct {
 	layeredNavAttrs      LayeredNavAttributeLister
 	advancedSearchAttrs  AdvancedSearchAttributeLister
 	productAttrs         ProductAttributeLister
+	shelfTax             shelfTaxResolver // PR-1913d: gross price and VAT note on the PDP
 	imageRenditions      ImageRenditionLookup
 	assets               *assetsApp.Registry
 	cspEnabled           bool
@@ -123,6 +125,8 @@ type StorefrontHandler struct {
 	similar *catalogapp.SimilarProducts
 	// relations is nil when upsells and cross-sells are not wired (PR-1980).
 	relations *catalogapp.ProductRelations
+	// documents is nil when product documents are not wired (PR-1962c2).
+	documents *catalogapp.ProductDocuments
 }
 
 // categoryCacheKey is the sole entry catNav ever holds — one category
@@ -249,8 +253,10 @@ type StorefrontProductPageData struct {
 	AssignmentAssignLaterOnly bool
 	AssignmentLeaves          []StorefrontAssignmentLeaf
 	Properties                []StorefrontProductProperty
-	SimilarProducts           []StorefrontProductCard // empty hides the block (PR-1979)
-	Upsells                   []StorefrontProductCard // empty hides the block (PR-1980)
+	TaxDetails                StorefrontPriceTaxDetails   // PR-1913d: VAT note under the price; empty fields are hidden
+	SimilarProducts           []StorefrontProductCard     // empty hides the block (PR-1979)
+	Upsells                   []StorefrontProductCard     // empty hides the block (PR-1980)
+	Documents                 []StorefrontProductDocument // empty hides the section (PR-1962c2)
 }
 
 // StorefrontAssignmentLeaf is one required ticket on an exploded kit page.
@@ -276,8 +282,14 @@ type StorefrontProductCard struct {
 	// OmnibusText is OmnibusLowest30d formatted for the store (PR-2202).
 	OmnibusText string
 	ShowOmnibus bool
+	// TaxRateText is "incl. 23% VAT" under the price when Settings → Tax
+	// "Show tax rate" is on (PR-1913h); empty otherwise.
+	TaxRateText string
 	image       imageAttachment
 	productID   string
+	// The shown amount in minor units, for the gross conversion (PR-1913h).
+	priceAmount   int64
+	priceCurrency string
 }
 
 type StorefrontPaginationLink struct {
@@ -381,6 +393,14 @@ type storefrontListingParams struct {
 	PriceMaxSet      bool
 	PriceMaxMinor    int64
 	RangeFilters     map[string]storefrontRangeBound
+	// InStockOnly is the "In stock only" filter (PR-1983b), in_stock=1.
+	InStockOnly bool
+	// inStockRaw is the in_stock URL value; InStockDefaultOn and
+	// InStockHidden come from the shop setting (PR-1983c, see
+	// applyInStockFilterMode).
+	inStockRaw       string
+	InStockDefaultOn bool
+	InStockHidden    bool
 }
 
 var storefrontSortOptions = []struct {
@@ -911,6 +931,10 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		form := h.cartFormForProduct(r, product)
 		h.applyConfigurableSellPrice(r, form, ctx)
 		ctx.Meta = composition.PublicMeta(ctx.Meta)
+		shelf, shelfOK := h.productShelfTax(r, product)
+		if shelfOK {
+			applyShelfGross(storefrontLocale(r.Context()), form, ctx, shelf)
+		}
 		withOmnibusText(storefrontLocale(r.Context()), ctx.Blocks)
 		imageURL, priceText, availability, stockKnown, inStock := storefrontProductPurchaseSummary(h.text(r.Context()), storefrontLocale(r.Context()), product, form, ctx)
 		backorder := storefrontOfferBackorder(stockKnown, inStock, ctx)
@@ -952,6 +976,7 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 			NeedsAssignmentStamp:      needsStamp,
 			AssignmentAssignLaterOnly: assignLaterOnly,
 			AssignmentLeaves:          assignmentLeaves,
+			TaxDetails:                h.productTaxDetails(r, form, ctx, shelf, shelfOK),
 			Properties:                withStorefrontProductWeight(h.text(r.Context()), storefrontLocale(r.Context()), storefrontProductProperties(h.text(r.Context()), product.Attributes, attrDefs), product),
 		}
 		cacheapp.AddPageTags(r.Context(), cacheapp.ProductTag(product.ID))
@@ -959,6 +984,7 @@ func (h *StorefrontHandler) Product() http.HandlerFunc {
 		h.addProductCategoryTags(r.Context(), product.ID)
 		page.SimilarProducts = h.similarProductCards(r, product)
 		page.Upsells = h.upsellCards(r, product)
+		page.Documents = h.productDocuments(r, product)
 		h.renderPage(w, r, "product", page)
 	})
 }
@@ -1271,6 +1297,7 @@ func (h *StorefrontHandler) renderListing(searchMode bool) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		h.applyInStockFilterMode(r.Context(), &params)
 
 		result := search.SearchResult{Products: []search.Product{}, Facets: map[string][]search.FacetValue{}}
 		allCategories, catErr := h.cachedCategories(r.Context())
@@ -1359,6 +1386,7 @@ func (h *StorefrontHandler) renderCategory(root bool) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		h.applyInStockFilterMode(r.Context(), &params)
 
 		allCategories, err := h.cachedCategories(r.Context())
 		if err != nil {
@@ -1966,7 +1994,7 @@ func (h *StorefrontHandler) buildListingPageData(r *http.Request, layout Storefr
 		Query:         params.Query,
 		ResultSummary: resultSummary,
 		EmptyMessage:  emptyMessage,
-		Products:      h.withZeroStockLabels(r.Context(), h.withCardImages(r.Context(), storefrontCards(h.text(r.Context()), storefrontLocale(r.Context()), ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta)))),
+		Products:      h.withZeroStockLabels(r.Context(), h.withCardImages(r.Context(), h.withCardShelfTax(r.Context(), storefrontCards(h.text(r.Context()), storefrontLocale(r.Context()), ctx.Products, result.Products, ctx.Currency, composition.PriceIndicationsFromMeta(ctx.Meta), composition.OffersFromMeta(ctx.Meta)), h.withCatalogTaxClasses(r.Context(), ctx.Products)))),
 		Pagination:    storefrontPagination(r, params, result.Total),
 		SortOptions:   storefrontSortLinks(h.text(r.Context()), r, params),
 		Filters:       storefrontInteractiveFilters(h.text(r.Context()), r, params, result, allCategories, activeCategory, layeredNavAttrs, searchMode, advancedSearchAttrs, listingCurrency(r, ctx)),
@@ -2036,6 +2064,8 @@ func parseStorefrontListingParams(r *http.Request) (storefrontListingParams, err
 		CategoryID:       strings.TrimSpace(q.Get("category")),
 		AttributeFilters: parseStorefrontAttributeFilters(q),
 		RangeFilters:     parseStorefrontRangeFilters(q),
+		InStockOnly:      search.FilterBoolTrue(q.Get(storefrontInStockParam)),
+		inStockRaw:       strings.TrimSpace(q.Get(storefrontInStockParam)),
 	}
 	applyStorefrontPriceParams(&params, q, storefrontCurrency(r))
 	return params, nil
@@ -2140,6 +2170,10 @@ func storefrontCards(tx storefrontText, money locale.Formatter, products []*cata
 			InStock:      hasIndexedProduct && indexedProduct.InStock,
 			productID:    product.ID,
 		})
+		if priceText != "" {
+			out[len(out)-1].priceAmount = indexedProduct.Price
+			out[len(out)-1].priceCurrency = currency
+		}
 		card := &out[len(out)-1]
 		if card.StockKnown && !card.InStock && offers[product.ID].Backorder {
 			card.Backorder = true
@@ -2241,6 +2275,9 @@ func listingCurrency(r *http.Request, ctx *composition.ListingContext) string {
 
 func storefrontInteractiveFilters(tx storefrontText, r *http.Request, params storefrontListingParams, result search.SearchResult, allCategories []catalog.Category, activeCategory *catalog.Category, layeredNavAttrs []catalog.Attribute, searchMode bool, advancedSearchAttrs []catalog.Attribute, currency string) []StorefrontFilterGroup {
 	var groups []StorefrontFilterGroup
+	if stockGroup := storefrontInStockFilterGroup(tx, r, params, result); stockGroup != nil {
+		groups = append(groups, *stockGroup)
+	}
 	if priceGroup := storefrontPriceFilterGroup(tx, r, params, result, currency); priceGroup != nil {
 		groups = append(groups, *priceGroup)
 	}
@@ -2388,6 +2425,9 @@ func storefrontListingQuery(params storefrontListingParams) url.Values {
 			continue
 		}
 		q.Set(storefrontAttributeQueryPrefix+code, value)
+	}
+	if v := inStockURLValue(params.InStockOnly, params.InStockDefaultOn); v != "" {
+		q.Set(storefrontInStockParam, v)
 	}
 	if params.PriceMinSet && params.PriceMin != "" {
 		q.Set("price_min", params.PriceMin)

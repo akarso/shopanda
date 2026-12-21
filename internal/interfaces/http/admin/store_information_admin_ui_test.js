@@ -128,14 +128,6 @@ test("slow earlier tax list GET does not paint after a newer refresh start", fun
     assert.equal(ui.shouldPaintTaxPanel(secondRefresh), true);
 });
 
-test("sidebarLinkIsActive exact-matches /admin/settings", function () {
-    assert.equal(ui.sidebarLinkIsActive("/admin/settings", "/admin/settings"), true);
-    assert.equal(ui.sidebarLinkIsActive("/admin/settings", "/admin/settings/store-information"), false);
-    assert.equal(ui.sidebarLinkIsActive("/admin/settings/store-information", "/admin/settings/store-information"), true);
-    assert.equal(ui.sidebarLinkIsActive("/admin/settings/store-information", "/admin/settings/store-information/extra"), true);
-    assert.equal(ui.sidebarLinkIsActive("/admin", "/admin/settings"), false);
-});
-
 test("headerContextChangeRequiresRemount skips Store Information and Addresses", function () {
     assert.equal(ui.headerContextChangeRequiresRemount("/admin/settings/store-information"), false);
     assert.equal(ui.headerContextChangeRequiresRemount("/admin/settings/store-addresses"), false);
@@ -258,7 +250,6 @@ test("admin.js wires Store Information route and omits address/logo config keys 
     assert.match(adminSrc, /headerContextChangeRequiresRemount/);
     assert.match(adminSrc, /applyIdentityValues/);
     assert.match(adminSrc, /applyGeneralStoreValues/);
-    assert.match(adminSrc, /sidebarLinkIsActive/);
     // refreshTaxIdentifiersPanel must claim the gate before the list GET and await type-list paint.
     assert.match(adminSrc, /var panelTicket = storeInfoTaxPanelGate\.start\(\);\s*\n\s*return api\('\/admin\/tax-identifiers'\)/);
     assert.match(adminSrc, /panelTicket: panelTicket/);
@@ -306,16 +297,13 @@ test("storeEditHref points at the Stores screen editor", function () {
     assert.equal(ui.storeEditHref(""), "/admin/store");
 });
 
-test("Stores rows open the editor; sub-screens link to it", function () {
+test("Stores rows open the editor (the only store form, PR-1971b)", function () {
     const adminSrc = fs.readFileSync(path.join(__dirname, "dist", "admin.js"), "utf8");
     const grid = (adminSrc.match(/function renderStoresGrid[\s\S]*?\n    }\n/) || [""])[0];
     assert.match(grid, /stores-edit-btn/);
     assert.match(grid, /adminQueryParam\("edit"\)/);
     assert.match(grid, /renderStoreEditorForm\(container, /);
-    ["renderStoreDomainsPage", "renderStoreLanguagesPage", "renderStoreCurrenciesPage"].forEach(function (name) {
-        const fn = (adminSrc.match(new RegExp("function " + name + "[\\s\\S]*?\\n    }\\n")) || [""])[0];
-        assert.match(fn, /storeEditLinkCell\(store, canWrite\)/, name + " must link rows to the Stores editor");
-    });
+    assert.equal((adminSrc.match(/storeInfoUI\.generalStoreFieldsHTML\(\)/g) || []).length, 1, "only the Stores editor renders the store form");
 });
 
 // PR-1986: copy a store's settings into a new store.

@@ -1170,6 +1170,99 @@ func TestService_AddItem_SetsTaxClassesByProductType(t *testing.T) {
 	}
 }
 
+type cartTaxClassConfig map[string]interface{}
+
+func (m cartTaxClassConfig) Get(_ context.Context, key string) (interface{}, error) {
+	return m[key], nil
+}
+
+// PR-1913c: cart pricing uses the store's default tax class for standard lines.
+func TestService_AddItem_UsesStoreDefaultTaxClass(t *testing.T) {
+	carts := newStubCartRepo()
+	prices := newStubPriceRepo()
+	prices.set("v-simple", "EUR", 1000)
+	prices.set("v-downloadable", "EUR", 1000)
+	vr := mapVariantRepo{variants: map[string]*catalog.Variant{
+		"v-simple":       {ID: "v-simple", ProductID: "prod-simple"},
+		"v-downloadable": {ID: "v-downloadable", ProductID: "prod-downloadable"},
+	}}
+	pr := mapProductRepo{products: map[string]*catalog.Product{
+		"prod-simple":       {ID: "prod-simple", Status: catalog.StatusActive, Type: catalog.TypeSimple},
+		"prod-downloadable": {ID: "prod-downloadable", Status: catalog.StatusActive, Type: catalog.TypeDownloadable},
+	}}
+	saw := map[string]string{}
+	pipeline := pricing.NewPipeline(
+		appPricing.NewBasePriceStepLegacy(prices),
+		probeStep{name: "assert-tax-classes", fn: func(_ context.Context, pctx *pricing.PricingContext) error {
+			classes, _ := pctx.Meta["tax_classes"].(map[string]string)
+			for k, v := range classes {
+				saw[k] = v
+			}
+			return nil
+		}},
+		pricing.NewFinalizeStep(),
+	)
+	svc := cartApp.NewService(carts, prices, nil, nil, vr, pr, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock(), pipeline, testLogger(), testBus(), nil, nil).
+		WithDownloadableFiles(stubDownloadableFileCount{n: 1}).
+		WithTaxConfig(cartTaxClassConfig{"tax.default_class": "reduced"})
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "store-1", Country: "PL"})
+	c, err := svc.CreateCart(ctx, "cust-1", "EUR")
+	if err != nil {
+		t.Fatalf("CreateCart: %v", err)
+	}
+	for _, vid := range []string{"v-simple", "v-downloadable"} {
+		if _, err := svc.AddItem(ctx, c.ID, "cust-1", vid, 1, cartApp.AddItemOptions{}); err != nil {
+			t.Fatalf("AddItem(%s): %v", vid, err)
+		}
+	}
+	if saw["v-simple"] != "reduced" || saw["v-downloadable"] != "digital" {
+		t.Fatalf("tax_classes = %v, want simple=reduced, downloadable=digital", saw)
+	}
+}
+
+// PR-1913e: a product's own class reaches pricing before the store default.
+func TestService_AddItem_UsesProductTaxClass(t *testing.T) {
+	carts := newStubCartRepo()
+	prices := newStubPriceRepo()
+	prices.set("v-book", "EUR", 1000)
+	prices.set("v-pen", "EUR", 1000)
+	vr := mapVariantRepo{variants: map[string]*catalog.Variant{
+		"v-book": {ID: "v-book", ProductID: "prod-book"},
+		"v-pen":  {ID: "v-pen", ProductID: "prod-pen"},
+	}}
+	pr := mapProductRepo{products: map[string]*catalog.Product{
+		"prod-book": {ID: "prod-book", Status: catalog.StatusActive, Type: catalog.TypeSimple, TaxClass: "reduced"},
+		"prod-pen":  {ID: "prod-pen", Status: catalog.StatusActive, Type: catalog.TypeSimple},
+	}}
+	saw := map[string]string{}
+	pipeline := pricing.NewPipeline(
+		appPricing.NewBasePriceStepLegacy(prices),
+		probeStep{name: "assert-tax-classes", fn: func(_ context.Context, pctx *pricing.PricingContext) error {
+			classes, _ := pctx.Meta["tax_classes"].(map[string]string)
+			for k, v := range classes {
+				saw[k] = v
+			}
+			return nil
+		}},
+		pricing.NewFinalizeStep(),
+	)
+	svc := cartApp.NewService(carts, prices, nil, nil, vr, pr, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock(), pipeline, testLogger(), testBus(), nil, nil).
+		WithTaxConfig(cartTaxClassConfig{"tax.default_class": "zero"})
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "store-1", Country: "PL"})
+	c, err := svc.CreateCart(ctx, "cust-1", "EUR")
+	if err != nil {
+		t.Fatalf("CreateCart: %v", err)
+	}
+	for _, vid := range []string{"v-book", "v-pen"} {
+		if _, err := svc.AddItem(ctx, c.ID, "cust-1", vid, 1, cartApp.AddItemOptions{}); err != nil {
+			t.Fatalf("AddItem(%s): %v", vid, err)
+		}
+	}
+	if saw["v-book"] != "reduced" || saw["v-pen"] != "zero" {
+		t.Fatalf("tax_classes = %v, want book=reduced, pen=zero (store default)", saw)
+	}
+}
+
 func TestService_AddItem_DownloadableBundleUsesDigitalTaxClass(t *testing.T) {
 	carts := newStubCartRepo()
 	prices := newStubPriceRepo()
@@ -1908,5 +2001,55 @@ func TestService_RemoveItem_PublishError_Ignored(t *testing.T) {
 	}
 	if len(got.Items) != 0 {
 		t.Errorf("len(Items) = %d, want 0", len(got.Items))
+	}
+}
+
+// PR-1913g: the cart prices in the store's "Prices include tax" mode: on when
+// nothing is stored, off when the store pins it, exclusive without a config.
+func TestService_AddItem_TaxModeFollowsPricesIncludeTax(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  cartTaxClassConfig
+		nil  bool
+		want string
+	}{
+		{name: "nothing stored", cfg: cartTaxClassConfig{}, want: "inclusive"},
+		{name: "store pinned off", cfg: cartTaxClassConfig{"store::store-1::tax.included": false}, want: "exclusive"},
+		{name: "no config", nil: true, want: "exclusive"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			carts := newStubCartRepo()
+			prices := newStubPriceRepo()
+			prices.set("v-simple", "EUR", 1000)
+			vr := mapVariantRepo{variants: map[string]*catalog.Variant{"v-simple": {ID: "v-simple", ProductID: "prod-simple"}}}
+			pr := mapProductRepo{products: map[string]*catalog.Product{
+				"prod-simple": {ID: "prod-simple", Status: catalog.StatusActive, Type: catalog.TypeSimple},
+			}}
+			mode := ""
+			pipeline := pricing.NewPipeline(
+				appPricing.NewBasePriceStepLegacy(prices),
+				probeStep{name: "assert-tax-mode", fn: func(_ context.Context, pctx *pricing.PricingContext) error {
+					mode, _ = pctx.Meta["tax_mode"].(string)
+					return nil
+				}},
+				pricing.NewFinalizeStep(),
+			)
+			svc := cartApp.NewService(carts, prices, nil, nil, vr, pr, cartApp.EmptyBundleComponents(), cartApp.PermissiveStock(), pipeline, testLogger(), testBus(), nil, nil)
+			if !tc.nil {
+				svc = svc.WithTaxConfig(tc.cfg)
+			}
+			ctx := store.WithStore(context.Background(), &store.Store{ID: "store-1", Country: "PL"})
+			c, err := svc.CreateCart(ctx, "cust-1", "EUR")
+			if err != nil {
+				t.Fatalf("CreateCart: %v", err)
+			}
+			if _, err := svc.AddItem(ctx, c.ID, "cust-1", "v-simple", 1, cartApp.AddItemOptions{}); err != nil {
+				t.Fatalf("AddItem: %v", err)
+			}
+			if mode != tc.want {
+				t.Fatalf("tax_mode = %q, want %q", mode, tc.want)
+			}
+		})
 	}
 }

@@ -178,6 +178,13 @@ func (s *Service) GenerateFromOrder(ctx context.Context, input GenerateInput) (*
 		if err := ii.SetDiscount(oi.Discount()); err != nil {
 			return nil, fmt.Errorf("invoice: convert item %d: %w", i, err)
 		}
+		// PR-1913b: a tax-inclusive line keeps its shelf price; its VAT is
+		// taken out of the line net so the subtotal stays net.
+		if oi.TaxIncluded {
+			if err := ii.SetIncludedTax(oi.Tax()); err != nil {
+				return nil, fmt.Errorf("invoice: convert item %d: %w", i, err)
+			}
+		}
 		invoiceItems[i] = ii
 	}
 	// D7: shipping is a net line; its VAT is in the order tax amount.

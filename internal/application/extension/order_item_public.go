@@ -201,7 +201,10 @@ type ExtensionDisplayRow struct {
 // ExtensionDisplayRows builds labeled rows in registry registration order for
 // TargetOrderItem. Skips nil values and JSON objects/arrays (not safe for
 // default html/template bodies). Bools use Yes/No. Kind is always text.
-func ExtensionDisplayRows(registry *Registry, items []APIValueItem) []ExtensionDisplayRow {
+//
+// An enum value shows its option label in lang (PR-1957), else the default
+// label, else the value itself.
+func ExtensionDisplayRows(registry *Registry, items []APIValueItem, lang string) []ExtensionDisplayRow {
 	if len(items) == 0 {
 		return nil
 	}
@@ -230,6 +233,7 @@ func ExtensionDisplayRows(registry *Registry, items []APIValueItem) []ExtensionD
 		if !ok {
 			continue
 		}
+		text = enumOptionText(registry, item.FieldCode, text, lang)
 		label := item.Label
 		if label == "" {
 			label = item.FieldCode
@@ -516,4 +520,24 @@ func FormatExtensionDisplayValue(fieldType string, value interface{}) (string, b
 	default:
 		return fmt.Sprint(v), true
 	}
+}
+
+// EnumValueLabel is the shopper text of an enum field's value in lang
+// (PR-1957b): its label for lang, else the default label, else the value.
+// It is "" for any other field type, an unknown field or a non-string
+// value, so JSON can leave value_label out.
+func EnumValueLabel(registry *Registry, code string, value interface{}, lang string) string {
+	text, _ := value.(string) // a non-string has no option, so its text is ""
+	field, _ := registry.Get(code)
+	if field.Type != domainext.FieldTypeEnum {
+		return ""
+	}
+	return field.Validation.OptionText(text, lang)
+}
+
+// enumOptionText is the option label for a stored value. Only enum fields
+// keep option labels, so any other field (or none) gives the value back.
+func enumOptionText(registry *Registry, code, value, lang string) string {
+	field, _ := registry.Get(code)
+	return field.Validation.OptionText(value, lang)
 }

@@ -275,3 +275,38 @@ func TestTaxRateAdmin_DeleteStoreErrorIsNotValidation(t *testing.T) {
 		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
 	}
 }
+
+// PR-1913h: a rate save or delete runs the after-write hook (cache purge);
+// a failed hook is an error, the rate stays saved; a failed write skips it.
+func TestTaxRateAdmin_AfterWrite(t *testing.T) {
+	rateID := id.New()
+	mem := &adminMemRates{rows: []tax.TaxRate{{ID: rateID, Country: "DE", Class: tax.TaxClassStandard, Rate: 1900}}}
+	calls := 0
+	var hookErr error
+	h := newTaxHandler(mem).WithAfterWrite(func(context.Context) error {
+		calls++
+		return hookErr
+	})
+	mux := http.NewServeMux()
+	mux.Handle("PUT /api/v1/admin/tax-rates", h.Save())
+	mux.Handle("DELETE /api/v1/admin/tax-rates/{id}", h.Delete())
+	do := func(method, path, body string) int {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return rec.Code
+	}
+	if code := do(http.MethodPut, "/api/v1/admin/tax-rates", `{"country":"PL","class":"standard","rate":2300}`); code != http.StatusOK || calls != 1 {
+		t.Fatalf("save: status %d, calls %d", code, calls)
+	}
+	if code := do(http.MethodPut, "/api/v1/admin/tax-rates", `{"country":"PL","class":"luxury","rate":2300}`); code == http.StatusOK || calls != 1 {
+		t.Fatalf("invalid save: status %d, calls %d", code, calls)
+	}
+	hookErr = errors.New("cache down")
+	if code := do(http.MethodPut, "/api/v1/admin/tax-rates", `{"country":"PL","class":"standard","rate":800}`); code == http.StatusOK || calls != 2 || mem.saved == nil || mem.saved.Rate != 800 {
+		t.Fatalf("hook error: status %d, calls %d, saved %#v", code, calls, mem.saved)
+	}
+	hookErr = nil
+	if code := do(http.MethodDelete, "/api/v1/admin/tax-rates/"+rateID, ""); code != http.StatusOK || calls != 3 {
+		t.Fatalf("delete: status %d, calls %d", code, calls)
+	}
+}

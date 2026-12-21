@@ -189,7 +189,7 @@
     function methodEditFormHTML(method, opts) {
         opts = opts || {};
         var model = fieldModel(method, opts);
-        var html = '<form class="checkout-method-form" data-method-form="' + esc(method.code) + '"><div data-method-form-msg aria-live="polite"></div><fieldset data-method-fields>';
+        var html = '<form class="checkout-method-form admin-form" data-method-form="' + esc(method.code) + '"><div data-method-form-msg aria-live="polite"></div><fieldset data-method-fields>';
         model.forEach(function (f) {
             var id = "cm-" + method.code + "-" + f.key;
             if (f.secret) {
@@ -198,7 +198,7 @@
                     (f.envSet ? "" : " <strong>Not set in the environment. Ask your technical operator.</strong>") + "</p>";
                 return;
             }
-            html += '<div class="form-row"><label for="' + esc(id) + '">' + esc(f.label) +
+            html += '<div class="form-row admin-field"><label for="' + esc(id) + '">' + esc(f.label) +
                 (f.suffix ? " (" + esc(f.suffix) + ")" : "") + "</label> " + inputHTML(f, id);
             if (f.inheritable) {
                 html += ' <label class="inline"><input type="checkbox" data-method-inherit="' + esc(f.key) + '" data-method-lock' +

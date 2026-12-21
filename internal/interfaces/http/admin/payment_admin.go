@@ -20,6 +20,7 @@ import (
 type PaymentAdminHandler struct {
 	payments payment.PaymentRepository
 	auditor  *admin.Auditor
+	grid     payment.GridReader
 	staff    paymentStaffSettler
 }
 
@@ -85,7 +86,7 @@ func toPaymentResponses(list []payment.Payment) []paymentResp {
 // List handles GET /api/v1/admin/payments.
 func (h *PaymentAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return
@@ -93,6 +94,10 @@ func (h *PaymentAdminHandler) List() http.HandlerFunc {
 
 		if orderID := strings.TrimSpace(r.URL.Query().Get("order_id")); orderID != "" {
 			h.listByOrder(w, r, orderID)
+			return
+		}
+		if h.grid != nil {
+			h.listGrid(w, r, offset, limit)
 			return
 		}
 

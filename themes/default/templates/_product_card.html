@@ -16,6 +16,7 @@
         <div class="product-card__meta">
             {{ if .PriceText }}
             <strong class="product-card__price">{{ .PriceText }}</strong>
+            {{ with .TaxRateText }}<span class="product-card__tax muted-note">{{ . }}</span>{{ end }}
             {{ end }}
             {{ if and .StockKnown .InStock }}
             <span class="product-card__badge product-card__badge--in">{{ .Availability }}</span>

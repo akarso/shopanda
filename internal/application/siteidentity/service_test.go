@@ -65,7 +65,7 @@ type memAssets struct {
 	err  error
 }
 
-func (m memAssets) PublicURL(_ context.Context, assetID string) (string, error) {
+func (m memAssets) PublicImageURL(_ context.Context, assetID string) (string, error) {
 	if m.err != nil {
 		return "", m.err
 	}

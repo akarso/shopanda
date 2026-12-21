@@ -106,6 +106,7 @@ type defaultProductCase struct {
 	bindings []catalog.ConfigurableVariantBinding
 	prices   map[string]int64
 	priceErr error
+	shelfTax shelfTaxStub // PR-1913d; zero value = not wired
 }
 
 func getDefaultProduct(t *testing.T, c defaultProductCase) string {
@@ -129,6 +130,9 @@ func defaultProductHandler(t *testing.T, c defaultProductCase) http.Handler {
 	cartSvc, _, _ := newStorefrontCartService()
 	h := storefront.NewStorefrontHandler(loadDefaultTheme(t), repo, newStorefrontCategoryMock(), c.pipe, composition.NewPipeline[composition.ListingContext](), newStorefrontSearchMock()).
 		WithCart(variants, cartSvc)
+	if c.shelfTax.wired {
+		h = h.WithShelfTax(c.shelfTax)
+	}
 	if c.product.Type == catalog.TypeConfigurable {
 		prices := stubConfigurablePrices{amounts: c.prices, err: c.priceErr}
 		h = h.WithConfigurable(c.options, stubStorefrontResolver{bindings: c.bindings}).WithConfigurablePrices(prices)

@@ -25,8 +25,23 @@ type AttributeResult struct {
 
 // AttributeImporter imports attribute and group definitions from CSV.
 type AttributeImporter struct {
-	config   config.Repository
-	rowHooks *RowHookRunner
+	config    config.Repository
+	rowHooks  *RowHookRunner
+	languages AttributeLanguages
+}
+
+// AttributeLanguages lists the store languages option labels may use.
+// wording.StoreLanguages implements it.
+type AttributeLanguages interface {
+	Languages(ctx context.Context) ([]string, error)
+}
+
+// WithLanguages makes the import refuse option labels for a language no
+// store offers (keeping ones the option already had) and spell each key as
+// the store does, like the admin (PR-1948c). Without it, keys are kept.
+func (imp *AttributeImporter) WithLanguages(l AttributeLanguages) *AttributeImporter {
+	imp.languages = l
+	return imp
 }
 
 // NewAttributeImporter creates an AttributeImporter.
@@ -44,13 +59,15 @@ func (imp *AttributeImporter) WithRowHooks(registry *importctx.Registry) *Attrib
 //
 // Required columns: code, label, type.
 // Optional columns: required, options, use_in_advanced_search, use_in_layered_nav,
-// use_in_promo_rules, group, group_label, group_hidden.
+// use_in_promo_rules, group, group_label, group_hidden, group_per_product.
 //
 // Each row defines one attribute. When group and group_label are present,
 // the attribute is also added to the named group. group_hidden (true/false)
-// sets the group's "Hide on product form" flag (PR-2133); a missing column
-// or blank cells keep the stored flag, a new group is shown. Rows of one
-// group must not disagree.
+// sets the group's "Hide on product form" flag (PR-2133); group_per_product
+// (true/false) makes it a group a product chooses, false = on every product
+// (PR-2157b). For both, a missing column or blank cells keep the stored
+// flag, and a new group is shown and on every product. Rows of one group
+// must not disagree.
 func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*AttributeResult, error) {
 	reader := csv.NewReader(r)
 	reader.TrimLeadingSpace = true
@@ -87,16 +104,31 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	_, hasGroup := colIdx["group"]
 	_, hasGroupLabel := colIdx["group_label"]
 	_, hasGroupHidden := colIdx["group_hidden"]
+	_, hasGroupPerProduct := colIdx["group_per_product"]
 
 	// Collect attributes and group memberships.
 	attrs := make(map[string]catalog.Attribute) // code → Attribute
 	type groupInfo struct {
-		label  string
-		attrs  []string // ordered attribute codes
-		hidden string   // "true", "false" or "" (keep stored)
-		seen   []string // distinct set group_hidden values, for the conflict error
+		label      string
+		attrs      []string  // ordered attribute codes
+		hidden     groupFlag // group_hidden
+		perProduct groupFlag // group_per_product (PR-2157b)
 	}
 	groups := make(map[string]*groupInfo) // group code → info
+
+	storedOpts, err := imp.storedOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var langs []string
+	if imp.languages != nil {
+		if langs, err = imp.languages.Languages(ctx); err != nil {
+			return nil, fmt.Errorf("attribute import: store languages: %w", err)
+		}
+		if langs == nil {
+			langs = []string{} // no store: every language label is refused
+		}
+	}
 
 	result := &AttributeResult{}
 	lineNum := 1 // header is line 1
@@ -165,17 +197,14 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 		}
 
 		if hasOptions {
-			raw := colValRow(rowMap, "options")
-			if raw != "" {
-				opts := strings.Split(raw, ",")
-				cleaned := make([]string, 0, len(opts))
-				for _, o := range opts {
-					o = strings.TrimSpace(o)
-					if o != "" {
-						cleaned = append(cleaned, o)
-					}
+			if raw := colValRow(rowMap, "options"); raw != "" {
+				opts, err := importOptions(raw, storedOpts[code], langs)
+				if err != nil {
+					result.Errors = append(result.Errors, fmt.Sprintf("line %d: options: %v", lineNum, err))
+					result.Skipped++
+					continue
 				}
-				attr.Options = cleaned
+				attr.Options = opts
 			}
 		}
 
@@ -183,15 +212,28 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 		if hasGroup {
 			gc = colValRow(rowMap, "group")
 		}
-		hidden := ""
-		if hasGroupHidden && gc != "" {
-			v, ok := normalizeBoolCell(colValRow(rowMap, "group_hidden"))
-			if !ok {
-				result.Errors = append(result.Errors, fmt.Sprintf("line %d: invalid group_hidden %q (use true or false)", lineNum, v))
+		hidden, perProduct := "", ""
+		if gc != "" {
+			var bad string
+			if hasGroupHidden {
+				v, ok := normalizeBoolCell(colValRow(rowMap, "group_hidden"))
+				if !ok {
+					bad = fmt.Sprintf("line %d: invalid group_hidden %q (use true or false)", lineNum, v)
+				}
+				hidden = v
+			}
+			if hasGroupPerProduct && bad == "" {
+				v, ok := normalizeBoolCell(colValRow(rowMap, "group_per_product"))
+				if !ok {
+					bad = fmt.Sprintf("line %d: invalid group_per_product %q (use true or false)", lineNum, v)
+				}
+				perProduct = v
+			}
+			if bad != "" {
+				result.Errors = append(result.Errors, bad)
 				result.Skipped++
 				continue
 			}
-			hidden = v
 		}
 
 		attrs[code] = attr
@@ -216,12 +258,8 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 						gi.label = v
 					}
 				}
-				if hidden != "" && hidden != gi.hidden {
-					if gi.hidden == "" {
-						gi.hidden = hidden
-					}
-					gi.seen = append(gi.seen, hidden)
-				}
+				gi.hidden.note(hidden)
+				gi.perProduct.note(perProduct)
 				// Add attribute to group if not already present.
 				found := false
 				for _, a := range gi.attrs {
@@ -244,14 +282,19 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	}
 	sort.Slice(attrSlice, func(i, j int) bool { return attrSlice[i].Code < attrSlice[j].Code })
 
-	storedHidden, err := imp.storedGroupHidden(ctx)
+	stored, err := imp.storedGroups(ctx)
 	if err != nil {
 		return nil, err
 	}
 	groupSlice := make([]catalog.AttributeGroup, 0, len(groups))
 	for code, gi := range groups {
-		if len(gi.seen) > 1 {
-			result.Errors = append(result.Errors, fmt.Sprintf("group %q: conflicting group_hidden values (%s)", code, strings.Join(gi.seen, ", ")))
+		if conflict := gi.hidden.conflict(code, "group_hidden"); conflict != "" {
+			result.Errors = append(result.Errors, conflict)
+			result.Skipped++
+			continue
+		}
+		if conflict := gi.perProduct.conflict(code, "group_per_product"); conflict != "" {
+			result.Errors = append(result.Errors, conflict)
 			result.Skipped++
 			continue
 		}
@@ -262,10 +305,8 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 			continue
 		}
 		g.Attributes = gi.attrs
-		g.Hidden = storedHidden[code]
-		if gi.hidden != "" {
-			g.Hidden = gi.hidden == "true"
-		}
+		g.Hidden = gi.hidden.or(stored[code].Hidden)
+		g.PerProduct = gi.perProduct.or(stored[code].PerProduct)
 		groupSlice = append(groupSlice, g)
 	}
 	sort.Slice(groupSlice, func(i, j int) bool { return groupSlice[i].Code < groupSlice[j].Code })
@@ -298,13 +339,47 @@ func (imp *AttributeImporter) Import(ctx context.Context, r io.Reader) (*Attribu
 	return result, nil
 }
 
-// storedGroupHidden returns the Hidden flag of each stored group.
-func (imp *AttributeImporter) storedGroupHidden(ctx context.Context) (map[string]bool, error) {
+// groupFlag is one true/false group column across the rows of a group:
+// the first set value, and every distinct set value for the conflict error.
+type groupFlag struct {
+	value string   // "true", "false" or "" (no row set it: keep stored)
+	seen  []string // distinct set values
+}
+
+func (f *groupFlag) note(v string) {
+	if v == "" || v == f.value {
+		return
+	}
+	if f.value == "" {
+		f.value = v
+	}
+	f.seen = append(f.seen, v)
+}
+
+// conflict is the error when rows of group code set different values.
+func (f *groupFlag) conflict(code, column string) string {
+	if len(f.seen) < 2 {
+		return ""
+	}
+	return fmt.Sprintf("group %q: conflicting %s values (%s)", code, column, strings.Join(f.seen, ", "))
+}
+
+// or is the set value, else stored.
+func (f *groupFlag) or(stored bool) bool {
+	if f.value == "" {
+		return stored
+	}
+	return f.value == "true"
+}
+
+// storedGroups returns each stored group by code, for the settings a file
+// leaves as they are (Hidden without a group_hidden cell, PerProduct).
+func (imp *AttributeImporter) storedGroups(ctx context.Context) (map[string]catalog.AttributeGroup, error) {
 	val, err := imp.config.Get(ctx, "catalog.attribute_groups")
 	if err != nil {
 		return nil, fmt.Errorf("attribute import: read groups: %w", err)
 	}
-	out := map[string]bool{}
+	out := map[string]catalog.AttributeGroup{}
 	if val == nil {
 		return out, nil
 	}
@@ -317,9 +392,68 @@ func (imp *AttributeImporter) storedGroupHidden(ctx context.Context) (map[string
 		return nil, fmt.Errorf("attribute import: decode groups: %w", err)
 	}
 	for _, g := range groups {
-		out[g.Code] = g.Hidden
+		out[g.Code] = g
 	}
 	return out, nil
+}
+
+// storedOptions is each stored attribute's options: an option the file
+// gives as a bare value keeps its stored labels, and labels of languages a
+// store has dropped stay allowed (PR-1948b).
+func (imp *AttributeImporter) storedOptions(ctx context.Context) (map[string][]catalog.AttributeOption, error) {
+	val, err := imp.config.Get(ctx, "catalog.attributes")
+	if err != nil {
+		return nil, fmt.Errorf("attribute import: read attributes: %w", err)
+	}
+	out := map[string][]catalog.AttributeOption{}
+	if val == nil {
+		return out, nil
+	}
+	raw, err := json.Marshal(val)
+	if err != nil {
+		return nil, fmt.Errorf("attribute import: marshal attributes: %w", err)
+	}
+	var attrs []catalog.Attribute
+	if err := json.Unmarshal(raw, &attrs); err != nil {
+		return nil, fmt.Errorf("attribute import: decode attributes: %w", err)
+	}
+	for _, a := range attrs {
+		out[a.Code] = a.Options
+	}
+	return out, nil
+}
+
+// importOptions reads an options cell (catalog.ParseAttributeOptionsCell,
+// PR-1948c). An option with "::" takes its labels from the file; a bare
+// value keeps the stored option's labels. Values must be unique; with store
+// languages, label languages are checked like on the admin screen.
+func importOptions(raw string, stored []catalog.AttributeOption, langs []string) ([]catalog.AttributeOption, error) {
+	cells, err := catalog.ParseAttributeOptionsCell(raw)
+	if err != nil {
+		return nil, err
+	}
+	opts := make([]catalog.AttributeOption, 0, len(cells))
+	for _, c := range cells {
+		o := c.Option
+		if !c.Labeled {
+			for _, prev := range stored {
+				if prev.Value == o.Value {
+					o = prev
+				}
+			}
+		}
+		opts = append(opts, o)
+	}
+	opts = catalog.NormalizeAttributeOptions(opts)
+	if err := catalog.ValidateAttributeOptions(opts); err != nil {
+		return nil, err
+	}
+	if langs != nil {
+		if err := catalog.ResolveOptionLanguages(opts, langs, stored); err != nil {
+			return nil, err
+		}
+	}
+	return opts, nil
 }
 
 func parseAttributeCSVBool(raw string) bool {

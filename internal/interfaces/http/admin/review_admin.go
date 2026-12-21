@@ -16,6 +16,8 @@ import (
 type ReviewAdminHandler struct {
 	reviews *reviewsApp.Service
 	auditor *admin.Auditor
+	grid    domainReview.GridReader
+	batch   *admin.ReviewModeration
 }
 
 // NewReviewAdminHandler creates a ReviewAdminHandler.
@@ -32,7 +34,7 @@ func NewReviewAdminHandler(reviews *reviewsApp.Service, auditor *admin.Auditor) 
 // List handles GET /api/v1/admin/reviews.
 func (h *ReviewAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
 			return
@@ -40,6 +42,11 @@ func (h *ReviewAdminHandler) List() http.HandlerFunc {
 		status, err := storefront.ParseReviewStatus(r.URL.Query().Get("status"))
 		if err != nil {
 			httpshared.JSONError(w, err)
+			return
+		}
+
+		if h.grid != nil {
+			h.listGrid(w, r, status, offset, limit)
 			return
 		}
 

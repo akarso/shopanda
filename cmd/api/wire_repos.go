@@ -15,15 +15,19 @@ type serveRepos struct {
 	priceRepo                      *postgres.PriceRepo
 	priceHistoryRepo               *postgres.PriceHistoryRepo
 	priceCurrencyRepo              *postgres.PriceCurrencyRepo
+	priceGridRepo                  *postgres.PriceGridRepo
 	customerRepo                   *postgres.CustomerRepo
+	customerBatchRepo              *postgres.CustomerBatchRepo
 	resetTokenRepo                 *postgres.ResetTokenRepo
 	reservationRepo                *postgres.ReservationRepo
 	stockRepo                      *postgres.StockRepo
+	inventoryBatchRepo             *postgres.InventoryBatchRepo
 	productStockSettingsRepo       *postgres.ProductStockSettingsRepo
 	orderRepo                      *postgres.OrderRepo
 	storeCreditRepo                *postgres.StoreCreditRepo
 	returnRepo                     *postgres.ReturnRepo
 	reviewRepo                     *postgres.ReviewRepo
+	reviewModerationRepo           *postgres.ReviewModerationRepo
 	statsRepo                      *postgres.StatsRepo
 	paymentRepo                    *postgres.PaymentRepo
 	shippingRepo                   *postgres.ShippingRepo
@@ -34,6 +38,7 @@ type serveRepos struct {
 	bundleComponentRepo            *postgres.BundleComponentRepo
 	groupedMemberRepo              *postgres.GroupedMemberRepo
 	productRelationRepo            *postgres.ProductRelationRepo
+	productDocumentRepo            *postgres.ProductDocumentRepo
 	configurableOptionRepo         *postgres.ConfigurableOptionRepo
 	configurableVariantBindingRepo *postgres.ConfigurableVariantBindingRepo
 	linkedEligibilityRepo          *postgres.LinkedEligibilityRepo
@@ -57,6 +62,7 @@ type serveRepos struct {
 	storeRepo                      *postgres.StoreRepo
 	storeIdentityRepo              *postgres.StoreIdentityRepo
 	siteIdentityRepo               *postgres.SiteIdentityRepo
+	mediaUsageRepo                 *postgres.MediaUsageRepo // PR-1918f3
 	emailTemplateRepo              *postgres.EmailTemplateRepo
 	translationRepo                *postgres.TranslationRepo
 	contentTranslationRepo         *postgres.ContentTranslationRepo
@@ -106,9 +112,17 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	if err != nil {
 		return nil, wrapRepoOpen("priceCurrencyRepo", err)
 	}
+	repos.priceGridRepo, err = postgres.NewPriceGridRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("priceGridRepo", err)
+	}
 	repos.customerRepo, err = postgres.NewCustomerRepo(conn)
 	if err != nil {
 		return nil, wrapRepoOpen("customerRepo", err)
+	}
+	repos.customerBatchRepo, err = postgres.NewCustomerBatchRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("customerBatchRepo", err)
 	}
 	repos.resetTokenRepo, err = postgres.NewResetTokenRepo(conn)
 	if err != nil {
@@ -117,6 +131,10 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	repos.reservationRepo, err = postgres.NewReservationRepo(conn)
 	if err != nil {
 		return nil, wrapRepoOpen("reservationRepo", err)
+	}
+	repos.inventoryBatchRepo, err = postgres.NewInventoryBatchRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("inventoryBatchRepo", err)
 	}
 	repos.stockRepo, err = postgres.NewStockRepo(conn)
 	if err != nil {
@@ -141,6 +159,10 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	repos.reviewRepo, err = postgres.NewReviewRepo(conn)
 	if err != nil {
 		return nil, wrapRepoOpen("reviewRepo", err)
+	}
+	repos.reviewModerationRepo, err = postgres.NewReviewModerationRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("reviewModerationRepo", err)
 	}
 	repos.statsRepo, err = postgres.NewStatsRepo(conn)
 	if err != nil {
@@ -188,6 +210,10 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	repos.productRelationRepo, err = postgres.NewProductRelationRepo(conn)
 	if err != nil {
 		return nil, wrapRepoOpen("productRelationRepo", err)
+	}
+	repos.productDocumentRepo, err = postgres.NewProductDocumentRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("productDocumentRepo", err)
 	}
 
 	repos.configurableOptionRepo, err = postgres.NewConfigurableOptionRepo(conn)
@@ -318,6 +344,11 @@ func openServeRepos(conn *sql.DB) (*serveRepos, error) {
 	repos.siteIdentityRepo, err = postgres.NewSiteIdentityRepo(conn)
 	if err != nil {
 		return nil, wrapRepoOpen("siteIdentityRepo", err)
+	}
+
+	repos.mediaUsageRepo, err = postgres.NewMediaUsageRepo(conn)
+	if err != nil {
+		return nil, wrapRepoOpen("mediaUsageRepo", err)
 	}
 
 	repos.emailTemplateRepo, err = postgres.NewEmailTemplateRepo(conn)

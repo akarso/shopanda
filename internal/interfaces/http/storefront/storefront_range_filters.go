@@ -245,6 +245,7 @@ func storefrontFilterFields(params storefrontListingParams, omit map[string]stru
 	}
 	add("q", params.Query)
 	add("category", params.CategoryID)
+	add(storefrontInStockParam, inStockURLValue(params.InStockOnly, params.InStockDefaultOn))
 	add("price_min", params.PriceMin)
 	add("price_max", params.PriceMax)
 	codes := make([]string, 0, len(params.AttributeFilters))

@@ -48,11 +48,14 @@
     --link-hover: #095172;
     --focus-ring: #0b5f86;
     --danger: #9f2d2d;
-    --warning: #8a5a00;
+    /* Solid delete buttons (PR-1906): white text, AA on both. */
+    --danger-button: #9f2d2d;
+    --danger-button-hover: #842424;
+    --warning: #a14a00;
     --success: #1d6b3a;
-    --danger-soft: #f2e2e2;
-    --warning-soft: #ece5d6;
-    --success-soft: #dbe7df;
+    --danger-soft: #f8e1e1;
+    --warning-soft: #fdebd8;
+    --success-soft: #dcefe2;
     --accent-soft: #e2ecf0;
     --surface-wash: #ededee;
     --border-subtle: #d5dbe1;
@@ -132,11 +135,13 @@
     --link-hover: #a9d0e6;
     --focus-ring: #7eb6d6;
     --danger: #ffb4b0;
-    --warning: #f0c27a;
+    --danger-button: #c0392b;
+    --danger-button-hover: #a32a24;
+    --warning: #ffb26b;
     --success: #8fd4a8;
-    --danger-soft: #433b43;
-    --warning-soft: #413e39;
-    --success-soft: #2f4142;
+    --danger-soft: #3d1f1f;
+    --warning-soft: #3a2614;
+    --success-soft: #16301f;
     --accent-soft: #2c3c4a;
     --surface-wash: #262d37;
     --border-subtle: #2a3340;
@@ -284,10 +289,14 @@ body {
     border-radius: var(--radius-control);
 }
 
+/* PR-1908: the hamburger alone (the "Menu" label is visually hidden and
+   names the button); 44px hit area. */
 .admin-nav-toggle {
     display: none;
     align-items: center;
     justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
     padding: 0.35rem;
     color: var(--text);
     background: transparent;
@@ -1177,7 +1186,7 @@ dialog.admin-confirm button:focus-visible {
     margin: var(--space-5) 0;
 }
 
-#product-form > .product-media-field {
+.admin-form-section > .product-media-field {
     margin: 0;
 }
 
@@ -1287,15 +1296,21 @@ dialog.admin-confirm button:focus-visible {
     display: block;
 }
 
-.settings-grid form > .admin-form-hint,
-.settings-grid form > .hint,
-#product-form > .admin-form-hint,
-.product-bundle-modes > .settings-scope-note,
-#store-identity-form > .settings-scope-note,
-#store-address-role-form > .settings-scope-note,
-#store-address-role-form > .admin-form-hint,
-#settings-legal-form > .admin-form-hint {
-    margin-top: calc(var(--space-2) - var(--space-4));
+/* Block notes and hint paragraphs keep a gap to what follows (PR-1906e;
+   every hint class since PR-2153: admin-form-hint and hint paragraphs had
+   none). Inline notes (span, small) and notes in table cells, the last
+   note of a box and notes inside grid forms (the grid gap spaces those)
+   stay at 0. */
+p:is(.settings-scope-note, .admin-form-hint, .hint),
+div.settings-scope-note {
+    margin-bottom: var(--space-3);
+}
+
+p:is(.settings-scope-note, .admin-form-hint, .hint):last-child,
+div.settings-scope-note:last-child,
+td :is(.settings-scope-note, .admin-form-hint, .hint),
+:is(.admin-form, .admin-form > fieldset, .admin-form-section, .admin-form-section > fieldset, .admin-form-fields, .admin-form-fields > fieldset, .admin-field) > :is(.settings-scope-note, .admin-form-hint, .hint) {
+    margin-bottom: 0;
 }
 
 form[data-attach-file-form],
@@ -1305,67 +1320,126 @@ form[data-add-category-form] {
     margin-top: var(--space-3);
 }
 
-.settings-grid form,
-#product-form,
-.product-bundle-modes,
-form[data-grant-settings-form],
-form[data-attach-file-form],
-form[data-private-upload-form],
-form[data-add-parent-form],
-form[data-add-category-form],
-#tax-rates-save,
-#product-extensions-form,
-#store-identity-form,
-#store-address-role-form,
-#settings-legal-form {
+/* The shared admin form layout (PR-2155). Fields flow in columns that scale
+   between --admin-form-col-min and an even share of the form's max width
+   (72rem: three columns of 15-24rem on a wide screen, one on a phone).
+   Blocks (fieldsets, sections, hints, actions, checkboxes, text areas) take
+   a whole row; a fieldset lays its own fields out the same way, and so does
+   a wrapper div marked .admin-form-fields (PR-2155b: fields a script fills
+   or hides together). A field and its hint share a cell in .admin-field. Inputs are capped by kind: numbers
+   12rem, other one-line fields 40 characters, text areas 75. Buttons keep
+   their own width (Pico makes a submit button full width). */
+.admin-form,
+.admin-form > fieldset,
+.admin-form-section,
+.admin-form-section > fieldset,
+.admin-form-fields,
+.admin-form-fields > fieldset {
+    --admin-form-col-min: 15rem;
     display: grid;
-    grid-template-columns: 1fr;
-    gap: var(--space-4);
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--admin-form-col-min)), 1fr));
+    gap: var(--space-4) var(--space-5);
     align-items: start;
 }
 
-@media (min-width: 900px) {
-    .settings-grid form,
-    #product-form,
-    .product-bundle-modes,
-    form[data-grant-settings-form],
-    form[data-attach-file-form],
-    form[data-private-upload-form],
-    form[data-add-parent-form],
-    form[data-add-category-form],
-    #tax-rates-save,
-    #product-extensions-form,
-    #store-identity-form,
-    #store-address-role-form,
-    #settings-legal-form {
-        grid-template-columns: 1fr 1fr;
-    }
+.admin-form {
+    max-width: 72rem;
+}
 
-    .settings-grid form > .settings-scope-note,
-    .settings-grid form > .admin-form-hint,
-    .settings-grid form > .admin-form-actions,
-    .settings-grid form > .settings-actions,
-    #product-form > .admin-form-actions,
-    .product-bundle-modes > .settings-scope-note,
-    form[data-grant-settings-form] > .admin-form-actions,
-    #product-extensions-form > .admin-form-actions,
-    #store-identity-form > .admin-form-actions,
-    #store-identity-form > .settings-scope-note,
-    #store-address-role-form > .admin-form-actions,
-    #store-address-role-form > .settings-scope-note,
-    #store-address-role-form > .admin-form-hint,
-    #settings-legal-form > .admin-form-actions,
-    #settings-legal-form > .admin-form-hint,
-    .settings-grid form > label:has(textarea),
-    #product-form > label:has(textarea),
-    #product-form > label:has([name="description"]),
-    #product-form > .product-media-field,
-    #tax-rates-save > .admin-form-actions,
-    .settings-grid form > label:has(input[type="checkbox"]),
-    #product-form > label:has(input[type="checkbox"]),
-    .product-bundle-modes > label:has(input[type="checkbox"]) {
-        grid-column: 1 / -1;
-    }
+:is(.admin-form, .admin-form > fieldset, .admin-form-section, .admin-form-section > fieldset, .admin-form-fields, .admin-form-fields > fieldset) > :is(fieldset, section, details, div:not(.admin-field), p, h3, h4, small, button, .admin-form-hint, .settings-scope-note, .admin-form-wide, label:has(textarea), label:has(input[type="checkbox"]), label:has(input[type="file"])) {
+    grid-column: 1 / -1;
+}
+
+/* A control sits under its label text, even when it is narrower than the
+   cell (a short number next to "Weight (kg)" would sit on the same line). */
+.admin-form label > :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    display: block;
+}
+
+.admin-form > fieldset,
+.admin-form-section > fieldset,
+.admin-form-fields > fieldset {
+    margin: 0;
+}
+
+/* A titled part of a page (PR-2156): a rule above it and its heading.
+   .admin-form-section is one inside an .admin-form, laying its fields
+   out on the form's columns; .admin-section is one outside a form (a
+   panel that saves on its own). */
+:is(.admin-section, .admin-form-section) {
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-5);
+}
+
+.admin-section {
+    margin-top: var(--space-6);
+}
+
+.admin-form-section {
+    margin: var(--space-3) 0 0;
+}
+
+.admin-form > .admin-form-section:first-child {
+    border-top: 0;
+    padding-top: 0;
+    margin-top: 0;
+}
+
+.admin-form-section > h3 {
+    margin: 0;
+}
+
+.admin-section > h3 {
+    margin: 0 0 var(--space-4);
+}
+
+/* The section title outranks the headings inside it (Pico sizes an h4
+   above the admin h3; .admin-content h3 sets 1rem further down). */
+.admin-content :is(.admin-section, .admin-form-section) > h3 {
+    --pico-font-size: 1.125rem;
+}
+
+:is(.admin-section, .admin-form-section) h4 {
+    --pico-font-size: var(--font-size-md);
+    --pico-line-height: 1.3;
+    font-weight: 600;
+}
+
+.admin-field {
+    display: grid;
+    gap: var(--space-1);
+    align-content: start;
+}
+
+.admin-field > label {
+    margin: 0;
+}
+
+:is(.admin-form, .admin-form > fieldset, .admin-form-section, .admin-form-section > fieldset, .admin-form-fields, .admin-form-fields > fieldset, .admin-field) > :is(p, small, .admin-form-hint, .settings-scope-note) {
+    max-width: 75ch;
+}
+
+.admin-form :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select) {
+    max-width: 40ch;
+}
+
+/* A long one-line value (an orderID/variantID unit id) on its own row
+   (PR-2155c): up to 75 characters. */
+.admin-form label.admin-form-wide > input:not([type="checkbox"], [type="radio"], [type="file"]) {
+    max-width: 75ch;
+}
+
+.admin-form :is(input[type="number"], input[inputmode="decimal"], input[inputmode="numeric"]) {
+    max-width: 12rem;
+}
+
+.admin-form textarea {
+    max-width: 75ch;
+}
+
+.admin-form :is(button, [type="submit"], [type="button"], [type="reset"]) {
+    width: auto;
+    justify-self: start;
 }
 
 .admin-form-actions,
@@ -1383,16 +1457,19 @@ form[data-add-category-form],
     width: auto;
 }
 
-.admin-button-danger {
-    background: transparent;
-    border-color: var(--danger);
-    color: var(--danger);
+/* Every button that deletes, removes or revokes saved data (PR-1906). */
+.admin-button-danger,
+.admin-button-danger:is(.secondary, .outline, .contrast) {
+    background: var(--danger-button);
+    border-color: var(--danger-button);
+    color: #ffffff;
 }
 
-.admin-button-danger:hover {
-    background: var(--danger-soft);
-    border-color: var(--danger);
-    color: var(--danger);
+.admin-button-danger:hover,
+.admin-button-danger:active {
+    background: var(--danger-button-hover);
+    border-color: var(--danger-button-hover);
+    color: #ffffff;
 }
 
 .admin-button-danger:focus-visible {
@@ -1400,7 +1477,7 @@ form[data-add-category-form],
     outline-offset: 2px;
 }
 
-.settings-grid form label:has(:required)::before,
+.admin-form label:has(:required)::before,
 #product-form label:has(:required)::before,
 .product-bundle-modes label:has(:required)::before,
 form[data-grant-settings-form] label:has(:required)::before,
@@ -1408,11 +1485,7 @@ form[data-attach-file-form] label:has(:required)::before,
 form[data-private-upload-form] label:has(:required)::before,
 form[data-add-parent-form] label:has(:required)::before,
 form[data-add-category-form] label:has(:required)::before,
-#tax-rates-save label:has(:required)::before,
 #product-extensions-form label:has(:required)::before,
-#store-identity-form label:has(:required)::before,
-#store-address-role-form label:has(:required)::before,
-#settings-legal-form label:has(:required)::before,
 #order-status-form label:has(:required)::before,
 #order-shipment-ship-form label:has(:required)::before,
 #order-shipment-deliver-form label:has(:required)::before,
@@ -1432,7 +1505,7 @@ form[data-add-category-form] label:has(:required)::before,
 
 .product-visibility-row {
     display: grid;
-    grid-template-columns: minmax(8rem, 10rem) minmax(12rem, 1fr);
+    grid-template-columns: minmax(8rem, 10rem) minmax(12rem, 24rem);
     gap: var(--space-2) var(--space-3);
     align-items: center;
     margin-bottom: var(--space-3);
@@ -1456,9 +1529,25 @@ form[data-add-category-form] label:has(:required)::before,
     border-radius: 4px;
 }
 
+.cache-clear-value-field {
+    display: block;
+}
+
 .cache-clear-value-field[hidden],
+.cache-clear-value-field label[hidden],
 .cache-confirm-all[hidden] {
     display: none;
+}
+
+/* PR-1906c: lookup results in the clear form. */
+.cache-clear-results {
+    list-style: none;
+    margin: 0 0 0.75rem;
+    padding: 0;
+}
+
+.cache-clear-results li {
+    margin: 0 0 0.25rem;
 }
 
 .cache-confirm-all p {
@@ -1535,30 +1624,28 @@ form[data-add-category-form] label:has(:required)::before,
     margin: 0;
 }
 
+/* Messages (PR-1907): green = info / success, orange = warning,
+   red = error. Strong colour for text and a 2px border, soft background. */
 .admin-alert {
     margin: 0 0 var(--space-3);
     padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--border);
-    border-left: 4px solid var(--link);
+    border: 2px solid var(--success);
     border-radius: var(--radius-surface);
-    background: var(--accent-soft);
-    color: var(--text);
+    background: var(--success-soft);
+    color: var(--success);
     font-size: var(--font-size-sm);
 }
 
-.admin-alert-success {
-    border-left-color: var(--success);
-    background: var(--success-soft);
-}
-
 .admin-alert-warning {
-    border-left-color: var(--warning);
+    border-color: var(--warning);
     background: var(--warning-soft);
+    color: var(--warning);
 }
 
 .admin-alert-danger {
-    border-left-color: var(--danger);
+    border-color: var(--danger);
     background: var(--danger-soft);
+    color: var(--danger);
 }
 
 .admin-toasts {
@@ -1580,10 +1667,9 @@ form[data-add-category-form] label:has(:required)::before,
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
     pointer-events: auto;
-    background: var(--surface-raised);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-left: 4px solid var(--link);
+    background: var(--success-soft);
+    color: var(--success);
+    border: 2px solid var(--success);
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-popover);
 }
@@ -1593,16 +1679,16 @@ form[data-add-category-form] label:has(:required)::before,
     font-size: var(--font-size-sm);
 }
 
-.admin-toast-success {
-    border-left-color: var(--success);
-}
-
 .admin-toast-warning {
-    border-left-color: var(--warning);
+    border-color: var(--warning);
+    background: var(--warning-soft);
+    color: var(--warning);
 }
 
 .admin-toast-danger {
-    border-left-color: var(--danger);
+    border-color: var(--danger);
+    background: var(--danger-soft);
+    color: var(--danger);
 }
 
 .admin-toast-close {
@@ -1611,7 +1697,7 @@ form[data-add-category-form] label:has(:required)::before,
     padding: 0;
     background: transparent;
     border: 0;
-    color: var(--text-muted);
+    color: inherit;
     font-size: var(--font-size-sm);
 }
 
@@ -1703,10 +1789,8 @@ legend {
 
 /* Grid forms space fields with the grid gap; drop Pico’s extra margin under
    each control so rows sit --space-4 apart, not twice that. */
-:is(.settings-grid form, #product-form, .product-bundle-modes, form[data-grant-settings-form],
-    form[data-attach-file-form], form[data-private-upload-form], form[data-add-parent-form],
-    form[data-add-category-form], #tax-rates-save, #product-extensions-form, #store-identity-form,
-    #store-address-role-form, #settings-legal-form) > label > :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+:is(.admin-form, .admin-form > fieldset, .admin-form-section, .admin-form-section > fieldset, .admin-form-fields, .admin-form-fields > fieldset,
+    .admin-field) > label > :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
     margin-bottom: 0;
 }
 
@@ -1933,6 +2017,9 @@ dialog.admin-confirm button {
 .order-detail-main,
 .order-detail-side {
     display: grid;
+    /* One track that never grows past the column (PR-2155c): an auto track
+       sizes to the shipment form's columns and overflows the 20rem side. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
     min-width: 0;
 }
@@ -2101,6 +2188,62 @@ dialog.admin-confirm button {
     user-select: none;
 }
 
+/* The one icon button of the admin (PR-1905, PR-2159; markup from
+   admin_icon_button.js): a sprite icon on a square button. Size comes from the
+   control height (36px, 28px inside tables), so it lines up with the text
+   buttons next to it and keeps the hit area above 24px (WCAG 2.5.8). Colour
+   comes only from the kind: plain (outline) or .admin-button-danger.
+   .admin-content is named so the size beats the text button rule below. */
+.admin-icon-button,
+.admin-content .admin-icon-button {
+    --admin-icon-button-size: var(--admin-control-height);
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--admin-icon-button-size);
+    height: var(--admin-icon-button-size);
+    min-width: var(--admin-icon-button-size);
+    min-height: var(--admin-icon-button-size);
+    margin: 0;
+    padding: 0;
+    line-height: 1;
+}
+
+.admin-table .admin-icon-button {
+    --admin-icon-button-size: var(--admin-control-height-sm);
+}
+
+.admin-icon-button:not(.admin-button-danger) {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+}
+
+.admin-icon-button:not(.admin-button-danger):hover {
+    background: var(--surface-wash);
+    border-color: var(--border);
+    color: var(--text);
+}
+
+.admin-icon-button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
+/* Neighbouring icon buttons keep a gap, so a click never lands on the next one. */
+.admin-icon-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    vertical-align: middle;
+}
+
+.category-row-edit {
+    font-weight: 600;
+}
+
 .tree-dragging {
     opacity: 0.5;
 }
@@ -2154,6 +2297,13 @@ button.password-toggle {
     background: transparent;
     border: 1px solid var(--pico-muted-border-color);
     color: var(--pico-muted-color);
+}
+
+/* In a field cell (PR-2155b) the cell's gap spaces it: no pull-up under
+   the field, no space below. */
+.admin-field > button.password-toggle {
+    margin: 0;
+    justify-self: start;
 }
 
 button.password-toggle[aria-pressed="true"] {
@@ -2246,16 +2396,304 @@ button.password-toggle[aria-pressed="true"] {
     width: auto;
     margin: 0.25rem 0 0;
 }
-.wording-pager {
+/* Shared list pager (PR-1918h). Three zones (PR-2151): Per page at the
+   start, the row range in the middle (it takes the free space and centres
+   its text), page buttons at the end. Small screens stack them, buttons
+   first. */
+.admin-pager {
     display: flex;
-    gap: 1rem;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: center;
+    gap: var(--space-2) var(--space-4);
+    margin: var(--space-3) 0 var(--space-2);
 }
-.wording-pager button {
+.admin-pager-start {
+    flex: 0 0 auto;
+}
+.admin-pager-range {
+    flex: 1 1 10rem;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+}
+.admin-pager-pages {
+    flex: 0 1 auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.375rem;
+    margin-left: auto;
+}
+.admin-pager button {
     width: auto;
     margin: 0;
+    padding: 0.25rem 0.6rem;
+}
+.admin-pager .admin-pager-current {
+    font-weight: 700;
+}
+.admin-pager-gap {
+    align-self: center;
+    padding: 0 0.25rem;
+}
+.admin-pager-size {
+    display: inline-flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0;
+    white-space: nowrap;
+}
+.admin-pager-size select {
+    width: auto;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0.25rem 1.75rem 0.25rem 0.5rem;
+    font-size: inherit;
+    line-height: 1.25;
+}
+@media (max-width: 40rem) {
+    .admin-pager {
+        flex-direction: column;
+    }
+    .admin-pager-pages {
+        order: 1;
+        justify-content: center;
+        margin-left: 0;
+    }
+    .admin-pager-range {
+        order: 2;
+        flex-basis: auto;
+    }
+    .admin-pager-start {
+        order: 3;
+    }
 }
 .wording-table th:nth-child(1) { width: 30%; }
 .wording-table th:nth-child(2) { width: 30%; }
 .wording-table th:nth-child(3) { width: 40%; }
+
+/* Product grid picker (PR-1918): column filters above a paged table, an
+   action bar for the ticked rows. */
+.product-grid-picker-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-bottom: var(--space-2);
+}
+
+.product-grid-picker-filters label {
+    flex: 0 1 20rem;
+    min-width: 12rem;
+    margin: 0;
+}
+
+.product-grid-picker-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: var(--space-2) 0 var(--space-4);
+}
+
+.product-grid-picker button {
+    width: auto;
+    margin: 0;
+}
+
+/* Bulk Prices grid (PR-1972b): a changed price is marked until saved; the
+   save bar stays in view while there are unsaved changes. */
+.bulk-price-input {
+    width: 7rem;
+    margin: 0;
+}
+
+.bulk-price-input.is-dirty {
+    border-color: var(--warning);
+    background: var(--warning-soft);
+}
+
+.bulk-price-input.is-invalid {
+    border-color: var(--danger);
+}
+
+.bulk-price-error {
+    display: block;
+    color: var(--danger);
+}
+
+.bulk-price-savebar {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface);
+    border-top: 2px solid var(--warning);
+}
+
+.bulk-price-savebar:empty {
+    display: none;
+}
+
+.bulk-price-savebar button {
+    width: auto;
+    margin: 0;
+}
+
+/* Sortable column header in the edit grids (PR-1972c). */
+.admin-sort-button {
+    width: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+}
+
+/* The sort direction is the sprite arrow (PR-2159b), sized to the header
+   text; the button's inline-flex gap sets it apart from the label. */
+.admin-sort-mark {
+    width: 1.15em;
+    height: 1.15em;
+}
+
+.admin-sort-button:hover {
+    text-decoration: underline;
+}
+
+.admin-sort-button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
+/* Product documents (PR-1962c2) */
+.product-documents {
+    padding-left: 1.25rem;
+}
+
+.product-documents > li {
+    margin-bottom: 1rem;
+}
+
+.product-documents__actions {
+    display: flex;
+    gap: var(--space-2);
+    margin-top: var(--space-1);
+}
+
+/* Related product rows (PR-2159): the move buttons keep a gap to the name
+   and to Remove (the space between them is narrower than the group gap). */
+.product-relations__list .admin-icon-group {
+    margin-inline: var(--space-1);
+}
+
+/* Attribute option rows (PR-1948b). */
+.attribute-options-table input {
+    width: 100%;
+    min-width: 8rem;
+    margin: 0;
+}
+
+.attribute-options-table input[aria-invalid="true"] {
+    border-color: var(--danger);
+}
+
+.attribute-option-actions {
+    white-space: nowrap;
+}
+
+.attribute-option-error {
+    display: block;
+    color: var(--danger);
+}
+
+/* Rich text editor (PR-1960c): page body and rich text block body. */
+.rich-text-editor {
+    margin-bottom: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+}
+
+.rich-text-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.rich-text-button {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text);
+}
+
+.rich-text-button:hover:not(:disabled) {
+    background: var(--surface-wash);
+    border-color: var(--border);
+    color: var(--text);
+}
+
+.rich-text-button[aria-pressed="true"] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--text);
+}
+
+.rich-text-button:disabled {
+    opacity: 0.4;
+}
+
+.rich-text-content {
+    min-height: 12rem;
+    padding: var(--space-3);
+    overflow-wrap: anywhere;
+}
+
+.rich-text-content:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+.rich-text-content[aria-invalid="true"] {
+    outline: 2px solid var(--danger);
+    outline-offset: -2px;
+}
+
+.rich-text-content img {
+    max-width: 100%;
+    height: auto;
+}
+
+.rich-text-content blockquote {
+    margin: var(--space-2) 0;
+    padding-left: var(--space-3);
+    border-left: 3px solid var(--border);
+}
+
+.rich-text-error {
+    margin: 0;
+    padding: 0 var(--space-3) var(--space-2);
+    color: var(--danger);
+}
+
+.rich-text-dialog {
+    width: min(32rem, 100%);
+}
+
+.rich-text-dialog-preview {
+    max-width: 100%;
+    max-height: 12rem;
+}
+
+.rich-text-dialog-error {
+    color: var(--danger);
+}

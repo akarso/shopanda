@@ -52,7 +52,11 @@ func (r *StatsRepo) GetDashboardStats(ctx context.Context, todayStart time.Time,
 	}
 
 	// 3. Low stock count.
-	const stockQ = `SELECT COALESCE(COUNT(*), 0) FROM stock WHERE quantity > 0 AND quantity < $1`
+	// Variants whose stock is not tracked (PR-1982b) are never low.
+	stockQ := `SELECT COALESCE(COUNT(*), 0) FROM stock s
+		JOIN variants v ON v.id = s.variant_id
+		JOIN products p ON p.id = v.product_id
+		WHERE s.quantity > 0 AND s.quantity < $1 AND NOT ` + variantStockUntrackedSQL("p")
 	if err := r.db.QueryRowContext(ctx, stockQ, lowStockThreshold).Scan(&stats.LowStockCount); err != nil {
 		return admin.DashboardStats{}, fmt.Errorf("stats_repo: low stock: %w", err)
 	}

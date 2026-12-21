@@ -154,9 +154,9 @@
         var writeActions = "";
         if (canWrite) {
             writeActions =
-                '<div style="margin-top:1rem" id="email-template-write-actions">' +
+                '<div class="admin-form-actions" id="email-template-write-actions">' +
                 '<button type="submit" id="email-template-save">Save</button> ' +
-                '<button type="button" id="email-template-revert" class="danger">Revert to default</button>' +
+                '<button type="button" id="email-template-revert" class="admin-button-danger">Revert to default</button>' +
                 "</div>";
         } else if (opts.templateWritable && !opts.hasContentWrite) {
             writeActions = '<p class="admin-form-hint" id="email-template-readonly-perm">Your role can view templates but not save, revert, or test-send.</p>';
@@ -177,13 +177,13 @@
         return banner +
             localeBar +
             meta +
-            '<form id="email-template-form">' +
+            '<form id="email-template-form" class="admin-form">' +
             '<label>Subject<input name="subject" id="email-template-subject" value=""' + disabled + " required></label>" +
             '<label>Body (HTML)<textarea name="body" id="email-template-body" rows="16"' + disabled + "></textarea></label>" +
             writeActions +
             "</form>" +
             testBlock +
-            '<section style="margin-top:2rem">' +
+            '<section class="admin-section">' +
             "<h3>Preview</h3>" +
             '<p class="admin-form-hint">Uses the live render chain (requested locale → default override → file). Saved content only.</p>' +
             '<button type="button" id="email-template-preview-btn">Refresh preview</button>' +

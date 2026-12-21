@@ -14,11 +14,8 @@ func TestAdminLists_ShortRefsGuestAndDates(t *testing.T) {
 		"function refCell(id, href)",
 		`if (!customerID) return '<td class="admin-muted">Guest</td>';`,
 		`toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })`,
-		`refCell(o.id, "/admin/orders/" + encodeURIComponent(o.id)) +`,
-		"customerCell(o.customer_id) +",
 		"customerCell(customerID) +",
 		`refCell(idRaw, idRaw ? "/admin/products/" + encodeURIComponent(idRaw) : "")`,
-		`<label>Status<select id="orders-status-filter">`,
 	} {
 		if !strings.Contains(js, needle) {
 			t.Errorf("admin.js missing %q", needle)

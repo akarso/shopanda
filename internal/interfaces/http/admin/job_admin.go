@@ -49,23 +49,44 @@ func (h *JobAdminHandler) audit(r *http.Request, action adminapp.AuditAction, jo
 	})
 }
 
-// List handles GET /api/v1/admin/jobs.
+// List handles GET /api/v1/admin/jobs: type (exact), status, id (part of
+// the job id), sort (id, type, status, attempts, run_at, created_at; -
+// for descending; default newest first). No total: the answer carries
+// has_more for the pager (PR-1918g).
 func (h *JobAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, apperror.Validation(err.Error()))
 			return
 		}
 
+		q := r.URL.Query()
 		filter := domainjobs.ListFilter{
-			Type:   strings.TrimSpace(r.URL.Query().Get("type")),
-			Status: domainjobs.Status(strings.TrimSpace(r.URL.Query().Get("status"))),
+			Type:   strings.TrimSpace(q.Get("type")),
+			Status: domainjobs.Status(strings.TrimSpace(q.Get("status"))),
+			ID:     strings.ToLower(strings.TrimSpace(q.Get("id"))),
 			Limit:  limit,
 			Offset: offset,
 		}
+		if filter.Status != "" && !domainjobs.ValidStatus(filter.Status) {
+			httpshared.JSONError(w, apperror.Validation("status must be pending, processing, done, failed or cancelled"))
+			return
+		}
+		if !validJobIDFilter(filter.ID) {
+			httpshared.JSONError(w, apperror.Validation("id may hold only 0-9, a-f and - (at most 36 characters)"))
+			return
+		}
+		if v := strings.TrimSpace(q.Get("sort")); v != "" {
+			sortBy, desc, err := domainjobs.ParseGridSort(v)
+			if err != nil {
+				httpshared.JSONError(w, apperror.Validation(err.Error()))
+				return
+			}
+			filter.Sort, filter.Desc = sortBy, desc
+		}
 
-		jobList, err := h.svc.List(r.Context(), filter)
+		jobList, more, used, err := h.svc.ListPage(r.Context(), filter)
 		if err != nil {
 			h.audit(r, adminapp.AuditJobList, "", nil, err)
 			httpshared.JSONError(w, apperror.Wrap(apperror.CodeInternal, "list jobs failed", err))
@@ -75,12 +96,30 @@ func (h *JobAdminHandler) List() http.HandlerFunc {
 		h.audit(r, adminapp.AuditJobList, "", map[string]interface{}{
 			"type":   filter.Type,
 			"status": string(filter.Status),
+			"id":     filter.ID,
+			"sort":   strings.TrimSpace(q.Get("sort")),
 			"count":  len(jobList),
 		}, nil)
 		httpshared.JSON(w, http.StatusOK, map[string]interface{}{
-			"jobs": toJobSummaryResponses(jobList),
+			"jobs":     toJobSummaryResponses(jobList),
+			"offset":   used.Offset,
+			"limit":    used.Limit,
+			"has_more": more,
 		})
 	}
+}
+
+// validJobIDFilter accepts lower-case hex and dashes, up to a whole UUID.
+func validJobIDFilter(v string) bool {
+	if len(v) > 36 {
+		return false
+	}
+	for _, c := range v {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // Get handles GET /api/v1/admin/jobs/{id}.

@@ -8,7 +8,7 @@ import (
 )
 
 // bootstrapExportRegistry loads plugins and returns the shared export row hook registry.
-func bootstrapExportRegistry(cfg *config.Config, log logger.Logger) (*exportctxApp.Registry, error) {
+func bootstrapExportRegistry(cfg *config.Config, log logger.Logger) (*exportctxApp.Registry, *plugin.App, error) {
 	exportRegistry := exportctxApp.NewRegistry(log)
 	pluginRegistry := plugin.NewRegistry(log)
 	registerPlugins(pluginRegistry, cfg)
@@ -21,7 +21,7 @@ func bootstrapExportRegistry(cfg *config.Config, log logger.Logger) (*exportctxA
 	summary := pluginRegistry.InitAll(app)
 	freezePermissionRegistry(app) // export CLI: freeze only (no BindRuntime)
 	if err := plugin.InitSummaryError(summary); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if summary.Failed > 0 {
 		log.Warn("export.plugins.init", map[string]interface{}{
@@ -30,5 +30,5 @@ func bootstrapExportRegistry(cfg *config.Config, log logger.Logger) (*exportctxA
 			"failed":      summary.Failed,
 		})
 	}
-	return exportRegistry, nil
+	return exportRegistry, app, nil
 }

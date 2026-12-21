@@ -1,5 +1,6 @@
 // stock_rules_admin_ui.js — shop and product stock rules (PR-1982:
-// backorders; PR-1983: zero stock display; PR-1984: back-in-stock alerts). Loaded before admin.js. CommonJS-exported for Node tests.
+// backorders; PR-1983: zero stock display; PR-1984: back-in-stock alerts;
+// PR-1982b: stock tracking). Loaded before admin.js. CommonJS-exported for Node tests.
 (function (root) {
     function esc(s) {
         return String(s == null ? "" : s)
@@ -7,6 +8,20 @@
             .replace(/</g, "&lt;")
             .replace(/>/g, "&gt;")
             .replace(/"/g, "&quot;");
+    }
+
+    // screenLink is the sidebar link from admin_screen_link.js (PR-1906b), or
+    // fallback text when that module is not loaded (Node tests).
+    function screenLink(path, fallback, opts) {
+        var link = root.ShopandaAdminScreenLink;
+        if (link) {
+            try {
+                return link.html(path, opts);
+            } catch (err) {
+                // unknown path: plain text below
+            }
+        }
+        return esc(fallback + (opts && opts.suffix ? opts.suffix : ""));
     }
 
     function optionsHTML(choices, selected) {
@@ -26,6 +41,16 @@
         ["refuse", "Refuse"]
     ];
 
+    var PRODUCT_TRACK_STOCK_CHOICES = [
+        ["", "Use shop setting"],
+        ["on", "Track stock"],
+        ["off", "Don't track stock"]
+    ];
+
+    function trackStockValue(v) {
+        return v === "on" || v === "off" ? v : "";
+    }
+
     var SHOP_ZERO_STOCK_CHOICES = [
         ["out_of_stock", "Show as out of stock"],
         ["show_zero", "Show with quantity 0"],
@@ -38,6 +63,16 @@
         ["show_zero", "Show with quantity 0"],
         ["hide", "Hide"]
     ];
+
+    var SHOP_IN_STOCK_FILTER_CHOICES = [
+        ["show", "Show, off until the shopper turns it on"],
+        ["on", "Show, on until the shopper turns it off"],
+        ["hide", "Hide"]
+    ];
+
+    function inStockFilterValue(v) {
+        return v === "hide" || v === "on" ? v : "show";
+    }
 
     function zeroStockValue(v) {
         return v === "hide" || v === "show_zero" ? v : "out_of_stock";
@@ -56,12 +91,16 @@
         settings = settings || {};
         var mode = settings.backorders === "allow" ? "allow" : "refuse";
         return '' +
-            '<label>Backorders<select name="backorders">' + optionsHTML(SHOP_BACKORDER_CHOICES, mode) + "</select></label>" +
-            '<small class="admin-form-hint">When allowed, shoppers can buy a product at zero stock. Stock then goes below zero: a negative number is units you owe. A product can follow this setting or choose its own on the product page.</small>' +
-            '<label>Products with no stock<select name="zero_stock_display">' + optionsHTML(SHOP_ZERO_STOCK_CHOICES, zeroStockValue(settings.zero_stock_display)) + "</select></label>" +
-            '<small class="admin-form-hint">Hide keeps the product out of listings, search and product blocks; its own page still opens and says “Out of stock”. Products that allow backorders are never hidden. With Meilisearch search, run a search reindex after changing this.</small>' +
-            '<label><input type="checkbox" name="back_in_stock" value="1"' + (settings.back_in_stock === true ? " checked" : "") + "> Back-in-stock alerts</label>" +
-            '<small class="admin-form-hint">A product with no stock shows a “Notify me” form. Guests confirm their address by email first. Each shopper gets one email when the product is back, then the alert ends. The email text is under Content → Email templates (“Back in stock”).</small>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="track_stock" value="1"' + (settings.track_stock === false ? "" : " checked") + "> Track stock</label>" +
+            '<small class="admin-form-hint">When off, products are always for sale: stock is not reserved or reduced, and backorder and out-of-stock settings do not apply. A product can follow this setting or choose its own on the product page. With Meilisearch search, run a search reindex after changing this.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label>Backorders<select name="backorders">' + optionsHTML(SHOP_BACKORDER_CHOICES, mode) + "</select></label>" +
+            '<small class="admin-form-hint">When allowed, shoppers can buy a product at zero stock. Stock then goes below zero: a negative number is units you owe. A product can follow this setting or choose its own on the product page.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label>Products with no stock<select name="zero_stock_display">' + optionsHTML(SHOP_ZERO_STOCK_CHOICES, zeroStockValue(settings.zero_stock_display)) + "</select></label>" +
+            '<small class="admin-form-hint">Hide keeps the product out of listings, search and product blocks; its own page still opens and says “Out of stock”. Products that allow backorders are never hidden. With Meilisearch search, run a search reindex after changing this.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label>“In stock only” filter<select name="in_stock_filter">' + optionsHTML(SHOP_IN_STOCK_FILTER_CHOICES, inStockFilterValue(settings.in_stock_filter)) + "</select></label>" +
+            '<small class="admin-form-hint">The filter on category, search and product list pages that lists only products shoppers can buy now. Products sold only on backorder are left out. When it starts on, a shopper who turns it off sees every product.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="back_in_stock" value="1"' + (settings.back_in_stock === true ? " checked" : "") + "> Back-in-stock alerts</label>" +
+            '<small class="admin-form-hint">A product with no stock shows a “Notify me” form. Guests confirm their address by email first. Each shopper gets one email when the product is back, then the alert ends. The email text is under ' + screenLink("/admin/content/email-templates", "Content → Email Templates", { subpath: "/back_in_stock", suffix: " (“Back in stock”)" }) + '.</small></div>' +
             '<button type="submit">Save</button>';
     }
 
@@ -72,6 +111,12 @@
         }
         if (form.elements.back_in_stock) {
             out.back_in_stock = !!form.elements.back_in_stock.checked;
+        }
+        if (form.elements.track_stock) {
+            out.track_stock = !!form.elements.track_stock.checked;
+        }
+        if (form.elements.in_stock_filter) {
+            out.in_stock_filter = inStockFilterValue(form.elements.in_stock_filter.value);
         }
         return out;
     }
@@ -102,16 +147,26 @@
             settings.zero_stock_display === "out_of_stock" ? settings.zero_stock_display : "";
         var shopDisplay = settings.shop && settings.shop.zero_stock_display;
         return '' +
-            '<form data-stock-rules-form>' +
-            '<label>Backorders<select name="backorders">' + optionsHTML(PRODUCT_BACKORDER_CHOICES, mode) + "</select></label>" +
-            '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop>' + esc(shopLabel(shopMode)) + "</strong>. Allowed means the product stays on sale at zero stock and shows “Available on backorder”.</small>" +
-            '<label>Backorder limit<input name="backorder_limit" type="number" min="0" max="1000000" step="1" value="' + esc(limit) + '" placeholder="No limit"></label>' +
-            '<small class="admin-form-hint">Most units the stock may go below zero, per variant. Leave empty for no limit. Does not apply to grouped products or bundles with dynamic stock.</small>' +
-            '<label>When out of stock<select name="zero_stock_display">' + optionsHTML(PRODUCT_ZERO_STOCK_CHOICES, display) + "</select></label>" +
-            '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop-display>' + esc(zeroStockLabel(shopDisplay)) + "</strong>. Hide does not apply while the product allows backorders.</small>" +
+            '<form data-stock-rules-form class="admin-form">' +
+            trackStockHTML(settings) +
+            '<div class="admin-field"><label>Backorders<select name="backorders">' + optionsHTML(PRODUCT_BACKORDER_CHOICES, mode) + "</select></label>" +
+            '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop>' + esc(shopLabel(shopMode)) + "</strong>. Allowed means the product stays on sale at zero stock and shows “Available on backorder”.</small></div>" +
+            '<div class="admin-field"><label>Backorder limit<input name="backorder_limit" type="number" min="0" max="1000000" step="1" value="' + esc(limit) + '" placeholder="No limit"></label>' +
+            '<small class="admin-form-hint">Most units the stock may go below zero, per variant. Leave empty for no limit. Does not apply to grouped products or bundles with dynamic stock.</small></div>' +
+            '<div class="admin-field"><label>When out of stock<select name="zero_stock_display">' + optionsHTML(PRODUCT_ZERO_STOCK_CHOICES, display) + "</select></label>" +
+            '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop-display>' + esc(zeroStockLabel(shopDisplay)) + "</strong>. Hide does not apply while the product allows backorders.</small></div>" +
             backInStockHTML(settings) +
             '<button type="submit">Save stock rules</button>' +
             "</form>";
+    }
+
+    // trackStockHTML is the stock tracking part of the product section.
+    function trackStockHTML(settings) {
+        var shopOn = !(settings.shop && settings.shop.track_stock === false);
+        return '<div class="admin-field admin-form-wide"><label>Track stock<select name="track_stock">' + optionsHTML(PRODUCT_TRACK_STOCK_CHOICES, trackStockValue(settings.track_stock)) + "</select></label>" +
+            '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop-track>' + (shopOn ? "Track stock" : "Don't track stock") + "</strong>. " +
+            "Not tracked means the product is always for sale (made to order, drop-shipped): stock is not reserved or reduced, and the backorder and out-of-stock rules below do not apply. " +
+            "The stock quantity stays as it was; set it before you turn tracking back on.</small></div>";
     }
 
     var PRODUCT_BACK_IN_STOCK_CHOICES = [
@@ -130,9 +185,9 @@
                 esc(String(Number(w.confirmed) || 0)) + " waiting</strong>" +
                 ((Number(w.pending) || 0) > 0 ? ", " + esc(String(Number(w.pending))) + " not confirmed yet" : "") + ".</small>";
         }
-        return '<label>Back-in-stock alert<select name="back_in_stock">' + optionsHTML(PRODUCT_BACK_IN_STOCK_CHOICES, mode) + "</select></label>" +
+        return '<div class="admin-field"><label>Back-in-stock alert<select name="back_in_stock">' + optionsHTML(PRODUCT_BACK_IN_STOCK_CHOICES, mode) + "</select></label>" +
             '<small class="admin-form-hint">Shop setting: <strong data-stock-rules-shop-bis>' + (shopOn ? "On" : "Off") + "</strong>. Off hides the “Notify me” form for this product.</small>" +
-            waiting;
+            waiting + "</div>";
     }
 
     function productPayloadFromForm(form) {
@@ -149,7 +204,8 @@
             display = "";
         }
         var bis = form.elements.back_in_stock && form.elements.back_in_stock.value === "off" ? "off" : "";
-        return { payload: { backorders: mode, backorder_limit: limit.value, zero_stock_display: display, back_in_stock: bis } };
+        var track = form.elements.track_stock ? trackStockValue(form.elements.track_stock.value) : "";
+        return { payload: { backorders: mode, backorder_limit: limit.value, zero_stock_display: display, back_in_stock: bis, track_stock: track } };
     }
 
     function messageHTML(text, isError) {
@@ -173,7 +229,7 @@
     function mountShopPage(container, api) {
         container.innerHTML = '<h2>Inventory Settings</h2>' +
             '<div class="settings-grid"><section><h3>Selling at zero stock</h3>' +
-            '<div data-stock-settings-msg></div><form data-stock-settings-form><p>Loading…</p></form>' +
+            '<div data-stock-settings-msg></div><form data-stock-settings-form class="admin-form"><p>Loading…</p></form>' +
             "</section></div>";
         var msg = container.querySelector("[data-stock-settings-msg]");
         var form = container.querySelector("[data-stock-settings-form]");

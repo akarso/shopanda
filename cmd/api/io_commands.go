@@ -15,6 +15,7 @@ import (
 	"github.com/akarso/shopanda/internal/application/exporter"
 	"github.com/akarso/shopanda/internal/application/importer"
 	"github.com/akarso/shopanda/internal/application/rewrite"
+	wordingApp "github.com/akarso/shopanda/internal/application/wording"
 	"github.com/akarso/shopanda/internal/domain/download"
 	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/routing"
@@ -70,16 +71,28 @@ func runImportProducts(cfg *config.Config, log logger.Logger) error {
 		if err != nil {
 			return nil, fmt.Errorf("product relation repo: %w", err)
 		}
+		stockSettingsRepo, err := postgres.NewProductStockSettingsRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("product stock settings repo: %w", err)
+		}
 		imp := importer.NewProductImporter(productRepo, variantRepo, conn).
 			WithRowHooks(regs.Import).
 			WithBus(bus).
-			WithRelations(relationRepo)
+			WithRelations(relationRepo).
+			WithStockSettings(stockSettingsRepo).
+			WithAttributeGroups(adminApp.NewAttributeStore(postgres.NewConfigRepo(conn))) // PR-2157b attribute_group column
 		assetRepo, err := postgres.NewAssetRepo(conn)
 		if err != nil {
 			return nil, fmt.Errorf("asset repo: %w", err)
 		}
-		if images := importImageResolver(regs.ImportApp, cfg, assetRepo, log); images != nil {
-			imp = imp.WithImageResolver(images)
+		documentRepo, err := postgres.NewProductDocumentRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("product document repo: %w", err)
+		}
+		if urls := importMediaResolver(regs.ImportApp, cfg, assetRepo, log); urls != nil {
+			imp = imp.WithImageResolver(urls).WithDocuments(documentRepo, urls)
+		} else {
+			imp = imp.WithDocuments(documentRepo, nil)
 		}
 		if reindexSvc, _, reindexConn, err := newSearchReindexService(cfg, log); err == nil {
 			defer reindexConn.Close()
@@ -141,6 +154,14 @@ func runExportProducts(cfg *config.Config, log logger.Logger) error {
 		if err != nil {
 			return nil, fmt.Errorf("product relation repo: %w", err)
 		}
+		documents, err := exportDocumentLister(regs.ExportApp, cfg, conn, productRepo, log)
+		if err != nil {
+			return nil, fmt.Errorf("export: documents: %w", err)
+		}
+		stockSettingsRepo, err := postgres.NewProductStockSettingsRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("product stock settings repo: %w", err)
+		}
 		unit, err := shopWeightUnit(ctx, conn)
 		if err != nil {
 			return nil, fmt.Errorf("export: weight unit: %w", err)
@@ -148,6 +169,8 @@ func runExportProducts(cfg *config.Config, log logger.Logger) error {
 		result, err := exporter.NewProductExporter(productRepo, variantRepo).
 			WithRowHooks(regs.Export).
 			WithRelations(relationRepo).
+			WithDocuments(documents).
+			WithStockSettings(stockSettingsRepo).
 			WithWeightUnit(unit).
 			Export(ctx, f)
 		if err != nil {
@@ -491,8 +514,13 @@ func runImportAttributes(cfg *config.Config, log logger.Logger) error {
 		defer tx.Rollback() //nolint:errcheck // rollback after commit is a no-op
 
 		configRepo := postgres.NewConfigRepo(tx)
+		storeRepo, err := postgres.NewStoreRepo(conn)
+		if err != nil {
+			return nil, fmt.Errorf("import attributes: store repo: %w", err)
+		}
 		result, err := importer.NewAttributeImporter(configRepo).
 			WithRowHooks(regs.Import).
+			WithLanguages(wordingApp.StoreLanguages{Stores: storeRepo}). // PR-1948c
 			Import(ctx, f)
 		if err != nil {
 			return nil, fmt.Errorf("import attributes: %w", err)

@@ -20,7 +20,7 @@ func TestStorefrontHeader_Disclosure(t *testing.T) {
 	for _, needle := range []string{
 		`<details class="site-nav-disclosure" open>`,
 		`class="site-nav-disclosure__summary"`,
-		`Menu</summary>`,
+		`<span class="sr-only">Menu</span></summary>`,
 		`icons.svg?v=`,
 		`#menu`,
 		`<nav class="site-nav" aria-label="Primary">`,

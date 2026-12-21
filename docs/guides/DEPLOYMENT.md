@@ -149,6 +149,12 @@ Shopanda supports both environment variables and YAML config. For production, us
 
 Environment variables override YAML values.
 
+`SHOPANDA_ENV_FILE` names an env file for the binary to read itself, for example `SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env ./shopanda migrate`. Its values apply only to variables not already set in the environment, so a service manager or a shell export still wins. When it is set, no `.env` is read, and a missing file is a startup error. Without it, the binary reads a `.env` beside the config file or in the working directory (a development convenience, logged as a warning).
+
+Logs go to stdout for `serve`, `dev`, `worker` and `scheduler`. Every other command is a CLI run: it logs to stderr, so stdout carries only its output (`config:export > settings.yaml` is clean YAML), and it skips the boot lines `app.config.loaded` / `app.config.env_file`.
+
+`help` (also `--help`, `-h`) works without a valid config. When the config does not load, it prints the core commands and the config error on stderr instead of the plugin commands.
+
 ### Server
 
 | Variable | Required | Default | Purpose |
@@ -162,7 +168,8 @@ Environment variables override YAML values.
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `SHOPANDA_HTTP_MAX_BODY_BYTES` | No | `1048576` (1 MiB) | Default max request body for non-media routes |
-| `SHOPANDA_HTTP_MEDIA_MAX_BODY_BYTES` | No | `10485760` (10 MiB) | Max body for admin media upload routes |
+| `SHOPANDA_HTTP_MEDIA_MAX_BODY_BYTES` | No | `10485760` (10 MiB) | Largest media upload other than a PDF |
+| `SHOPANDA_HTTP_MEDIA_PDF_MAX_BYTES` | No | `20971520` (20 MiB) | Largest PDF a media upload takes (PR-1962c); the upload routes accept the larger limit plus 64 KiB |
 | `SHOPANDA_HTTP_CORS_ALLOWED_ORIGINS` | No | empty | Comma-separated origins for storefront API prefixes. `*` is anonymous (no credentials) |
 | `SHOPANDA_HTTP_CORS_ALLOW_CREDENTIALS` | No | `false` | Reflect credentials only with an explicit origin list (never with `*`) |
 
@@ -643,19 +650,21 @@ If you already ran `./install.sh`, you can copy the generated repo-root `.env` i
 
 Use the same `/etc/shopanda/shopanda.env` for `serve`, `worker`, and `scheduler` unless you intentionally need per-process overrides. Separate env files are usually unnecessary.
 
+The binary does not look in `/etc/shopanda` by itself. The systemd units below pass the file with `EnvironmentFile=`. For CLI commands from a shell, set `SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env` (see [Environment Variables](#environment-variables)), as the commands below do; without it, commands fail on whatever the file would have set, such as `server.public_base_url: must be set explicitly when server.host is a wildcard bind address`.
+
 The `shopanda` service account must be able to read `/etc/shopanda/shopanda.env` and write to `/srv/shopanda/var/media` (or your configured `SHOPANDA_MEDIA_LOCAL_BASE_PATH`) when local media storage is enabled. With local storage, `serve` and `worker` create that directory at startup if it is missing and write a test file there; if they cannot, they exit with `media storage: localfs: media.local.base_path <absolute path> is not writable by user <user>`. A relative path is resolved from the process working directory, so a root-owned install directory fails here.
 
 ### First-time setup
 
 ```bash
-sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.env && set +a && exec ./shopanda setup'
+sudo -u shopanda sh -c 'cd /srv/shopanda && SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env exec ./shopanda setup'
 ```
 
 If you prefer explicit steps:
 
 ```bash
-sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.env && set +a && exec ./shopanda migrate'
-sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.env && set +a && exec ./shopanda seed'
+sudo -u shopanda sh -c 'cd /srv/shopanda && SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env exec ./shopanda migrate'
+sudo -u shopanda sh -c 'cd /srv/shopanda && SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env exec ./shopanda seed'
 ```
 
 ### Quick manual background run
@@ -663,9 +672,9 @@ sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.e
 Use this only for quick testing or temporary bring-up. For long-lived production processes, prefer the service manager examples below.
 
 ```bash
-sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.env && set +a && nohup ./shopanda serve >>/tmp/shopanda-web.log 2>&1 &'
-sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.env && set +a && nohup ./shopanda worker >>/tmp/shopanda-worker.log 2>&1 &'
-sudo -u shopanda sh -c 'cd /srv/shopanda && set -a && . /etc/shopanda/shopanda.env && set +a && nohup ./shopanda scheduler >>/tmp/shopanda-scheduler.log 2>&1 &'
+sudo -u shopanda sh -c 'cd /srv/shopanda && SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env nohup ./shopanda serve >>/tmp/shopanda-web.log 2>&1 &'
+sudo -u shopanda sh -c 'cd /srv/shopanda && SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env nohup ./shopanda worker >>/tmp/shopanda-worker.log 2>&1 &'
+sudo -u shopanda sh -c 'cd /srv/shopanda && SHOPANDA_ENV_FILE=/etc/shopanda/shopanda.env nohup ./shopanda scheduler >>/tmp/shopanda-scheduler.log 2>&1 &'
 ```
 
 These commands return your terminal immediately and write logs to `/tmp/`. For long-lived services, prefer `systemd` so logs go to the journal.
@@ -914,6 +923,18 @@ When an order is paid, downloadable lines receive `DownloadGrant` rows. Global d
 `default_expiry` is a Go duration string. Per-product overrides are rows in `downloadable_grant_settings` (admin editor is PR-1078; CSV is `import:downloadable-grant-settings` / `export:downloadable-grant-settings`). Delivery HTTP is PR-1077.
 
 Migration `123_delete_nondownloadable_grant_settings.sql` deletes an override stored on a product that is not downloadable. Run it only after every serving process rejects a non-downloadable grant-settings `PUT`. Stop the previous `serve` and `worker` processes, then run `migrate`, then start this release. A previous process still running can insert a row after that `DELETE`. A rolling restart that migrates on the first new process is too early.
+
+## Prices include tax (PR-1913g)
+
+From this release the Settings → Tax "Prices include tax" setting (`tax.included`) decides whether checkout adds VAT on top or takes it out of the entered price, and with nothing stored it is **on**. Migration `159_pin_existing_stores_tax_exclusive.sql` stores `false` for every existing store that has no value of its own, so their prices do not change. Run `migrate` **before** this release serves traffic: a new process running before migration 159 prices existing stores tax-inclusive. Stop the previous `serve` and `worker`, run `migrate`, then start this release. After the upgrade, tell merchants whose prices are gross to tick the setting per store. Fresh installs need nothing: their first store has no stored value and prices tax-inclusive.
+
+## Product page price with VAT (PR-1913d)
+
+From this release the storefront product page always shows the price with VAT. A store with "Prices include tax" off (every store that existed before PR-1913g, unless the merchant ticked it) now shows the entered price plus VAT on the product page, in the Omnibus 30-day line and in JSON-LD, where it showed the net price before. Checkout amounts do not change. From PR-1913h product cards (category, search, recommendations) show the same gross price and the rate note; from PR-1913i the cart, mini cart and checkout show gross lines and, with a tax display switch on (the rate switch is on by default), a Net / VAT per rate / products total breakdown. Amounts charged do not change. The new switches (`tax.display_tax_rate`, on when unset; `tax.display_net_price`, `tax.display_tax_amount`) are admin settings stored in the database: no migration and no config file or env change. With full-page cache on, clear `fpc:` once after the upgrade so cached product pages pick up the new price and note; later tax settings saves purge them on their own.
+
+## Product tax class (PR-1913e)
+
+Migration `160_add_product_tax_class.sql` adds a nullable `products.tax_class` column, with a CHECK that allows only `standard`, `reduced`, `zero` and `digital`. Existing products get NULL, which means the shop default, so no price changes. The change is additive. Still, run `migrate` before this release serves traffic, because the new product queries read the column. No config key and no env change. With full-page cache on, clear `fpc:` after setting classes on many products, so cached pages and cards show the new rates.
 
 ## Search Index Maintenance
 

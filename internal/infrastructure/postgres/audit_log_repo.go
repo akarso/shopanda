@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	domainadmin "github.com/akarso/shopanda/internal/domain/admin"
@@ -60,44 +59,18 @@ func (r *AuditLogRepo) Insert(ctx context.Context, record domainadmin.AuditLogRe
 	return nil
 }
 
+// List returns a page of entries, newest first unless Sort says otherwise.
 func (r *AuditLogRepo) List(ctx context.Context, filter domainadmin.AuditLogFilter) ([]domainadmin.AuditLogRecord, error) {
-	var (
-		conds  []string
-		args   []interface{}
-		argNum = 1
-	)
-
-	add := func(cond string, val interface{}) {
-		conds = append(conds, fmt.Sprintf(cond, argNum))
-		args = append(args, val)
-		argNum++
+	var ga gridArgs
+	from := "admin_audit_log a"
+	if filter.Sort == domainadmin.AuditSortAdmin {
+		from += " LEFT JOIN customers c ON c.id::text = a.admin_id"
 	}
-
-	if action := strings.TrimSpace(filter.Action); action != "" {
-		add("action = $%d", action)
-	}
-	if resourceType := strings.TrimSpace(filter.ResourceType); resourceType != "" {
-		add("resource_type = $%d", resourceType)
-	}
-	if resourceID := strings.TrimSpace(filter.ResourceID); resourceID != "" {
-		add("resource_id = $%d", resourceID)
-	}
-	if filter.From != nil {
-		add("created_at >= $%d", filter.From.UTC())
-	}
-	if filter.To != nil {
-		add("created_at <= $%d", filter.To.UTC())
-	}
-
-	q := `SELECT id, created_at, admin_id, action, resource_type, resource_id,
-		result, error_message, store_id, language, currency, metadata
-		FROM admin_audit_log`
-	if len(conds) > 0 {
-		q += " WHERE " + strings.Join(conds, " AND ")
-	}
-	q += " ORDER BY created_at DESC, id DESC"
-	q += fmt.Sprintf(" OFFSET $%d LIMIT $%d", argNum, argNum+1)
-	args = append(args, filter.Offset, filter.Limit)
+	q := `SELECT a.id, a.created_at, a.admin_id, a.action, a.resource_type, a.resource_id,
+		a.result, a.error_message, a.store_id, a.language, a.currency, a.metadata
+		FROM ` + from + auditLogWhere(filter, &ga) + auditLogOrder(filter) +
+		" OFFSET " + ga.add(filter.Offset) + " LIMIT " + ga.add(filter.Limit)
+	args := ga.vals
 
 	rows, err := r.db.QueryContext(ctx, q, args...)
 	if err != nil {

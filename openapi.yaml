@@ -45,16 +45,22 @@ tags:
     description: Product CRUD (admin)
   - name: "Admin: Orders"
     description: Order management (admin)
+  - name: "Admin: Promotions"
+    description: Promotion, coupon and voucher lists and batch changes (admin)
   - name: "Admin: Media"
     description: Media uploads (admin)
   - name: "Admin: Pages"
     description: CMS page management (admin)
+  - name: "Admin: Content blocks"
+    description: Reusable CMS block lists and batch changes (admin)
   - name: "Admin: Stores"
     description: Store management (admin)
   - name: "Admin: Customers"
     description: Customer data (admin)
   - name: "Admin: Schemas"
     description: Form and grid schema registry (admin)
+  - name: "Admin: Extensions"
+    description: Extension field definitions (admin)
   - name: SEO
     description: Sitemap and robots.txt
 
@@ -1663,6 +1669,254 @@ paths:
         "404":
           description: Provider not handled on this route (stripe)
 
+  # ── Admin: Inventory ───────────────────────────────────
+  /api/v1/admin/inventory:
+    get:
+      operationId: adminListInventoryGrid
+      tags: ["Admin: Products"]
+      summary: Inventory grid page (admin, PR-1972c)
+      description: >-
+        One page of variants with their stock. On hand is every unit not yet
+        sold (stock plus units held by open checkouts and unpaid orders),
+        reserved the held units, available what customers can buy. Requires
+        products.read.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: search
+          in: query
+          required: false
+          description: Keeps variants whose SKU, product or variant name contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: sku
+          in: query
+          required: false
+          description: Keeps variants whose SKU contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: product
+          in: query
+          required: false
+          description: Keeps variants whose product or variant name contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: status
+          in: query
+          required: false
+          description: >-
+            Keeps one status: backorder (available below 0), out (0), low
+            (above 0 and below the low stock threshold), in_stock, or
+            untracked (the product's stock is not counted, PR-1982b; such a
+            variant has no other status).
+          schema:
+            type: string
+            enum: [in_stock, low, out, backorder, untracked]
+        - name: sort
+          in: query
+          required: false
+          description: >-
+            Column to sort by; a leading - sorts descending. Default sku. Ties
+            are broken by variant id in the same direction. status sorts by
+            urgency: backorder, out, low, in stock, untracked.
+          schema:
+            type: string
+            enum: [sku, -sku, product, -product, variant, -variant, on_hand, -on_hand, reserved, -reserved, available, -available, status, -status]
+      responses:
+        "200":
+          description: >-
+            `data.items[]` has variant_id, product_id, sku, product_name,
+            variant_name, quantity (on hand), reserved, available, low_stock,
+            status (in_stock, low, out, backorder or untracked) and updated_at.
+            `data.total` counts the variants the filters match;
+            `data.low_stock_threshold` is the low stock threshold.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: A bad offset, limit, status or sort, or a filter over 100 characters.
+  /api/v1/admin/inventory/batch:
+    put:
+      operationId: adminSaveInventoryBatch
+      tags: ["Admin: Products"]
+      summary: Set many on-hand numbers at once (admin, PR-1972c)
+      description: >-
+        Sets each row's on hand in one transaction, all or nothing. Each row
+        also names the on hand the page showed; a row whose on hand changed
+        since (an order was paid, another admin saved) is refused, so a stale
+        page never overwrites sales. Held units are subtracted as in the
+        single adjust. Dynamic-stock bundles are refused. One audit entry
+        (`stock.batch_update`); one inventory.stock.updated event per saved
+        row. Requires products.write.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              additionalProperties: false
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [variant_id, on_hand, expected_on_hand]
+                    properties:
+                      variant_id:
+                        type: string
+                        format: uuid
+                      on_hand:
+                        type: integer
+                        minimum: 0
+                      expected_on_hand:
+                        type: integer
+                        description: The on hand the page loaded (may be negative on backorder).
+      responses:
+        "200":
+          description: Saved. `data.saved` is the row count, `data.variant_ids` the rows written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Missing products.write.
+        "409":
+          description: >-
+            Nothing was saved: one or more rows changed since the page loaded.
+            `error.details.rows[]` lists {variant_id, message,
+            current_on_hand} for them.
+        "422":
+          description: >-
+            Nothing was saved. The batch is empty or over 100 rows, a row lacks
+            on_hand or expected_on_hand, or one or more rows were refused:
+            `error.details.rows[]` lists {variant_id, message} for each (bad id,
+            listed twice, negative on hand, unknown variant, dynamic-stock
+            bundle).
+
+  # ── Admin: Prices ──────────────────────────────────────
+  /api/v1/admin/prices:
+    get:
+      operationId: adminListPriceGrid
+      tags: ["Admin: Products"]
+      summary: Bulk Prices grid page (admin, PR-1972b)
+      description: >-
+        One page of variants, ordered by SKU, with each row's price in the
+        admin scope (store and currency from the scope switcher; no store =
+        the global price). Requires products.read and a currency context.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: sku
+          in: query
+          required: false
+          description: Keeps variants whose SKU contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: product
+          in: query
+          required: false
+          description: Keeps variants whose product or variant name contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "200":
+          description: >-
+            `data.rows[]` has variant_id, product_id, sku, product_name,
+            variant_name, `price` ({amount} or null: the scope's own row),
+            `price_scope` (global, store or unset) and `global_fallback`
+            ({amount} or null: the global price, only for a store row without
+            its own price). `data.total` counts the variants the filters match.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: No currency context, a bad offset or limit, or a filter over 100 characters.
+  /api/v1/admin/prices/batch:
+    put:
+      operationId: adminSavePriceBatch
+      tags: ["Admin: Products"]
+      summary: Save many prices at once (admin, PR-1972b)
+      description: >-
+        Writes the given amounts (minor units) for the admin scope in one
+        transaction, all or nothing, with a price history entry per row. The
+        body names the store and currency the grid was loaded for; they must
+        match the request scope. Grouped products and dynamic-priced bundles
+        are refused, as on the single price save. One audit entry
+        (`price.batch_update`); one price.upserted event per saved row.
+        Requires products.write.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store_id, currency, prices]
+              additionalProperties: false
+              properties:
+                store_id:
+                  type: string
+                  description: The scope's store, or "" for the global price.
+                currency:
+                  type: string
+                  example: PLN
+                prices:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [variant_id, amount]
+                    properties:
+                      variant_id:
+                        type: string
+                        format: uuid
+                      amount:
+                        type: integer
+                        format: int64
+                        minimum: 0
+      responses:
+        "200":
+          description: Saved. `data.saved` is the row count, `data.variant_ids` the rows written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Missing products.write.
+        "422":
+          description: >-
+            Nothing was saved. The scope changed since the grid was loaded, the
+            batch is empty or over 100 rows, or one or more rows were refused:
+            `error.details.rows[]` lists {variant_id, message} for each (bad id,
+            listed twice, negative amount, unknown variant, grouped product,
+            dynamic-priced bundle).
+
   # ── Admin: Products ────────────────────────────────────
   /api/v1/admin/products:
     get:
@@ -1673,7 +1927,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - $ref: "#/components/parameters/ProductType"
         - name: weight_missing
           in: query
@@ -1685,6 +1939,20 @@ paths:
           schema:
             type: string
             enum: ["true", "false", "1", "0"]
+        - name: stock
+          in: query
+          required: false
+          description: >-
+            Stock state (PR-1983d), one per product: in_stock (stock tracked and
+            something to sell now, as search in_stock: stock above zero, or a
+            dynamic bundle that can be made), out (tracked, nothing to sell, no
+            backorders), backorder (tracked, nothing in stock, a variant still sells
+            on backorder within its limit), untracked (stock not counted). Grouped
+            products match none. Product rule, then the shop setting. Empty = no
+            filter; other values → 422. include_total counts the same filter.
+          schema:
+            type: string
+            enum: ["in_stock", "out", "backorder", "untracked"]
         - name: q
           in: query
           required: false
@@ -1694,9 +1962,55 @@ paths:
           schema:
             type: string
             maxLength: 100
+        - name: sku
+          in: query
+          required: false
+          description: >-
+            Grid filter (PR-1918): some variant SKU contains it, case-insensitive
+            (trimmed; empty = no filter). At most 100 characters, else 422.
+          schema:
+            type: string
+            maxLength: 100
+        - name: name
+          in: query
+          required: false
+          description: >-
+            Grid filter (PR-1918): the product name contains it, case-insensitive
+            (trimmed; empty = no filter). At most 100 characters, else 422.
+          schema:
+            type: string
+            maxLength: 100
+        - name: category_id
+          in: query
+          required: false
+          description: Only products assigned to this category (PR-1918). At most 200 characters, else 422.
+          schema:
+            type: string
+            maxLength: 200
+        - name: not_in_category_id
+          in: query
+          required: false
+          description: Only products not assigned to this category (PR-1918). At most 200 characters, else 422.
+          schema:
+            type: string
+            maxLength: 200
+        - name: include_total
+          in: query
+          required: false
+          description: >-
+            true or 1 = add `total`, the number of products the filters match
+            (paging ignored). false, 0 or empty = no total; other values → 422.
+          schema:
+            type: string
+            enum: ["true", "false", "1", "0"]
       responses:
         "200":
-          description: OK
+          description: >-
+            OK. With include_total, `data.total` is the number of matching
+            products. Each item is the product plus `skus` (the first 5 variant SKUs,
+            in variant order; empty when the product has no variants) and
+            `variant_count` (all its variants), read in one batch for the page
+            (PR-1958). Both are omitted when the SKU read is unavailable.
           content:
             application/json:
               schema:
@@ -1713,6 +2027,9 @@ paths:
                       Attributes: {}
                       CreatedAt: "2026-01-01T00:00:00Z"
                       UpdatedAt: "2026-01-01T00:00:00Z"
+                      skus: ["WID-S", "WID-M"]
+                      variant_count: 2
+                  total: 1
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -1767,14 +2084,83 @@ paths:
         "422":
           $ref: "#/components/responses/Validation"
 
+  /api/v1/admin/attribute-languages:
+    get:
+      operationId: adminListAttributeOptionLanguages
+      tags: ["Admin: Products"]
+      summary: Store languages for select option labels
+      description: >-
+        The store languages (primary and extra, each once, sorted) a select
+        attribute option may have a label for (PR-1948b). The admin attribute
+        screen shows one label column per language. Needs `categories.read`,
+        like the attribute endpoints. A label an option already has for a
+        language no store offers any more is kept on save; a new one is
+        refused (422).
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  languages: [en, pl]
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/admin/extensions/option-languages:
+    get:
+      operationId: adminListExtensionOptionLanguages
+      tags: ["Admin: Extensions"]
+      summary: Store languages for enum option labels
+      description: >-
+        The store languages (primary and extra, each once, sorted) an enum
+        extension field option may have a label for (PR-1957). Needs
+        `extensions.read`. Labels are saved in the field's
+        `validation.option_labels`, keyed by option value:
+        `{"red": {"label": "Red", "labels": {"pl": "Czerwony"}}}`;
+        `validation.options` stays the list of values. On an admin save a
+        value used twice, or a new label for a language no store offers, is
+        refused (422); a label the option already had for a removed language
+        is kept.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  languages: [en, pl]
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /api/v1/admin/products/batch-attributes:
     get:
       operationId: adminListBatchAttributes
       tags: ["Admin: Products"]
       summary: Attributes offered by the batch attribute edit
       description: >-
-        Lists attribute definitions (code, label, type, required, options) and
-        `max_products` (500). Needs `products.write` (PR-1985).
+        Lists attribute definitions (code, label, type, required, options),
+        where each select option is `{value, label, labels}` (PR-1948):
+        `value` is what products store, `label` the default text (omitted
+        when it is the value), `labels` the text per store language. The
+        product tax classes the batch may set (`tax_classes`, PR-1913j)
+        and `max_products` (500). `attribute_groups` lists the groups a
+        product chooses (`{code, label}`, by code; groups on every product
+        are not listed, PR-2157b). Needs `products.write` (PR-1985).
       security:
         - bearerAuth: []
       responses:
@@ -1791,7 +2177,15 @@ paths:
                       label: Color
                       type: select
                       required: false
-                      options: [red, blue]
+                      options:
+                        - value: red
+                          label: Red
+                          labels: { pl: Czerwony }
+                        - value: blue
+                  tax_classes: [standard, reduced, zero, digital]
+                  attribute_groups:
+                    - code: apparel
+                      label: Apparel
                   max_products: 500
                 error: null
         "401":
@@ -1806,7 +2200,12 @@ paths:
         Writes each key of `attributes` onto every product in `product_ids`
         (1..500 UUIDs, duplicates ignored). Attributes not in the body stay as
         they are. Each value is checked against its attribute definition.
-        All-or-nothing: a bad value (422) or a missing product (404) writes
+        Optional `tax_class` sets the product tax class on every product
+        (`""` = shop default; omitted or null leaves it; PR-1913j); with it,
+        `attributes` may be empty. Optional `attribute_group` sets the
+        product's attribute group (`""` = none, show every group; omitted or
+        null leaves it; another code must be a group a product chooses, else
+        422; PR-2157b). All-or-nothing: a bad value (422) or a missing product (404) writes
         nothing. One audit entry `product.batch_attributes` per request; one
         `catalog.product.updated` event per product. Needs `products.write`
         (PR-1985).
@@ -1818,7 +2217,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [product_ids, attributes]
+              required: [product_ids]
               properties:
                 product_ids:
                   type: array
@@ -1829,6 +2228,15 @@ paths:
                 attributes:
                   type: object
                   additionalProperties: true
+                tax_class:
+                  type: string
+                  nullable: true
+                  enum: ["", standard, reduced, zero, digital]
+                  description: Product tax class for every product; "" = shop default; omitted or null = unchanged (PR-1913j).
+                attribute_group:
+                  type: string
+                  nullable: true
+                  description: Attribute group code (a group a product chooses) for every product; "" = none; omitted or null = unchanged (PR-2157b).
             example:
               product_ids: ["5d3c0a5e-7f1b-4a0e-9f61-6f0d0c1b2a01"]
               attributes:
@@ -2234,6 +2642,85 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Validation"
+  /api/v1/admin/products/{id}/documents:
+    get:
+      operationId: adminGetProductDocuments
+      tags: ["Admin: Products"]
+      summary: List a product's PDF documents
+      description: >-
+        Ordered documents the product page lists (PR-1962c2):
+        `{documents: [{asset_id, title, titles, filename, url, size}]}`.
+        `title` is the default title (empty shows the file name), `titles` a
+        title per language tag. A file that is no longer a public PDF has no
+        `url`. `products.read`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      operationId: adminReplaceProductDocuments
+      tags: ["Admin: Products"]
+      summary: Replace a product's PDF documents
+      description: >-
+        Body `{documents: [{asset_id, title?, titles?}]}` in display order;
+        an empty list removes every document. At most 20; each file must be
+        a public PDF of the media library and listed once; titles at most 200
+        characters, `titles` keys valid BCP 47 tags (empty titles dropped).
+        Errors are 422; an unknown product is 404. Publishes
+        `catalog.product.updated` for the product. `products.write`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [documents]
+              additionalProperties: false
+              properties:
+                documents:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [asset_id]
+                    properties:
+                      asset_id: { type: string }
+                      title: { type: string, maxLength: 200 }
+                      titles:
+                        type: object
+                        additionalProperties: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: OK (same shape as GET)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Validation"
   /api/v1/admin/products/{id}/linked-eligible-parents:
     get:
       operationId: adminListLinkedEligibleParents
@@ -2615,20 +3102,267 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
-  /api/v1/admin/back-in-stock:
+  /api/v1/admin/reviews:
     get:
-      operationId: adminListBackInStockSignups
-      tags: ["Admin: Customers"]
-      summary: List back-in-stock sign-ups
+      operationId: adminListReviews
+      tags: ["Admin: Products"]
+      summary: Review grid page (admin, PR-1918c)
       description: >-
-        Newest first, with the product name and slug. Requires `customers.read`.
-        Audited as `back_in_stock.read`; the audit entry records only whether an
-        email filter was used, never the address.
+        One page of product reviews with the product and author. Requires
+        products.read. The author filter also matches the author's email,
+        and rows carry author_email, only when the caller's role has
+        customers.read. One audit entry (`review.list`).
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: status
+          in: query
+          required: false
+          description: Keeps one moderation status; empty = all.
+          schema:
+            type: string
+            enum: [pending, approved, rejected]
+        - name: product_id
+          in: query
+          required: false
+          description: Keeps one product's reviews.
+          schema:
+            type: string
+            format: uuid
+        - name: product
+          in: query
+          required: false
+          description: Keeps reviews whose product name contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: author
+          in: query
+          required: false
+          description: >-
+            Keeps reviews whose author's full name (and email, with
+            customers.read) contains this text (case-insensitive, at most
+            100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: rating
+          in: query
+          required: false
+          description: Keeps one star rating.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5
+        - name: sort
+          in: query
+          required: false
+          description: >-
+            Column to sort by; a leading - sorts descending. Default
+            -created_at (newest first). Rating ties are ordered by
+            created_at, then by id, in the same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at, rating, -rating]
+      responses:
+        "200":
+          description: >-
+            `data.reviews[]` has id, product_id, product_name, customer_id,
+            author_name, author_email (see above), rating, title, body,
+            status, created_at and updated_at. `data.total` counts the
+            reviews the filters match; `data.offset` and `data.limit` echo
+            the page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Missing products.read.
+        "422":
+          description: A bad offset, limit, status, product_id, rating or sort, or a filter over 100 characters.
+  /api/v1/admin/reviews/batch:
+    post:
+      operationId: adminModerateReviewsBatch
+      tags: ["Admin: Products"]
+      summary: Approve or reject many reviews (admin, PR-1918c)
+      description: >-
+        Approves or rejects every listed review in one transaction, all or
+        nothing. Only pending reviews can be moderated. One audit entry
+        (`review.batch_moderate`). Requires products.write.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [review_ids, action]
+              additionalProperties: false
+              properties:
+                review_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+                action:
+                  type: string
+                  enum: [approve, reject]
+      responses:
+        "200":
+          description: >-
+            Applied. `data.moderated` is the count; `data.review_ids` the
+            reviews moderated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Missing products.write.
+        "422":
+          description: >-
+            Nothing was changed. The action is unknown, the list is empty or
+            over 500, or one or more reviews were refused:
+            `error.details.rows[]` lists {review_id, message} for each (bad
+            id, listed twice, review not found, not pending).
+
+  /api/v1/admin/customers:
+    get:
+      operationId: adminListCustomers
+      tags: ["Admin: Customers"]
+      summary: Customer grid page (admin, PR-1997b)
+      description: >-
+        One page of customer accounts (every role). Requires customers.read.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: name
+          in: query
+          required: false
+          description: Keeps customers whose full name contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: email
+          in: query
+          required: false
+          description: Keeps customers whose email contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
+        - name: sort
+          in: query
+          required: false
+          description: >-
+            Column to sort by; a leading - sorts descending. Default
+            -created_at (newest first). Ties are broken by id in the same
+            direction. email_verified_at ascending lists unverified customers
+            first; descending lists them last.
+          schema:
+            type: string
+            enum: [created_at, -created_at, status, -status, email_verified_at, -email_verified_at]
+      responses:
+        "200":
+          description: >-
+            `data.customers[]` has id, email, first_name, last_name, role,
+            status, email_verified_at (when verified), created_at and
+            updated_at. `data.total` counts the customers the filters match.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: A bad offset, limit or sort, or a filter over 100 characters.
+  /api/v1/admin/customers/batch:
+    post:
+      operationId: adminChangeCustomersBatch
+      tags: ["Admin: Customers"]
+      summary: Change status and email verification on many customers (admin, PR-1997b)
+      description: >-
+        Applies the given changes to every listed customer in one
+        transaction, all or nothing. Disabling ends the customers' sessions
+        at once (as revoke-sessions does). email_verified true sets the
+        verification date where it is empty and keeps an existing one; false
+        clears it. No email is sent. Customers already in the target state
+        are left as they are and counted as unchanged. Admin-role accounts
+        are refused (they are managed under Admin users). One audit entry
+        (`customer.batch_update`). Requires customers.write.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer_ids, changes]
+              additionalProperties: false
+              properties:
+                customer_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+                changes:
+                  type: object
+                  additionalProperties: false
+                  minProperties: 1
+                  properties:
+                    status:
+                      type: string
+                      enum: [active, disabled]
+                    email_verified:
+                      type: boolean
+      responses:
+        "200":
+          description: >-
+            Applied. `data.changed` and `data.unchanged` are counts;
+            `data.changed_customer_ids` the customers that changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Missing customers.write.
+        "422":
+          description: >-
+            Nothing was changed. No change was chosen, the status is unknown,
+            the list is empty or over 500, or one or more customers were
+            refused: `error.details.rows[]` lists {customer_id, message} for
+            each (bad id, listed twice, customer not found, admin-role
+            account).
+
+  /api/v1/admin/back-in-stock:
+    get:
+      operationId: adminListBackInStockSignups
+      tags: ["Admin: Customers"]
+      summary: List back-in-stock sign-ups (PR-2114, PR-1918c2)
+      description: >-
+        One page of sign-ups with the product name and slug and the linked
+        account's name. Requires `customers.read`. Audited as
+        `back_in_stock.read`; the entry records only whether an email or
+        customer filter was used, never the searched text.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: status
           in: query
           schema:
@@ -2636,18 +3370,40 @@ paths:
             enum: [pending, confirmed, notified, unsubscribed]
         - name: email
           in: query
-          description: Whole address, matched without regard to case.
+          description: Keeps sign-ups whose address contains this text (case-insensitive, at most 254 characters).
           schema:
             type: string
             maxLength: 254
+        - name: customer
+          in: query
+          description: Keeps sign-ups whose linked account's full name contains this text (case-insensitive, at most 100 characters). Guest sign-ups never match.
+          schema:
+            type: string
+            maxLength: 100
+        - name: product
+          in: query
+          description: Keeps sign-ups whose product name or one of its SKUs contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
         - name: product_id
           in: query
           schema:
             type: string
             format: uuid
+        - name: sort
+          in: query
+          description: -created_at (default, newest first) or created_at (oldest first); ties by id in the same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at]
       responses:
         "200":
-          description: "`data.signups` — id, product_id, product_name, product_slug, email, customer_id, status, consent_text, created_at, confirmed_at, notified_at, unsubscribed_at"
+          description: >-
+            `data.signups` — id, product_id, product_name, product_slug,
+            email, customer_id, customer_name, status, consent_text,
+            created_at, confirmed_at, notified_at, unsubscribed_at.
+            `data.total` counts the sign-ups the filters match.
           content:
             application/json:
               schema:
@@ -2678,15 +3434,33 @@ paths:
             enum: [pending, confirmed, notified, unsubscribed]
         - name: email
           in: query
-          description: Whole address, matched without regard to case.
+          description: Keeps sign-ups whose address contains this text (case-insensitive, at most 254 characters).
           schema:
             type: string
             maxLength: 254
+        - name: customer
+          in: query
+          description: Keeps sign-ups whose linked account's full name contains this text (case-insensitive, at most 100 characters). Guest sign-ups never match.
+          schema:
+            type: string
+            maxLength: 100
+        - name: product
+          in: query
+          description: Keeps sign-ups whose product name or one of its SKUs contains this text (case-insensitive, at most 100 characters).
+          schema:
+            type: string
+            maxLength: 100
         - name: product_id
           in: query
           schema:
             type: string
             format: uuid
+        - name: sort
+          in: query
+          description: -created_at (default, newest first) or created_at (oldest first); ties by id in the same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at]
       responses:
         "200":
           description: CSV with a header row
@@ -2700,6 +3474,94 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "422":
           $ref: "#/components/responses/Validation"
+    post:
+      operationId: adminExportSelectedBackInStockSignups
+      tags: ["Admin: Customers"]
+      summary: Export selected back-in-stock sign-ups as CSV (PR-1918c2)
+      description: >-
+        The listed sign-ups (unknown ids are skipped), as
+        `back-in-stock-signups.csv`, newest first. Requires `customers.read`.
+        Audited as `back_in_stock.export` with the selection size and the
+        row count.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signup_ids]
+              additionalProperties: false
+              properties:
+                signup_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        "200":
+          description: CSV with a header row
+          content:
+            text/csv:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          description: An empty list, over 500, or a bad or repeated id (named in the message).
+
+  /api/v1/admin/back-in-stock/unsubscribe:
+    post:
+      operationId: adminUnsubscribeBackInStockSignups
+      tags: ["Admin: Customers"]
+      summary: Unsubscribe many back-in-stock sign-ups (PR-1918c2)
+      description: >-
+        Unsubscribes every listed sign-up in one transaction, all or
+        nothing: the same change as the shopper's unsubscribe link (status
+        unsubscribed, unsubscribed_at set). Only pending or confirmed
+        sign-ups can be unsubscribed. One audit entry
+        (`back_in_stock.unsubscribe`) with the ids and no addresses.
+        Requires `customers.write`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signup_ids]
+              additionalProperties: false
+              properties:
+                signup_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        "200":
+          description: Applied. `data.unsubscribed` is the count; `data.signup_ids` the sign-ups unsubscribed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Missing customers.write.
+        "422":
+          description: >-
+            Nothing was changed. The list is empty or over 500, or one or
+            more sign-ups were refused: `error.details.rows[]` lists
+            {signup_id, message} for each (bad id, listed twice, not found,
+            notified or already unsubscribed).
 
   /api/v1/admin/download-grants:
     get:
@@ -3133,14 +3995,58 @@ paths:
       operationId: adminListOrders
       tags: ["Admin: Orders"]
       summary: List all orders (admin)
+      description: >-
+        Requires `orders.read`. Filters combine with AND; `%` and `_` in
+        `order` and `customer` match literally. The audit entry records
+        whether a customer was searched, never the searched text.
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: order
+          in: query
+          description: Part of the order id, ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: customer
+          in: query
+          description: >-
+            Part of the order's contact email, the account's email or the
+            account's full name, ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, confirmed, paid, cancelled, failed]
+        - name: payment_status
+          in: query
+          description: Orders whose payment has this status (orders without a payment never match).
+          schema:
+            type: string
+            enum: [pending, completed, failed, refunded]
+        - name: sort
+          in: query
+          description: >-
+            created_at, total (grand total in minor units, currencies not
+            converted) or status; prefix - for descending. Default
+            -created_at (newest first). Ties by created_at, then id, in the
+            same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at, total, -total, status, -status]
       responses:
         "200":
-          description: OK
+          description: >-
+            `data.orders` — each order as in the order detail, plus
+            customer_name and customer_email (the linked account; empty for
+            guests) and payment_status (empty when the order has no
+            payment). `data.total` counts the orders the filters match;
+            `data.offset`, `data.limit`.
           content:
             application/json:
               schema:
@@ -3149,6 +4055,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
 
   /api/v1/admin/orders/{orderId}:
     get:
@@ -3173,28 +4081,53 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
-  # ── Admin: Media ───────────────────────────────────────
-  /api/v1/admin/media:
+  /api/v1/admin/returns:
     get:
-      operationId: adminListMedia
-      tags: ["Admin: Media"]
-      summary: List media files, newest first
+      operationId: adminListReturns
+      tags: ["Admin: Orders"]
+      summary: List returns (admin)
       description: >-
-        `q` matches part of the file name, ignoring case (`%` and `_` match
-        literally). Requires `media.read`.
+        Requires `orders.read`. Filters combine with AND; `%` and `_` in
+        `order` and `customer` match literally. The audit entry
+        (`return.list`) records whether a customer was searched, never the
+        searched text.
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
-        - name: q
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: order
+          in: query
+          description: Part of the order id, ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: customer
+          in: query
+          description: >-
+            Part of the order's contact email or the account's email,
+            ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: status
           in: query
           schema:
             type: string
-            maxLength: 100
+            enum: [requested, approved, received, refunded, rejected, cancelled]
+        - name: sort
+          in: query
+          description: -created_at (default, newest first) or created_at (oldest first); ties by id in the same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at]
       responses:
         "200":
-          description: "`data.assets`"
+          description: >-
+            `data.returns` — each return as in the return detail, plus
+            customer_email (the account's email, else the order's contact
+            email). `data.total` counts the returns the filters match;
+            `data.offset`, `data.limit`.
           content:
             application/json:
               schema:
@@ -3206,11 +4139,502 @@ paths:
         "422":
           $ref: "#/components/responses/Validation"
 
+  /api/v1/admin/payments:
+    get:
+      operationId: adminListPayments
+      tags: ["Admin: Orders"]
+      summary: List payments (admin transactions)
+      description: >-
+        Requires `orders.read`. With `order_id`, returns that order's
+        payment (zero or one row) and ignores the other parameters.
+        Otherwise filters combine with AND; `%` and `_` in the text filters
+        match literally.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: order_id
+          in: query
+          description: The order whose payment to return.
+          schema:
+            type: string
+        - name: order
+          in: query
+          description: Part of the order id, ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: provider_ref
+          in: query
+          description: Part of the provider reference, ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: method
+          in: query
+          description: Part of the payment method code, ignoring case; at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, completed, failed, refunded]
+        - name: sort
+          in: query
+          description: >-
+            created_at or amount (minor units, currencies not converted);
+            prefix - for descending. Default -created_at (newest first).
+            Ties by created_at, then id, in the same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at, amount, -amount]
+      responses:
+        "200":
+          description: >-
+            `data.payments` — id, order_id, method, status, amount,
+            currency, provider_ref, settle_by_hand, created_at, updated_at.
+            `data.total` counts the payments the filters match (not sent
+            with `order_id`); `data.offset`, `data.limit`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/promotions:
+    get:
+      operationId: adminListPromotions
+      tags: ["Admin: Promotions"]
+      summary: List promotions (admin)
+      description: >-
+        Requires `products.read`. Filters combine with AND; `%` and `_` in
+        `name` match literally.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: name
+          in: query
+          description: Part of the name, ignoring case; at most 200 characters.
+          schema:
+            type: string
+            maxLength: 200
+        - name: active
+          in: query
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - name: window
+          in: query
+          description: >-
+            Where the start/end window stands now, whatever `active`:
+            current (started or no start, and not ended or no end),
+            scheduled (starts later) or expired (ended).
+          schema:
+            type: string
+            enum: [current, scheduled, expired]
+        - name: sort
+          in: query
+          description: >-
+            created_at, name (case ignored), start_at (none = earliest) or
+            end_at (none = latest); prefix - for descending. Default
+            -created_at. Ties by id in the same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at, name, -name, start_at, -start_at, end_at, -end_at]
+      responses:
+        "200":
+          description: >-
+            `data.promotions` — each promotion as in the promotion detail.
+            `data.total` counts the promotions the filters match;
+            `data.offset`, `data.limit`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/promotions/batch:
+    post:
+      operationId: adminBatchPromotions
+      tags: ["Admin: Promotions"]
+      summary: Activate or deactivate many promotions
+      description: >-
+        Requires `products.write`. 1..500 promotion ids, each a UUID listed
+        once. All or nothing: a bad, repeated or unknown id refuses the
+        whole batch, and `error.details.rows` names each one
+        (`promotion_id`, `message`). A promotion already in that state is
+        left as it is. One audit entry (`promotion.batch`).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [promotion_ids, action]
+              additionalProperties: false
+              properties:
+                promotion_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+                action:
+                  type: string
+                  enum: [activate, deactivate]
+      responses:
+        "200":
+          description: "`data.changed` (the number of ids) and `data.promotion_ids` (canonical)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/coupons:
+    get:
+      operationId: adminListCoupons
+      tags: ["Admin: Promotions"]
+      summary: List coupons (admin)
+      description: >-
+        Requires `products.read`. Filters combine with AND; `%` and `_` in
+        `code` match literally.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: code
+          in: query
+          description: Part of the code, ignoring case; at most 50 characters.
+          schema:
+            type: string
+            maxLength: 50
+        - name: active
+          in: query
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - name: sort
+          in: query
+          description: >-
+            created_at or usage_count (ties by created_at); prefix - for
+            descending. Default -created_at. Ties by id in the same direction.
+          schema:
+            type: string
+            enum: [created_at, -created_at, usage_count, -usage_count]
+      responses:
+        "200":
+          description: >-
+            `data.coupons` — each coupon as in the coupon detail, with
+            `promotion_name`. `data.total` counts the coupons the filters
+            match; `data.offset`, `data.limit`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/coupons/batch:
+    post:
+      operationId: adminBatchCoupons
+      tags: ["Admin: Promotions"]
+      summary: Activate, deactivate or delete many coupons
+      description: >-
+        Requires `products.write`. 1..500 coupon ids, each a UUID listed
+        once. All or nothing: a bad, repeated or unknown id refuses the
+        whole batch, and `error.details.rows` names each one (`coupon_id`,
+        `message`). A coupon already in that state is left as it is.
+        Orders keep the code they used after a delete. One audit entry
+        (`coupon.batch`, with the codes).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [coupon_ids, action]
+              additionalProperties: false
+              properties:
+                coupon_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+                action:
+                  type: string
+                  enum: [activate, deactivate, delete]
+      responses:
+        "200":
+          description: "`data.changed` (the number of ids) and `data.coupon_ids` (canonical)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/vouchers:
+    get:
+      operationId: adminListVouchers
+      tags: ["Admin: Promotions"]
+      summary: List issued vouchers (admin)
+      description: >-
+        Requires `vouchers.read`. With `order_id` or `customer_id` this is
+        the register list (exact match, `code` exact, no total). Otherwise
+        the filters combine with AND, text matches ignore case, and `%` and
+        `_` match literally.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: code
+          in: query
+          description: >-
+            Part of the code; dashes, spaces and case are ignored, so a whole
+            code finds its voucher. At most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: email
+          in: query
+          description: >-
+            Part of the order's contact email or the linked customer's email;
+            at most 254 characters.
+          schema:
+            type: string
+            maxLength: 254
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [issued, partially_redeemed, redeemed, void]
+        - name: sort
+          in: query
+          description: >-
+            issued_at or balance (redemptions left, 0 when void; ties by
+            issued_at); prefix - for descending. Default -issued_at. Ties by
+            id in the same direction.
+          schema:
+            type: string
+            enum: [issued_at, -issued_at, balance, -balance]
+        - name: order_id
+          in: query
+          schema:
+            type: string
+        - name: customer_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: >-
+            `data.vouchers` — each voucher with `email` (the customer's,
+            else the order's contact email). `data.total` counts the
+            vouchers the filters match; `data.offset`, `data.limit`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  # ── Admin: Media ───────────────────────────────────────
+  /api/v1/admin/media:
+    get:
+      operationId: adminListMedia
+      tags: ["Admin: Media"]
+      summary: List media files, newest first
+      description: >-
+        `q` matches part of the file name, ignoring case (`%` and `_` match
+        literally). `type` keeps images (`image/*`, the favicon included),
+        PDFs or ZIP files. `sort` is `created_at`, `filename` or `size`, with
+        `-` for descending; the default is the newest first, and ties go by
+        id in the same direction. Requires `media.read`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [image, pdf, zip]
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [created_at, -created_at, filename, -filename, size, -size]
+      responses:
+        "200":
+          description: "`data.assets`, `data.total` (the files the filter matches), `data.offset` and `data.limit`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/media/batch:
+    post:
+      operationId: adminBatchMedia
+      tags: ["Admin: Media"]
+      summary: Delete many unused media files
+      description: >-
+        Requires `media.write`. 1..100 file ids, each listed once. Every
+        file is checked first, as a single delete checks it. When any is
+        missing or in use (a downloadable product, a featured or gallery
+        image, a store logo or favicon, a hero block image, a product
+        document, a live download grant), nothing is deleted: 422, and `error.details.rows` names each
+        one (`asset_id`, `message`). Then the files are deleted one by one.
+        A file that fails there (it came into use in between) does not stop
+        the others: 409, with `error.details.rows` and
+        `error.details.deleted_asset_ids`. Images inside page and block HTML
+        are not checked. One audit entry (`media.batch`).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [asset_ids, action]
+              additionalProperties: false
+              properties:
+                asset_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: string
+                    maxLength: 64
+                action:
+                  type: string
+                  enum: [delete]
+      responses:
+        "200":
+          description: "`data.deleted` (the number of files) and `data.asset_ids`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/media/{assetId}:
+    delete:
+      operationId: adminDeleteMedia
+      tags: ["Admin: Media"]
+      summary: Delete a media file
+      description: >-
+        Requires `media.write`. Refused while a downloadable product, a
+        featured or gallery image, a store logo or favicon, a hero block
+        image (by file id or URL), a product document or a live download
+        grant uses the file; the
+        message names up to 10 uses. Images inside page and block HTML are
+        not checked.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: assetId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "`data.deleted` and `data.asset_id`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Validation"
+
   /api/v1/admin/media/upload:
     post:
       operationId: adminUploadMedia
       tags: ["Admin: Media"]
-      summary: Upload a media file (10 MB max)
+      summary: Upload a media file (10 MB max, a PDF 20 MB)
+      description: >-
+        Types are detected from the content, not the name or the sent type:
+        JPEG, PNG, GIF, WebP and ICO, SVG (PR-1962b, at most 1 MiB) and PDF
+        (PR-1962c, at most `http.media_pdf_max_bytes`, 20 MiB by default;
+        other files at most `http.media_max_body_bytes`, 10 MiB).
+        An SVG is stored as a sanitised copy renamed to `.svg` (no
+        scripts, external references, embedded content, `<style>`
+        elements or DTDs; see RUNBOOK), with `meta.width` / `meta.height`
+        from its `viewBox`, and no thumbnails. A file named `.svg` that is
+        not an SVG is refused (422). A PDF is stored as uploaded, renamed
+        to `.pdf`, with no thumbnails; a file named `.pdf` that is not a PDF
+        is refused (422). It is served inline under its name, sandboxed. A
+        PDF cannot be a logo, favicon or CSV product image.
       security:
         - bearerAuth: []
       requestBody:
@@ -3324,14 +4748,45 @@ paths:
       operationId: adminListPages
       tags: ["Admin: Pages"]
       summary: List CMS pages (admin)
+      description: >-
+        Requires `content.read`. Filters combine with AND; `%` and `_` in
+        `title` and `slug` match literally.
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: title
+          in: query
+          description: Part of the title, ignoring case; at most 200 characters.
+          schema:
+            type: string
+            maxLength: 200
+        - name: slug
+          in: query
+          description: Part of the slug, ignoring case; at most 200 characters.
+          schema:
+            type: string
+            maxLength: 200
+        - name: active
+          in: query
+          description: "true: published; false: draft."
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - name: sort
+          in: query
+          description: >-
+            updated_at or title (ignoring case); prefix - for descending.
+            Default -updated_at. Ties by id in the same direction.
+          schema:
+            type: string
+            enum: [updated_at, -updated_at, title, -title]
       responses:
         "200":
-          description: OK
+          description: >-
+            `data.pages`; `data.total` counts the pages the filters match;
+            `data.offset`, `data.limit`.
           content:
             application/json:
               schema:
@@ -3346,11 +4801,16 @@ paths:
                       is_active: true
                       created_at: "2026-01-01T00:00:00Z"
                       updated_at: "2026-01-01T00:00:00Z"
+                  total: 1
+                  offset: 0
+                  limit: 20
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
     post:
       operationId: adminCreatePage
       tags: ["Admin: Pages"]
@@ -3366,6 +4826,157 @@ paths:
       responses:
         "201":
           description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/pages/batch:
+    post:
+      operationId: adminBatchPages
+      tags: ["Admin: Pages"]
+      summary: Publish or unpublish many pages
+      description: >-
+        Requires `content.write`. 1..500 page ids, each a UUID listed once.
+        All or nothing: a bad, repeated or unknown id refuses the whole
+        batch, and `error.details.rows` names each one (`page_id`,
+        `message`). A page already in that state is left as it is. Each
+        page that changed gets `cms.page.updated`, as a single edit does
+        (storefront URL and page cache). One audit entry (`page.batch`).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [page_ids, action]
+              additionalProperties: false
+              properties:
+                page_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+                action:
+                  type: string
+                  enum: [publish, unpublish]
+      responses:
+        "200":
+          description: "`data.changed` (the number of ids) and `data.page_ids` (canonical)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  # ── Admin: Content blocks ──────────────────────────────
+  /api/v1/admin/content-blocks:
+    get:
+      operationId: adminListContentBlocks
+      tags: ["Admin: Content blocks"]
+      summary: List content blocks (admin)
+      description: >-
+        Requires `content.read`. Filters combine with AND; `%` and `_` in
+        `title` match literally. Audited (`content_block.read`, with the
+        count and total).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: title
+          in: query
+          description: Part of the title, ignoring case; at most 200 characters.
+          schema:
+            type: string
+            maxLength: 200
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [hero, rich_text, product_carousel]
+        - name: active
+          in: query
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - name: sort
+          in: query
+          description: >-
+            updated_at or title (ignoring case); prefix - for descending.
+            Default -updated_at. Ties by id in the same direction.
+          schema:
+            type: string
+            enum: [updated_at, -updated_at, title, -title]
+      responses:
+        "200":
+          description: >-
+            `data.blocks` — each block with `id`, `title`, `block_type`,
+            `config`, `is_active`, `created_at`, `updated_at`. `data.total`
+            counts the blocks the filters match; `data.offset`, `data.limit`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
+  /api/v1/admin/content-blocks/batch:
+    post:
+      operationId: adminBatchContentBlocks
+      tags: ["Admin: Content blocks"]
+      summary: Activate or deactivate many content blocks
+      description: >-
+        Requires `content.write`. 1..500 block ids, each a UUID listed once.
+        All or nothing: a bad, repeated or unknown id refuses the whole
+        batch, and `error.details.rows` names each one (`block_id`,
+        `message`). A block already in that state is left as it is. An
+        inactive block is not shown on the storefront; like a single edit,
+        the batch does not clear the full-page cache. One audit entry
+        (`content_block.batch`).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [block_ids, action]
+              additionalProperties: false
+              properties:
+                block_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+                action:
+                  type: string
+                  enum: [activate, deactivate]
+      responses:
+        "200":
+          description: "`data.changed` (the number of ids) and `data.block_ids` (canonical)."
           content:
             application/json:
               schema:
@@ -3566,18 +5177,364 @@ paths:
         "422":
           $ref: "#/components/responses/Validation"
 
+  # ── Admin: Audit log ───────────────────────────────────
+  /api/v1/admin/audit:
+    get:
+      operationId: adminListAuditLog
+      tags: ["Admin: Audit"]
+      summary: List admin audit entries (admin)
+      description: >-
+        Admin actions and failed attempts, a grid since PR-1918i: paged
+        (default 20, at most 100) with a total, newest first. Each entry
+        carries the error message of a failed action, the stored details
+        (`metadata`) and the admin's name and email when the admin id is
+        an account (joined when read; a deleted admin has only the id).
+        `sort` orders by `created_at`, `action`, `admin` (email, else the
+        id) or `result`, prefix `-` for descending; ties go newest first.
+        Date-only `from` / `to` are days in the shop time zone (before
+        PR-1918i, UTC days), returned as `time_zone`. `retention_days` is
+        present when entries are deleted after that many days. Since
+        PR-1918i2 an entry carries `action_label` (the action's name, for
+        core actions) and, when the object still exists and has an admin
+        screen, `resource_exists: true` and its `resource_name` (empty for
+        orders, returns, customers and jobs); `metadata.request_id` is the
+        request id of the call that made it (new entries only). Needs
+        `audit.read`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact action code.
+        - name: resource_type
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: resource_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact resource id.
+        - name: action_search
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: >-
+            Part of the action code or of its name ("price changed"), case
+            ignored, trimmed (PR-1918i2).
+        - name: resource
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: >-
+            The exact resource id, or part of the name of a product,
+            category, page, promotion, content block or the coupon code,
+            case ignored, trimmed (PR-1918i2). Customers are found by id
+            only.
+        - name: admin
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 254
+          description: Part of the admin id, or of that admin's email or name (case ignored).
+        - name: result
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [success, error]
+        - name: exclude_reads
+          in: query
+          required: false
+          schema:
+            type: boolean
+          description: Leave out views (actions ending in .read, .list, .get or .stats).
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+          description: RFC 3339, or YYYY-MM-DD (the start of that day in the shop time zone).
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+          description: RFC 3339, or YYYY-MM-DD (the end of that day in the shop time zone). Inclusive.
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [created_at, -created_at, action, -action, admin, -admin, result, -result]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  entries:
+                    - id: "5f1c2b3a-1111-4c3e-8b1a-000000000001"
+                      created_at: "2026-12-01T09:00:00Z"
+                      admin_id: "9f3e2b1a-2222-4c3e-8b1a-000000000001"
+                      admin_name: Zoe Adams
+                      admin_email: zoe@example.com
+                      action: price.update
+                      action_label: Price changed
+                      resource_type: price
+                      resource_id: "9f3e2b1a-2222-4c3e-8b1a-000000000002"
+                      result: error
+                      error: "validation: amount must be positive"
+                      metadata: { currency: EUR, request_id: 4b2f0c7e9a1d4e8f }
+                  total: 1
+                  offset: 0
+                  limit: 20
+                  time_zone: Europe/Warsaw
+                  retention_days: 90
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+  /api/v1/admin/audit/export:
+    get:
+      operationId: adminExportAuditLog
+      tags: ["Admin: Audit"]
+      summary: Export admin audit entries as CSV or JSON (admin)
+      description: >-
+        Every entry the filters keep (the list's filters, PR-1918i), newest
+        first, as a download. Needs `audit.read`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [csv, json]
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact action code.
+        - name: resource_type
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: resource_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact resource id.
+        - name: action_search
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: >-
+            Part of the action code or of its name ("price changed"), case
+            ignored, trimmed (PR-1918i2).
+        - name: resource
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: >-
+            The exact resource id, or part of the name of a product,
+            category, page, promotion, content block or the coupon code,
+            case ignored, trimmed (PR-1918i2). Customers are found by id
+            only.
+        - name: admin
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 254
+          description: Part of the admin id, or of that admin's email or name (case ignored).
+        - name: result
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [success, error]
+        - name: exclude_reads
+          in: query
+          required: false
+          schema:
+            type: boolean
+          description: Leave out views (actions ending in .read, .list, .get or .stats).
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+          description: RFC 3339, or YYYY-MM-DD (the start of that day in the shop time zone).
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+          description: RFC 3339, or YYYY-MM-DD (the end of that day in the shop time zone). Inclusive.
+      responses:
+        "200":
+          description: The file (text/csv or application/json).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+  /api/v1/admin/audit/facets:
+    get:
+      operationId: adminListAuditFacets
+      tags: ["Admin: Audit"]
+      summary: Actions and resource types in the audit log (admin)
+      description: >-
+        The distinct actions and resource types in the log, in order, at
+        most 500 each, for the grid selects (PR-1918i), and
+        `action_labels`, the names of the listed actions that have one
+        (PR-1918i2). Needs `audit.read`.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  actions: [cache.clear, price.update, product.update]
+                  action_labels: { cache.clear: Cache cleared, price.update: Price changed, product.update: Product changed }
+                  resource_types: [cache, price, product]
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  # ── Admin: Integrations ────────────────────────────────
+  /api/v1/admin/integrations/idempotency:
+    get:
+      operationId: adminListIntegrationIdempotency
+      tags: ["Admin: Integrations"]
+      summary: List inbound idempotency records (admin)
+      description: >-
+        Stored responses of integration callbacks that sent an
+        `Idempotency-Key` (PR-864), without response bodies; a grid since
+        PR-1918g3. Paged (default 20, at most 100), newest first. `key`
+        keeps records whose key contains it (case ignored), and `sort`
+        orders by `created_at` (prefix `-` for descending; ties by plugin
+        and key in the same direction). The table is never pruned, so the
+        answer has `has_more` instead of a total. Needs settings read
+        access. One record (with its body) is at
+        `GET /api/v1/admin/integrations/idempotency/{plugin}/{key}`, and
+        `POST …/{plugin}/{key}/replay` returns a completed record's stored
+        response.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: key
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+          description: Part of the idempotency key.
+        - name: plugin
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Exact plugin slug.
+        - name: completed
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [created_at, -created_at]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  records:
+                    - plugin_slug: integrationdemo
+                      idempotency_key: order-1001
+                      method: POST
+                      path: /api/v1/integrations/integrationdemo/orders
+                      request_hash: "9b74c9897bac770ffc029102a200c5de3c6b2f2fd38b1e9d4e5c0d6a1f2e3b4c"
+                      status_code: 201
+                      completed: true
+                      can_replay: true
+                      created_at: "2026-01-01T00:00:00Z"
+                      expires_at: "2026-01-02T00:00:00Z"
+                  offset: 0
+                  limit: 20
+                  has_more: false
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+
   # ── Admin: Jobs ────────────────────────────────────────
   /api/v1/admin/jobs:
     get:
       operationId: adminListJobs
       tags: ["Admin: Jobs"]
       summary: List background jobs (admin)
-      description: Filter by type/status; paginated most-recently-created first.
+      description: >-
+        `type` is exact, `status` one of the statuses, `id` part of the job id
+        (lower-case hex and dashes, case ignored; a whole id is an exact
+        match). `sort` is `id`, `type`, `status`, `attempts`, `run_at` or
+        `created_at`, with `-` for descending; the default is the newest
+        first, and ties go by id in the same direction. There is no total:
+        `data.has_more` says whether a next page exists, and `data.offset`
+        and `data.limit` are the values used (the offset is capped at
+        100000). A bad value is a 422. Requires `jobs.read`.
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
         - name: type
           in: query
           required: false
@@ -3589,6 +5546,19 @@ paths:
           schema:
             type: string
             enum: [pending, processing, done, failed, cancelled]
+        - name: id
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 36
+            pattern: "^[0-9a-fA-F-]*$"
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [id, -id, type, -type, status, -status, attempts, -attempts, run_at, -run_at, created_at, -created_at]
       responses:
         "200":
           description: OK
@@ -3607,11 +5577,87 @@ paths:
                       run_at: "2026-01-01T00:00:00Z"
                       created_at: "2026-01-01T00:00:00Z"
                       updated_at: "2026-01-01T00:00:00Z"
+                  offset: 0
+                  limit: 20
+                  has_more: false
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /api/v1/admin/jobs/types:
+    get:
+      operationId: adminListJobTypes
+      tags: ["Admin: Jobs"]
+      summary: List the job types in the queue
+      description: >-
+        `data.types`: the distinct job types in the jobs table, in order (at
+        most 200), for the Jobs screen's Type filter. Requires `jobs.read`.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  types: [email.send, webhook.deliver]
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/admin/jobs/batch:
+    post:
+      operationId: adminBatchJobs
+      tags: ["Admin: Jobs"]
+      summary: Retry many failed jobs
+      description: >-
+        Requires `jobs.write`. 1..500 job ids, each a UUID listed once. All
+        or nothing: a bad, repeated or unknown id, or a job that is not
+        failed, refuses the whole batch, and `error.details.rows` names each
+        one (`job_id`, `message`). Each job is retried as the single retry
+        does: pending, run now, a fresh try budget. One audit entry
+        (`job.batch`).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [job_ids, action]
+              additionalProperties: false
+              properties:
+                job_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+                    format: uuid
+                action:
+                  type: string
+                  enum: [retry]
+      responses:
+        "200":
+          description: "`data.retried` (the number of jobs) and `data.job_ids` (canonical)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
 
   /api/v1/admin/jobs/{id}:
     get:
@@ -3920,6 +5966,154 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/v1/admin/cache/catalog:
+    get:
+      operationId: adminCacheCatalog
+      tags: ["Admin: Cache"]
+      summary: Tags and key prefixes to clear (admin)
+      description: >-
+        The tag families and key prefixes the core writes, for the clear
+        form (PR-1906c). A fixed entry has `value`. An entry built from an
+        id has `picker` (`product`, `category`, `page`, `content_block`,
+        `store` or `language`), and its value is `prefix` + id + `suffix`,
+        with the id trimmed and lower-cased when `lower_case_id`. Plugin
+        tags and keys are not listed; send them as free text to
+        `/admin/cache/clear`. The answer is static and not audit-logged.
+        Needs `cache.read`.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  tags:
+                    - code: product
+                      label: Product
+                      description: "Pages showing one product: its page, and listings and blocks that show it."
+                      prefix: "product:"
+                      picker: product
+                    - code: lang
+                      label: Language
+                      description: Pages in one language, and in its regional variants (pl also clears pl-PL).
+                      prefix: "lang:"
+                      picker: language
+                      lower_case_id: true
+                    - code: listing
+                      label: Listings and search
+                      description: Category listings and search results.
+                      value: "fpc:listing"
+                  prefixes:
+                    - code: pages
+                      label: Full pages
+                      description: Every stored shop page, in every store and language.
+                      value: "fpc:v1:"
+                    - code: product
+                      label: Product entries
+                      description: Entries a plugin stored for one product.
+                      prefix: "product:"
+                      suffix: ":"
+                      picker: product
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/cache/keys:
+    get:
+      operationId: adminCacheKeys
+      tags: ["Admin: Cache"]
+      summary: Search stored cache keys by their start (admin)
+      description: >-
+        Unexpired value keys starting with `prefix` (literal, not trimmed),
+        in byte order, at most 50, for the clear form's Key mode
+        (PR-1906c2). `more` is true when there may be more keys: type
+        more of the key. On Redis the search is a SCAN that stops after
+        1 s, so `more` can also mean the scan was cut short. The
+        store's own index entries are not listed. `supported: false` (with
+        no keys) means the cache backend cannot list keys; type the key.
+        Full-page keys hold `\u001f` separators (route, path, query,
+        store, language, currency, guest or authenticated, visibility).
+        Needs `cache.write`;
+        only failures are audit-logged (`cache.keys`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: prefix
+          in: query
+          required: true
+          description: Start of the key, 3 to 512 characters.
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 512
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  supported: true
+                  keys:
+                    - "fpc:v1:product\u001f/products/mug\u001f\u001fdefault\u001fen\u001fEUR\u001fguest\u001f0"
+                    - "fpc:v1:product\u001f/products/mug-set\u001f\u001fdefault\u001fen\u001fEUR\u001fguest\u001f0"
+                  more: false
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+  /api/v1/admin/cache/count:
+    get:
+      operationId: adminCacheCount
+      tags: ["Admin: Cache"]
+      summary: Count the entries a tag or prefix clear would remove (admin)
+      description: >-
+        Exactly one of `tag` or `prefix` (PR-1906c2). `known: false`
+        means the backend cannot count it cheaply (a prefix on Redis, or a
+        backend without the counting ports) or the count took over 1.5 s.
+        `approximate` marks a count that may include expired entries (a
+        Redis tag set). `at_least` marks a prefix count stopped at its cap
+        of 10000. Needs `cache.write`; only failures are audit-logged
+        (`cache.count`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: tag
+          in: query
+          schema:
+            type: string
+        - name: prefix
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+              example:
+                data:
+                  known: true
+                  count: 12
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
   /api/v1/admin/cache/clear:
     post:
       operationId: adminCacheClear
@@ -4153,13 +6347,46 @@ paths:
       tags: ["Admin: Search"]
       summary: List reindex runs (admin)
       description: >-
-        PR-1038's run-history read model — paginated, most recently
-        started first, unfiltered by scope/status.
+        PR-1038's run-history read model, a grid since PR-1918g2: paged
+        (default 20, at most 100), most recently started first, with a
+        total. `id` keeps runs whose id contains it (case ignored; a whole
+        UUID is an exact match), `scope` and `status` keep one value, and
+        `sort` orders by `started_at`, `finished_at` or `status` (prefix
+        `-` for descending; ties by id in the same direction). A run still
+        processing has no `finished_at` and sorts last ascending, first
+        descending. Stored scopes are only `all` and `products`; what was
+        asked for is in `scope_params.requested_scope`.
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdminLimit"
+        - name: id
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 36
+            pattern: "^[0-9a-fA-F-]*$"
+          description: Part of the run id.
+        - name: scope
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, products]
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [processing, completed, failed]
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [started_at, -started_at, finished_at, -finished_at, status, -status]
       responses:
         "200":
           description: OK
@@ -4179,11 +6406,20 @@ paths:
                       error_count: 0
                       started_at: "2026-01-01T00:00:00Z"
                       finished_at: "2026-01-01T00:02:00Z"
+                  total: 1
+                  offset: 0
+                  limit: 20
                 error: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "422":
+          description: Bad id, scope, status or sort.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
 
   /api/v1/admin/search/reindex/{runID}:
     get:
@@ -4416,6 +6652,14 @@ components:
         type: integer
         default: 20
         maximum: 100
+    AdminLimit:
+      name: limit
+      in: query
+      description: Page size for admin grids (Per page 20, 50, 100 or 200). Larger values are cut to 200.
+      schema:
+        type: integer
+        default: 20
+        maximum: 200
     VisibilityAfter:
       name: after
       in: query
@@ -4435,10 +6679,15 @@ components:
     ProductType:
       name: type
       in: query
-      description: Optional product type filter (admin list).
+      description: >-
+        Optional product type filter (admin list). One type, or several
+        comma-separated (`simple,virtual,downloadable`) to keep products of
+        any of them (PR-1947). Each value must be a known type
+        (simple, virtual, bundle, grouped, configurable, downloadable), or
+        the request is refused with 422.
       schema:
         type: string
-        enum: [simple, virtual, bundle, grouped, configurable, downloadable]
+      example: simple,virtual,downloadable
     ProductId:
       name: id
       in: path
@@ -4817,6 +7066,24 @@ components:
             on product CSV (PR-1073).
         visibility_modes:
           $ref: "#/components/schemas/VisibilityModesInput"
+        tax_class:
+          type: string
+          description: >-
+            The product's own tax class (PR-1913e), case-insensitive. Empty or
+            omitted: the class from the product type (downloadable → digital,
+            bundles from their required components) with the store's default
+            class (Settings → Tax). When set it wins over both. Another value
+            is rejected with 422. Returned as `TaxClass` on the product.
+        attribute_group:
+          type: string
+          description: >-
+            Code of the attribute group chosen for the product (PR-2157): a
+            group with `per_product` set. Empty or omitted: none chosen (the
+            admin form shows every group). A group on every product or an
+            unknown code is rejected with 422. Only the admin form uses it;
+            attribute values outside the group are kept. Returned as
+            `AttributeGroup` on the product.
+          enum: ["", standard, reduced, zero, digital]
         attributes:
           type: object
           additionalProperties: true
@@ -4868,6 +7135,16 @@ components:
             no product-type restriction. Not accepted on product CSV (PR-1073).
         visibility_modes:
           $ref: "#/components/schemas/VisibilityModesInput"
+        tax_class:
+          type: string
+          description: Same values as create. Omit to keep the stored class; "" returns to the shop default.
+          enum: ["", standard, reduced, zero, digital]
+        attribute_group:
+          type: string
+          description: >-
+            Same as create. Omit to keep the stored group; "" clears it. The
+            code the product already has is accepted as it is, even when that
+            group was deleted or put on every product since (PR-2157).
         attributes:
           type: object
           additionalProperties: true
@@ -5146,6 +7423,40 @@ components:
           type: string
         assignment_deferred:
           type: boolean
+        extensions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtensionValue"
+
+    ExtensionValue:
+      type: object
+      description: >-
+        A public extension field value on a cart or order line. Order items
+        (`GET /api/v1/orders`, `GET /api/v1/orders/{orderId}`, the checkout
+        response and the admin order endpoints) carry the same objects.
+      properties:
+        field_code:
+          type: string
+        label:
+          type: string
+          description: The field's name.
+        type:
+          type: string
+          description: string, int, money, bool, enum, date, datetime or json.
+        value:
+          description: The stored value, as saved and as plugins read it.
+        value_label:
+          type: string
+          description: >-
+            Enum fields only (PR-1957b): the option's label in the request
+            language (`?lang=` or Accept-Language), else the store language,
+            else the default label, else the value. Absent for other types.
+      example:
+        field_code: acme.gift.wrap
+        label: Wrap
+        type: enum
+        value: red
+        value_label: Czerwony
 
   responses:
     Unauthorized:

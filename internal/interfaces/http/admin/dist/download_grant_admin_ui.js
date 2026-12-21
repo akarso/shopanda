@@ -21,7 +21,7 @@
         var actions = "";
         if (canWrite) {
             actions =
-                '<button type="button" data-revoke-grant="' + esc(row.id || "") + '">Revoke</button> ' +
+                '<button type="button" class="admin-button-danger" data-revoke-grant="' + esc(row.id || "") + '">Revoke</button> ' +
                 '<button type="button" data-reissue-grant="' + esc(row.id || "") + '">Re-issue</button>';
         }
         return '<tr data-grant-id="' + esc(row.id || "") + '">' +
@@ -60,7 +60,7 @@
 
     function panelHTML(title) {
         return '' +
-            '<section style="margin-top:2rem" data-download-grants-panel>' +
+            '<section class="admin-section" data-download-grants-panel>' +
             '<h3>' + esc(title || "Download grants") + '</h3>' +
             '<div data-download-grants-msg></div>' +
             '<div data-download-grants-body>Loading…</div>' +

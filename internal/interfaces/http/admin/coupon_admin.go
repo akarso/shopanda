@@ -21,6 +21,8 @@ type CouponAdminHandler struct {
 	coupons    promotion.CouponRepository
 	promotions promotion.PromotionRepository
 	auditor    *admin.Auditor
+	grid       promotion.CouponGridReader
+	batch      *admin.CouponBatch
 }
 
 // NewCouponAdminHandler creates a CouponAdminHandler with a default auditor.
@@ -161,9 +163,14 @@ func (h *CouponAdminHandler) ensureUniqueCode(ctx context.Context, code, exclude
 // List handles GET /api/v1/admin/coupons.
 func (h *CouponAdminHandler) List() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
+			return
+		}
+
+		if h.grid != nil {
+			h.listGrid(w, r, offset, limit)
 			return
 		}
 

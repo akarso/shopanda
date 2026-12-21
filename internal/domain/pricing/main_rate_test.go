@@ -109,3 +109,47 @@ func TestMainTaxRateBps_UsesNetAfterDiscounts(t *testing.T) {
 		t.Fatalf("cart discount share: main rate = %d, want 800", got)
 	}
 }
+
+// PR-1913i: VAT per rate for the cart summary.
+func TestTaxByRate(t *testing.T) {
+	pctx, err := pricing.NewPricingContext("EUR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pctx.Items = []pricing.PricingItem{
+		taxedItem(t, "a", 1000, 800, true),
+		taxedItem(t, "b", 2000, 2300, true),
+		taxedItem(t, "c", 1000, 2300, false), // rate derived: 230 / 1000
+		taxedItem(t, "d", 500, 0, true),      // no VAT: no row
+	}
+	ship, err := pricing.NewAdjustment(pricing.AdjustmentTax, "tax.shipping", shared.MustNewMoney(115, "EUR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ship.Meta[pricing.AdjustmentMetaRateBps] = 2300
+	fee, err := pricing.NewAdjustment(pricing.AdjustmentTax, "tax.fee", shared.MustNewMoney(7, "EUR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pctx.Adjustments = []pricing.Adjustment{ship, fee}
+
+	got, err := pricing.TaxByRate(&pctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		bps    int
+		amount int64
+	}{{2300, 460 + 230 + 115}, {800, 80}, {0, 7}}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i, w := range want {
+		if got[i].RateBps != w.bps || got[i].Amount.Amount() != w.amount {
+			t.Errorf("row %d = %d bps %d, want %d bps %d", i, got[i].RateBps, got[i].Amount.Amount(), w.bps, w.amount)
+		}
+	}
+	if rows, err := pricing.TaxByRate(nil); err != nil || rows != nil {
+		t.Fatalf("nil = %v, %v", rows, err)
+	}
+}

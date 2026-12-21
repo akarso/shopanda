@@ -12,6 +12,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	"github.com/akarso/shopanda/internal/domain/pricing"
 	"github.com/akarso/shopanda/internal/domain/shared"
+	"github.com/akarso/shopanda/internal/domain/store"
 	"github.com/akarso/shopanda/internal/domain/tax"
 	"github.com/akarso/shopanda/internal/platform/apperror"
 )
@@ -597,4 +598,40 @@ func mustVariant(t *testing.T, id, productID, sku string) *catalog.Variant {
 		t.Fatalf("NewVariant: %v", err)
 	}
 	return &v
+}
+
+type taxClassConfig map[string]interface{}
+
+func (m taxClassConfig) Get(_ context.Context, key string) (interface{}, error) {
+	return m[key], nil
+}
+
+// PR-1913c: the store's default tax class replaces standard; digital stays.
+func TestValidateCartStep_UsesStoreDefaultTaxClass(t *testing.T) {
+	variants := &mockVariantRepo{variants: map[string]*catalog.Variant{
+		"v-simple":       mustVariant(t, "v-simple", "prod-simple", "SKU-S"),
+		"v-downloadable": mustVariant(t, "v-downloadable", "prod-downloadable", "SKU-D"),
+	}}
+	products := &mockProductRepo047{products: map[string]*catalog.Product{
+		"prod-simple":       {ID: "prod-simple", Status: catalog.StatusActive, Type: catalog.TypeSimple},
+		"prod-downloadable": {ID: "prod-downloadable", Status: catalog.StatusActive, Type: catalog.TypeDownloadable},
+	}}
+	step := newValidateCartStep(variants, products).
+		WithDownloadableFiles(stubCheckoutDownloadableFileCount{n: 1}).
+		WithTaxConfig(taxClassConfig{
+			"tax.default_class":                  "zero",
+			"store::store-pl::tax.default_class": "reduced",
+		})
+
+	cctx := checkout.NewContext("cart-1", "cust-1", "PLN")
+	cctx.Cart = cartWithItems(t, "cust-1", "v-simple", "v-downloadable")
+	ctx := store.WithStore(context.Background(), &store.Store{ID: "store-pl", Country: "PL"})
+	if err := step.Execute(ctx, cctx); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	raw, _ := cctx.GetMeta("tax_classes")
+	classes := raw.(map[string]string)
+	if classes["v-simple"] != tax.TaxClassReduced || classes["v-downloadable"] != tax.TaxClassDigital {
+		t.Fatalf("tax_classes = %v, want simple=reduced (store override), downloadable=digital", classes)
+	}
 }

@@ -174,7 +174,11 @@ func (r *SearchIndexRunRepo) List(ctx context.Context, limit, offset int) ([]dom
 		return nil, fmt.Errorf("search_index_run_repo: list: %w", err)
 	}
 	defer rows.Close()
+	return scanRunRows(rows)
+}
 
+// scanRunRows reads the rows of List and ListRunGrid.
+func scanRunRows(rows *sql.Rows) ([]domainsearch.Run, error) {
 	out := make([]domainsearch.Run, 0)
 	for rows.Next() {
 		var run domainsearch.Run

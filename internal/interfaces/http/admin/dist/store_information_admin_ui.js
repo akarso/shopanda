@@ -82,21 +82,6 @@
         return true;
     }
 
-    function sidebarLinkIsActive(href, currentPath) {
-        if (!href || !currentPath) {
-            return false;
-        }
-        // Exact match for General settings so Store Information is not current too.
-        if (href === "/admin/settings") {
-            return currentPath === "/admin/settings";
-        }
-        if (href === "/admin") {
-            return false;
-        }
-        return currentPath.indexOf(href) === 0 &&
-            (currentPath.length === href.length || currentPath.charAt(href.length) === "/");
-    }
-
     function existingTaxValue(taxIDs, type) {
         if (!type || !taxIDs) {
             return null;
@@ -173,8 +158,8 @@
             '<label>Domain / URL<input name="domain"></label>' +
             '<label>Country<input name="country" required></label>' +
             '<label>Language<input name="language" required></label>' +
-            '<label>Other languages<input name="extra_languages" placeholder="e.g. es, pt-BR"></label>' +
-            '<p class="settings-scope-note">Shoppers may switch to these besides the main language, with ?lang= or their browser setting. Leave empty for the main language only.</p>' +
+            '<div class="admin-field admin-form-wide"><label>Other languages<input name="extra_languages" placeholder="e.g. es, pt-BR"></label>' +
+            '<p class="settings-scope-note">Shoppers may switch to these besides the main language, with ?lang= or their browser setting. Leave empty for the main language only.</p></div>' +
             '<label>Currency<input name="currency" required></label>' +
             '<label><input type="checkbox" name="is_default"> Default store</label>';
     }
@@ -323,7 +308,6 @@
         storeScopeMatches: storeScopeMatches,
         shouldApplyWriteResult: shouldApplyWriteResult,
         headerContextChangeRequiresRemount: headerContextChangeRequiresRemount,
-        sidebarLinkIsActive: sidebarLinkIsActive,
         existingTaxValue: existingTaxValue,
         taxSubmitLabel: taxSubmitLabel,
         shouldConfirmTaxOverwrite: shouldConfirmTaxOverwrite,

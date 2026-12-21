@@ -170,8 +170,10 @@ func (o *Order) ApplyStoreCredit(amount shared.Money) error {
 	return nil
 }
 
-// Subtotal is the goods total before discounts (sum of unit price ×
-// quantity): TotalAmount + DiscountAmount.
+// Subtotal is TotalAmount + DiscountAmount: the goods before discounts,
+// net of VAT. With tax-inclusive lines (PR-1913b) the discount still
+// contains VAT, so Subtotal − DiscountAmount + TaxAmount stays the goods
+// amount the shopper paid.
 func (o Order) Subtotal() (shared.Money, error) {
 	return o.TotalAmount.AddChecked(o.orZero(o.DiscountAmount))
 }

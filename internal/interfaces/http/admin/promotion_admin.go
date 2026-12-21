@@ -22,6 +22,9 @@ type PromotionAdminHandler struct {
 	auditor    *admin.Auditor
 	evaluators *promotion.EvaluatorRegistry
 	regional   locale.ConfigGetter
+	grid       promotion.GridReader
+	batch      *admin.PromotionBatch
+	now        func() time.Time
 }
 
 // NewPromotionAdminHandler creates a PromotionAdminHandler with a default auditor.
@@ -37,7 +40,7 @@ func NewPromotionAdminHandlerWithAuditor(promotions promotion.PromotionRepositor
 	if auditor == nil {
 		panic("PromotionAdminHandler: auditor must not be nil")
 	}
-	return &PromotionAdminHandler{promotions: promotions, auditor: auditor, evaluators: promotion.NewEvaluatorRegistry()}
+	return &PromotionAdminHandler{promotions: promotions, auditor: auditor, evaluators: promotion.NewEvaluatorRegistry(), now: time.Now}
 }
 
 // WithEvaluators sets the registry used to validate rules trees and list
@@ -437,9 +440,13 @@ func (h *PromotionAdminHandler) List() http.HandlerFunc {
 			httpshared.JSONError(w, err)
 			return
 		}
-		offset, limit, err := httpshared.ParsePagination(r)
+		offset, limit, err := httpshared.ParseAdminPagination(r)
 		if err != nil {
 			httpshared.JSONError(w, err)
+			return
+		}
+		if h.grid != nil {
+			h.listGrid(w, r, loc, offset, limit)
 			return
 		}
 

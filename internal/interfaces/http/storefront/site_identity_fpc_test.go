@@ -57,7 +57,7 @@ func (m fpcStores) Update(context.Context, *store.Store) error        { return n
 
 type fpcAssets map[string]string
 
-func (m fpcAssets) PublicURL(_ context.Context, id string) (string, error) {
+func (m fpcAssets) PublicImageURL(_ context.Context, id string) (string, error) {
 	u, ok := m[id]
 	if !ok {
 		return "", apperror.Validation("media asset not found")

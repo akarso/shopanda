@@ -14,6 +14,7 @@ import (
 	importctx "github.com/akarso/shopanda/internal/application/importctx"
 	searchApp "github.com/akarso/shopanda/internal/application/search"
 	"github.com/akarso/shopanda/internal/domain/catalog"
+	"github.com/akarso/shopanda/internal/domain/inventory"
 	"github.com/akarso/shopanda/internal/platform/event"
 	"github.com/akarso/shopanda/internal/platform/id"
 )
@@ -62,6 +63,16 @@ type ProductImporter struct {
 	reindex   *searchApp.ReindexService
 	images    ImageResolver
 	relations RelationStore
+	// documents and documentURLs back the documents column (PR-1962c3).
+	documents    DocumentStore
+	documentURLs DocumentResolver
+	// stockSettings backs the track_stock column (PR-1982d).
+	stockSettings StockSettingsStore
+	// attributeGroups backs the attribute_group column (PR-2157b); the
+	// list is read once, on the first row that sets a group.
+	attributeGroups       AttributeGroupLister
+	attributeGroupList    []catalog.AttributeGroup
+	attributeGroupsLoaded bool
 	// sourceLines is set by CatalogImporter (see sourceLine).
 	sourceLines []int
 }
@@ -135,6 +146,9 @@ var requiredColumns = []string{"name", "slug", "sku"}
 // "status" is reserved for product lifecycle (PR-1081). Empty cells on create
 // are draft. A non-empty consensus that differs from the stored value on an
 // existing product is an error — CSV does not update status.
+// tax_class is the product tax class (PR-1913j), create-only like the
+// columns above: blank is the shop default; an existing product's class is
+// changed on the product form or with Update attributes.
 // has_weight and weight_kg are the product weight (PR-2130), create-only like
 // the columns above: blank has_weight is the type default, blank weight_kg is
 // no weight. variant_weight_kg is each new variant's weight override.
@@ -146,6 +160,14 @@ var requiredColumns = []string{"name", "slug", "sku"}
 // upsells and cross_sells are the related products (PR-2132): product slugs
 // separated by "|", in order, create-only the same way and saved after every
 // product of the file is created.
+// documents are the product's PDF documents (PR-1962c3): public media library
+// PDF URLs separated by "|", each optionally followed by "::" and a title,
+// create-only the same way and saved after every product is created.
+// track_stock is the product's stock tracking choice (PR-1982d): on, off or
+// blank to follow the shop, create-only the same way and saved after every
+// product is created.
+// attribute_group is the product's attribute group (PR-2157b): the code of a
+// group a product chooses, or blank for none; create-only the same way.
 // A CSV that previously used a free-form attribute column with one of these
 // names must rename that attribute; values in the reserved columns are never
 // stored in variant.Attributes.
@@ -157,6 +179,8 @@ var knownColumns = map[string]struct{}{
 	"has_weight": {}, "weight_kg": {}, "variant_weight_kg": {}, "weight_lb": {}, "variant_weight_lb": {},
 	"image_url": {}, "gallery_images": {},
 	"upsells": {}, "cross_sells": {},
+	"documents": {}, "track_stock": {},
+	"tax_class": {}, "attribute_group": {},
 }
 
 // Import reads CSV rows from r and persists them as products and variants.
@@ -177,9 +201,13 @@ var knownColumns = map[string]struct{}{
 //	weight_kg    — product weight in kg, comma or dot, at most 3 decimals (optional; create-only)
 //	variant_weight_kg — variant weight override in kg (optional; empty → product weight)
 //	weight_lb, variant_weight_lb — the same in pounds, at most 3 decimals (set kg or lb, not both)
+//	tax_class    — standard, reduced, zero or digital, case-insensitive (optional; empty → shop default; create-only)
+//	attribute_group — code of a group a product chooses (optional; empty → none; create-only)
 //	image_url    — featured image, a media library URL (optional; create-only)
 //	gallery_images — extra images, media library URLs separated by | (optional; at most 19; create-only)
 //	upsells, cross_sells — related product slugs separated by | (optional; at most 20 each; create-only)
+//	documents    — PDF URLs of the media library separated by |, each optionally URL::Title (optional; at most 20; create-only)
+//	track_stock  — on or off, case-insensitive (optional; empty → follows the shop setting; create-only)
 //	sku          — variant SKU (required)
 //	variant_name — variant display name (optional)
 //
@@ -286,9 +314,13 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			weightLbRaw:      colValRow(rowMap, "weight_lb"),
 			variantLbRaw:     colValRow(rowMap, "variant_weight_lb"),
 			imageURL:         colValRow(rowMap, "image_url"),
+			attributeGroup:   colValRow(rowMap, "attribute_group"),
 		}
 		row.parseWeights()
+		row.parseTaxClass(colValRow(rowMap, "tax_class"))
 		row.parseGallery(colValRow(rowMap, "gallery_images"))
+		row.parseDocuments(colValRow(rowMap, "documents"))
+		row.parseTrackStock(colValRow(rowMap, "track_stock"))
 		for i, rc := range relationColumns {
 			row.related[i] = row.parseRelated(rc.column, colValRow(rowMap, rc.column))
 		}
@@ -352,11 +384,17 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			result.Errors = append(result.Errors, fmt.Sprintf("line %d: invalid has_weight %q", row.lineNum, row.hasWeightRaw))
 			rowFailed = true
 		}
+		for _, e := range []string{row.taxClassErr, row.trackStockErr} {
+			if e != "" {
+				result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, e))
+				rowFailed = true
+			}
+		}
 		for _, e := range append(row.weightErrs, row.relationErrs...) {
 			result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, e))
 			rowFailed = true
 		}
-		for _, e := range row.galleryErrs {
+		for _, e := range append(row.galleryErrs, row.documentErrs...) {
 			result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", row.lineNum, e))
 			rowFailed = true
 		}
@@ -380,10 +418,13 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 	}
 
 	// 3. For each group, validate and write in a transaction
-	resolvedImages := map[string]resolvedImage{}
+	resolvedImages := map[string]resolvedAsset{}
+	resolvedDocuments := map[string]resolvedAsset{} // document URL → asset id
 	slugs := &slugLookup{products: imp.products, cache: map[string]*catalog.Product{}}
 	createdBySlug := map[string]string{}
 	var relationsToSave []pendingRelations
+	var documentsToSave []pendingDocuments
+	var trackStockToSave []pendingTrackStock
 	for slug, rows := range groups {
 		if skipSlugGroupSiblings(slug, rows, failedLines, result) {
 			continue
@@ -501,11 +542,33 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 		groupHasWeight, groupWeightKey, weightErrs := groupWeight(slug, rows, weightType)
 		groupImage, groupGallery, imageErrs := groupImages(slug, rows)
 		weightErrs = append(weightErrs, imageErrs...)
+		groupTax, taxErrs := groupTaxClass(slug, rows)
+		weightErrs = append(weightErrs, taxErrs...)
+		groupAttrGroup, attrGroupErrs := groupAttributeGroup(slug, rows)
+		// Only a new product's group is checked: an existing product must
+		// keep its group (existingAttributeGroupMismatches), so a re-import
+		// after the group was deleted, or put on every product, still
+		// matches (PR-2157b).
+		if len(attrGroupErrs) == 0 && existing == nil {
+			attrGroupErrs = imp.checkAttributeGroup(ctx, groupAttrGroup)
+		}
+		weightErrs = append(weightErrs, attrGroupErrs...)
 		groupRelated, relationErrs := groupRelations(slug, rows)
 		if len(relationErrs) == 0 {
 			relationErrs = imp.checkRelationRefs(ctx, groupRelated, groups, slugs)
 		}
 		weightErrs = append(weightErrs, relationErrs...)
+		groupDocsKey, docErrs := groupDocuments(slug, rows)
+		var groupDocs []catalog.ProductDocument
+		if len(docErrs) == 0 {
+			groupDocs, docErrs = imp.resolveDocuments(ctx, groupDocsKey, resolvedDocuments)
+		}
+		weightErrs = append(weightErrs, docErrs...)
+		groupTrack, trackErrs := groupTrackStock(slug, rows)
+		if len(trackErrs) == 0 {
+			trackErrs = imp.checkTrackStockStore(groupTrack)
+		}
+		weightErrs = append(weightErrs, trackErrs...)
 		if len(weightErrs) > 0 {
 			for _, row := range rows {
 				for _, msg := range weightErrs {
@@ -583,7 +646,11 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 			}
 			mismatch := existingWeightMismatches(existing, groupHasWeight, groupWeightKey)
 			mismatch = append(mismatch, existingImageMismatches(existing, groupImage, groupGallery)...)
+			mismatch = append(mismatch, existingTaxClassMismatches(existing, groupTax)...)
+			mismatch = append(mismatch, existingAttributeGroupMismatches(existing, groupAttrGroup)...)
 			mismatch = append(mismatch, imp.existingRelationMismatches(ctx, existing, groupRelated, slugs)...)
+			mismatch = append(mismatch, imp.existingDocumentMismatches(ctx, existing, groupDocs)...)
+			mismatch = append(mismatch, imp.existingTrackStockMismatches(ctx, existing, groupTrack)...)
 			if len(mismatch) > 0 {
 				for _, row := range rows {
 					for _, msg := range mismatch {
@@ -633,6 +700,8 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 				p.HasWeight = groupHasWeight == "true"
 			}
 			p.WeightGrams = rows[0].weightGrams
+			p.TaxClass = groupTax
+			p.AttributeGroup = groupAttrGroup
 			if errs := imp.applyImportImages(ctx, &p, groupImage, groupGallery, resolvedImages); len(errs) > 0 {
 				for _, row := range rows {
 					for _, msg := range errs {
@@ -712,6 +781,20 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 				lines[i] = pv.lineNum
 			}
 			relationsToSave = append(relationsToSave, pendingRelations{slug: slug, lines: lines, lists: groupRelated})
+		}
+		if existing == nil && len(groupDocs) > 0 {
+			lines := make([]int, len(pvs))
+			for i, pv := range pvs {
+				lines[i] = pv.lineNum
+			}
+			documentsToSave = append(documentsToSave, pendingDocuments{slug: slug, lines: lines, docs: groupDocs})
+		}
+		if groupTrack != inventory.TrackStockInherit { // saveTrackStock skips existing products
+			lines := make([]int, len(pvs))
+			for i, pv := range pvs {
+				lines[i] = pv.lineNum
+			}
+			trackStockToSave = append(trackStockToSave, pendingTrackStock{slug: slug, lines: lines, mode: groupTrack})
 		}
 
 		// 4. Write in transaction (when txStarter available), else direct writes
@@ -849,6 +932,8 @@ func (imp *ProductImporter) Import(ctx context.Context, r io.Reader) (*Result, e
 	}
 
 	imp.saveRelations(ctx, relationsToSave, createdBySlug, slugs, result)
+	imp.saveDocuments(ctx, documentsToSave, createdBySlug, result)
+	imp.saveTrackStock(ctx, trackStockToSave, createdBySlug, result)
 
 	if err := imp.triggerCreatedReindex(createdProductIDs); err != nil {
 		return result, err
@@ -935,6 +1020,56 @@ type productImportRow struct {
 	galleryErrs       []string
 	related           [2][]string // per relationColumns
 	relationErrs      []string
+	documents         []csvDocument
+	documentErrs      []string
+	taxClass          string // normalized; "" = shop default
+	attributeGroup    string // trimmed; "" = none chosen (PR-2157b)
+	taxClassErr       string
+	trackStock        inventory.TrackStockMode
+	trackStockErr     string
+}
+
+// parseTaxClass reads the tax_class cell (PR-1913j).
+func (row *productImportRow) parseTaxClass(raw string) {
+	class, err := catalog.NormalizeProductTaxClass(raw)
+	if err != nil {
+		row.taxClassErr = fmt.Sprintf("invalid tax_class %q: %v", raw, err)
+		return
+	}
+	row.taxClass = class
+}
+
+// groupTaxClass is the slug group's tax class: every row empty, or every row
+// the same class (an empty cell counts as the shop default when any is set).
+func groupTaxClass(slug string, rows []productImportRow) (string, []string) {
+	class, conflict, seen := slugGroupConsensus(rows, func(r productImportRow) string { return r.taxClass }, "")
+	if !conflict {
+		return class, nil
+	}
+	shown := make([]string, len(seen))
+	for i, v := range seen {
+		shown[i] = v
+		if v == "" {
+			shown[i] = "(shop default)"
+		}
+	}
+	return "", []string{fmt.Sprintf("conflicting tax_class values for slug %q: %s (empty cells count as the shop default when any tax_class is set)", slug, strings.Join(shown, ", "))}
+}
+
+// existingTaxClassMismatches refuses a different class for an existing
+// product: CSV creates products, it does not update them.
+func existingTaxClassMismatches(existing *catalog.Product, class string) []string {
+	if class == "" || class == existing.TaxClass {
+		return nil
+	}
+	stored := existing.TaxClass
+	if stored == "" {
+		stored = "shop default"
+	}
+	return []string{fmt.Sprintf(
+		"tax_class updates via CSV are not supported (product %q has tax class %s, CSV has %q); change it on the product form or with Update attributes in the product list",
+		existing.Slug, stored, class,
+	)}
 }
 
 // parseWeights reads weight_kg / weight_lb and variant_weight_kg /

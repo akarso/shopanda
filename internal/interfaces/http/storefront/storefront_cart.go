@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/akarso/shopanda/internal/domain/translation"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"github.com/akarso/shopanda/internal/domain/cart"
 	"github.com/akarso/shopanda/internal/domain/catalog"
 	domainext "github.com/akarso/shopanda/internal/domain/extension"
+	"github.com/akarso/shopanda/internal/domain/locale"
 	"github.com/akarso/shopanda/internal/domain/shared"
 	"github.com/akarso/shopanda/internal/domain/store"
 	httpshared "github.com/akarso/shopanda/internal/interfaces/http/shared"
@@ -117,7 +119,17 @@ type StorefrontCartExtensionField struct {
 	Label    string
 	Type     string
 	Required bool
-	Options  []string
+	// Options are the enum values, kept for themes written before PR-1957.
+	Options []string
+	// Choices pair each enum value with its label in the request language
+	// (else the default label, else the value).
+	Choices []StorefrontCartExtensionChoice
+}
+
+// StorefrontCartExtensionChoice is one enum option of a cart form field.
+type StorefrontCartExtensionChoice struct {
+	Value string
+	Label string
 }
 
 type StorefrontCartItem struct {
@@ -133,7 +145,8 @@ type StorefrontCartItem struct {
 	// Backorder is set when the line is above stock on hand and the rest
 	// is sold on backorder (PR-1982).
 	Backorder bool
-	productID string // cross-sell lookup (PR-1980)
+	productID string       // cross-sell lookup (PR-1980)
+	unitPrice shared.Money // entered unit price, for the gross display (PR-1913i)
 }
 
 type StorefrontCartExtensionDisplay struct {
@@ -145,7 +158,23 @@ type StorefrontCartSummary struct {
 	ItemCount     int
 	TotalQuantity int
 	SubtotalText  string
-	subtotal      shared.Money
+	// Tax breakdown (PR-1913i), set when a Settings → Tax display switch is
+	// on: products' Net, VAT per rate and their gross total, with the
+	// discount when one applies. Shipping is not included.
+	ShowTaxBreakdown bool
+	DiscountText     string
+	NetText          string
+	TaxRows          []StorefrontTaxRow
+	TotalText        string
+	// subtotal stays the entered amount: shipping limits use it.
+	subtotal shared.Money
+	cart     *cart.Cart
+}
+
+// StorefrontTaxRow is one VAT line of the cart summary ("VAT 23%").
+type StorefrontTaxRow struct {
+	Label      string
+	AmountText string
 }
 
 type StorefrontCartPageData struct {
@@ -402,6 +431,8 @@ func (h *StorefrontHandler) buildCartPageResponse(w http.ResponseWriter, r *http
 		return StorefrontCartPageData{}, err
 	}
 	page.ClaimNotice = layout.ClaimNotice
+	// Cart page, mini cart and cart updates: store country (PR-1913i).
+	h.withCartTax(r, page.Items, &page.Summary, "")
 	return page, nil
 }
 
@@ -439,6 +470,7 @@ func (h *StorefrontHandler) buildCartPageData(r *http.Request, layout Storefront
 		TotalQuantity: currentCart.TotalQuantity(),
 		SubtotalText:  formatStorefrontMoney(money, subtotal.Amount(), subtotal.Currency()),
 		subtotal:      subtotal,
+		cart:          currentCart,
 	}
 	return page, nil
 }
@@ -451,6 +483,7 @@ func (h *StorefrontHandler) storefrontCartItem(r *http.Request, cartID string, i
 		Quantity:      item.Quantity,
 		UnitPriceText: formatStorefrontMoney(money, item.UnitPrice.Amount(), item.UnitPrice.Currency()),
 		LineTotalText: formatStorefrontMoney(money, lineTotal.Amount(), lineTotal.Currency()),
+		unitPrice:     item.UnitPrice,
 	}
 	if h.extensions != nil {
 		extensions, err := cartItemExtensions(r.Context(), h.extensions, cartID, item.VariantID)
@@ -509,7 +542,7 @@ func (h *StorefrontHandler) resolveCartForm(r *http.Request, productID string) *
 		VariantID:       variants[0].ID,
 		Quantity:        1,
 		RedirectTo:      r.URL.Path,
-		ExtensionFields: h.storefrontCartExtensionFields(),
+		ExtensionFields: h.storefrontCartExtensionFields(translation.LanguageFromContext(r.Context())),
 	}
 }
 
@@ -731,8 +764,13 @@ func (h *StorefrontHandler) prepareConfigurablePrices(r *http.Request, form *Sto
 		form.PriceText = formatStorefrontMoney(money, minAmount, currency)
 		return priced, false
 	}
-	form.PriceText = "From " + formatStorefrontMoney(money, minAmount, currency) + " to " + formatStorefrontMoney(money, maxAmount, currency)
+	form.PriceText = storefrontPriceRangeText(money, minAmount, maxAmount, currency)
 	return priced, false
+}
+
+// storefrontPriceRangeText is a configurable product's price range.
+func storefrontPriceRangeText(money locale.Formatter, minAmount, maxAmount int64, currency string) string {
+	return "From " + formatStorefrontMoney(money, minAmount, currency) + " to " + formatStorefrontMoney(money, maxAmount, currency)
 }
 
 // configurableVariantHasSellPrice reports whether variantID has a price in
@@ -755,7 +793,7 @@ func (h *StorefrontHandler) configurableVariantHasSellPrice(r *http.Request, var
 	return prices[variantID] != nil, nil
 }
 
-func (h *StorefrontHandler) storefrontCartExtensionFields() []StorefrontCartExtensionField {
+func (h *StorefrontHandler) storefrontCartExtensionFields(lang string) []StorefrontCartExtensionField {
 	if h.extensions == nil {
 		return nil
 	}
@@ -774,7 +812,19 @@ func (h *StorefrontHandler) storefrontCartExtensionFields() []StorefrontCartExte
 			Type:     string(field.Type),
 			Required: field.Validation.Required,
 			Options:  field.Validation.Options,
+			Choices:  storefrontExtensionChoices(field.Validation, lang),
 		})
+	}
+	return out
+}
+
+func storefrontExtensionChoices(v domainext.Validation, lang string) []StorefrontCartExtensionChoice {
+	if len(v.Options) == 0 {
+		return nil
+	}
+	out := make([]StorefrontCartExtensionChoice, len(v.Options))
+	for i, value := range v.Options {
+		out[i] = StorefrontCartExtensionChoice{Value: value, Label: v.OptionText(value, lang)}
 	}
 	return out
 }
@@ -841,9 +891,13 @@ func storefrontExtensionDisplays(tx storefrontText, items []cartItemExtensionRes
 		if label == "" {
 			label = item.FieldCode
 		}
+		value := formatStorefrontExtensionValue(tx, item.Value)
+		if item.ValueLabel != "" {
+			value = item.ValueLabel
+		}
 		out = append(out, StorefrontCartExtensionDisplay{
 			Label: label,
-			Value: formatStorefrontExtensionValue(tx, item.Value),
+			Value: value,
 		})
 	}
 	return out

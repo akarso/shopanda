@@ -218,3 +218,41 @@ test("older stats response does not overwrite a newer one", async function () {
     await pOld;
     assert.deepEqual(shown, ["after-clear"]);
 });
+
+test("PR-1906c: an empty value names what to do; onCleared runs after a clear, not after a failure", async function () {
+    var messages = [];
+    var cleared = [];
+    var answer = { message: "ok" };
+    var busyDone;
+    var els = fakeForm();
+    ui.bindClearForm(els, {
+        withBusy: function (btn, label, startAction, afterRestore) {
+            busyDone = withBusyMatchingSPA(btn, label, startAction, afterRestore);
+            return busyDone;
+        },
+        clear: function () { return Promise.resolve(answer); },
+        onCleared: function (mode) { cleared.push(mode); },
+        onMessage: function (kind, text) { messages.push(kind + ":" + text); }
+    });
+    ["tag", "prefix", "key"].forEach(function (mode) {
+        els.modeSelect.value = mode;
+        els.form.dispatch("submit");
+    });
+    assert.deepEqual(messages, [
+        "error:Choose a tag or enter one under Other value….",
+        "error:Choose a prefix or enter one under Other value….",
+        "error:Choose a stored key or type it."
+    ]);
+    els.modeSelect.value = "tag";
+    els.valueInput.value = "fpc:listing";
+    els.form.dispatch("submit");
+    await busyDone;
+    assert.deepEqual(cleared, ["tag"]);
+    assert.equal(els.valueInput.value, "");
+    answer = { error: "nope" };
+    els.valueInput.value = "fpc:listing";
+    els.form.dispatch("submit");
+    await busyDone;
+    assert.deepEqual(cleared, ["tag"], "a failed clear keeps the choice");
+    assert.equal(els.valueInput.value, "fpc:listing");
+});

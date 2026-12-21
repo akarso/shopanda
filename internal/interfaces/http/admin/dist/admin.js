@@ -214,9 +214,6 @@
         "/admin/settings/inventory": { title: "Inventory Settings", render: renderStockSettingsPage, auth: true },
         // Store Management
         "/admin/store": { title: "Stores", render: renderStoresGrid, auth: true },
-        "/admin/store/domains": { title: "Domains", render: renderStoreDomainsPage, auth: true },
-        "/admin/store/languages": { title: "Languages", render: renderStoreLanguagesPage, auth: true },
-        "/admin/store/currencies": { title: "Currencies", render: renderStoreCurrenciesPage, auth: true },
         // Integrations
         "/admin/integrations": { title: "Integrations", render: renderIntegrationsPage, auth: true },
         "/admin/integrations/webhooks": { title: "Webhooks", render: renderWebhooksGrid, auth: true },
@@ -451,14 +448,12 @@
         return routes["/admin/dashboard"];
     }
     // --- Product Grid ---
-    var PRODUCTS_PAGE_SIZE = 20;
-
     function renderProductsGrid(container) {
         container.innerHTML = pageHeader('Products', '<button type="button" id="new-product-btn">New Product</button>') + '<div id="products-filters"></div><div id="products-grid-msg"></div><div id="products-batch-attributes"></div><div id="products-grid"></div><div id="products-pager"></div>';
         document.getElementById("new-product-btn").addEventListener("click", function() { navigateTo("/admin/products/new"); });
         var paging = ShopandaProductListPaging;
         // Selection outlives a page change so bulk edit reaches past page 1 (PR-2111).
-        var state = { offset: 0, weightMissing: false, selection: paging.createSelection() };
+        var state = { offset: 0, limit: ShopandaProductGridPicker.PAGE_SIZES[0], weightMissing: false, stock: "", selection: paging.createSelection() };
         bindProductsFilters(document.getElementById("products-filters"), state);
         loadProductsGridPage(state);
     }
@@ -468,6 +463,12 @@
         var toggle = box.querySelector('[data-products-filter="weight_missing"]');
         toggle.addEventListener("change", function () {
             state.weightMissing = toggle.checked;
+            state.offset = 0;
+            loadProductsGridPage(state);
+        });
+        var stock = box.querySelector('[data-products-filter="stock"]');
+        stock.addEventListener("change", function () {
+            state.stock = ShopandaProductListPaging.stockValue(stock.value);
             state.offset = 0;
             loadProductsGridPage(state);
         });
@@ -487,7 +488,7 @@
         // slow/failed forms request cannot block rows that are already available.
         Promise.all([
             api("/admin/grids/product.grid"),
-            api(paging.pageURL(state.offset, PRODUCTS_PAGE_SIZE, state))
+            api(paging.pageURL(state.offset, state.limit, state))
         ]).then(function (results) {
             var gridResponse = results[0] || {};
             var productsResponse = results[1] || {};
@@ -506,13 +507,14 @@
                 gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(productsResponse, 'Failed to load products.')) + '</p>';
                 return;
             }
-            var page = paging.pageSlice(productsRaw, PRODUCTS_PAGE_SIZE);
-            if (page.rows.length === 0 && state.offset > 0) {
-                state.offset = Math.max(0, state.offset - PRODUCTS_PAGE_SIZE);
+            var total = Math.max(0, Number(productsResponse.data.total) || 0);
+            if (productsRaw.length === 0 && state.offset > 0 && total > 0) {
+                // Past the last page (rows went away): show the last one.
+                ShopandaProductGridPicker.goToPage(state, Infinity, total);
                 loadProductsGridPage(state);
                 return;
             }
-            var products = normalizeProducts(page.rows);
+            var products = normalizeProducts(productsRaw);
             var html = '';
             html += '<table class="admin-table admin-table-list"><thead><tr>';
             if (canBatch) {
@@ -547,6 +549,10 @@
                             html += refCell(idRaw, idRaw ? "/admin/products/" + encodeURIComponent(idRaw) : "");
                             continue;
                         }
+                        if (col.name === "sku") {
+                            html += paging.skuCellHTML(p.skus, p.variantCount, p.id ? "/admin/products/" + encodeURIComponent(String(p.id)) : "");
+                            continue;
+                        }
                         if (col.name === "status") {
                             html += '<td>' + statusBadge(val) + '</td>';
                             continue;
@@ -563,8 +569,8 @@
             }
             html += '</tbody></table>';
             gridBox.innerHTML = html;
-            pagerBox.innerHTML = paging.pagerHTML(state.offset, PRODUCTS_PAGE_SIZE, products.length, page.hasNext);
-            bindProductsPager(pagerBox, state);
+            pagerBox.innerHTML = ShopandaProductGridPicker.pagerHTML(state, total, "Products", "Product list pages");
+            bindProductsPager(pagerBox, state, total);
             if (canBatch) {
                 mountProductBatchAttributes(gridBox, gridMsg, state.selection);
             }
@@ -582,15 +588,14 @@
         return userHasPermission("products.write") && typeof ShopandaProductBatchAttributesUI !== "undefined";
     }
 
-    function bindProductsPager(pagerBox, state) {
-        var buttons = pagerBox.querySelectorAll("[data-products-page]");
-        for (var i = 0; i < buttons.length; i++) {
-            buttons[i].addEventListener("click", function () {
-                var step = this.getAttribute("data-products-page") === "next" ? PRODUCTS_PAGE_SIZE : -PRODUCTS_PAGE_SIZE;
-                state.offset = Math.max(0, state.offset + step);
-                loadProductsGridPage(state);
-            });
-        }
+    function bindProductsPager(pagerBox, state, total) {
+        ShopandaAdminPager.bind(pagerBox, function (page) {
+            ShopandaProductGridPicker.goToPage(state, page, total);
+            loadProductsGridPage(state);
+        }, function (size) {
+            ShopandaProductGridPicker.setPageSize(state, size);
+            loadProductsGridPage(state);
+        });
     }
 
     function productBatchSelectAllHeader() {
@@ -723,23 +728,29 @@
         for (var i = 0; i < nodes.length; i++) {
             var node = nodes[i] || {};
             var children = Array.isArray(node.children) ? node.children : [];
-            var categoryLabel = esc((node.name || node.slug || node.id || 'Category'));
+            var categoryName = String(node.name || node.slug || node.id || 'Category');
+            var categoryLabel = esc(categoryName);
             var reindexControl = userHasPermission('search.reindex')
                 ? ' <button type="button" class="chip category-row-reindex" data-id="' + esc(String(node.id || '')) + '">Reindex now</button>'
                 : '';
             // PR-1977b: Move up / down / in / out, the keyboard alternative to dragging.
+            // PR-2159: moves and Delete are one group of square icon buttons.
             var orderingControls = window.ShopandaTreeDrag
-                ? ' ' + window.ShopandaTreeDrag.moveButtons(window.ShopandaTreeDrag.availableMoves(flat, String(node.id || '')), 'category ' + categoryLabel)
+                ? window.ShopandaTreeDrag.moveButtons(window.ShopandaTreeDrag.availableMoves(flat, String(node.id || '')), 'category ' + categoryName)
                 : '';
+            var deleteControl = window.ShopandaAdminIcons.button('x', 'Delete category ' + categoryName, {
+                kind: 'danger',
+                attrs: 'data-category-delete="' + esc(String(node.id || '')) + '" data-category-name="' + esc(String(node.name || node.slug || node.id || '')) + '"'
+            });
             html += '<li data-tree-id="' + esc(String(node.id || '')) + '">' +
                 '<div class="category-tree-row" data-tree-row>' +
                 '<span class="tree-drag-handle" data-tree-handle title="Drag to move" aria-hidden="true">&#8942;</span> ' +
+                // PR-1905: Edit first; moves are arrows and Delete is a cross.
+                '<a class="category-row-edit" href="/admin/categories/' + encodeURIComponent(String(node.id || '')) + '" data-link aria-label="Edit category ' + categoryLabel + '">Edit</a> ' +
                 '<strong>' + esc(node.name || node.slug || node.id || '') + '</strong>' +
                 ' <span class="settings-scope-note">/' + esc(node.slug || '') + '</span>' +
                 ' <span class="settings-scope-note">position ' + esc(String(node.position == null ? 0 : node.position)) + '</span>' +
-                orderingControls +
-                ' <a href="/admin/categories/' + encodeURIComponent(String(node.id || '')) + '" data-link>Edit</a>' +
-                ' <button type="button" aria-label="Delete category ' + categoryLabel + '" data-category-delete="' + esc(String(node.id || '')) + '" data-category-name="' + esc(String(node.name || node.slug || node.id || '')) + '">Delete</button>' +
+                ' ' + window.ShopandaAdminIcons.group(orderingControls + deleteControl) +
                 reindexControl +
                 '</div>' +
                 renderCategoryTreeNodes(children, flat) +
@@ -886,9 +897,9 @@
             '<p class="admin-back"><a href="/admin/catalog/categories" data-link>Back to categories</a></p>' +
             '<h2>' + title + '</h2>' +
             '<div id="category-form-msg"></div>' +
-            '<form id="category-form"><p>Loading…</p></form>' +
-            '<section id="category-products-panel" style="display:none; margin-top:2rem;">' +
-            '<h3>Assigned Products</h3>' +
+            '<form id="category-form" class="admin-form"><p>Loading…</p></form>' +
+            '<section id="category-products-panel" class="admin-section" style="display:none;">' +
+            '<h3>Products</h3>' +
             '<div id="category-products-msg"></div>' +
             '<div id="category-products-body"></div>' +
             '</section>';
@@ -997,267 +1008,69 @@
         });
     }
 
+    // setupCategoryProductAssignment shows two product grids on the category
+    // screen (PR-1918): the products in the category, with Remove selected,
+    // and the products not in it, with Assign selected. Both filter and page
+    // on the server, so any catalogue size works.
     function setupCategoryProductAssignment(categoryID) {
         var panel = document.getElementById('category-products-panel');
         var msg = document.getElementById('category-products-msg');
         var body = document.getElementById('category-products-body');
-        var pickerState = { offset: 0, limit: 50, search: '' };
-        var assignedState = { offset: 0, limit: 20, search: '' };
-        var assignedLookupLimit = 100;
-        if (!panel || !msg || !body) {
+        var picker = window.ShopandaProductGridPicker;
+        if (!panel || !msg || !body || !picker) {
             return;
         }
         panel.style.display = '';
+        body.innerHTML = '<h4>In this category</h4><div id="category-assigned-grid"></div>' +
+            '<h4>Add products</h4><div id="category-available-grid"></div>';
+        var path = '/admin/categories/' + encodeURIComponent(categoryID) + '/products/';
+        var grids = {};
 
         function setMessage(text, isError) {
-            msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : ' role="status" aria-live="polite"') + '>' + esc(text) + '</p>' : '';
+            msg.innerHTML = text ? adminAlertHTML(text, isError ? 'danger' : 'success') : '';
         }
 
-        function loadAllAssignedProducts() {
-            var all = [];
-
-            function loadBatch(offset) {
-                return api('/admin/categories/' + encodeURIComponent(categoryID) + '/products?offset=' + offset + '&limit=' + assignedLookupLimit).then(function (body) {
-                    if (body && body.error) {
-                        return Promise.reject(body);
-                    }
-                    var products = normalizeProducts(body && body.data && body.data.products);
-                    if (!Array.isArray(products)) {
-                        return Promise.reject(body);
-                    }
-                    for (var i = 0; i < products.length; i++) {
-                        all.push(products[i]);
-                    }
-                    if (products.length < assignedLookupLimit) {
-                        return all;
-                    }
-                    return loadBatch(offset + assignedLookupLimit);
+        function call(method) {
+            return function (productID) {
+                return api(path + encodeURIComponent(productID), { method: method }).then(function (res) {
+                    return !(res && res.error);
                 });
-            }
-
-            return loadBatch(0);
+            };
         }
 
-        function loadAssignments() {
-            body.innerHTML = '<p>Loading…</p>';
-            Promise.all([
-                api('/admin/categories/' + encodeURIComponent(categoryID) + '/products?offset=' + assignedState.offset + '&limit=' + assignedState.limit),
-                loadAllAssignedProducts(),
-                api('/admin/products?offset=' + pickerState.offset + '&limit=' + pickerState.limit)
-            ]).then(function (results) {
-                var assignedBody = results[0] || {};
-                var allAssignedProducts = results[1] || [];
-                var productsBody = results[2] || {};
-                if (assignedBody.error && assignedBody.error.code === 'forbidden') {
-                    body.innerHTML = '<p role="alert">Your account does not have categories access.</p>';
-                    return;
+        function done(verb) {
+            return function (ok, failed) {
+                var text = verb + ' ' + ok + ' product' + (ok === 1 ? '' : 's') + '.';
+                if (failed) {
+                    text += ' ' + failed + ' could not be changed and stay selected; try again.';
                 }
-                if (productsBody.error && productsBody.error.code === 'forbidden') {
-                    body.innerHTML = '<p role="alert">Your account does not have products access, so product assignment is unavailable.</p>';
-                    return;
-                }
-
-                var assignedProducts = normalizeProducts(assignedBody.data && assignedBody.data.products);
-                var allProducts = normalizeProducts(productsBody.data && productsBody.data.products);
-                if (!Array.isArray(assignedProducts) || !Array.isArray(allAssignedProducts) || !Array.isArray(allProducts)) {
-                    body.innerHTML = '<p role="alert">' + esc(extractErrorMessage(assignedBody.error ? assignedBody : productsBody, 'Failed to load assigned products.')) + '</p>';
-                    return;
-                }
-
-                // Keep the user on their current assigned-products page when possible,
-                // but step back one page if a mutation emptied the current page.
-                if (assignedState.offset > 0 && assignedProducts.length === 0) {
-                    assignedState.offset = Math.max(0, assignedState.offset - assignedState.limit);
-                    loadAssignments();
-                    return;
-                }
-
-                var assignedIDs = {};
-                for (var i = 0; i < allAssignedProducts.length; i++) {
-                    assignedIDs[String(allAssignedProducts[i].id || '')] = true;
-                }
-
-                var availableProducts = [];
-                for (var j = 0; j < allProducts.length; j++) {
-                    var candidate = allProducts[j] || {};
-                    if (!assignedIDs[String(candidate.id || '')]) {
-                        availableProducts.push(candidate);
-                    }
-                }
-
-                renderCategoryProductAssignmentView(assignedProducts, availableProducts, allProducts.length);
-            }).catch(function (err) {
-                body.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load assigned products.')) + '</p>';
-            });
+                setMessage(text, failed > 0);
+                grids.assigned.reload();
+                grids.available.reload();
+            };
         }
 
-        function renderCategoryProductAssignmentView(assignedProducts, availableProducts, loadedProductCount) {
-            body.innerHTML = renderCategoryProductAssignmentBody(assignedProducts, availableProducts, pickerState, loadedProductCount, assignedState);
-            bindCategoryProductAssignmentActions(categoryID, body, setMessage, loadAssignments, renderCategoryProductAssignmentView, assignedProducts, availableProducts, loadedProductCount, pickerState, assignedState);
-        }
-
-        loadAssignments();
-    }
-
-    function renderCategoryProductAssignmentBody(assignedProducts, availableProducts, pickerState, loadedProductCount, assignedState) {
-        var filteredAssignedProducts = filterProductAssignmentOptions(assignedProducts, pickerState.search);
-        var filteredAvailableProducts = filterProductAssignmentOptions(availableProducts, pickerState.search);
-        var pageNumber = Math.floor(pickerState.offset / pickerState.limit) + 1;
-        var hasPreviousPage = pickerState.offset > 0;
-        var hasNextPage = loadedProductCount >= pickerState.limit;
-        var assignedPageNumber = Math.floor((assignedState && assignedState.offset || 0) / (assignedState && assignedState.limit || 20)) + 1;
-        var totalAssignedPages = Math.max(1, Math.ceil(assignedProducts.length / (assignedState && assignedState.limit || 20)));
-        var hasAssignedPrev = (assignedState && assignedState.offset || 0) > 0;
-        var hasAssignedNext = assignedProducts.length >= (assignedState && assignedState.limit || 20);
-        var html = '<div style="margin-bottom:1rem">';
-        html += '<p class="settings-scope-note">Product picker page ' + esc(String(pageNumber)) + '.</p>';
-        html += '<label>Filter products<input type="search" id="category-product-search" placeholder="Search products" value="' + esc(pickerState.search || '') + '"></label>';
-        if (availableProducts.length > 0 && filteredAvailableProducts.length > 0) {
-            html += '<label>Assign product<select id="category-assignment-product">';
-            for (var i = 0; i < filteredAvailableProducts.length; i++) {
-                var product = filteredAvailableProducts[i] || {};
-                html += '<option value="' + esc(String(product.id || '')) + '">' + esc((product.name || product.slug || product.id || '') + ' (' + (product.slug || product.id || '') + ')') + '</option>';
-            }
-            html += '</select></label> <button type="button" id="assign-category-product-btn">Assign Product</button>';
-        } else if (availableProducts.length > 0) {
-            html += '<p class="settings-scope-note">No available products match this filter.</p>';
-        } else if (loadedProductCount > 0) {
-            html += '<p class="settings-scope-note">All products on this page are already assigned to this category.</p>';
-        } else {
-            html += '<p class="settings-scope-note">No products found on this page.</p>';
-        }
-        html += '<div style="margin-top:0.75rem">' +
-            '<button type="button" id="category-assignment-prev-page"' + (hasPreviousPage ? '' : ' disabled') + '>Previous Product Page</button> ' +
-            '<button type="button" id="category-assignment-next-page"' + (hasNextPage ? '' : ' disabled') + '>Next Product Page</button>' +
-            '</div>';
-        html += '</div>';
-        html += '<div style="margin-bottom:0.5rem">';
-        html += '<p class="settings-scope-note">Assigned products page ' + esc(String(assignedPageNumber)) + ' of ' + esc(String(totalAssignedPages)) + '.</p>';
-        html += '<button type="button" id="assigned-products-prev-page"' + (hasAssignedPrev ? '' : ' disabled') + '>Previous Assigned Page</button> ';
-        html += '<button type="button" id="assigned-products-next-page"' + (hasAssignedNext ? '' : ' disabled') + '>Next Assigned Page</button>';
-        html += '</div>';
-        html += '<table class="admin-table"><thead><tr><th scope="col">Name</th><th scope="col">Slug</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead><tbody>';
-        if (assignedProducts.length === 0) {
-            html += emptyStateCell(4, "No products assigned.");
-        } else if (filteredAssignedProducts.length === 0) {
-            html += emptyStateCell(4, "No assigned products match this filter.");
-        } else {
-            for (var j = 0; j < filteredAssignedProducts.length; j++) {
-                var assigned = filteredAssignedProducts[j] || {};
-                var productLabel = esc((assigned.name || assigned.slug || assigned.id || 'Product'));
-                html += '<tr>' +
-                    '<td>' + esc(assigned.name || '') + '</td>' +
-                    '<td>' + esc(assigned.slug || '') + '</td>' +
-                    '<td>' + esc(assigned.status || '') + '</td>' +
-                    '<td><button type="button" aria-label="Remove product ' + productLabel + '" data-category-product-remove="' + esc(String(assigned.id || '')) + '">Remove</button></td>' +
-                    '</tr>';
-            }
-        }
-        html += '</tbody></table>';
-        return html;
-    }
-
-    function bindCategoryProductAssignmentActions(categoryID, container, setMessage, reload, rerender, assignedProducts, availableProducts, loadedProductCount, pickerState, assignedState) {
-        var searchInput = document.getElementById('category-product-search');
-        if (searchInput) {
-            searchInput.addEventListener('input', function () {
-                pickerState.search = this.value || '';
-                pickerState.offset = 0;
-                assignedState.offset = 0;
-                reload();
-            });
-        }
-        var assignedPrevBtn = document.getElementById('assigned-products-prev-page');
-        if (assignedPrevBtn) {
-            assignedPrevBtn.addEventListener('click', function () {
-                if (assignedState.offset <= 0) return;
-                assignedState.offset = Math.max(0, assignedState.offset - assignedState.limit);
-                reload();
-            });
-        }
-        var assignedNextBtn = document.getElementById('assigned-products-next-page');
-        if (assignedNextBtn) {
-            assignedNextBtn.addEventListener('click', function () {
-                assignedState.offset += assignedState.limit;
-                reload();
-            });
-        }
-
-        var assignBtn = document.getElementById('assign-category-product-btn');
-        if (assignBtn) {
-            assignBtn.addEventListener('click', function () {
-                var select = document.getElementById('category-assignment-product');
-                var productID = select && select.value ? select.value : '';
-                if (!productID) {
-                    return;
-                }
-                api('/admin/categories/' + encodeURIComponent(categoryID) + '/products/' + encodeURIComponent(productID), { method: 'POST' }).then(function (body) {
-                    if (body && body.error) {
-                        setMessage(body.error.message || 'Failed to assign product.', true);
-                        return;
-                    }
-                    setMessage('Product assigned.', false);
-                    reload();
-                }).catch(function (err) {
-                    setMessage(extractErrorMessage(err, 'Failed to assign product.'), true);
-                });
-            });
-        }
-
-        var prevBtn = document.getElementById('category-assignment-prev-page');
-        if (prevBtn) {
-            prevBtn.addEventListener('click', function () {
-                if (pickerState.offset <= 0) {
-                    return;
-                }
-                pickerState.offset = Math.max(0, pickerState.offset - pickerState.limit);
-                reload();
-            });
-        }
-
-        var nextBtn = document.getElementById('category-assignment-next-page');
-        if (nextBtn) {
-            nextBtn.addEventListener('click', function () {
-                pickerState.offset += pickerState.limit;
-                reload();
-            });
-        }
-
-        var removeButtons = container.querySelectorAll('[data-category-product-remove]');
-        for (var i = 0; i < removeButtons.length; i++) {
-            removeButtons[i].addEventListener('click', function () {
-                var productID = this.getAttribute('data-category-product-remove');
-                api('/admin/categories/' + encodeURIComponent(categoryID) + '/products/' + encodeURIComponent(productID), { method: 'DELETE' }).then(function (body) {
-                    if (body && body.error) {
-                        setMessage(body.error.message || 'Failed to remove product.', true);
-                        return;
-                    }
-                    setMessage('Product removed from category.', false);
-                    reload();
-                }).catch(function (err) {
-                    setMessage(extractErrorMessage(err, 'Failed to remove product.'), true);
-                });
-            });
-        }
-    }
-
-    function filterProductAssignmentOptions(products, searchTerm) {
-        if (!Array.isArray(products)) {
-            return [];
-        }
-        var query = String(searchTerm || '').trim().toLowerCase();
-        if (!query) {
-            return products.slice();
-        }
-        var out = [];
-        for (var i = 0; i < products.length; i++) {
-            var product = products[i] || {};
-            var text = ((product.name || '') + ' ' + (product.slug || '') + ' ' + (product.id || '')).toLowerCase();
-            if (text.indexOf(query) !== -1) {
-                out.push(product);
-            }
-        }
-        return out;
+        grids.assigned = picker.mount({
+            host: document.getElementById('category-assigned-grid'),
+            api: api,
+            base: { category_id: categoryID },
+            prefix: 'category-assigned',
+            actionLabel: 'Remove selected',
+            danger: true,
+            emptyText: 'No products in this category.',
+            onAction: call('DELETE'),
+            onDone: done('Removed')
+        });
+        grids.available = picker.mount({
+            host: document.getElementById('category-available-grid'),
+            api: api,
+            base: { not_in_category_id: categoryID },
+            prefix: 'category-available',
+            actionLabel: 'Assign selected',
+            emptyText: 'No products match, or every product is already in this category.',
+            onAction: call('POST'),
+            onDone: done('Assigned')
+        });
     }
 
     function renderCategoryFormFields(categories, category) {
@@ -1272,7 +1085,7 @@
             '<label>Meta (JSON)<textarea name="meta">' + esc(formatCategoryMeta(category && category.meta ? category.meta : {})) + '</textarea></label>' +
             '<button type="submit">' + (category ? 'Save Category' : 'Create Category') + '</button>';
         if (category) {
-            html += ' <button type="button" id="delete-category-btn" class="contrast">Delete Category</button>';
+            html += ' <button type="button" id="delete-category-btn" class="admin-button-danger">Delete Category</button>';
         }
         return html;
     }
@@ -1466,38 +1279,41 @@
             '<h2>' + title + '</h2>' +
             '<div id="product-scope-banner" class="settings-scope-banner"></div>' +
             '<div id="product-form-msg"></div>' +
-            '<form id="product-form"></form>' +
-            '<section id="product-category-panel" style="display:none; margin-top:2rem;">' +
-            '<h3>Categories</h3>' +
-            '<p class="settings-scope-note">Toggle categories in the tree to assign or remove this product. Changes save immediately.</p>' +
-            '<div id="product-category-msg"></div>' +
-            '<div id="product-category-body"></div>' +
-            '</section>' +
-            '<section id="variant-panel" style="display:none; margin-top:2rem;">' +
+            '<form id="product-form" class="admin-form"></form>' +
+            // PR-2156: after the form, the parts that save on their own, in
+            // this order: Variants, Stock rules (mounted after Variants),
+            // Categories, the type sections, Extensions, Reviews.
+            '<section id="variant-panel" class="admin-section" style="display:none;">' +
             '<h3>Variants</h3>' +
             '<div id="variant-msg"></div>' +
             '<div id="variant-list"></div>' +
-            '<form id="variant-create-form" class="variant-inline" style="margin-top:1rem;">' +
+            '<form id="variant-create-form" class="admin-form" style="margin-top:1rem;">' +
             '<label>SKU<input name="sku" required></label>' +
             '<label>Name<input name="name"></label>' +
             '<label>Weight (<span data-weight-unit>kg</span>)<input name="weight" type="text" inputmode="decimal" placeholder="blank = product weight"></label>' +
             '<button type="submit">Add Variant</button>' +
             '</form>' +
             '</section>' +
-            '<section id="product-extensions-panel" style="display:none; margin-top:2rem;">' +
-            '<h3>Extensions</h3>' +
-            '<p class="settings-scope-note">Custom product fields registered for the product scope. Values are saved separately from core product attributes.</p>' +
-            '<div id="product-extensions-msg"></div>' +
-            '<form id="product-extensions-form"></form>' +
-            '</section>' +
-            '<section id="product-reviews-panel" style="display:none; margin-top:2rem;">' +
-            '<h3>Reviews</h3>' +
-            '<div id="product-reviews-msg"></div>' +
-            '<div id="product-reviews-body"></div>' +
+            '<section id="product-category-panel" class="admin-section" style="display:none;">' +
+            '<h3>Categories</h3>' +
+            '<p class="settings-scope-note">Toggle categories in the tree to assign or remove this product. Changes save immediately.</p>' +
+            '<div id="product-category-msg"></div>' +
+            '<div id="product-category-body"></div>' +
             '</section>' +
             // Type-scoped sections from product.form schema (PR-1053). Later tracks
             // register via RegisterProductFormSection; visibility follows the type selector.
-            '<div id="product-type-sections-host"></div>';
+            '<div id="product-type-sections-host"></div>' +
+            '<section id="product-extensions-panel" class="admin-section" style="display:none;">' +
+            '<h3>Extensions</h3>' +
+            '<p class="settings-scope-note">Custom product fields registered for the product scope. Values are saved separately from core product attributes.</p>' +
+            '<div id="product-extensions-msg"></div>' +
+            '<form id="product-extensions-form" class="admin-form"></form>' +
+            '</section>' +
+            '<section id="product-reviews-panel" class="admin-section" style="display:none;">' +
+            '<h3>Reviews</h3>' +
+            '<div id="product-reviews-msg"></div>' +
+            '<div id="product-reviews-body"></div>' +
+            '</section>';
 
         var msg = document.getElementById("product-form-msg");
         var form = document.getElementById("product-form");
@@ -1510,7 +1326,7 @@
         renderProductScopeBanner(activeScope);
 
         var requests = [api("/admin/forms/product.form")];
-        var regionalRequest = loadShopRegional();
+        var regionalRequest = Promise.all([loadShopRegional(), loadProductTaxHints()]);
         if (productID) {
             requests.push(api("/admin/products/" + encodeURIComponent(productID)));
             if (activeScope.language) {
@@ -1544,8 +1360,6 @@
 
             var html = "";
             html += renderProductSchemaFields(schema.fields, product, translations, !!productID);
-            html += renderProductMediaField(product);
-            html += renderProductGalleryField(product);
             html += '<div class="admin-form-actions"><button type="submit">' + (productID ? 'Save Product' : 'Create Product') + '</button></div>';
             form.innerHTML = html;
 
@@ -1557,6 +1371,7 @@
                 setupProductDownloadableSection(typeSectionsHost, product, productID, form);
                 setupProductVoucherSettings(typeSectionsHost, product, productID);
                 setupProductRelationsSection(typeSectionsHost, productID);
+                setupProductDocumentsSection(typeSectionsHost, productID);
             }
             setupProductStockRules(container, productID);
             setupProductTypeSectionSwitch(form, container, {
@@ -1567,6 +1382,10 @@
             setupProductMediaPicker(form, product);
             setupProductGalleryField(form, product);
             bindProductWeightField(form);
+            var attributeGroupsAPI = productAttributeGroupsAPI();
+            if (attributeGroupsAPI && attributeGroupsAPI.bindSelect) {
+                attributeGroupsAPI.bindSelect(form);
+            }
 
             form.addEventListener("submit", function (e) {
                 e.preventDefault();
@@ -1678,7 +1497,7 @@
                 continue;
             }
             var types = Array.isArray(s.types) ? s.types.join(",") : "";
-            html += '<section id="product-section-' + esc(id) + '" data-product-type-section="' + esc(types) + '" data-product-type-section-id="' + esc(id) + '" style="display:none; margin-top:2rem;">' +
+            html += '<section id="product-section-' + esc(id) + '" data-product-type-section="' + esc(types) + '" data-product-type-section-id="' + esc(id) + '" class="admin-section" style="display:none;">' +
                 "<h3>" + esc(s.title || id) + "</h3>" +
                 '<div data-product-type-section-body="' + esc(id) + '"></div>' +
                 "</section>";
@@ -1830,6 +1649,7 @@
         if (!host) {
             host = document.createElement("div");
             host.setAttribute("data-product-relations-host", "");
+            host.className = "admin-section";
             typeSectionsHost.appendChild(host);
         }
         if (!productID) {
@@ -1843,6 +1663,34 @@
         });
     }
 
+    // setupProductDocumentsSection mounts the PDF documents list (PR-1962c2).
+    function setupProductDocumentsSection(typeSectionsHost, productID) {
+        var sectionAPI = (typeof ShopandaProductDocumentsSection !== "undefined") ? ShopandaProductDocumentsSection : null;
+        if (!sectionAPI || !typeSectionsHost) {
+            return;
+        }
+        var host = typeSectionsHost.querySelector("[data-product-documents-host]");
+        if (!host) {
+            host = document.createElement("div");
+            host.setAttribute("data-product-documents-host", "");
+            host.className = "admin-section";
+            typeSectionsHost.appendChild(host);
+        }
+        if (!productID) {
+            host.innerHTML = '<h3>Documents</h3><p class="settings-scope-note">Save the product to add PDF documents.</p>';
+            return;
+        }
+        sectionAPI.bindDocumentsSection(host, {
+            productID: productID,
+            api: api,
+            canWrite: userHasPermission("products.write"),
+            languages: sectionAPI.storeLanguages(adminScopeStores),
+            pickFile: function (done) {
+                openMediaPicker(done, { kind: "pdf" });
+            }
+        });
+    }
+
     function setupProductVoucherSettings(typeSectionsHost, product, productID) {
         if (!typeSectionsHost || !productID) {
             return;
@@ -1852,6 +1700,7 @@
         if (!host) {
             host = document.createElement("div");
             host.setAttribute("data-voucher-settings-host", "");
+            host.className = "admin-section";
             host.setAttribute("data-product-type-section", "virtual");
             typeSectionsHost.appendChild(host);
         }
@@ -2163,6 +2012,9 @@
         var categoriesBox = host.querySelector("[data-linked-categories]");
         var canWrite = userHasPermission("products.write");
         var categoryOptions = [];
+        var parentIDs = [];
+        var parentGrid = null;
+        var parentsPath = "/admin/products/" + encodeURIComponent(productID) + "/linked-eligible-parents";
 
         function setBusy(busy) {
             host.setAttribute("aria-busy", busy ? "true" : "false");
@@ -2187,6 +2039,10 @@
                     return;
                 }
                 var parents = (parentsBody.data && parentsBody.data.parents) || [];
+                parentIDs = parents.map(function (p) { return String((p && p.parent_product_id) || ""); });
+                if (parentGrid) {
+                    parentGrid.reload();
+                }
                 var categories = (catsBody.data && catsBody.data.categories) || [];
                 if (allCatsBody.error) {
                     categoryOptions = [];
@@ -2198,14 +2054,7 @@
                     if (!canWrite) {
                         var pf = parentsBox.querySelector("[data-add-parent-form]");
                         if (pf) { pf.style.display = "none"; }
-                        var picker = parentsBox.querySelector("[data-linked-parent-picker]");
-                        if (picker) { picker.style.display = "none"; }
                         parentsBox.querySelectorAll("[data-remove-parent]").forEach(function (btn) { btn.disabled = true; });
-                    } else if (sectionAPI.bindLinkedParentPicker) {
-                        sectionAPI.bindLinkedParentPicker(parentsBox, {
-                            productID: productID,
-                            api: api
-                        });
                     }
                 }
                 if (categoriesBox) {
@@ -2226,6 +2075,25 @@
                 var fail = '<p role="alert">Failed to load linked eligibility.</p>';
                 if (parentsBox) { parentsBox.innerHTML = fail; }
                 if (categoriesBox) { categoriesBox.innerHTML = fail; }
+            });
+        }
+
+        // PR-1947: the parent grid is mounted once, outside the re-rendered
+        // table, so its filters and page survive add and remove.
+        if (canWrite && sectionAPI.bindLinkedParentPicker) {
+            parentGrid = sectionAPI.bindLinkedParentPicker(host, {
+                productID: productID,
+                api: api,
+                isParent: function (id) { return parentIDs.indexOf(String(id)) >= 0; },
+                onAdd: function (id) {
+                    return api(parentsPath, {
+                        method: "POST",
+                        body: JSON.stringify({ parent_product_id: id })
+                    }).then(function (body) {
+                        return !(body && body.error);
+                    });
+                },
+                onDone: function () { load(); }
             });
         }
 
@@ -2255,7 +2123,7 @@
                     e.preventDefault();
                     var id = (addParent.elements.parent_product_id.value || "").trim();
                     if (!id) { return; }
-                    api("/admin/products/" + encodeURIComponent(productID) + "/linked-eligible-parents", {
+                    api(parentsPath, {
                         method: "POST",
                         body: JSON.stringify({ parent_product_id: id })
                     }).then(function (body) {
@@ -2871,7 +2739,7 @@
     function renderProductCategoryPickerBody(categoriesTree, assignedLookup, canWrite, searchTerm) {
         var assignedCount = countAssignedCategories(assignedLookup);
         var html = '<div class="product-category-picker" data-product-category-mutation-busy="0" aria-busy="false">';
-        html += '<label>Filter categories<input type="search" id="product-category-search" placeholder="Search by name or slug" value="' + esc(searchTerm || '') + '"></label>';
+        html += '<div class="admin-form"><label>Filter categories<input type="search" id="product-category-search" placeholder="Search by name or slug" value="' + esc(searchTerm || '') + '"></label></div>';
         html += '<p class="settings-scope-note" id="product-category-assigned-count">' + esc(String(assignedCount)) + ' ' + (assignedCount === 1 ? 'category' : 'categories') + ' assigned.</p>';
         if (!canWrite) {
             html += '<p class="settings-scope-note">Your account can view assignments but cannot change them without categories write access.</p>';
@@ -2885,7 +2753,7 @@
         var filtered = filterCategoryTreeForSearch(categoriesTree, searchTerm);
         if (!filtered.length) {
             if (!Array.isArray(categoriesTree) || categoriesTree.length === 0) {
-                return '<p class="settings-scope-note">No categories exist yet. Create categories under Catalog → Categories.</p>';
+                return '<p class="settings-scope-note">No categories exist yet. Create categories under ' + adminScreenLink('/admin/catalog/categories') + '.</p>';
             }
             return '<p class="settings-scope-note">No categories match this filter.</p>';
         }
@@ -3057,18 +2925,44 @@
         return (typeof ShopandaProductAttributeGroups !== "undefined") ? ShopandaProductAttributeGroups : null;
     }
 
+    // renderProductSchemaFields renders everything Save Product sends, in
+    // the sections of product_form_sections.js (PR-2156): General,
+    // Attributes, Price and tax, Shipping, Media.
     function renderProductSchemaFields(fields, product, translations, isEdit) {
         var render = function (f) { return renderSchemaField(f, product, translations, isEdit); };
-        var weightHTML = productWeightSectionHTML(product);
+        var renderAll = function (list) {
+            var html = "";
+            for (var i = 0; i < list.length; i++) {
+                html += render(list[i]);
+            }
+            return html;
+        };
         var groupsAPI = productAttributeGroupsAPI();
-        if (groupsAPI && groupsAPI.fieldsHTML) {
-            return groupsAPI.fieldsHTML(fields, render, { afterGroup: "basic", html: weightHTML });
+        var priceNote = isEdit ?
+            "Prices are set on each variant, under Variants." :
+            "Prices are set on each variant: save the product, then add its variants.";
+        var parts = {
+            attributes: function (attrFields) {
+                return groupsAPI && groupsAPI.fieldsHTML ? groupsAPI.fieldsHTML(attrFields, render) : renderAll(attrFields);
+            },
+            // PR-2157: the Attribute group select, then the groups a
+            // product chooses ("" when there is none and none is chosen).
+            attributeGroup: function (groupFields) {
+                if (!groupsAPI || !groupsAPI.selectHTML) {
+                    return renderAll(groupFields);
+                }
+                var select = groupsAPI.selectHTML(groupsAPI.perProductGroups(groupFields), product ? product.attribute_group : "");
+                return select + groupsAPI.fieldsHTML(groupFields, render);
+            },
+            price: productTaxClassFieldHTML(product) + '<p class="settings-scope-note">' + priceNote + '</p>',
+            shipping: productWeightSectionHTML(product),
+            media: renderProductMediaField(product) + renderProductGalleryField(product)
+        };
+        var sectionsAPI = (typeof ShopandaProductFormSections !== "undefined") ? ShopandaProductFormSections : null;
+        if (sectionsAPI) {
+            return sectionsAPI.formHTML(fields, render, parts);
         }
-        var html = "";
-        for (var i = 0; i < fields.length; i++) {
-            html += render(fields[i]);
-        }
-        return html + weightHTML;
+        return renderAll(fields) + parts.price + parts.shipping + parts.media;
     }
 
     // Shop regional settings (PR-2214): the weight unit for product weights
@@ -3102,6 +2996,57 @@
     function weightEntryToKgText(text) {
         var weightAPI = productWeightFieldAPI();
         return weightAPI ? weightAPI.toKgText(text, shopWeightUnit) : String(text || "").trim();
+    }
+
+    // Product tax class (PR-1913e) — helpers in product_tax_class_field.js.
+    // productTaxHints holds the rates, store country and default class for
+    // the option labels; null (labels only) until loaded or when a load fails.
+    var productTaxHints = null;
+
+    function productTaxClassFieldAPI() {
+        return (typeof ShopandaProductTaxClassField !== "undefined") ? ShopandaProductTaxClassField : null;
+    }
+
+    function productTaxClassFieldHTML(product) {
+        var taxAPI = productTaxClassFieldAPI();
+        return taxAPI ? taxAPI.fieldHTML(product ? product.tax_class : "", productTaxHints) : "";
+    }
+
+    function appendProductTaxClassPayload(form, payload) {
+        var taxAPI = productTaxClassFieldAPI();
+        if (taxAPI) {
+            taxAPI.appendPayload(form, payload);
+        }
+    }
+
+    // loadProductTaxHints reads the tax rates and the active store's default
+    // class; the country is the active store's (default store without one).
+    // It always resolves: a failure leaves productTaxHints null.
+    function loadProductTaxHints() {
+        return Promise.all([api("/admin/tax-rates"), api("/admin/config?group=tax")]).then(function (loaded) {
+            var rates = loaded[0] && loaded[0].data && loaded[0].data.rates;
+            if (!Array.isArray(rates) || (loaded[1] && loaded[1].error)) {
+                productTaxHints = null;
+                return;
+            }
+            var payload = settingsPayloadFromResult(loaded[1]);
+            var storeID = adminScope.store_id || "";
+            var country = "";
+            for (var i = 0; i < adminScopeStores.length; i++) {
+                var st = adminScopeStores[i];
+                if ((storeID && st.id === storeID) || (!storeID && st.is_default)) {
+                    country = st.country || "";
+                }
+            }
+            productTaxHints = {
+                rates: rates,
+                country: country,
+                storeID: storeID,
+                defaultClass: String(valueOf(payload.entries, "tax.default_class", "standard") || "standard")
+            };
+        }, function () {
+            productTaxHints = null;
+        });
     }
 
     // Product weight (PR-1992) — helpers in product_weight_field.js.
@@ -3186,6 +3131,11 @@
         }
         appendProductGalleryPayload(form, payload);
         appendProductWeightPayload(form, payload);
+        appendProductTaxClassPayload(form, payload);
+        var groupsAPI = productAttributeGroupsAPI();
+        if (groupsAPI && groupsAPI.appendPayload) {
+            groupsAPI.appendPayload(form, payload);
+        }
         if (Object.keys(payload.attributes).length === 0) {
             delete payload.attributes;
         }
@@ -3233,7 +3183,7 @@
         var imageURL = attrs.image_url || "";
         return '' +
             '<section class="product-media-field">' +
-            '<h3>Featured Image</h3>' +
+            '<h4>Featured image</h4>' +
             '<input type="hidden" name="image_asset_id" value="' + esc(assetID) + '">' +
             '<input type="hidden" name="image_url" value="' + esc(imageURL) + '">' +
             '<div id="product-image-preview" class="product-image-preview">' + renderProductMediaPreview(assetID, imageURL) + '</div>' +
@@ -3446,7 +3396,7 @@
         var priceScopeBadge = storeID
             ? renderProductFieldScopeBadge('store')
             : renderProductFieldScopeBadge('global');
-        var priceHeader = currency ? ('Price (minor units, ' + esc(currency) + ')' + priceScopeBadge) : ('Price' + priceScopeBadge);
+        var priceHeader = currency ? ('Price in ' + esc(currency) + ', smallest unit (' + esc(minorUnitsExample(currency)) + ')' + priceScopeBadge) : ('Price' + priceScopeBadge);
         var colCount = 5 + (hasExtensions ? 1 : 0);
         var html = '<table class="admin-table"><thead><tr><th scope="col">SKU</th><th scope="col">Name</th><th scope="col">Weight</th><th scope="col">' + priceHeader + '</th><th scope="col">Action</th>';
         if (hasExtensions) {
@@ -3476,7 +3426,7 @@
                     '<div class="variant-extensions-panel">' +
                     '<p class="settings-scope-note">Custom fields registered for the variant scope.</p>' +
                     '<div class="variant-extensions-msg"></div>' +
-                    '<form class="variant-extensions-form" data-variant-id="' + esc(v.id) + '"><p>Loading extensions…</p></form>' +
+                    '<form class="variant-extensions-form admin-form" data-variant-id="' + esc(v.id) + '"><p>Loading extensions…</p></form>' +
                     '</div></td></tr>';
             }
         }
@@ -3700,7 +3650,7 @@
                 var msg = document.getElementById("variant-msg");
                 if (!input || input.value === "") {
                     if (msg) {
-                        msg.innerHTML = '<p role="alert">Enter a price amount in minor units.</p>';
+                        msg.innerHTML = '<p role="alert">Enter the price as a whole number in the smallest currency unit (' + esc(minorUnitsExample(adminScope.currency)) + ').</p>';
                     }
                     return;
                 }
@@ -3764,7 +3714,11 @@
             stockMode: pick(raw, "stock_mode", "StockMode") || "fixed",
             explodeOrderLines: !!(pick(raw, "explode_order_lines", "ExplodeOrderLines")),
             requires_linked_parent: !!(pick(raw, "requires_linked_parent", "RequiresLinkedParent")),
+            skus: Array.isArray(raw.skus) ? raw.skus.slice() : undefined,
+            variantCount: raw.variant_count,
             weight: { has_weight: pick(raw, "has_weight", "HasWeight"), weight_grams: pick(raw, "weight_grams", "WeightGrams") },
+            tax_class: String(pick(raw, "tax_class", "TaxClass") || ""),
+            attribute_group: String(pick(raw, "attribute_group", "AttributeGroup") || ""),
             attributes: pick(raw, "attributes", "Attributes") || {},
             visibilityModes: pick(raw, "visibility_modes", "VisibilityModes") || {},
             created_at: pick(raw, "created_at", "CreatedAt"),
@@ -3785,20 +3739,6 @@
                 name: pick(v, "name", "Name"),
                 weightGrams: pick(v, "weight_grams", "WeightGrams")
             });
-        }
-        return out;
-    }
-
-    function normalizeOrders(orders) {
-        if (!Array.isArray(orders)) {
-            return [];
-        }
-        var out = [];
-        for (var i = 0; i < orders.length; i++) {
-            var order = normalizeOrder(orders[i]);
-            if (order) {
-                out.push(order);
-            }
         }
         return out;
     }
@@ -4186,7 +4126,8 @@
             }
             var itemID = String(item.id || "");
             var linkType = item.link_type || "url";
-            var name = esc(item.label || "menu item");
+            var itemName = String(item.label || "menu item");
+            var name = esc(itemName);
             var moves = window.ShopandaTreeDrag ? window.ShopandaTreeDrag.availableMoves(ordered, itemID) : [];
             html += '<li class="menu-item-row" data-tree-id="' + esc(itemID) + '" data-item-id="' + esc(itemID) + '" data-link-type="' + esc(linkType) + '">' +
                 '<div class="menu-item-card" data-tree-row>' +
@@ -4203,14 +4144,12 @@
             }
             html += '<input type="hidden" name="parent_id" value="' + esc(String(item.parent_id || "")) + '">' +
                 '<input type="hidden" name="position" value="' + esc(String(item.position || 0)) + '">';
-            if (linkType === "category") {
-                html += '<label class="menu-item-active"><input type="checkbox" name="show_category_tree"' + (item.show_category_tree ? " checked" : "") +
-                    '> Show category tree</label>' +
-                    '<p class="admin-form-hint">Lists this category\'s subcategories under it on the storefront, up to 3 levels.</p>';
+            if (window.ShopandaMenuNesting.canShowTree(item)) {
+                html += menuCategoryTreeControl(item, menuItemHasChildren(ordered, itemID));
             }
             html += '<label class="menu-item-active"><input type="checkbox" name="is_active"' + (item.is_active !== false ? " checked" : "") + '> Active</label>' +
                 '<div class="menu-item-actions">' +
-                (window.ShopandaTreeDrag ? window.ShopandaTreeDrag.moveButtons(moves, name) : "") +
+                (window.ShopandaTreeDrag ? window.ShopandaAdminIcons.group(window.ShopandaTreeDrag.moveButtons(moves, itemName)) : "") +
                 '<button type="button" class="menu-item-remove-btn" aria-label="Remove ' + name + '">Remove</button>' +
                 '</div>' +
                 '</div>' +
@@ -4218,6 +4157,29 @@
                 '</li>';
         }
         html += '</ol>';
+        return html;
+    }
+
+    // menuCategoryTreeControl is the Show category tree checkbox of a
+    // category link or the Categories link (PR-1977, PR-2154). The link shows
+    // either the generated tree or items nested by hand: with nested items
+    // the checkbox is disabled. A menu saved before PR-2154 with both keeps
+    // the box enabled (to turn it off) and gets a warning.
+    function menuCategoryTreeControl(item, nested) {
+        var treeOn = !!item.show_category_tree;
+        var locked = nested && !treeOn;
+        var what = window.ShopandaMenuNesting.isCategoriesLink(item)
+            ? "Lists every category under this link on the storefront, up to 3 levels."
+            : "Lists this category's subcategories under it on the storefront, up to 3 levels.";
+        var rule = locked
+            ? " Items are nested under it by hand; move them out to use the tree."
+            : " With it on, nothing can be nested under it; without it, you can nest categories only.";
+        var html = '<label class="menu-item-active"><input type="checkbox" name="show_category_tree"' + (treeOn ? " checked" : "") + (locked ? " disabled" : "") +
+            '> Show category tree</label>' +
+            '<p class="admin-form-hint">' + esc(what + rule) + '</p>';
+        if (nested && treeOn) {
+            html += '<p class="menu-item-warning" role="status">This link shows its category tree and items nested by hand. The menu cannot be saved like this: turn off Show category tree or move the nested items out.</p>';
+        }
         return html;
     }
 
@@ -4373,6 +4335,16 @@
             if (!next) {
                 return;
             }
+            // PR-2154: a move that breaks the category rules is refused with
+            // the reason; the menu stays as it was.
+            var refused = window.ShopandaMenuNesting.moveError(next, id);
+            if (refused) {
+                var status = editorRoot.querySelector("#menu-add-status");
+                if (status) {
+                    status.textContent = refused;
+                }
+                return;
+            }
             rerender(next, statusText);
             var row = null;
             editorRoot.querySelectorAll(".menu-item-row").forEach(function (candidate) {
@@ -4453,7 +4425,7 @@
             '<p class="admin-back"><a href="/admin/content/navigation" data-link>Back to navigation</a></p>' +
             "<h2>Edit Menu</h2>" +
             '<div id="navigation-form-msg"></div>' +
-            '<form id="navigation-form"><p>Loading…</p></form>';
+            '<form id="navigation-form" class="admin-form"><p>Loading…</p></form>';
 
         var msg = document.getElementById("navigation-form-msg");
         var form = document.getElementById("navigation-form");
@@ -4489,7 +4461,7 @@
                 '<label><input type="checkbox" name="is_active"' + (menu.is_active ? " checked" : "") + "> Active</label>" +
                 "<h3>Menu items</h3>" +
                 '<div id="menu-items-editor"></div>' +
-                '<div style="margin-top:1rem"><button type="submit">Save menu</button></div>';
+                '<div class="admin-form-actions"><button type="submit">Save menu</button></div>';
 
             var editorRoot = document.getElementById("menu-items-editor");
             editorRoot.innerHTML = renderMenuItemsEditor(menuItems, categories, pages);
@@ -4502,6 +4474,12 @@
                     is_active: form.elements.is_active.checked,
                     items: readMenuItemsFromEditor(editorRoot)
                 };
+                // PR-2154: the save would be refused; say why without a request.
+                var nestingProblem = window.ShopandaMenuNesting.nestingError(payload.items);
+                if (nestingProblem) {
+                    msg.innerHTML = '<p role="alert">' + esc(nestingProblem) + "</p>";
+                    return;
+                }
                 api("/admin/menus/" + encodeURIComponent(menuID), {
                     method: "PUT",
                     body: JSON.stringify(payload)
@@ -4528,48 +4506,34 @@
         });
     }
 
+    // renderBlocksGrid mounts the Content Blocks grid (PR-1918f2): title
+    // search, type, status, sort and paging on the server, with batch
+    // activate and deactivate for content.write. The view lives in the
+    // query string.
     function renderBlocksGrid(container) {
-        container.innerHTML = "<h2>Content Blocks</h2><div id=\"blocks-grid\"></div>";
-
-        var grid = document.getElementById("blocks-grid");
-        api("/admin/content-blocks?offset=0&limit=50").then(function (body) {
-            if (body && body.error && body.error.code === "forbidden") {
-                grid.innerHTML = "<p role=\"alert\">Your account does not have content blocks access.</p>";
-                return;
-            }
-            if (body && body.error) {
-                grid.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(body, "Failed to load content blocks.")) + "</p>";
-                return;
-            }
-
-            var blocks = normalizeContentBlocks(body && body.data);
-            var html = "<div style=\"margin-bottom:1rem\">" +
-                "<a class=\"button\" href=\"/admin/content/blocks/new\" data-link id=\"new-block-btn\">New Block</a> " +
-                "<a class=\"button\" href=\"/admin/content/home-blocks\" data-link id=\"home-block-placements-btn\">Home page blocks</a>" +
-                "</div>";
-            html += "<table class='admin-table admin-table-list'><thead><tr>" +
-                "<th>Title</th><th>Type</th><th>Status</th><th>Updated</th>" +
-                "</tr></thead><tbody>";
-
-            if (blocks.length === 0) {
-                html += emptyStateCell(4, "No content blocks found.");
-            } else {
-                for (var i = 0; i < blocks.length; i++) {
-                    var block = blocks[i];
-                    var editHref = "/admin/content/blocks/" + encodeURIComponent(block.id || "");
-                    html += "<tr>" +
-                        "<td><a href=\"" + editHref + "\" data-link>" + esc(block.title || block.id || "") + "</a></td>" +
-                        "<td>" + esc(formatBlockTypeLabel(block.block_type)) + "</td>" +
-                        "<td>" + statusBadge(block.is_active ? "active" : "inactive") + "</td>" +
-                        "<td>" + esc(formatDate(block.updated_at)) + "</td>" +
-                        "</tr>";
-                }
-            }
-
-            html += "</tbody></table>";
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to load content blocks.")) + "</p>";
+        container.innerHTML = "<h2>Content Blocks</h2>" +
+            "<div style=\"margin-bottom:1rem\">" +
+            "<a class=\"button\" href=\"/admin/content/blocks/new\" data-link id=\"new-block-btn\">New Block</a> " +
+            "<a class=\"button\" href=\"/admin/content/home-blocks\" data-link id=\"home-block-placements-btn\">Home page blocks</a>" +
+            "</div><div id=\"blocks-grid\"></div>";
+        var host = document.getElementById("blocks-grid");
+        if (typeof ShopandaContentBlocksGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load content blocks.</p>';
+            return;
+        }
+        ShopandaContentBlocksGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("content.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDate,
+            confirm: confirmAdmin
         });
     }
 
@@ -4586,7 +4550,7 @@
         return "<p class=\"admin-back\"><a href=\"/admin/content/blocks\" data-link>Back to blocks</a></p>" +
             "<h2>" + heading + "</h2>" +
             "<div id=\"block-form-msg\"></div>" +
-            "<form id=\"block-form\"><p>Loading…</p></form>";
+            "<form id=\"block-form\" class=\"admin-form\"><p>Loading…</p></form>";
     }
 
     function renderBlockFormBaseFields(block, isCreate) {
@@ -4601,10 +4565,10 @@
         } else {
             html += "<p><strong>Type:</strong> " + esc(formatBlockTypeLabel(block.block_type)) + "</p>";
         }
-        html += "<div id=\"block-config-fields\"></div>" +
+        html += "<div id=\"block-config-fields\" class=\"admin-form-fields\"></div>" +
             "<label><input type=\"checkbox\" name=\"is_active\"" + (isActive ? " checked" : "") + "> Active</label>" +
-            "<div style=\"margin-top:1rem\"><button type=\"submit\">Save</button>" +
-            (isCreate ? "" : " <button type=\"button\" id=\"delete-block-btn\" class=\"danger\">Delete</button>") +
+            "<div class=\"admin-form-actions\"><button type=\"submit\">Save</button>" +
+            (isCreate ? "" : " <button type=\"button\" id=\"delete-block-btn\" class=\"admin-button-danger\">Delete</button>") +
             "</div>";
         return html;
     }
@@ -4616,6 +4580,29 @@
         }
         panel.innerHTML = renderBlockConfigFields(blockType, config || {});
         setupHeroImagePicker(form);
+        if (blockType === "rich_text" && form.elements.body) {
+            mountRichTextField(form.elements.body);
+        }
+    }
+
+    // mountRichTextField (PR-1960c) loads the editor engine and turns the
+    // textarea into the rich text editor; without the engine the textarea
+    // stays as it is.
+    function mountRichTextField(textarea) {
+        if (typeof ShopandaRichText === "undefined") {
+            return;
+        }
+        ShopandaRichText.load("/admin/vendor/squire.js").then(function (engine) {
+            if (!engine || !textarea.isConnected) {
+                return;
+            }
+            ShopandaRichText.mount(textarea, {
+                Squire: engine,
+                pickImage: function (done) {
+                    openMediaPicker(done, { kind: "image" });
+                }
+            });
+        });
     }
 
     function renderBlockForm(container, blockID) {
@@ -4749,7 +4736,9 @@
 
         Promise.all([
             api(contentBlockTargetPath(targetType, targetKey)),
-            api("/admin/content-blocks?offset=0&limit=200")
+            // The list answers {blocks, total} (PR-1918f2); 100 is the most
+            // one request returns.
+            api("/admin/content-blocks?offset=0&limit=100&sort=title")
         ]).then(function (results) {
             var targetBody = results[0];
             var blocksBody = results[1];
@@ -4769,7 +4758,7 @@
             }
 
             var targetPayload = normalizeBlockTargetPayload(targetBody && targetBody.data);
-            var allBlocks = normalizeContentBlocks(blocksBody && blocksBody.data);
+            var allBlocks = normalizeContentBlocks(blocksBody && blocksBody.data && blocksBody.data.blocks);
             var assignedBlocks = (targetPayload.blocks || []).slice();
 
             function blockByID(id) {
@@ -5003,8 +4992,10 @@
             discount_amount: pick(raw, "discount_amount", "DiscountAmount"),
             total_amount: pick(raw, "total_amount", "TotalAmount"),
             shipping_amount: pick(raw, "shipping_amount", "ShippingAmount"),
+            shipping_tax_amount: pick(raw, "shipping_tax_amount", "ShippingTaxAmount"),
             fee_amount: pick(raw, "fee_amount", "FeeAmount"),
             tax_amount: pick(raw, "tax_amount", "TaxAmount"),
+            tax_included: !!pick(raw, "tax_included", "TaxIncluded"),
             grand_total: pick(raw, "grand_total", "GrandTotal"),
             store_credit_applied: pick(raw, "store_credit_applied", "StoreCreditApplied"),
             payable_amount: pick(raw, "payable_amount", "PayableAmount"),
@@ -5056,22 +5047,9 @@
                 field_code: pick(ext, "field_code", "FieldCode"),
                 label: pick(ext, "label", "Label"),
                 type: pick(ext, "type", "Type"),
-                value: pick(ext, "value", "Value")
+                value: pick(ext, "value", "Value"),
+                value_label: pick(ext, "value_label", "ValueLabel")
             });
-        }
-        return out;
-    }
-
-    function normalizeReturns(returns) {
-        if (!Array.isArray(returns)) {
-            return [];
-        }
-        var out = [];
-        for (var i = 0; i < returns.length; i++) {
-            var ret = normalizeReturn(returns[i]);
-            if (ret) {
-                out.push(ret);
-            }
         }
         return out;
     }
@@ -5344,35 +5322,48 @@
         }
 
         storeSelect.addEventListener("change", function () {
-            adminScope.store_id = storeSelect.value;
-            var store = findStoreByID(adminScopeStores, adminScope.store_id);
-            if (store && store.language) {
-                adminScope.language = store.language;
-            }
-            if (store && store.currency) {
-                adminScope.currency = store.currency;
-            }
-            saveAdminScope();
-            renderContextSwitcher();
-            handleRoute();
+            withLeave(function () {
+                adminScope.store_id = storeSelect.value;
+                var store = findStoreByID(adminScopeStores, adminScope.store_id);
+                if (store && store.language) {
+                    adminScope.language = store.language;
+                }
+                if (store && store.currency) {
+                    adminScope.currency = store.currency;
+                }
+                saveAdminScope();
+                renderContextSwitcher();
+                handleRoute();
+            }, function () {
+                storeSelect.value = adminScope.store_id || "";
+            });
         });
 
-        languageSelect.addEventListener("change", function () {
-            adminScope.language = languageSelect.value;
-            saveAdminScope();
-            syncScopeSummary();
-            if (headerContextChangeRequiresRemount(location.pathname)) {
-                handleRoute();
+        // Language and currency remount only some screens; only those ask.
+        function remountScope(select, key) {
+            function apply() {
+                adminScope[key] = select.value;
+                saveAdminScope();
+                syncScopeSummary();
+                if (headerContextChangeRequiresRemount(location.pathname)) {
+                    handleRoute();
+                }
             }
+            if (!headerContextChangeRequiresRemount(location.pathname)) {
+                apply();
+                return;
+            }
+            withLeave(apply, function () {
+                select.value = adminScope[key] || "";
+            });
+        }
+
+        languageSelect.addEventListener("change", function () {
+            remountScope(languageSelect, "language");
         });
 
         currencySelect.addEventListener("change", function () {
-            adminScope.currency = currencySelect.value;
-            saveAdminScope();
-            syncScopeSummary();
-            if (headerContextChangeRequiresRemount(location.pathname)) {
-                handleRoute();
-            }
+            remountScope(currencySelect, "currency");
         });
     }
 
@@ -5408,13 +5399,67 @@
         return true;
     }
 
+    // cancelHashScroll stops a pending scroll to a #section of the last route.
+    var cancelHashScroll = null;
+
     function navigateTo(path) {
-        history.pushState(null, "", path);
-        handleRoute();
+        withLeave(function () {
+            history.pushState(null, "", path);
+            handleRoute();
+        });
     }
+
+    // Leave guard (PR-1972b): a screen with unsaved edits sets
+    // content._leaveGuard to a function that returns true while edits are
+    // pending. Navigation, back/forward, a scope switch that remounts the
+    // screen, and closing the tab ask before dropping them.
+    var LEAVE_MESSAGE = "You have unsaved changes on this page. Leave without saving them?";
+
+    function hasPendingEdits() {
+        var content = document.getElementById("admin-content");
+        return !!(content && typeof content._leaveGuard === "function" && content._leaveGuard());
+    }
+
+    // withLeave runs go at once when no edits are pending (so navigation
+    // timing is unchanged). Otherwise it asks in the admin dialog: Leave
+    // drops the guard and runs go; Stay runs stay (to undo a URL or select
+    // that already changed).
+    function withLeave(go, stay) {
+        if (!hasPendingEdits()) {
+            go();
+            return;
+        }
+        confirmAdmin(LEAVE_MESSAGE, { confirmLabel: "Leave without saving", cancelLabel: "Stay", danger: true }).then(function (leave) {
+            if (leave) {
+                var content = document.getElementById("admin-content");
+                if (content) {
+                    content._leaveGuard = null;
+                }
+                go();
+            } else if (stay) {
+                stay();
+            }
+        });
+    }
+
+    // routedURL is the address the current screen was rendered for, so a
+    // cancelled back/forward can put it back.
+    var routedURL = "";
+
+    // ROUTE_REDIRECTS: old screens and where they went. Domains, Languages
+    // and Currencies were copies of the Stores list (PR-1971b).
+    var ROUTE_REDIRECTS = {
+        "/admin/store/domains": "/admin/store",
+        "/admin/store/languages": "/admin/store",
+        "/admin/store/currencies": "/admin/store"
+    };
 
     function handleRoute() {
         var path = location.pathname;
+        if (ROUTE_REDIRECTS[path]) {
+            history.replaceState(null, "", ROUTE_REDIRECTS[path]);
+            path = location.pathname;
+        }
         var route = resolveRoute(path);
         if (!route) return;
 
@@ -5437,36 +5482,31 @@
         updateUserInfo();
 
         var content = document.getElementById("admin-content");
+        content._leaveGuard = null;
+        routedURL = location.pathname + location.search + location.hash;
         if (content && typeof content._themesPageCleanup === "function") {
             content._themesPageCleanup();
             content._themesPageCleanup = null;
         }
         content.innerHTML = "";
         route.render(content);
+        if (cancelHashScroll) {
+            cancelHashScroll();
+            cancelHashScroll = null;
+        }
+        if (location.hash && typeof ShopandaAdminScreenLink !== "undefined") {
+            cancelHashScroll = ShopandaAdminScreenLink.scrollToHash(document, location.hash);
+        }
     }
 
+    // updateSidebar marks the one current sidebar link (longest matching
+    // path, PR-1906f) and opens its group.
     function updateSidebar(currentPath) {
-        var links = document.querySelectorAll(".admin-sidebar nav a");
-        var linkIsActive = (typeof ShopandaStoreInformationAdminUI !== "undefined" &&
-            ShopandaStoreInformationAdminUI.sidebarLinkIsActive)
-            ? ShopandaStoreInformationAdminUI.sidebarLinkIsActive
-            : function (href, path) {
-                return href !== "/admin" &&
-                    path.indexOf(href) === 0 &&
-                    (path.length === href.length || path.charAt(href.length) === "/");
-            };
-        for (var i = 0; i < links.length; i++) {
-            var href = links[i].getAttribute("href");
-            var active = linkIsActive(href, currentPath);
-            if (active) {
-                links[i].setAttribute("aria-current", "page");
-            } else {
-                links[i].removeAttribute("aria-current");
-            }
+        if (typeof ShopandaAdminNav === "undefined") {
+            return;
         }
-        if (typeof ShopandaAdminNav !== "undefined") {
-            ShopandaAdminNav.syncGroups();
-        }
+        ShopandaAdminNav.markCurrent(currentPath);
+        ShopandaAdminNav.syncGroups();
     }
 
     function navDrawerQuery() {
@@ -5675,6 +5715,32 @@
                 ]
             }
         ];
+    }
+
+    // adminScreenLink renders a hint's reference to another admin screen
+    // (PR-1906b): the sidebar label, linked when the user can open it.
+    // opts as ShopandaAdminScreenLink.html (suffix, fragment, subpath).
+    function adminScreenLink(path, opts) {
+        if (typeof ShopandaAdminScreenLink === "undefined") {
+            return esc(path);
+        }
+        try {
+            return ShopandaAdminScreenLink.html(path, opts);
+        } catch (err) {
+            if (window.console && console.error) {
+                console.error(err);
+            }
+            return esc(path);
+        }
+    }
+
+    // minorUnitsExample is ShopandaAdminMoney.minorUnitsExample with a
+    // fallback (PR-1906d): how to type a price in the smallest currency unit.
+    function minorUnitsExample(currency) {
+        if (typeof ShopandaAdminMoney !== "undefined" && ShopandaAdminMoney.minorUnitsExample) {
+            return ShopandaAdminMoney.minorUnitsExample(currency);
+        }
+        return "1999 = 19.99";
     }
 
     function userHasPermission(permission) {
@@ -5886,7 +5952,7 @@
             '<h2>Account</h2>' +
             '<p>Update your admin name and password for the current signed-in account.</p>' +
             '<div id="admin-account-profile-msg"></div>' +
-            '<form id="admin-account-profile-form">' +
+            '<form id="admin-account-profile-form" class="admin-form">' +
             '<label>Email<input name="email" type="email" disabled></label>' +
             '<label>First Name<input name="first_name"></label>' +
             '<label>Last Name<input name="last_name"></label>' +
@@ -5894,9 +5960,9 @@
             '</form>' +
             '<hr>' +
             '<div id="admin-account-password-msg"></div>' +
-            '<form id="admin-account-password-form">' +
-            '<label>Current Password<input name="current_password" type="password" autocomplete="current-password" required></label>' +
-            '<label>New Password<input name="new_password" type="password" autocomplete="new-password" minlength="8" required></label>' +
+            '<form id="admin-account-password-form" class="admin-form">' +
+            '<div class="admin-field"><label>Current Password<input name="current_password" type="password" autocomplete="current-password" required></label></div>' +
+            '<div class="admin-field"><label>New Password<input name="new_password" type="password" autocomplete="new-password" minlength="8" required></label></div>' +
             '<button type="submit">Change Password</button>' +
             '</form>';
 
@@ -5959,67 +6025,29 @@
         });
     }
 
+    // renderOrdersGrid mounts the Orders grid (PR-1918d): order and
+    // customer search, status and payment selects, sort and paging on the
+    // server. The view (except the customer search) lives in the query
+    // string.
     function renderOrdersGrid(container) {
-        container.innerHTML =
-            pageHeader('Orders') +
-            '<div class="admin-toolbar"><label>Status<select id="orders-status-filter">' +
-            '<option value="">All</option>' +
-            '<option value="pending">pending</option>' +
-            '<option value="confirmed">confirmed</option>' +
-            '<option value="paid">paid</option>' +
-            '<option value="cancelled">cancelled</option>' +
-            '<option value="failed">failed</option>' +
-            '</select></label></div>' +
-            '<div id="orders-grid"></div>';
-
-        var grid = document.getElementById("orders-grid");
-        var filter = document.getElementById("orders-status-filter");
-        var allOrders = [];
-
-        function renderRows() {
-            var selected = filter.value;
-            var orders = allOrders;
-            if (selected) {
-                var filtered = [];
-                for (var i = 0; i < allOrders.length; i++) {
-                    if (allOrders[i].status === selected) {
-                        filtered.push(allOrders[i]);
-                    }
-                }
-                orders = filtered;
-            }
-
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th scope="col">ID</th><th scope="col">Customer</th><th scope="col">Total</th><th scope="col">Status</th><th scope="col">Payment</th><th scope="col">Date</th><th scope="col">Action</th>' +
-                '</tr></thead><tbody>';
-
-            if (orders.length === 0) {
-                html += emptyStateCell(7, "No orders found.");
-            } else {
-                for (var j = 0; j < orders.length; j++) {
-                    var o = orders[j];
-                    html += '<tr>' +
-                        refCell(o.id, "/admin/orders/" + encodeURIComponent(o.id)) +
-                        customerCell(o.customer_id) +
-                        '<td class="num">' + formatMoney(orderGrandTotal(o), o.currency) + '</td>' +
-                        '<td>' + statusBadge(o.status) + '</td>' +
-                        '<td>' + statusBadge(derivePaymentStatus(o.status)) + '</td>' +
-                        '<td>' + esc(formatDate(o.created_at)) + '</td>' +
-                        '<td><a href="/admin/orders/' + esc(o.id) + '" data-link>View</a></td>' +
-                        '</tr>';
-                }
-            }
-            html += '</tbody></table>';
-            grid.innerHTML = html;
+        container.innerHTML = pageHeader('Orders') + '<div id="orders-grid"></div>';
+        var host = document.getElementById("orders-grid");
+        if (typeof ShopandaOrdersGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load orders.</p>';
+            return;
         }
-
-        filter.addEventListener("change", renderRows);
-
-        api("/admin/orders?offset=0&limit=50").then(function (body) {
-            allOrders = normalizeOrders(body && body.data && body.data.orders ? body.data.orders : []);
-            renderRows();
-        }).catch(function () {
-            grid.innerHTML = '<p role="alert">Failed to load orders.</p>';
+        ShopandaOrdersGrid.mount({
+            host: host,
+            api: api,
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry. The customer search stays out.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatMoney: formatMoney,
+            formatDate: formatDate
         });
     }
 
@@ -6221,8 +6249,8 @@
             '<p class="admin-back"><a href="/admin/customers/groups" data-link>Back to customer groups</a></p>' +
             "<h2>" + title + "</h2>" +
             '<div id="customer-group-form-msg"></div>' +
-            '<form id="customer-group-form"><p>Loading…</p></form>' +
-            (isCreate ? "" : '<section style="margin-top:2rem"><h3>Members</h3><div id="customer-group-members"></div></section>');
+            '<form id="customer-group-form" class="admin-form"><p>Loading…</p></form>' +
+            (isCreate ? "" : '<section class="admin-section"><h3>Members</h3><div id="customer-group-members"></div></section>');
 
         var msg = document.getElementById("customer-group-form-msg");
         var form = document.getElementById("customer-group-form");
@@ -6230,13 +6258,13 @@
         function bindForm(group) {
             form.innerHTML =
                 (isCreate
-                    ? '<label>Code<input name="code" required pattern="[a-z0-9][a-z0-9_-]{0,48}[a-z0-9]" placeholder="wholesale"></label>' +
-                      '<p class="settings-scope-note">Lowercase letters, numbers, underscores, and hyphens.</p>'
+                    ? '<div class="admin-field"><label>Code<input name="code" required pattern="[a-z0-9][a-z0-9_-]{0,48}[a-z0-9]" placeholder="wholesale"></label>' +
+                      '<p class="settings-scope-note">Lowercase letters, numbers, underscores, and hyphens.</p></div>'
                     : '<p><strong>Code:</strong> <code>' + esc(group.code || "") + "</code></p>") +
                 '<label>Name<input name="name" value="' + esc(group ? (group.name || "") : "") + '" required></label>' +
                 '<label>Description<textarea name="description" rows="3">' + esc(group ? (group.description || "") : "") + "</textarea></label>" +
-                '<div style="margin-top:1rem"><button type="submit">Save</button>' +
-                (isCreate ? "" : ' <button type="button" id="delete-customer-group-btn" class="danger">Delete</button>') +
+                '<div class="admin-form-actions"><button type="submit">Save</button>' +
+                (isCreate ? "" : ' <button type="button" id="delete-customer-group-btn" class="admin-button-danger">Delete</button>') +
                 "</div>";
 
             form.onsubmit = function (e) {
@@ -6396,9 +6424,9 @@
                     }
 
                     var html = '<div id="customer-group-members-msg"></div>' +
-                        '<form id="customer-group-assign-form" style="margin-bottom:1rem">' +
+                        '<form id="customer-group-assign-form" class="admin-form" style="margin-bottom:1rem">' +
                         '<label>Assign customer<select name="customer_id" required>' + customerOptions + "</select></label>" +
-                        '<div style="margin-top:0.75rem"><button type="submit">Assign to group</button></div>' +
+                        '<div class="admin-form-actions"><button type="submit">Assign to group</button></div>' +
                         "</form>";
 
                     if (members.length === 0) {
@@ -6411,7 +6439,7 @@
                             html += "<tr>" +
                                 '<td><a href="/admin/customers/' + esc(member.customer.id || "") + '" data-link>' + esc(memberName || member.customer.email || member.customer.id || "") + "</a></td>" +
                                 "<td>" + esc(member.customer.email || "") + "</td>" +
-                                '<td><button type="button" class="customer-group-remove-member-btn" data-customer-id="' + esc(member.customer.id || "") + '">Remove</button></td>' +
+                                '<td><button type="button" class="customer-group-remove-member-btn admin-button-danger" data-customer-id="' + esc(member.customer.id || "") + '">Remove</button></td>' +
                                 "</tr>";
                         }
                         html += "</tbody></table>";
@@ -6526,10 +6554,10 @@
                 mountEl.innerHTML =
                     '<div id="customer-group-panel-msg"></div>' +
                     "<p><strong>Current group:</strong> " + esc(currentGroup ? (currentGroup.name || currentGroup.code) : "None") + "</p>" +
-                    '<form id="customer-group-panel-form">' +
+                    '<form id="customer-group-panel-form" class="admin-form">' +
                     '<label>Assign group<select name="group_id">' + groupOptions + "</select></label>" +
-                    '<div style="margin-top:0.75rem"><button type="submit">Save group</button>' +
-                    (currentGroup ? ' <button type="button" id="customer-group-panel-remove-btn">Remove from group</button>' : "") +
+                    '<div class="admin-form-actions"><button type="submit">Save group</button>' +
+                    (currentGroup ? ' <button type="button" id="customer-group-panel-remove-btn" class="admin-button-danger">Remove from group</button>' : "") +
                     "</div></form>";
 
                 var form = document.getElementById("customer-group-panel-form");
@@ -6601,74 +6629,50 @@
     }
 
     // --- Back-in-stock sign-ups (PR-2114) ---
-    var BACK_IN_STOCK_PAGE_SIZE = 20;
-
+    // renderBackInStockPage mounts the back-in-stock grid (PR-2114,
+    // PR-1918c2): email, customer and product search, status, sort, paging,
+    // ticks across pages, export (all or selected) and batch unsubscribe.
     function renderBackInStockPage(container) {
-        var bis = ShopandaBackInStockAdminUI;
-        var state = { offset: 0, filters: { status: "", email: "" } };
         container.innerHTML = pageHeader('Back-in-stock sign-ups') +
-            '<p class="admin-form-hint">Shoppers who asked to be emailed when a product is back. Filter by a whole email address to answer a data access request; Export CSV includes every matching sign-up.</p>' +
-            '<div id="bis-filters"></div><div id="bis-msg" aria-live="polite"></div><div id="bis-grid"></div><div id="bis-pager"></div>';
-        var filtersBox = document.getElementById("bis-filters");
-        var msgBox = document.getElementById("bis-msg");
-        var gridBox = document.getElementById("bis-grid");
-        var pagerBox = document.getElementById("bis-pager");
-        filtersBox.innerHTML = bis.filtersHTML(state.filters);
-        var form = filtersBox.querySelector("[data-bis-filters]");
-        form.addEventListener("submit", function (e) {
-            e.preventDefault();
-            state.filters = { status: form.elements.status.value, email: form.elements.email.value };
-            state.offset = 0;
-            load();
-        });
-        filtersBox.querySelector("[data-bis-export]").addEventListener("click", function () {
-            msgBox.innerHTML = "";
-            downloadBackInStockExport(bis.exportURL({ status: form.elements.status.value, email: form.elements.email.value }), msgBox);
-        });
-
-        function load() {
-            gridBox.innerHTML = '<p>Loading…</p>';
-            pagerBox.innerHTML = "";
-            api(bis.listURL(state.filters, state.offset, BACK_IN_STOCK_PAGE_SIZE)).then(function (body) {
-                if (body && body.error && body.error.code === "forbidden") {
-                    gridBox.innerHTML = '<p role="alert">Your account does not have customer access.</p>';
-                    return;
-                }
-                var rows = body && body.data && body.data.signups;
-                if (!Array.isArray(rows)) {
-                    gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load sign-ups.')) + '</p>';
-                    return;
-                }
-                var page = bis.pageSlice(rows, BACK_IN_STOCK_PAGE_SIZE);
-                if (page.rows.length === 0 && state.offset > 0) {
-                    state.offset = Math.max(0, state.offset - BACK_IN_STOCK_PAGE_SIZE);
-                    load();
-                    return;
-                }
-                gridBox.innerHTML = bis.rowsHTML(page.rows, formatDateTime);
-                pagerBox.innerHTML = bis.pagerHTML(state.offset, BACK_IN_STOCK_PAGE_SIZE, page.rows.length, page.hasNext);
-                var buttons = pagerBox.querySelectorAll("[data-bis-page]");
-                for (var i = 0; i < buttons.length; i++) {
-                    buttons[i].addEventListener("click", function () {
-                        var step = this.getAttribute("data-bis-page") === "next" ? BACK_IN_STOCK_PAGE_SIZE : -BACK_IN_STOCK_PAGE_SIZE;
-                        state.offset = Math.max(0, state.offset + step);
-                        load();
-                    });
-                }
-            }).catch(function (err) {
-                gridBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load sign-ups.')) + '</p>';
-            });
+            '<p class="admin-form-hint">Shoppers who asked to be emailed when a product is back. Search by part of an email address to answer a data access request; Export CSV includes every matching sign-up, Export selected only the ticked ones.</p>' +
+            '<div id="bis-grid"></div>';
+        var host = document.getElementById("bis-grid");
+        if (typeof ShopandaBackInStockAdminUI === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load sign-ups.</p>';
+            return;
         }
-        load();
+        ShopandaBackInStockAdminUI.mount({
+            host: host,
+            api: api,
+            download: downloadBackInStockExport,
+            canWrite: userHasPermission("customers.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry. The email and customer filters stay out.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDateTime,
+            confirm: confirmAdmin
+        });
     }
 
-    function downloadBackInStockExport(path, msgBox) {
-        fetch(API_BASE + path, { headers: buildHeaders({}) }).then(function (res) {
+    // downloadBackInStockExport fetches a CSV export (GET with filters, or
+    // POST with options.body for a selection) and saves it. It rejects with
+    // an Error whose message is the server's.
+    function downloadBackInStockExport(path, options) {
+        var init = { headers: buildHeaders({ "Content-Type": "application/json" }) };
+        if (options && options.method) {
+            init.method = options.method;
+            init.body = options.body;
+        }
+        return fetch(API_BASE + path, init).then(function (res) {
             if (res.status === 401) {
                 clearToken();
                 setLoginMessage('Your session expired. Sign in again to continue.');
                 navigateTo('/admin');
-                return Promise.reject(new Error('unauthorized'));
+                return null;
             }
             if (!res.ok) {
                 return res.json().then(function (body) {
@@ -6677,61 +6681,33 @@
             }
             return res.blob();
         }).then(function (blob) {
+            if (!blob) {
+                return;
+            }
             var link = document.createElement('a');
             link.href = URL.createObjectURL(blob);
             link.download = 'back-in-stock-signups.csv';
             link.click();
             URL.revokeObjectURL(link.href);
-        }).catch(function (err) {
-            if (err && err.message === 'unauthorized') {
-                return;
-            }
-            msgBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Export failed.')) + '</p>';
         });
     }
 
+    // renderCustomersGrid mounts the Customers grid (PR-1997b): name and
+    // email filters, sort, paging, row ticks across pages, and one batch
+    // change of status and email verification.
     function renderCustomersGrid(container) {
         container.innerHTML = '<h2>Customers</h2><div id="customers-grid"></div>';
-
-        var grid = document.getElementById("customers-grid");
-        api("/admin/customers?offset=0&limit=50").then(function (body) {
-            if (body && body.error && body.error.code === "forbidden") {
-                grid.innerHTML = '<p role="alert">Your account does not have customer access.</p>';
-                return;
-            }
-
-            var customersRaw = body && body.data && body.data.customers;
-            if (!Array.isArray(customersRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load customers.')) + '</p>';
-                return;
-            }
-
-            var customers = normalizeCustomers(customersRaw);
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Verified</th><th>Created</th>' +
-                '</tr></thead><tbody>';
-
-            if (customers.length === 0) {
-                html += emptyStateCell(6, "No customers found.");
-            } else {
-                for (var i = 0; i < customers.length; i++) {
-                    var customer = customers[i];
-                    var fullName = ((customer.first_name || '') + ' ' + (customer.last_name || '')).trim();
-                    html += '<tr>' +
-                        '<td><a href="/admin/customers/' + esc(customer.id || '') + '" data-link>' + esc(fullName || customer.email || customer.id || '') + '</a></td>' +
-                        '<td>' + esc(customer.email || '') + '</td>' +
-                        '<td>' + esc(customer.role || '') + '</td>' +
-                        '<td>' + statusBadge(customer.status || 'unknown') + '</td>' +
-                        '<td>' + esc(customer.email_verified_at ? 'Verified' : 'Pending') + '</td>' +
-                        '<td>' + esc(formatDate(customer.created_at)) + '</td>' +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load customers.')) + '</p>';
+        var host = document.getElementById("customers-grid");
+        if (typeof ShopandaCustomersGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load customers.</p>';
+            return;
+        }
+        ShopandaCustomersGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("customers.write"),
+            formatDate: formatDate,
+            confirm: confirmAdmin
         });
     }
 
@@ -6746,8 +6722,7 @@
         var usersGrid = document.getElementById('users-roles-users-grid');
         var rolesGrid = document.getElementById('users-roles-roles-grid');
         var roleDefs = adminRoleDefinitions();
-        var rolesHtml = '<p class="settings-scope-note">Role capabilities reflect the current core RBAC model.</p>' +
-            '<table class="admin-table"><thead><tr><th>Role</th><th>Permissions</th></tr></thead><tbody>';
+        var rolesHtml = '<table class="admin-table"><thead><tr><th>Role</th><th>Permissions</th></tr></thead><tbody>';
 
         for (var i = 0; i < roleDefs.length; i++) {
             var roleDef = roleDefs[i];
@@ -6820,8 +6795,10 @@
         });
     }
 
-    function downloadAuditExport(format) {
-        var url = API_BASE + '/admin/audit/export?format=' + encodeURIComponent(format);
+    // downloadAuditExport downloads path (an /admin/audit/export URL with
+    // the grid's filters) as a file.
+    function downloadAuditExport(format, path) {
+        var url = API_BASE + path;
         var headers = buildHeaders({});
         fetch(url, { headers: headers }).then(function (res) {
             if (res.status === 401) {
@@ -6853,87 +6830,73 @@
         });
     }
 
+    // renderAuditLogPage mounts the audit log grid (PR-1918i): what the log
+    // is, how long it is kept, the filters, the detail rows, and exports of
+    // what the filters keep.
     function renderAuditLogPage(container) {
         container.innerHTML = '<h2>Audit Log</h2>' +
+            '<p class="settings-scope-note">Every change made in the admin (and every attempt that failed), with who made it and when. ' +
+            'Use it to find out who changed a price, or why a save did not go through. Shop errors that are not admin actions are in the server log.</p>' +
+            '<p class="admin-muted" id="audit-retention"></p>' +
             '<p><button type="button" id="audit-export-csv">Download CSV</button> ' +
-            '<button type="button" id="audit-export-json">Download JSON</button></p>' +
+            '<button type="button" id="audit-export-json">Download JSON</button> ' +
+            '<span class="admin-muted">Downloads hold every entry the filters keep.</span></p>' +
             '<div id="audit-log-grid"></div>';
+        var grid = document.getElementById('audit-log-grid');
+        var retention = document.getElementById('audit-retention');
+        var screenPath = location.pathname;
+        var auditGrid = ShopandaAuditLogGrid.mount({
+            host: grid,
+            api: api,
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry; a late answer after leaving the screen
+                // leaves the other screen's address alone.
+                if (location.pathname !== screenPath) {
+                    return;
+                }
+                routedURL = location.pathname + qs;
+                history.replaceState(null, '', routedURL);
+            },
+            onMeta: function (meta) {
+                retention.textContent = ShopandaAuditLogGrid.retentionText(meta.retentionDays);
+            },
+            copy: function (text) {
+                return navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text) : null;
+            }
+        });
         document.getElementById('audit-export-csv').addEventListener('click', function () {
-            downloadAuditExport('csv');
+            downloadAuditExport('csv', auditGrid.exportURL('csv'));
         });
         document.getElementById('audit-export-json').addEventListener('click', function () {
-            downloadAuditExport('json');
-        });
-        var grid = document.getElementById('audit-log-grid');
-        api('/admin/audit?offset=0&limit=50').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                grid.innerHTML = '<p role="alert">Your account does not have audit log access.</p>';
-                return;
-            }
-            var entries = body && body.data && body.data.entries;
-            if (!Array.isArray(entries)) {
-                grid.innerHTML = '<p role="alert">Failed to load audit log.</p>';
-                return;
-            }
-            if (entries.length === 0) {
-                grid.innerHTML = '<p>No audit entries yet.</p>';
-                return;
-            }
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Time</th><th>Admin</th><th>Action</th><th>Resource</th><th>Scope</th><th>Result</th>' +
-                '</tr></thead><tbody>';
-            for (var i = 0; i < entries.length; i++) {
-                var entry = entries[i];
-                var scope = [entry.store_id, entry.language, entry.currency].filter(Boolean).join(' / ');
-                var resource = (entry.resource_type || '') + (entry.resource_id ? (' #' + entry.resource_id) : '');
-                html += '<tr>' +
-                    '<td>' + esc(entry.created_at || '') + '</td>' +
-                    '<td>' + esc(entry.admin_id || '') + '</td>' +
-                    '<td>' + esc(entry.action || '') + '</td>' +
-                    '<td>' + esc(resource) + '</td>' +
-                    '<td>' + esc(scope || '—') + '</td>' +
-                    '<td>' + esc(entry.result || '') + '</td>' +
-                    '</tr>';
-            }
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function () {
-            grid.innerHTML = '<p role="alert">Failed to load audit log.</p>';
+            downloadAuditExport('json', auditGrid.exportURL('json'));
         });
     }
 
+    // renderReturnsGrid mounts the Returns grid (PR-1918d2): order and
+    // customer email search, a status select, date sort and paging on the
+    // server. The view (except the customer search) lives in the query
+    // string.
     function renderReturnsGrid(container) {
-        container.innerHTML = '<h2>Returns</h2><div id="returns-grid"></div>';
-        var grid = document.getElementById('returns-grid');
-        api('/admin/returns?offset=0&limit=50').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                grid.innerHTML = '<p role="alert">Your account does not have orders access.</p>';
-                return;
-            }
-            var returns = normalizeReturns(body && body.data && body.data.returns ? body.data.returns : []);
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>ID</th><th>Order</th><th>Customer</th><th>Status</th><th>Total</th><th>Date</th><th>Action</th>' +
-                '</tr></thead><tbody>';
-            if (returns.length === 0) {
-                html += emptyStateCell(7, "No returns found.");
-            } else {
-                for (var i = 0; i < returns.length; i++) {
-                    var ret = returns[i];
-                    html += '<tr>' +
-                        '<td>' + esc(ret.id || '') + '</td>' +
-                        '<td>' + esc(ret.order_id || '') + '</td>' +
-                        '<td>' + esc(ret.customer_id || '') + '</td>' +
-                        '<td>' + statusBadge(ret.status || '') + '</td>' +
-                        '<td class="num">' + formatMoney(Number(ret.total_amount || 0), ret.currency) + '</td>' +
-                        '<td>' + esc(formatDate(ret.created_at)) + '</td>' +
-                        '<td><a href="/admin/sales/returns/' + esc(ret.id || '') + '" data-link>View</a></td>' +
-                        '</tr>';
-                }
-            }
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function () {
-            grid.innerHTML = '<p role="alert">Failed to load returns.</p>';
+        container.innerHTML = pageHeader('Returns') + '<div id="returns-grid"></div>';
+        var host = document.getElementById("returns-grid");
+        if (typeof ShopandaReturnsGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load returns.</p>';
+            return;
+        }
+        ShopandaReturnsGrid.mount({
+            host: host,
+            api: api,
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry. The customer search stays out.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatMoney: formatMoney,
+            formatDate: formatDate
         });
     }
 
@@ -7043,107 +7006,57 @@
         load();
     }
 
+    // renderTransactionsGrid mounts the Transactions grid (PR-1918d3):
+    // order, provider ref and method search, a status select, date and
+    // amount sort and paging on the server. The view lives in the query
+    // string.
     function renderTransactionsGrid(container) {
-        container.innerHTML =
-            '<h2>Transactions</h2>' +
-            '<div class="admin-toolbar"><label>Status Filter<select id="payments-status-filter">' +
-            '<option value="">All</option>' +
-            '<option value="pending">pending</option>' +
-            '<option value="completed">completed</option>' +
-            '<option value="refunded">refunded</option>' +
-            '<option value="failed">failed</option>' +
-            '</select></label></div>' +
-            '<div id="payments-grid"></div>';
-
-        var grid = document.getElementById('payments-grid');
-        var filter = document.getElementById('payments-status-filter');
-
-        function loadRows() {
-            var query = '/admin/payments?offset=0&limit=50';
-            if (filter.value) {
-                query += '&status=' + encodeURIComponent(filter.value);
-            }
-            grid.innerHTML = '<p>Loading…</p>';
-            api(query).then(function (body) {
-                if (body && body.error && body.error.code === 'forbidden') {
-                    grid.innerHTML = '<p role="alert">Your account does not have orders access.</p>';
-                    return;
-                }
-                var payments = normalizePayments(body && body.data && body.data.payments ? body.data.payments : []);
-                var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                    '<th>ID</th><th>Order</th><th>Method</th><th>Status</th><th>Amount</th><th>Provider ref</th><th>Date</th><th>Action</th>' +
-                    '</tr></thead><tbody>';
-                if (payments.length === 0) {
-                    html += emptyStateCell(8, "No transactions found.");
-                } else {
-                    for (var i = 0; i < payments.length; i++) {
-                        var pay = payments[i];
-                        html += '<tr>' +
-                            '<td>' + esc(pay.id || '') + '</td>' +
-                            '<td><a href="/admin/orders/' + esc(pay.order_id || '') + '" data-link>' + esc(pay.order_id || '') + '</a></td>' +
-                            '<td>' + esc(pay.method || '') + '</td>' +
-                            '<td>' + statusBadge(pay.status || '') + '</td>' +
-                            '<td class="num">' + formatMoney(Number(pay.amount || 0), pay.currency) + '</td>' +
-                            '<td>' + esc(pay.provider_ref || '—') + '</td>' +
-                            '<td>' + esc(formatDate(pay.created_at)) + '</td>' +
-                            '<td><a href="/admin/orders/' + esc(pay.order_id || '') + '" data-link>View order</a></td>' +
-                            '</tr>';
-                    }
-                }
-                html += '</tbody></table>';
-                grid.innerHTML = html;
-            }).catch(function () {
-                grid.innerHTML = '<p role="alert">Failed to load transactions.</p>';
-            });
+        container.innerHTML = pageHeader('Transactions') + '<div id="payments-grid"></div>';
+        var host = document.getElementById("payments-grid");
+        if (typeof ShopandaTransactionsGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load transactions.</p>';
+            return;
         }
-
-        filter.addEventListener('change', loadRows);
-        loadRows();
+        ShopandaTransactionsGrid.mount({
+            host: host,
+            api: api,
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatMoney: formatMoney,
+            formatDate: formatDate
+        });
     }
 
+    // renderPromotionsGrid mounts the Promotions grid (PR-1918e): name
+    // search, status and window selects, sort and paging on the server,
+    // and batch activate / deactivate. The view lives in the query string.
     function renderPromotionsGrid(container) {
         container.innerHTML = pageHeader('Promotions', '<a class="button" href="/admin/marketing/promotions/new" data-link id="new-promotion-btn">New Promotion</a>') + '<div id="promotions-grid"></div>' +
-            '<p class="admin-form-hint">Date, day of the week and time of day conditions use the time zone of the cart\'s store. Set it under <a href="/admin/settings/localization" data-link>Settings → Localization</a>.</p>';
-
-        var grid = document.getElementById("promotions-grid");
-        api("/admin/promotions?offset=0&limit=50").then(function (body) {
-            if (body && body.error && body.error.code === "forbidden") {
-                grid.innerHTML = '<p role="alert">Your account does not have products access.</p>';
-                return;
-            }
-
-            var promotionsRaw = body && body.data && body.data.promotions;
-            if (!Array.isArray(promotionsRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load promotions.')) + '</p>';
-                return;
-            }
-
-            var html = '';
-            html += '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Name</th><th>Type</th><th>Discount</th><th>Status</th><th>Updated</th>' +
-                '</tr></thead><tbody>';
-
-            if (promotionsRaw.length === 0) {
-                html += emptyStateCell(5, "No promotions found.");
-            } else {
-                for (var i = 0; i < promotionsRaw.length; i++) {
-                    var promo = promotionsRaw[i];
-                    var editHref = '/admin/marketing/promotions/' + encodeURIComponent(promo.id || '');
-                    var discount = formatPromotionDiscountSummary(promo);
-                    html += '<tr>' +
-                        '<td><a href="' + editHref + '" data-link>' + esc(promo.name || promo.id || '') + '</a></td>' +
-                        '<td>' + esc(promo.type || '') + '</td>' +
-                        '<td>' + discount + '</td>' +
-                        '<td>' + statusBadge(promo.active ? 'active' : 'inactive') + '</td>' +
-                        '<td>' + esc(formatDate(promo.updated_at)) + '</td>' +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load promotions.')) + '</p>';
+            '<p class="admin-form-hint">Date, day of the week and time of day conditions use the time zone of the cart\'s store. Set it under ' + adminScreenLink('/admin/settings/localization') + '.</p>';
+        var host = document.getElementById("promotions-grid");
+        if (typeof ShopandaPromotionsGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load promotions.</p>';
+            return;
+        }
+        ShopandaPromotionsGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("products.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDate,
+            discount: formatPromotionDiscountSummary,
+            confirm: confirmAdmin
         });
     }
 
@@ -7160,7 +7073,7 @@
             return '';
         }
         if (promo.action_type === 'fixed') {
-            return esc(String(promo.action_amount || 0)) + ' minor units' + (promo.currency ? ' ' + esc(promo.currency) : ' (no currency: not applied)');
+            return promo.currency ? esc(formatMoney(promo.action_amount || 0, promo.currency)) : esc(String(promo.action_amount || 0)) + ' (no currency: not applied)';
         }
         if (promo.action_type === 'tiered') {
             var tiers = promo.action_tiers || [];
@@ -7628,7 +7541,7 @@
             '<option value="rules"' + (template === 'rules' ? ' selected' : '') + '>Rules editor (any conditions)</option>' +
             '<option value="advanced"' + (template === 'advanced' ? ' selected' : '') + '>Advanced JSON</option>' +
             '</select></label>' +
-            '<div id="promotion-guided-panel">' +
+            '<div id="promotion-guided-panel" class="admin-form-fields">' +
             '<label>Name<input name="name" value="' + esc(promotion ? (promotion.name || '') : '') + '" required></label>' +
             '<label>Type<select name="type">' +
             '<option value="catalog"' + (type === 'catalog' ? ' selected' : '') + '>Catalog (line item)</option>' +
@@ -7642,12 +7555,12 @@
             '<option value="min_cart_total"' + (conditionType === 'min_cart_total' ? ' selected' : '') + '>Minimum cart total (cart)</option>' +
             '</select></label>' +
             '<div id="promotion-condition-value-wrap">' +
-            '<label>Threshold<input name="condition_value" type="number" min="0" value="' + esc(promotion ? String(promotion.condition_value || 0) : '0') + '"></label>' +
-            '<p class="hint">For min_cart_total use minor currency units (e.g. 5000 = $50.00).</p>' +
+            '<div class="admin-field admin-form-wide"><label>Threshold<input name="condition_value" type="number" min="0" value="' + esc(promotion ? String(promotion.condition_value || 0) : '0') + '"></label>' +
+            '<p class="hint">For min_cart_total use minor currency units (e.g. 5000 = $50.00).</p></div>' +
             '</div></fieldset>' +
             '<div id="promotion-currency-wrap">' +
-            '<label>Currency<input name="currency" maxlength="3" placeholder="EUR" value="' + esc(promotion ? String(promotion.currency || '') : '') + '"></label>' +
-            '<p class="hint">Required for a fixed amount or a minimum cart total. The promotion applies only to carts in this currency.</p>' +
+            '<div class="admin-field admin-form-wide"><label>Currency<input name="currency" maxlength="3" placeholder="EUR" value="' + esc(promotion ? String(promotion.currency || '') : '') + '"></label>' +
+            '<p class="hint">Required for a fixed amount or a minimum cart total. The promotion applies only to carts in this currency.</p></div>' +
             '</div>' +
             '<fieldset><legend>Discount</legend>' +
             '<label>Discount type<select name="action_type">' +
@@ -7660,7 +7573,7 @@
             '<label>Percentage<input name="action_percentage" type="number" min="1" max="100" value="' + esc(promotion ? String(promotion.action_percentage || 10) : '10') + '"></label>' +
             '</div>' +
             '<div id="promotion-fixed-wrap">' +
-            '<label>Fixed amount (minor units)<input name="action_amount" type="number" min="0" value="' + esc(promotion ? String(promotion.action_amount || 0) : '0') + '"></label>' +
+            '<label>Fixed amount, smallest currency unit (1999 = 19.99)<input name="action_amount" type="number" min="0" value="' + esc(promotion ? String(promotion.action_amount || 0) : '0') + '"></label>' +
             '</div>' +
             '<div id="promotion-tiered-wrap">' +
             '<p class="hint">Tiers must have strictly increasing minimum quantities.</p>' +
@@ -7680,12 +7593,12 @@
             '<button type="button" class="secondary" id="promotion-sync-json-btn">Sync from guided fields</button>' +
             '</div>' +
             '<label>Start at<input name="start_at" value="' + esc(promotionLocalTime(promotion, 'start_at')) + '" placeholder="2026-01-01T00:00"></label>' +
-            '<label>End at<input name="end_at" value="' + esc(promotionLocalTime(promotion, 'end_at')) + '" placeholder="2026-12-31T23:59"></label>' +
-            '<small class="admin-form-hint">Start and end are in the shop time zone' + (promotion && promotion.time_zone ? ' (' + esc(promotion.time_zone) + ')' : '') + ', set under Settings → Localization.</small>' +
+            '<div class="admin-field"><label>End at<input name="end_at" value="' + esc(promotionLocalTime(promotion, 'end_at')) + '" placeholder="2026-12-31T23:59"></label>' +
+            '<small class="admin-form-hint">Start and end are in the shop time zone' + (promotion && promotion.time_zone ? ' (' + esc(promotion.time_zone) + ')' : '') + ', set under ' + adminScreenLink('/admin/settings/localization') + '.</small></div>' +
             '<label><input type="checkbox" name="active"' + (isActive ? ' checked' : '') + '> Active</label>' +
             '<label><input type="checkbox" name="coupon_bound"' + (couponBound ? ' checked' : '') + '> Requires coupon code</label>' +
-            '<div style="margin-top:1rem"><button type="submit">Save</button>' +
-            (promotion ? ' <button type="button" id="delete-promotion-btn" class="danger">Delete</button>' : '') +
+            '<div class="admin-form-actions"><button type="submit">Save</button>' +
+            (promotion ? ' <button type="button" id="delete-promotion-btn" class="admin-button-danger">Delete</button>' : '') +
             '</div>';
     }
 
@@ -7697,7 +7610,7 @@
     function renderPromotionRulesPanel() {
         return '<div id="promotion-rules-panel" hidden>' +
             '<fieldset><legend>Conditions</legend>' +
-            '<p class="hint">A product condition is true when at least one cart line matches. Use “Cart lines matching…” when several conditions must hold for the same line, or to count lines or items. Dates and times are in the time zone of the cart’s store (Settings → Localization). Product attributes are listed when marked “Use in promotion rules” (Catalog → Attributes).</p>' +
+            '<p class="hint">A product condition is true when at least one cart line matches. Use “Cart lines matching…” when several conditions must hold for the same line, or to count lines or items. Dates and times are in the time zone of the cart’s store (' + adminScreenLink('/admin/settings/localization') + '). Product attributes are listed when marked “Use in promotion rules” (' + adminScreenLink('/admin/catalog/attributes') + ').</p>' +
             '<div id="promotion-rules-conditions" class="promo-rules-editor"></div>' +
             '</fieldset>' +
             '<fieldset><legend>Lines that get the discount</legend>' +
@@ -7947,7 +7860,7 @@
             '<p class="admin-back"><a href="/admin/marketing/promotions" data-link>Back to promotions</a></p>' +
             '<h2>' + title + '</h2>' +
             '<div id="promotion-form-msg"></div>' +
-            '<form id="promotion-form"><p>Loading…</p></form>';
+            '<form id="promotion-form" class="admin-form"><p>Loading…</p></form>';
 
         var msg = document.getElementById('promotion-form-msg');
         var form = document.getElementById('promotion-form');
@@ -8029,48 +7942,29 @@
         });
     }
 
+    // renderCouponsGrid mounts the Coupons grid (PR-1918e2): code search,
+    // status select, sort and paging on the server, and batch activate /
+    // deactivate / delete. The view lives in the query string.
     function renderCouponsGrid(container) {
         container.innerHTML = pageHeader('Coupons', '<a class="button" href="/admin/marketing/coupons/new" data-link id="new-coupon-btn">New Coupon</a>') + '<div id="coupons-grid"></div>';
-
-        var grid = document.getElementById("coupons-grid");
-        api("/admin/coupons?offset=0&limit=50").then(function (body) {
-            if (body && body.error && body.error.code === "forbidden") {
-                grid.innerHTML = '<p role="alert">Your account does not have products access.</p>';
-                return;
-            }
-
-            var couponsRaw = body && body.data && body.data.coupons;
-            if (!Array.isArray(couponsRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load coupons.')) + '</p>';
-                return;
-            }
-
-            var html = '';
-            html += '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Code</th><th>Promotion</th><th>Usage</th><th>Status</th><th>Updated</th>' +
-                '</tr></thead><tbody>';
-
-            if (couponsRaw.length === 0) {
-                html += emptyStateCell(5, "No coupons found.");
-            } else {
-                for (var i = 0; i < couponsRaw.length; i++) {
-                    var coupon = couponsRaw[i];
-                    var editHref = '/admin/marketing/coupons/' + encodeURIComponent(coupon.id || '');
-                    var usageText = String(coupon.usage_count || 0) + ' / ' + (coupon.usage_limit > 0 ? String(coupon.usage_limit) : '∞');
-                    html += '<tr>' +
-                        '<td><a href="' + editHref + '" data-link>' + esc(coupon.code || coupon.id || '') + '</a></td>' +
-                        '<td>' + esc(coupon.promotion_name || coupon.promotion_id || '—') + '</td>' +
-                        '<td>' + esc(usageText) + '</td>' +
-                        '<td>' + statusBadge(coupon.active ? 'active' : 'inactive') + '</td>' +
-                        '<td>' + esc(formatDate(coupon.updated_at)) + '</td>' +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load coupons.')) + '</p>';
+        var host = document.getElementById("coupons-grid");
+        if (typeof ShopandaCouponsGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load coupons.</p>';
+            return;
+        }
+        ShopandaCouponsGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("products.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDate,
+            confirm: confirmAdmin
         });
     }
 
@@ -8095,14 +7989,14 @@
                 '</option>';
         }
         return '' +
-            '<label>Code<input name="code" value="' + esc(coupon ? (coupon.code || '') : '') + '" required placeholder="SAVE10"></label>' +
-            '<p class="hint">Uppercase letters, digits, and hyphens (min 3 characters).</p>' +
+            '<div class="admin-field"><label>Code<input name="code" value="' + esc(coupon ? (coupon.code || '') : '') + '" required placeholder="SAVE10"></label>' +
+            '<p class="hint">Uppercase letters, digits, and hyphens (min 3 characters).</p></div>' +
             '<label>Promotion<select name="promotion_id" required>' + promotionOptions + '</select></label>' +
-            '<label>Usage limit<input name="usage_limit" type="number" min="0" value="' + esc(coupon ? String(coupon.usage_limit || 0) : '0') + '"></label>' +
-            '<p class="hint">0 means unlimited redemptions.</p>' +
+            '<div class="admin-field"><label>Usage limit<input name="usage_limit" type="number" min="0" value="' + esc(coupon ? String(coupon.usage_limit || 0) : '0') + '"></label>' +
+            '<p class="hint">0 means unlimited redemptions.</p></div>' +
             '<label><input type="checkbox" name="active"' + (isActive ? ' checked' : '') + '> Active</label>' +
-            '<div style="margin-top:1rem"><button type="submit">Save</button>' +
-            (coupon ? ' <button type="button" id="delete-coupon-btn" class="danger">Delete</button>' : '') +
+            '<div class="admin-form-actions"><button type="submit">Save</button>' +
+            (coupon ? ' <button type="button" id="delete-coupon-btn" class="admin-button-danger">Delete</button>' : '') +
             '</div>';
     }
 
@@ -8112,7 +8006,7 @@
             '<p class="admin-back"><a href="/admin/marketing/coupons" data-link>Back to coupons</a></p>' +
             '<h2>' + title + '</h2>' +
             '<div id="coupon-form-msg"></div>' +
-            '<form id="coupon-form"><p>Loading…</p></form>';
+            '<form id="coupon-form" class="admin-form"><p>Loading…</p></form>';
 
         var msg = document.getElementById('coupon-form-msg');
         var form = document.getElementById('coupon-form');
@@ -8245,9 +8139,9 @@
                 return;
             }
 
-            var html = '<h3>Attribute Groups</h3><table class="admin-table admin-table-list"><thead><tr><th>Code</th><th>Label</th><th>Attributes</th></tr></thead><tbody>';
+            var html = '<h3>Attribute Groups</h3><table class="admin-table admin-table-list"><thead><tr><th>Code</th><th>Label</th><th>Attributes</th><th>Shown on</th></tr></thead><tbody>';
             if (groups.length === 0) {
-                html += emptyStateCell(3, "No groups defined.");
+                html += emptyStateCell(4, "No groups defined.");
             } else {
                 for (var g = 0; g < groups.length; g++) {
                     var group = groups[g];
@@ -8257,6 +8151,7 @@
                         '<td><a href="' + groupHref + '" data-link>' + esc(group.code || '') + '</a></td>' +
                         '<td>' + esc(group.label || '') + '</td>' +
                         '<td>' + esc(memberCodes) + '</td>' +
+                        '<td>' + (group.per_product ? 'Products that choose it' : 'Every product') + '</td>' +
                         '</tr>';
                 }
             }
@@ -8325,9 +8220,8 @@
         var useAdvanced = attribute ? !!attribute.use_in_advanced_search : false;
         var useLayered = attribute ? !!attribute.use_in_layered_nav : false;
         var usePromo = attribute ? !!attribute.use_in_promo_rules : false;
-        var options = attribute && Array.isArray(attribute.options) ? attribute.options.join(', ') : '';
         return '' +
-            (attribute ? '' : '<label>Code<input name="code" value="" required pattern="[a-zA-Z0-9_-]+"></label>') +
+            (attribute ? '' : '<label>Code<input name="code" value="" required pattern="[a-zA-Z0-9_\\-]+"></label>') +
             '<label>Label<input name="label" value="' + esc(attribute ? (attribute.label || '') : '') + '" required></label>' +
             '<label>Type<select name="type">' +
             '<option value="text"' + (attrType === 'text' ? ' selected' : '') + '>Text</option>' +
@@ -8335,7 +8229,11 @@
             '<option value="boolean"' + (attrType === 'boolean' ? ' selected' : '') + '>Boolean</option>' +
             '<option value="select"' + (attrType === 'select' ? ' selected' : '') + '>Select</option>' +
             '</select></label>' +
-            '<label>Options (comma-separated, for select)<input name="options" value="' + esc(options) + '"></label>' +
+            '<fieldset class="attribute-options" data-attribute-options-box' + (attrType === 'select' ? '' : ' hidden') + ' style="border:0;padding:0">' +
+            '<legend>Options</legend>' +
+            '<p class="settings-scope-note">The value is what products store and filter links use; it may contain commas. Shoppers see the label in their language, else the default label, else the value.</p>' +
+            '<div data-attribute-options><p>Loading…</p></div>' +
+            '</fieldset>' +
             '<label><input type="checkbox" name="required"' + (isRequired ? ' checked' : '') + '> Required</label>' +
             '<fieldset class="attribute-properties" style="margin-top:1rem;border:0;padding:0">' +
             '<legend class="settings-scope-note">Discovery &amp; rules</legend>' +
@@ -8343,16 +8241,9 @@
             '<label><input type="checkbox" name="use_in_layered_nav"' + (useLayered ? ' checked' : '') + '> Use in layered navigation</label>' +
             '<label><input type="checkbox" name="use_in_promo_rules"' + (usePromo ? ' checked' : '') + '> Use in promotion rules</label>' +
             '</fieldset>' +
-            '<div style="margin-top:1rem"><button type="submit">Save</button>' +
-            (attribute ? ' <button type="button" id="delete-attribute-btn" class="danger">Delete</button>' : '') +
+            '<div class="admin-form-actions"><button type="submit">Save</button>' +
+            (attribute ? ' <button type="button" id="delete-attribute-btn" class="admin-button-danger">Delete</button>' : '') +
             '</div>';
-    }
-
-    function parseAttributeOptions(raw) {
-        if (!raw) {
-            return [];
-        }
-        return raw.split(',').map(function (part) { return part.trim(); }).filter(function (part) { return part !== ''; });
     }
 
     function renderAttributeCreate(container) {
@@ -8369,20 +8260,53 @@
             '<p class="admin-back"><a href="/admin/catalog/attributes" data-link>Back to attributes</a></p>' +
             '<h2>' + title + '</h2>' +
             '<div id="attribute-form-msg"></div>' +
-            '<form id="attribute-form"><p>Loading…</p></form>';
+            '<form id="attribute-form" class="admin-form"><p>Loading…</p></form>';
 
         var msg = document.getElementById('attribute-form-msg');
         var form = document.getElementById('attribute-form');
 
         function bindForm(attribute) {
             form.innerHTML = renderAttributeFormFields(attribute);
+            var optionsEditor = null;
+            var optionsBox = form.querySelector('[data-attribute-options-box]');
+            var optionsHost = form.querySelector('[data-attribute-options]');
+            form.elements.type.addEventListener('change', function () {
+                optionsBox.hidden = form.elements.type.value !== 'select';
+            });
+            // PR-1948b: option rows with one label column per store language.
+            api('/admin/attribute-languages').then(function (body) {
+                var langs = body && body.data && Array.isArray(body.data.languages) ? body.data.languages : null;
+                if (!langs) {
+                    throw body;
+                }
+                return langs;
+            }).catch(function () {
+                return null;
+            }).then(function (langs) {
+                optionsEditor = window.ShopandaAttributeOptions.mount(optionsHost, {
+                    options: attribute ? attribute.options : [],
+                    languages: langs || []
+                });
+                if (!langs) {
+                    optionsHost.insertAdjacentHTML('afterbegin', '<p role="alert">Store languages could not be loaded, so only the default label can be edited. Language labels are kept.</p>');
+                }
+            });
             form.addEventListener('submit', function (e) {
                 e.preventDefault();
+                if (!optionsEditor) {
+                    return;
+                }
+                var builtOptions = optionsEditor.body();
+                if (!builtOptions.ok) {
+                    optionsBox.hidden = false;
+                    msg.innerHTML = '<p role="alert">' + esc(builtOptions.error) + '</p>';
+                    return;
+                }
                 var payload = {
                     label: form.elements.label.value,
                     type: form.elements.type.value,
                     required: form.elements.required.checked,
-                    options: parseAttributeOptions(form.elements.options.value),
+                    options: builtOptions.options,
                     use_in_advanced_search: form.elements.use_in_advanced_search.checked,
                     use_in_layered_nav: form.elements.use_in_layered_nav.checked,
                     use_in_promo_rules: form.elements.use_in_promo_rules.checked
@@ -8463,7 +8387,7 @@
             '<p class="admin-back"><a href="/admin/catalog/attributes" data-link>Back to attributes</a></p>' +
             '<h2>' + title + '</h2>' +
             '<div id="attribute-group-form-msg"></div>' +
-            '<form id="attribute-group-form"><p>Loading…</p></form>';
+            '<form id="attribute-group-form" class="admin-form"><p>Loading…</p></form>';
 
         var msg = document.getElementById('attribute-group-form-msg');
         var form = document.getElementById('attribute-group-form');
@@ -8475,7 +8399,7 @@
                     selected[group.attributes[i]] = true;
                 }
             }
-            var html = (group ? '' : '<label>Code<input name="code" value="" required pattern="[a-zA-Z0-9_-]+"></label>') +
+            var html = (group ? '' : '<label>Code<input name="code" value="" required pattern="[a-zA-Z0-9_\\-]+"></label>') +
                 '<label>Label<input name="label" value="' + esc(group ? (group.label || '') : '') + '" required></label>' +
                 '<fieldset><legend>Attributes</legend>';
             if (!Array.isArray(allAttributes) || allAttributes.length === 0) {
@@ -8490,8 +8414,9 @@
             }
             html += '</fieldset>' +
                 renderAttributeGroupHiddenField(group) +
-                '<div style="margin-top:1rem"><button type="submit">Save</button>' +
-                (group ? ' <button type="button" id="delete-attribute-group-btn" class="danger">Delete</button>' : '') +
+                renderAttributeGroupEveryProductField(group) +
+                '<div class="admin-form-actions"><button type="submit">Save</button>' +
+                (group ? ' <button type="button" id="delete-attribute-group-btn" class="admin-button-danger">Delete</button>' : '') +
                 '</div>';
             form.innerHTML = html;
 
@@ -8510,7 +8435,8 @@
                 var payload = {
                     label: form.elements.label.value,
                     attributes: keepAttributeGroupOrder(group, attributes),
-                    hidden: !!(form.elements.hidden && form.elements.hidden.checked)
+                    hidden: !!(form.elements.hidden && form.elements.hidden.checked),
+                    per_product: !!(form.elements.every_product && !form.elements.every_product.checked)
                 };
                 if (!groupCode) {
                     payload.code = form.elements.code.value;
@@ -8588,6 +8514,14 @@
     }
 
     // PR-1993: "hide on product form" folds the group away; values are kept.
+    // "On every product" (PR-2157): ticked, the group shows on every
+    // product form (the default, and every group made before PR-2157).
+    // Unticked, a product chooses it in its Attribute group dropdown.
+    function renderAttributeGroupEveryProductField(group) {
+        var checked = group && group.per_product ? '' : ' checked';
+        return '<label><input type="checkbox" name="every_product"' + checked + '> On every product (untick to make it a group a product chooses in its Attribute group dropdown)</label>';
+    }
+
     function renderAttributeGroupHiddenField(group) {
         var checked = group && group.hidden ? ' checked' : '';
         return '<label><input type="checkbox" name="hidden"' + checked + '> Hide on product form (fields are folded away, values are kept)</label>';
@@ -8607,16 +8541,6 @@
 
     function stockRulesUI() {
         return (typeof ShopandaStockRulesAdminUI !== "undefined") ? ShopandaStockRulesAdminUI : null;
-    }
-
-    // inventoryQtyCell marks a negative quantity (units owed on backorder).
-    function inventoryQtyCell(n) {
-        var ui = stockRulesUI();
-        return ui ? ui.quantityCellHTML(n) : esc(String(Number(n) || 0));
-    }
-
-    function inventoryBackorderStatus() {
-        return '<span class="badge badge-danger">backorder</span>';
     }
 
     function renderStockSettingsPage(container) {
@@ -8643,161 +8567,46 @@
         if (!section) {
             section = document.createElement("section");
             section.id = "product-stock-rules-panel";
-            section.style.marginTop = "2rem";
+            section.className = "admin-section";
             anchor.parentNode.insertBefore(section, anchor.nextSibling);
         }
         ui.mountProductSection(section, productID, api);
     }
 
+    // renderInventoryGrid mounts the Inventory grid (PR-1972c): filters,
+    // sort and paging on the server, one Save for all on-hand changes. The
+    // page's leave guard asks before navigation drops unsaved changes.
     function renderInventoryGrid(container) {
         container.innerHTML =
             '<h2>Inventory</h2>' +
-            '<form id="inventory-search-form" class="admin-toolbar">' +
-            '<label>Search SKU or product <input name="search" placeholder="SKU or product name"></label> ' +
-            '<button type="submit">Search</button>' +
-            '</form>' +
-            '<div id="inventory-grid"></div>';
+            '<p class="hint">On hand is every unit not yet sold, including reserved ones. Enter that number; the store subtracts units reserved in open checkouts and unpaid orders, and Available is what customers can buy. Edit any rows on the page, then click Save changes once; Escape or ↺ undoes a row.</p>' +
+            '<p class="hint">A negative number is units owed to customers who bought on backorder. When new stock arrives, enter the units received minus the units owed.</p>' +
+            '<div id="inventory-grid"></div>' +
+            '<p class="hint" id="inventory-threshold-hint"></p>';
 
-        var grid = document.getElementById("inventory-grid");
-        var searchForm = document.getElementById("inventory-search-form");
-        var currentSearch = "";
-
-        function loadInventory() {
-            var url = "/admin/inventory?offset=0&limit=50";
-            if (currentSearch) {
-                url += "&search=" + encodeURIComponent(currentSearch);
-            }
-            api(url).then(function (body) {
-                if (body && body.error && body.error.code === "forbidden") {
-                    grid.innerHTML = '<p role="alert">Your account does not have products access.</p>';
-                    return;
-                }
-                var items = body && body.data && body.data.items;
-                var threshold = body && body.data && body.data.low_stock_threshold;
-                if (!Array.isArray(items)) {
-                    grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load inventory.')) + '</p>';
-                    return;
-                }
-
-                var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                    '<th>SKU</th><th>Product</th><th>Variant</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Status</th><th>Adjust</th>' +
-                    '</tr></thead><tbody>';
-                if (items.length === 0) {
-                    html += emptyStateCell(8, "No variants found.");
-                } else {
-                    for (var i = 0; i < items.length; i++) {
-                        var item = items[i];
-                        var status = Number(item.available) < 0
-                            ? inventoryBackorderStatus()
-                            : item.low_stock
-                            ? statusBadge("low-stock", "low stock")
-                            : (item.available > 0 ? statusBadge("in-stock", "in stock") : statusBadge("out-of-stock", "out of stock"));
-                        html += '<tr data-variant-id="' + esc(item.variant_id || '') + '">' +
-                            '<td>' + esc(item.sku || '') + '</td>' +
-                            '<td>' + esc(item.product_name || '') + '</td>' +
-                            '<td>' + esc(item.variant_name || '') + '</td>' +
-                            '<td class="num">' + inventoryQtyCell(item.quantity) + '</td>' +
-                            '<td class="num">' + esc(String(item.reserved || 0)) + '</td>' +
-                            '<td class="num">' + inventoryQtyCell(item.available) + '</td>' +
-                            '<td>' + status + '</td>' +
-                            '<td><input type="number" min="0" class="inventory-qty-input" value="' + esc(String(item.quantity || 0)) + '" style="width:5rem"> ' +
-                            '<button type="button" class="inventory-save-btn">Save</button></td>' +
-                            '</tr>';
-                    }
-                }
-                html += '</tbody></table>';
-                html += '<p class="hint">On hand is every unit not yet sold, including reserved ones. Enter that number; the store subtracts units reserved in open checkouts and unpaid orders, and Available is what customers can buy.</p>';
-                html += '<p class="hint">A negative number is units owed to customers who bought on backorder. When new stock arrives, enter the units received minus the units owed.</p>';
-                if (typeof threshold === "number") {
-                    html += '<p class="hint">Low stock badge applies when available quantity is below ' + esc(String(threshold)) + '.</p>';
-                }
-                grid.innerHTML = html;
-
-                var saveButtons = grid.querySelectorAll(".inventory-save-btn");
-                for (var j = 0; j < saveButtons.length; j++) {
-                    saveButtons[j].addEventListener("click", function (e) {
-                        var row = e.target.closest("tr");
-                        if (!row) {
-                            return;
-                        }
-                        var variantID = row.getAttribute("data-variant-id");
-                        var input = row.querySelector(".inventory-qty-input");
-                        if (!variantID || !input) {
-                            return;
-                        }
-                        var qty = parseInt(input.value, 10);
-                        if (isNaN(qty) || qty < 0) {
-                            window.alert("Quantity must be zero or greater.");
-                            return;
-                        }
-                        api("/admin/inventory/" + encodeURIComponent(variantID), {
-                            method: "PUT",
-                            body: JSON.stringify({ quantity: qty })
-                        }).then(function (resp) {
-                            if (resp && resp.error) {
-                                window.alert(resp.error.message || "Failed to update stock.");
-                                return;
-                            }
-                            loadInventory();
-                        }).catch(function (err) {
-                            window.alert(extractErrorMessage(err, "Failed to update stock."));
-                        });
-                    });
-                }
-            }).catch(function (err) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load inventory.')) + '</p>';
-            });
-        }
-
-        searchForm.addEventListener("submit", function (e) {
-            e.preventDefault();
-            currentSearch = searchForm.elements.search.value.trim();
-            loadInventory();
-        });
-
-        loadInventory();
-    }
-
-    function renderBulkPriceScopeBadge(scope) {
-        if (scope === "store") {
-            return '<span class="settings-scope-badge settings-scope-badge-store">Store override</span>';
-        }
-        if (scope === "global") {
-            return '<span class="settings-scope-badge settings-scope-badge-global">Global</span>';
-        }
-        return '<span class="settings-scope-badge settings-scope-badge-draft">Unset</span>';
-    }
-
-    function applyBulkPriceRowData(row, priceData) {
-        var input = row.querySelector('[data-field="price"]');
-        var scopeCell = row.querySelector(".bulk-price-scope");
-        if (!input || !scopeCell) {
+        if (typeof ShopandaInventoryGrid === "undefined") {
+            document.getElementById("inventory-grid").innerHTML = '<p role="alert">Failed to load inventory.</p>';
             return;
         }
-        var data = priceData || {};
-        if (data.price && data.price.amount != null) {
-            input.value = String(data.price.amount);
-            input.placeholder = "";
-            scopeCell.innerHTML = renderBulkPriceScopeBadge(data.price_scope || (data.price.store_id ? "store" : "global"));
-        } else if (data.global_fallback && data.global_fallback.amount != null) {
-            input.value = "";
-            input.placeholder = String(data.global_fallback.amount);
-            scopeCell.innerHTML = renderBulkPriceScopeBadge("unset") +
-                ' <span class="settings-scope-note">Global fallback ' + esc(String(data.global_fallback.amount)) + "</span>";
-        } else {
-            input.value = "";
-            input.placeholder = "";
-            scopeCell.innerHTML = renderBulkPriceScopeBadge(data.price_scope || "unset");
-        }
+        var grid = ShopandaInventoryGrid.mount({
+            host: document.getElementById("inventory-grid"),
+            api: api,
+            canWrite: userHasPermission("products.write"),
+            onThreshold: function (n) {
+                var hint = document.getElementById("inventory-threshold-hint");
+                if (hint) {
+                    hint.textContent = "Low stock applies when available quantity is below " + n + ".";
+                }
+            }
+        });
+        container._leaveGuard = function () {
+            return grid.changeCount() > 0;
+        };
     }
 
-    function loadBulkPriceForRow(row, productID, variantID) {
-        return api("/admin/products/" + encodeURIComponent(productID) + "/variants/" + encodeURIComponent(variantID) + "/price")
-            .then(function (body) {
-                applyBulkPriceRowData(row, body && body.data);
-            });
-    }
-
+    // renderBulkPricesGrid mounts the Bulk Prices grid (PR-1972b): one read
+    // per page, server-side filters and paging, one Save for all changes.
+    // The page's leave guard asks before navigation drops unsaved changes.
     function renderBulkPricesGrid(container) {
         if (!userHasPermission("products.read")) {
             container.innerHTML = '<h2>Bulk Prices</h2><p role="alert">Your account does not have products access.</p>';
@@ -8819,140 +8628,23 @@
         container.innerHTML =
             "<h2>Bulk Prices" + (currency ? scopeBadge : "") + "</h2>" +
             (currency
-                ? ('<p class="settings-scope-note">' + scopeNote + " Change store or currency in the header switcher to edit another scope.</p>")
+                ? ('<p class="settings-scope-note">' + scopeNote + " Change store or currency in the header switcher to edit another scope. Edit any prices on the page, then click Save changes once; Escape or ↺ undoes a row.</p>")
                 : ('<p role="alert" class="settings-scope-note">Select a currency context in the header switcher to view and edit prices.</p>')) +
-            '<form id="bulk-price-search-form" style="margin-bottom:1rem">' +
-            '<label>Search SKU or product <input name="search" placeholder="SKU or product name"></label> ' +
-            '<button type="submit">Search</button>' +
-            "</form>" +
-            '<div id="bulk-price-grid"></div>' +
-            '<div id="bulk-price-msg"></div>';
+            '<div id="bulk-price-grid"></div>';
 
-        if (!currency) {
+        if (!currency || typeof ShopandaBulkPricesGrid === "undefined") {
             return;
         }
-
-        var grid = document.getElementById("bulk-price-grid");
-        var searchForm = document.getElementById("bulk-price-search-form");
-        var msg = document.getElementById("bulk-price-msg");
-        var currentSearch = "";
-        var canWrite = userHasPermission("products.write");
-
-        function loadBulkPrices() {
-            msg.innerHTML = "";
-            grid.innerHTML = "<p>Loading prices…</p>";
-            var url = "/admin/inventory?offset=0&limit=50";
-            if (currentSearch) {
-                url += "&search=" + encodeURIComponent(currentSearch);
-            }
-            api(url).then(function (body) {
-                if (body && body.error && body.error.code === "forbidden") {
-                    grid.innerHTML = '<p role="alert">Your account does not have products access.</p>';
-                    return;
-                }
-                var items = body && body.data && body.data.items;
-                if (!Array.isArray(items)) {
-                    grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load bulk prices.")) + "</p>";
-                    return;
-                }
-
-                var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                    "<th scope=\"col\">SKU</th><th scope=\"col\">Product</th><th scope=\"col\">Variant</th>" +
-                    "<th scope=\"col\">Price (" + esc(currency) + ", minor units)</th><th scope=\"col\">Scope</th>";
-                if (canWrite) {
-                    html += '<th scope="col">Save</th>';
-                }
-                html += "</tr></thead><tbody>";
-                if (items.length === 0) {
-                    html += '<tr><td colspan="' + (canWrite ? "6" : "5") + '">No variants found.</td></tr>';
-                } else {
-                    for (var i = 0; i < items.length; i++) {
-                        var item = items[i];
-                        html += '<tr data-variant-id="' + esc(item.variant_id || "") + '" data-product-id="' + esc(item.product_id || "") + '">' +
-                            "<td>" + esc(item.sku || "") + "</td>" +
-                            "<td>" + esc(item.product_name || "") + "</td>" +
-                            "<td>" + esc(item.variant_name || "") + "</td>" +
-                            '<td><input data-field="price" type="number" step="1" min="0" aria-label="Price for ' + esc(item.sku || item.variant_id || "variant") + '" style="width:7rem"' +
-                            (canWrite ? "" : " disabled") + "></td>" +
-                            '<td class="bulk-price-scope"><span class="settings-scope-note">Loading…</span></td>';
-                        if (canWrite) {
-                            html += '<td><button type="button" class="bulk-price-save-btn">Save</button></td>';
-                        }
-                        html += "</tr>";
-                    }
-                }
-                html += "</tbody></table>";
-                grid.innerHTML = html;
-
-                var rows = grid.querySelectorAll("tr[data-variant-id]");
-                var pending = rows.length;
-                var loadErrors = 0;
-                if (pending === 0) {
-                    return;
-                }
-                function priceLoadDone() {
-                    pending -= 1;
-                    if (pending === 0 && loadErrors > 0) {
-                        msg.innerHTML = '<p role="alert">Failed to load one or more variant prices.</p>';
-                    }
-                }
-                for (var j = 0; j < rows.length; j++) {
-                    (function (row) {
-                        var productID = row.getAttribute("data-product-id");
-                        var variantID = row.getAttribute("data-variant-id");
-                        loadBulkPriceForRow(row, productID, variantID).catch(function () {
-                            loadErrors += 1;
-                            var scopeCell = row.querySelector(".bulk-price-scope");
-                            if (scopeCell) {
-                                scopeCell.innerHTML = renderBulkPriceScopeBadge("unset");
-                            }
-                        }).then(priceLoadDone);
-                    })(rows[j]);
-                }
-
-                if (canWrite) {
-                    var saveButtons = grid.querySelectorAll(".bulk-price-save-btn");
-                    for (var k = 0; k < saveButtons.length; k++) {
-                        saveButtons[k].addEventListener("click", function (e) {
-                            var row = e.target.closest("tr");
-                            if (!row) {
-                                return;
-                            }
-                            var productID = row.getAttribute("data-product-id");
-                            var variantID = row.getAttribute("data-variant-id");
-                            var input = row.querySelector('[data-field="price"]');
-                            if (!productID || !variantID || !input || input.value === "") {
-                                msg.innerHTML = '<p role="alert">Enter a price amount in minor units.</p>';
-                                return;
-                            }
-                            api("/admin/products/" + encodeURIComponent(productID) + "/variants/" + encodeURIComponent(variantID) + "/price", {
-                                method: "PUT",
-                                body: JSON.stringify({ amount: Number(input.value) })
-                            }).then(function (resp) {
-                                if (resp && resp.error) {
-                                    msg.innerHTML = '<p role="alert">' + esc(resp.error.message || "Save price failed") + "</p>";
-                                    return;
-                                }
-                                applyBulkPriceRowData(row, resp && resp.data);
-                                msg.innerHTML = "<p>Price saved.</p>";
-                            }).catch(function (err) {
-                                msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Save price failed")) + "</p>";
-                            });
-                        });
-                    }
-                }
-            }).catch(function (err) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load bulk prices.")) + "</p>";
-            });
-        }
-
-        searchForm.addEventListener("submit", function (e) {
-            e.preventDefault();
-            currentSearch = searchForm.elements.search.value.trim();
-            loadBulkPrices();
+        var grid = ShopandaBulkPricesGrid.mount({
+            host: document.getElementById("bulk-price-grid"),
+            api: api,
+            scope: { store_id: storeID, currency: currency },
+            canWrite: userHasPermission("products.write"),
+            minorExample: minorUnitsExample(currency)
         });
-
-        loadBulkPrices();
+        container._leaveGuard = function () {
+            return grid.changeCount() > 0;
+        };
     }
 
     function adminQueryParam(name) {
@@ -9004,181 +8696,40 @@
         return esc(String(stars)) + "/5";
     }
 
-    function filterReviewsByProduct(reviews, productID) {
-        if (!productID) {
-            return reviews;
-        }
-        var out = [];
-        for (var i = 0; i < reviews.length; i++) {
-            if (String(reviews[i].product_id || "") === String(productID)) {
-                out.push(reviews[i]);
-            }
-        }
-        return out;
-    }
-
+    // renderReviewsGrid mounts the Reviews grid (PR-1918c): product, author,
+    // status and rating filters, sort, paging, row ticks across pages, and
+    // batch approve / reject. The view lives in the query string;
+    // ?product=<id> keeps one product.
     function renderReviewsGrid(container) {
         if (!userHasPermission("products.read")) {
             container.innerHTML = "<h2>Reviews</h2><p role=\"alert\">Your account does not have products access.</p>";
             return;
         }
-
         var productFilter = adminQueryParam("product");
-        var canWrite = userHasPermission("products.write");
-        var listState = { status: "pending", offset: 0, limit: 50 };
-
         container.innerHTML =
             "<h2>Reviews</h2>" +
             (productFilter
-                ? ('<p class="settings-scope-note">Showing reviews for product <strong>' + esc(productFilter) + '</strong>. <a href="/admin/catalog/reviews" data-link>Show all reviews</a></p>')
+                ? '<p class="settings-scope-note">Showing reviews for one product. <a href="/admin/catalog/reviews" data-link>Show all reviews</a></p>'
                 : '<p class="settings-scope-note">Approve or reject pending reviews before they appear on the storefront.</p>') +
-            '<form id="reviews-filter-form" style="margin-bottom:1rem">' +
-            '<label>Status <select name="status" id="reviews-status-filter">' +
-            '<option value="pending">Pending</option>' +
-            '<option value="approved">Approved</option>' +
-            '<option value="rejected">Rejected</option>' +
-            '<option value="">All</option>' +
-            "</select></label> " +
-            '<button type="submit">Apply</button>' +
-            "</form>" +
-            '<div id="reviews-grid-msg"></div>' +
             '<div id="reviews-grid"></div>';
-
-        var grid = document.getElementById("reviews-grid");
-        var msg = document.getElementById("reviews-grid-msg");
-        var filterForm = document.getElementById("reviews-filter-form");
-        var statusSelect = document.getElementById("reviews-status-filter");
-        if (statusSelect) {
-            statusSelect.value = listState.status;
-        }
-
-        function setMessage(text, isError) {
-            msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : ' role="status" aria-live="polite"') + ">" + esc(text) + "</p>" : "";
-        }
-
-        function loadReviews() {
-            setMessage("", false);
-            grid.innerHTML = "<p>Loading reviews…</p>";
-            var url = "/admin/reviews?offset=" + encodeURIComponent(String(listState.offset)) + "&limit=" + encodeURIComponent(String(listState.limit));
-            if (listState.status) {
-                url += "&status=" + encodeURIComponent(listState.status);
-            }
-            api(url).then(function (body) {
-                if (body && body.error && body.error.code === "forbidden") {
-                    grid.innerHTML = '<p role="alert">Your account does not have products access.</p>';
-                    return;
-                }
-                var reviews = normalizeReviews(body && body.data && body.data.reviews);
-                reviews = filterReviewsByProduct(reviews, productFilter);
-                var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                    '<th scope="col">Rating</th><th scope="col">Title</th><th scope="col">Product</th><th scope="col">Reviewer</th><th scope="col">Status</th><th scope="col">Submitted</th>';
-                if (canWrite) {
-                    html += '<th scope="col">Actions</th>';
-                }
-                html += "</tr></thead><tbody>";
-                if (reviews.length === 0) {
-                    html += emptyStateCell(canWrite ? 7 : 6, "No reviews found.");
-                } else {
-                    for (var i = 0; i < reviews.length; i++) {
-                        var review = reviews[i];
-                        var productHref = "/admin/products/" + encodeURIComponent(review.product_id || "");
-                        var reviewLabel = esc(review.title || review.id || "Review");
-                        html += '<tr data-review-id="' + esc(review.id || "") + '">' +
-                            "<td>" + renderReviewRatingStars(review.rating) + "</td>" +
-                            "<td><strong>" + reviewLabel + "</strong>" +
-                            (review.body ? ('<p class="settings-scope-note">' + esc(review.body) + "</p>") : "") +
-                            "</td>" +
-                            '<td><a href="' + productHref + '" data-link>' + esc(review.product_id || "") + "</a></td>" +
-                            "<td>" + esc(review.reviewer_name || review.customer_id || "—") + "</td>" +
-                            "<td>" + renderReviewStatusBadge(review.status) + "</td>" +
-                            "<td>" + esc(formatDate(review.created_at)) + "</td>";
-                        if (canWrite) {
-                            html += "<td>";
-                            if (String(review.status || "").toLowerCase() === "pending") {
-                                html += '<button type="button" class="review-approve-btn" data-review-id="' + esc(review.id || "") + '" aria-label="Approve review ' + reviewLabel + '">Approve</button> ';
-                                html += '<button type="button" class="review-reject-btn" data-review-id="' + esc(review.id || "") + '" aria-label="Reject review ' + reviewLabel + '">Reject</button>';
-                            } else if (String(review.status || "").toLowerCase() === "approved") {
-                                html += '<span class="settings-scope-note">Visible on storefront</span>';
-                            } else {
-                                html += '<span class="settings-scope-note">Hidden from storefront</span>';
-                            }
-                            html += "</td>";
-                        }
-                        html += "</tr>";
-                    }
-                }
-                html += "</tbody></table>";
-                if (listState.offset > 0 || reviews.length >= listState.limit) {
-                    html += '<div class="admin-pagination">' +
-                        '<button type="button" id="reviews-prev-page"' + (listState.offset > 0 ? "" : " disabled") + ">Previous</button> " +
-                        '<button type="button" id="reviews-next-page"' + (reviews.length >= listState.limit ? "" : " disabled") + ">Next</button>" +
-                        "</div>";
-                }
-                grid.innerHTML = html;
-
-                var prevBtn = document.getElementById("reviews-prev-page");
-                if (prevBtn) {
-                    prevBtn.addEventListener("click", function () {
-                        listState.offset = Math.max(0, listState.offset - listState.limit);
-                        loadReviews();
-                    });
-                }
-                var nextBtn = document.getElementById("reviews-next-page");
-                if (nextBtn) {
-                    nextBtn.addEventListener("click", function () {
-                        listState.offset += listState.limit;
-                        loadReviews();
-                    });
-                }
-
-                if (canWrite) {
-                    var approveButtons = grid.querySelectorAll(".review-approve-btn");
-                    for (var j = 0; j < approveButtons.length; j++) {
-                        approveButtons[j].addEventListener("click", function (e) {
-                            moderateReview(e.target.getAttribute("data-review-id"), "approve", setMessage, loadReviews);
-                        });
-                    }
-                    var rejectButtons = grid.querySelectorAll(".review-reject-btn");
-                    for (var k = 0; k < rejectButtons.length; k++) {
-                        rejectButtons[k].addEventListener("click", function (e) {
-                            confirmAdmin("Reject this review? It will be hidden from the storefront.").then(function (confirmed) {
-                                if (!confirmed) {
-                                    return;
-                                }
-                                moderateReview(e.target.getAttribute("data-review-id"), "reject", setMessage, loadReviews);
-                            });
-                        });
-                    }
-                }
-            }).catch(function (err) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load reviews.")) + "</p>";
-            });
-        }
-
-        filterForm.addEventListener("submit", function (e) {
-            e.preventDefault();
-            listState.status = filterForm.elements.status.value || "";
-            listState.offset = 0;
-            loadReviews();
-        });
-
-        loadReviews();
-    }
-
-    function moderateReview(reviewID, action, setMessage, reload) {
-        if (!reviewID) {
+        var host = document.getElementById("reviews-grid");
+        if (typeof ShopandaReviewsGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load reviews.</p>';
             return;
         }
-        setMessage(action === "approve" ? "Approving review…" : "Rejecting review…", false);
-        api("/admin/reviews/" + encodeURIComponent(reviewID) + "/" + action, { method: "POST" }).then(function (body) {
-            if (body && body.error) {
-                setMessage(body.error.message || "Review moderation failed.", true);
-                return;
-            }
-            setMessage(action === "approve" ? "Review approved." : "Review rejected.", false);
-            reload();
-        }).catch(function (err) {
-            setMessage(extractErrorMessage(err, "Review moderation failed."), true);
+        ShopandaReviewsGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("products.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDate,
+            confirm: confirmAdmin
         });
     }
 
@@ -9346,7 +8897,9 @@
             for (var i = 0; i < options.length; i++) {
                 var opt = options[i];
                 var sel = String(value) === String(opt) ? " selected" : "";
-                html += '<option value="' + esc(String(opt)) + '"' + sel + '>' + esc(String(opt)) + '</option>';
+                var optLabels = field.validation.option_labels || {};
+                var optText = Object.prototype.hasOwnProperty.call(optLabels, opt) && optLabels[opt] && optLabels[opt].label ? optLabels[opt].label : String(opt);
+                html += '<option value="' + esc(String(opt)) + '"' + sel + '>' + esc(optText) + '</option>';
             }
             html += '</select></label>' + desc + '</div>';
             return html;
@@ -9439,11 +8992,31 @@
         { value: "cart_item", label: "Cart item" },
         { value: "order_item", label: "Order item" },
         { value: "customer", label: "Customer" },
-        { value: "pdp", label: "PDP (computed)" },
-        { value: "plp_item", label: "PLP item (computed)" },
-        { value: "cart_view", label: "Cart view (computed)" },
-        { value: "checkout_view", label: "Checkout view (computed)" }
+        { value: "pdp", label: "Product page (computed)" },
+        { value: "plp_item", label: "Product card in lists (computed)" },
+        { value: "cart_view", label: "Cart page (computed)" },
+        { value: "checkout_view", label: "Checkout page (computed)" }
     ];
+
+    // Field types in plain words; the value is what the API stores.
+    var extensionFieldTypeOptions = [
+        { value: "string", label: "Text" },
+        { value: "int", label: "Whole number" },
+        { value: "bool", label: "Yes / No" },
+        { value: "enum", label: "List of options" },
+        { value: "money", label: "Money" },
+        { value: "date", label: "Date" },
+        { value: "datetime", label: "Date and time" },
+        { value: "json", label: "Structured data (JSON, for plugins)" }
+    ];
+
+    // EXTENSION_FIELD_HINTS explain the field form's choices (PR-1906e).
+    var EXTENSION_FIELD_HINTS = {
+        type: "Text, a whole number, Yes / No, or one of a list of options (fill in the options below). Money is a whole number in the smallest currency unit (1999 = 19.99). Structured data is for plugins.",
+        scope: "Where the field belongs. Product and Variant: you fill it in on the product form. Customer: kept per customer account. Cart item and Order item: one line of a cart or an order, set by the shop or a plugin. The computed scopes (product page, product card, cart page, checkout page) are values a plugin works out for display.",
+        visibility: "Public: the storefront and the public API can show it. Private: only the admin and plugins see it; it is left out of shop pages and public API answers.",
+        storage: "Stored: the value is saved where it is entered. Computed: a plugin works it out when needed and nothing is saved, so no value can be typed in. Snapshot: for cart items, the value is copied onto the order line when the order is placed, so later changes do not alter past orders."
+    };
 
     var extensionFieldFormTargetTypes = extensionFieldTargetTypes.filter(function (item) {
         return item.value !== "";
@@ -9452,7 +9025,9 @@
     function renderExtensionFieldsGrid(container) {
         container.innerHTML =
             "<h2>Extension Fields</h2>" +
-            "<p class=\"settings-scope-note\">Define custom field schemas for products, variants, cart lines, and other entities. Values are edited on entity forms (e.g. product Extensions panel and per-variant Extensions).</p>" +
+            "<p class=\"settings-scope-note\">Extension fields add your own fields where the shop has none — for example a warranty period on products, an engraving text kept with a cart line, or an internal supplier code. " +
+            "Create a field here, then fill it in where it belongs: in the Extensions section of the product form and of each variant (" + adminScreenLink("/admin/products") + "). " +
+            "Fields a plugin adds appear here too.</p>" +
             "<div id=\"extension-fields-grid\"></div>";
 
         var grid = document.getElementById("extension-fields-grid");
@@ -9535,54 +9110,51 @@
         var visibility = field ? (field.visibility || "public") : "public";
         var storageMode = field ? (field.storage_mode || "stored") : "stored";
         var required = field && field.validation ? !!field.validation.required : false;
-        var options = field && field.validation && Array.isArray(field.validation.options)
-            ? field.validation.options.join(", ")
-            : "";
 
         var html = "";
         if (!field) {
-            html += "<label>Code<input name=\"code\" value=\"\" required placeholder=\"acme.gift.wrap_level\"></label>" +
-                "<p class=\"settings-scope-note\">Use a namespaced code: lowercase segments separated by dots (e.g. <code>vendor.field_name</code>).</p>";
+            html += "<div class=\"admin-field admin-form-wide\"><label>Code<input name=\"code\" value=\"\" required placeholder=\"acme.gift.wrap_level\"></label>" +
+                "<p class=\"settings-scope-note\">Use a namespaced code: lowercase segments separated by dots (e.g. <code>vendor.field_name</code>).</p></div>";
         } else {
             html += "<p><strong>Code:</strong> <code>" + esc(field.code || "") + "</code></p>";
         }
         html += "<label>Label<input name=\"label\" value=\"" + esc(field ? (field.label || "") : "") + "\" required></label>" +
             "<label>Description<textarea name=\"description\" rows=\"2\">" + esc(field ? (field.description || "") : "") + "</textarea></label>" +
-            "<label>Type<select name=\"type\">";
-        var typeOptions = ["string", "int", "bool", "enum", "json", "money", "date", "datetime"];
-        for (var ti = 0; ti < typeOptions.length; ti++) {
-            var t = typeOptions[ti];
-            html += "<option value=\"" + esc(t) + "\"" + (fieldType === t ? " selected" : "") + ">" + esc(t) + "</option>";
+            "<div class=\"admin-field admin-form-wide\"><label>Type<select name=\"type\">";
+        for (var ti = 0; ti < extensionFieldTypeOptions.length; ti++) {
+            var t = extensionFieldTypeOptions[ti];
+            html += "<option value=\"" + esc(t.value) + "\"" + (fieldType === t.value ? " selected" : "") + ">" + esc(t.label) + "</option>";
         }
         html += "</select></label>" +
-            "<label>Scope<select name=\"target_type\">";
+            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.type + "</small></div>" +
+            "<div class=\"admin-field admin-form-wide\"><label>Scope<select name=\"target_type\">";
         for (var si = 0; si < extensionFieldFormTargetTypes.length; si++) {
             var scopeOpt = extensionFieldFormTargetTypes[si];
             html += "<option value=\"" + esc(scopeOpt.value) + "\"" + (scope === scopeOpt.value ? " selected" : "") + ">" + esc(scopeOpt.label) + "</option>";
         }
         html += "</select></label>" +
-            "<label>Visibility<select name=\"visibility\">" +
+            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.scope + "</small></div>" +
+            "<div class=\"admin-field admin-form-wide\"><label>Visibility<select name=\"visibility\">" +
             "<option value=\"public\"" + (visibility === "public" ? " selected" : "") + ">Public</option>" +
             "<option value=\"private\"" + (visibility === "private" ? " selected" : "") + ">Private</option>" +
             "</select></label>" +
-            "<label>Storage mode<select name=\"storage_mode\">" +
+            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.visibility + "</small></div>" +
+            "<div class=\"admin-field admin-form-wide\"><label>Storage mode<select name=\"storage_mode\">" +
             "<option value=\"stored\"" + (storageMode === "stored" ? " selected" : "") + ">Stored</option>" +
             "<option value=\"computed\"" + (storageMode === "computed" ? " selected" : "") + ">Computed</option>" +
             "<option value=\"snapshot\"" + (storageMode === "snapshot" ? " selected" : "") + ">Snapshot</option>" +
             "</select></label>" +
-            "<label>Enum options (comma-separated)<input name=\"options\" value=\"" + esc(options) + "\"></label>" +
+            "<small class=\"admin-form-hint\">" + EXTENSION_FIELD_HINTS.storage + "</small></div>" +
+            "<fieldset class=\"attribute-options\" data-extension-options-box" + (fieldType === "enum" ? "" : " hidden") + " style=\"border:0;padding:0\">" +
+            "<legend>Options</legend>" +
+            "<p class=\"settings-scope-note\">The value is what is saved and what plugins read; it may contain commas. Shoppers see the label in their language, else the default label, else the value.</p>" +
+            "<div data-extension-options><p>Loading…</p></div>" +
+            "</fieldset>" +
             "<label><input type=\"checkbox\" name=\"required\"" + (required ? " checked" : "") + "> Required</label>" +
-            "<div style=\"margin-top:1rem\"><button type=\"submit\">Save</button>" +
-            (field && userHasPermission("extensions.write") ? " <button type=\"button\" id=\"delete-extension-field-btn\" class=\"danger\">Delete</button>" : "") +
+            "<div class=\"admin-form-actions\"><button type=\"submit\">Save</button>" +
+            (field && userHasPermission("extensions.write") ? " <button type=\"button\" id=\"delete-extension-field-btn\" class=\"admin-button-danger\">Delete</button>" : "") +
             "</div>";
         return html;
-    }
-
-    function parseExtensionFieldOptions(raw) {
-        if (!raw) {
-            return [];
-        }
-        return raw.split(",").map(function (part) { return part.trim(); }).filter(function (part) { return part !== ""; });
     }
 
     function extensionFieldAccessPayload(existingField) {
@@ -9594,10 +9166,14 @@
         };
     }
 
-    function buildExtensionFieldPayload(form, fieldCode, existingField) {
+    // buildExtensionFieldPayload: options is the editor's body().options;
+    // values go to validation.options, labels to validation.option_labels.
+    function buildExtensionFieldPayload(form, fieldCode, existingField, options) {
+        var built = window.ShopandaAttributeOptions.enumFromOptions(options);
         var validation = {
             required: form.elements.required.checked,
-            options: parseExtensionFieldOptions(form.elements.options.value)
+            options: built.options,
+            option_labels: built.option_labels
         };
         if (existingField && existingField.validation) {
             if (existingField.validation.min != null) {
@@ -9640,7 +9216,7 @@
             "<p class=\"admin-back\"><a href=\"/admin/settings/extension-fields\" data-link>Back to extension fields</a></p>" +
             "<h2>" + title + "</h2>" +
             "<div id=\"extension-field-form-msg\"></div>" +
-            "<form id=\"extension-field-form\"><p>Loading…</p></form>";
+            "<form id=\"extension-field-form\" class=\"admin-form\"><p>Loading…</p></form>";
 
         var msg = document.getElementById("extension-field-form-msg");
         var form = document.getElementById("extension-field-form");
@@ -9656,7 +9232,38 @@
 
         function bindForm(field) {
             form.innerHTML = renderExtensionFieldFormFields(field);
-            if (fieldCode && !userHasPermission("extensions.write")) {
+            var readOnly = !!fieldCode && !userHasPermission("extensions.write");
+            var optionsEditor = null;
+            var optionsBox = form.querySelector("[data-extension-options-box]");
+            var optionsHost = form.querySelector("[data-extension-options]");
+            form.elements.type.addEventListener("change", function () {
+                optionsBox.hidden = form.elements.type.value !== "enum";
+            });
+            // PR-1957: option rows with one label column per store language.
+            api("/admin/extensions/option-languages").then(function (body) {
+                var langs = body && body.data && Array.isArray(body.data.languages) ? body.data.languages : null;
+                if (!langs) {
+                    throw body;
+                }
+                return langs;
+            }).catch(function () {
+                return null;
+            }).then(function (langs) {
+                optionsEditor = window.ShopandaAttributeOptions.mount(optionsHost, {
+                    options: window.ShopandaAttributeOptions.optionsFromEnum(field && field.validation),
+                    languages: langs || []
+                });
+                if (!langs) {
+                    optionsHost.insertAdjacentHTML("afterbegin", "<p role=\"alert\">Store languages could not be loaded, so only the default label can be edited. Language labels are kept.</p>");
+                }
+                if (readOnly) {
+                    var optionControls = optionsHost.querySelectorAll("input, button");
+                    for (var oi = 0; oi < optionControls.length; oi++) {
+                        optionControls[oi].disabled = true;
+                    }
+                }
+            });
+            if (readOnly) {
                 var controls = form.querySelectorAll("input, select, textarea, button");
                 for (var i = 0; i < controls.length; i++) {
                     controls[i].disabled = true;
@@ -9667,7 +9274,19 @@
 
             form.addEventListener("submit", function (e) {
                 e.preventDefault();
-                var payload = buildExtensionFieldPayload(form, fieldCode, field);
+                if (!optionsEditor) {
+                    return;
+                }
+                var options = [];
+                if (form.elements.type.value === "enum") {
+                    var builtOptions = optionsEditor.body();
+                    if (!builtOptions.ok) {
+                        msg.innerHTML = "<p role=\"alert\">" + esc(builtOptions.error) + "</p>";
+                        return;
+                    }
+                    options = builtOptions.options;
+                }
+                var payload = buildExtensionFieldPayload(form, fieldCode, field, options);
                 var method = fieldCode ? "PUT" : "POST";
                 var url = fieldCode
                     ? "/admin/extensions/fields/" + encodeURIComponent(fieldCode)
@@ -9745,22 +9364,24 @@
         }
 
         body.innerHTML = "<p>Loading reviews…</p>";
-        api("/admin/reviews?offset=0&limit=100").then(function (res) {
-            if (res && res.error && res.error.code === "forbidden") {
-                body.innerHTML = '<p role="alert">Your account does not have products access.</p>';
+        var base = "/admin/reviews?product_id=" + encodeURIComponent(productID);
+        var previewLimit = 5;
+        Promise.all([
+            api(base + "&offset=0&limit=" + previewLimit),
+            api(base + "&status=approved&offset=0&limit=1"),
+            api(base + "&status=pending&offset=0&limit=1")
+        ]).then(function (res) {
+            var failed = res.filter(function (r) { return !r || r.error || !r.data; });
+            if (failed.length) {
+                body.innerHTML = failed[0] && failed[0].error && failed[0].error.code === "forbidden"
+                    ? '<p role="alert">Your account does not have products access.</p>'
+                    : '<p role="alert">' + esc(extractErrorMessage(failed[0], "Failed to load product reviews.")) + "</p>";
                 return;
             }
-            var reviews = filterReviewsByProduct(normalizeReviews(res && res.data && res.data.reviews), productID);
-            var pending = 0;
-            var approved = 0;
-            for (var i = 0; i < reviews.length; i++) {
-                var status = String(reviews[i].status || "").toLowerCase();
-                if (status === "pending") {
-                    pending += 1;
-                } else if (status === "approved") {
-                    approved += 1;
-                }
-            }
+            var reviews = normalizeReviews(res[0].data.reviews);
+            var all = Number(res[0].data.total) || 0;
+            var approved = Number(res[1].data.total) || 0;
+            var pending = Number(res[2].data.total) || 0;
             var html = '<p><strong>' + esc(String(approved)) + "</strong> approved";
             if (pending > 0) {
                 html += ', <strong>' + esc(String(pending)) + "</strong> pending moderation";
@@ -9771,8 +9392,7 @@
                 html += '<p class="settings-scope-note">No reviews submitted for this product yet.</p>';
             } else {
                 html += '<table class="admin-table"><thead><tr><th scope="col">Rating</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Submitted</th></tr></thead><tbody>';
-                var previewLimit = 5;
-                for (var j = 0; j < reviews.length && j < previewLimit; j++) {
+                for (var j = 0; j < reviews.length; j++) {
                     var review = reviews[j];
                     html += "<tr>" +
                         "<td>" + renderReviewRatingStars(review.rating) + "</td>" +
@@ -9782,8 +9402,8 @@
                         "</tr>";
                 }
                 html += "</tbody></table>";
-                if (reviews.length > previewLimit) {
-                    html += '<p class="settings-scope-note">Showing ' + esc(String(previewLimit)) + " of " + esc(String(reviews.length)) + ' reviews. Open moderation for the full list.</p>';
+                if (all > reviews.length) {
+                    html += '<p class="settings-scope-note">Showing ' + esc(String(reviews.length)) + " of " + esc(String(all)) + ' reviews. Open moderation for the full list.</p>';
                 }
             }
             body.innerHTML = html;
@@ -9792,48 +9412,29 @@
         });
     }
 
+    // renderPagesGrid mounts the Pages grid (PR-1918f): title and slug
+    // search, status, sort and paging on the server, with batch publish and
+    // unpublish for content.write. The view lives in the query string.
     function renderPagesGrid(container) {
         container.innerHTML = pageHeader('Pages', '<a class="button" href="/admin/content/pages/new" data-link id="new-page-btn">New Page</a>') + '<div id="pages-grid"></div>';
-
-        var grid = document.getElementById("pages-grid");
-        api("/admin/pages?offset=0&limit=50").then(function (body) {
-            if (body && body.error && body.error.code === "forbidden") {
-                grid.innerHTML = '<p role="alert">Your account does not have pages access.</p>';
-                return;
-            }
-
-            var pagesRaw = body && body.data && body.data.pages;
-            if (!Array.isArray(pagesRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load pages.')) + '</p>';
-                return;
-            }
-
-            var pages = normalizePages(pagesRaw);
-            var html = '';
-            html += '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Title</th><th>Slug</th><th>Language</th><th>Status</th><th>Updated</th>' +
-                '</tr></thead><tbody>';
-
-            if (pages.length === 0) {
-                html += emptyStateCell(5, "No pages found.");
-            } else {
-                for (var i = 0; i < pages.length; i++) {
-                    var page = pages[i];
-                    var editHref = '/admin/content/pages/' + encodeURIComponent(page.id || '');
-                    html += '<tr>' +
-                        '<td><a href="' + editHref + '" data-link>' + esc(page.title || page.slug || page.id || '') + '</a></td>' +
-                        '<td>' + esc(page.slug || '') + '</td>' +
-                        '<td>' + esc(page.language || '—') + '</td>' +
-                        '<td>' + statusBadge(page.is_active ? 'active' : 'draft') + '</td>' +
-                        '<td>' + esc(formatDate(page.updated_at)) + '</td>' +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load pages.')) + '</p>';
+        var host = document.getElementById("pages-grid");
+        if (typeof ShopandaPagesGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load pages.</p>';
+            return;
+        }
+        ShopandaPagesGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("content.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDate,
+            confirm: confirmAdmin
         });
     }
 
@@ -9854,8 +9455,8 @@
             '<label>Language<input name="language" value="' + esc(defaultLanguage) + '" placeholder="e.g. en, fr (blank = default)"></label>' +
             '<label>Body<textarea name="content" rows="12">' + esc(page ? (page.content || '') : '') + '</textarea></label>' +
             '<label><input type="checkbox" name="is_active"' + (isActive ? ' checked' : '') + '> Active</label>' +
-            '<div style="margin-top:1rem"><button type="submit">Save</button>' +
-            (page ? ' <button type="button" id="delete-page-btn" class="danger">Delete</button>' : '') +
+            '<div class="admin-form-actions"><button type="submit">Save</button>' +
+            (page ? ' <button type="button" id="delete-page-btn" class="admin-button-danger">Delete</button>' : '') +
             '</div>';
     }
 
@@ -9865,8 +9466,8 @@
             '<p class="admin-back"><a href="/admin/content/pages" data-link>Back to pages</a></p>' +
             '<h2>' + title + '</h2>' +
             '<div id="page-form-msg"></div>' +
-            '<form id="page-form"><p>Loading…</p></form>' +
-            (pageID ? '<section style="margin-top:2rem"><h3>Content blocks</h3>' +
+            '<form id="page-form" class="admin-form"><p>Loading…</p></form>' +
+            (pageID ? '<section class="admin-section"><h3>Content blocks</h3>' +
                 '<p class="settings-scope-note">Blocks render on this page in addition to the body above.</p>' +
                 '<div id="page-block-placements"></div></section>' : '');
 
@@ -9875,6 +9476,7 @@
 
         function bindForm(page) {
             form.innerHTML = renderPageFormFields(page);
+            mountRichTextField(form.elements.content);
 
             form.addEventListener('submit', function (e) {
                 e.preventDefault();
@@ -9966,6 +9568,7 @@
     function renderStoresGrid(container) {
         var canWrite = userHasPermission("settings.write");
         container.innerHTML = pageHeader('Stores', canWrite ? '<button type="button" id="stores-add-toggle">Add store</button>' : '') +
+            '<p class="settings-scope-note stores-intro">' + esc(settingsScope.STORES_INTRO) + '</p>' +
             '<div id="stores-msg"></div><div id="stores-editor" hidden></div><div id="stores-grid"></div>';
         var addToggle = document.getElementById("stores-add-toggle");
         if (addToggle) {
@@ -10046,7 +9649,7 @@
             return;
         }
         var title = store ? 'Edit store ' + (store.name || store.code || store.id || '') : 'Add store';
-        host.innerHTML = '<section><h3>' + esc(title) + '</h3><form id="stores-editor-form">' +
+        host.innerHTML = '<section><h3>' + esc(title) + '</h3><form id="stores-editor-form" class="admin-form">' +
             storeInfoUI.generalStoreFieldsHTML() +
             '<div class="admin-form-actions"><button type="submit">Save store</button> ' +
             '<button type="button" class="secondary" id="stores-editor-cancel">Cancel</button></div>' +
@@ -10063,6 +9666,7 @@
             currency: form.elements.currency,
             is_default: form.elements.is_default
         }, store || {});
+        setupStorePriceCurrencyWarning(form, store);
         form.elements.code.focus();
         document.getElementById("stores-editor-cancel").addEventListener("click", function () {
             clearStoreEditQuery();
@@ -10090,7 +9694,13 @@
                     setSettingsMessage('stores-msg', extractErrorMessage(response, 'Failed to save store.'), true);
                     return;
                 }
-                clearStoreEditQuery();
+                // A new currency may leave prices in the old one: reopen the
+                // editor so the price currency warning shows (PR-1971b).
+                if (store && store.id && String(store.currency || '').toUpperCase() !== String(payload.currency || '').toUpperCase()) {
+                    history.replaceState(null, "", storeInfoUI.storeEditHref(store.id));
+                } else {
+                    clearStoreEditQuery();
+                }
                 renderStoresGrid(container);
                 setSettingsMessage('stores-msg', 'Store saved.', false);
                 loadContextSwitcherData();
@@ -10112,7 +9722,7 @@
         clearStoreEditQuery();
         host.innerHTML = '<section><h3>' + esc('Copy store ' + (source.name || source.code || source.id || '')) + '</h3>' +
             '<p class="settings-scope-note">Copies the store settings: country, language, currency, store information, addresses, tax IDs, site identity, email templates, and shipping and payment method settings. Prices and products are not copied. The copy has no domain and is not the default store.</p>' +
-            '<form id="stores-copy-form">' + storeInfoUI.storeCopyFieldsHTML(source.name || '') +
+            '<form id="stores-copy-form" class="admin-form">' + storeInfoUI.storeCopyFieldsHTML(source.name || '') +
             '<div class="admin-form-actions"><button type="submit">Copy store</button> ' +
             '<button type="button" class="secondary" id="stores-copy-cancel">Cancel</button></div>' +
             '</form></section>';
@@ -10157,151 +9767,6 @@
         if (adminQueryParam("edit")) {
             history.replaceState(null, "", location.pathname);
         }
-    }
-
-    // storeEditLinkCell links a Domains / Languages / Currencies row to the
-    // store editor on the Stores screen (PR-1971).
-    function storeEditLinkCell(store, canWrite) {
-        if (!canWrite) {
-            return '';
-        }
-        return '<td><a href="' + esc(storeInfoUI ? storeInfoUI.storeEditHref(store.id) : '/admin/store') + '" data-link>Edit</a></td>';
-    }
-
-    function renderStoreDomainsPage(container) {
-        container.innerHTML = '<h2>Domains</h2><div id="store-domains-grid"></div>';
-        var canWrite = userHasPermission("settings.write");
-
-        var grid = document.getElementById('store-domains-grid');
-        api('/admin/stores').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                grid.innerHTML = '<p role="alert">Your account does not have stores access.</p>';
-                return;
-            }
-
-            var storesRaw = body && body.data && body.data.stores;
-            if (!Array.isArray(storesRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load store domains.')) + '</p>';
-                return;
-            }
-
-            var stores = normalizeStores(storesRaw);
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Store</th><th>Domain</th><th>Language</th><th>Default</th>' +
-                (canWrite ? '<th>Actions</th>' : '') +
-                '</tr></thead><tbody>';
-
-            if (stores.length === 0) {
-                html += emptyStateCell(canWrite ? 5 : 4, "No store domains found.");
-            } else {
-                for (var i = 0; i < stores.length; i++) {
-                    var store = stores[i];
-                    html += '<tr>' +
-                        '<td>' + esc(store.name || store.code || store.id || '') + '</td>' +
-                        '<td>' + esc(store.domain || '') + '</td>' +
-                        '<td>' + esc(store.language || '') + '</td>' +
-                        '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
-                        storeEditLinkCell(store, canWrite) +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load store domains.')) + '</p>';
-        });
-    }
-
-    function renderStoreLanguagesPage(container) {
-        container.innerHTML = '<h2>Languages</h2><div id="store-languages-grid"></div>';
-        var canWrite = userHasPermission("settings.write");
-
-        var grid = document.getElementById('store-languages-grid');
-        api('/admin/stores').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                grid.innerHTML = '<p role="alert">Your account does not have stores access.</p>';
-                return;
-            }
-
-            var storesRaw = body && body.data && body.data.stores;
-            if (!Array.isArray(storesRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load store languages.')) + '</p>';
-                return;
-            }
-
-            var stores = normalizeStores(storesRaw);
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Store</th><th>Language</th><th>Domain</th><th>Default</th>' +
-                (canWrite ? '<th>Actions</th>' : '') +
-                '</tr></thead><tbody>';
-
-            if (stores.length === 0) {
-                html += emptyStateCell(canWrite ? 5 : 4, "No store languages found.");
-            } else {
-                for (var i = 0; i < stores.length; i++) {
-                    var store = stores[i];
-                    html += '<tr>' +
-                        '<td>' + esc(store.name || store.code || store.id || '') + '</td>' +
-                        '<td>' + esc(store.language || '') + '</td>' +
-                        '<td>' + esc(store.domain || '') + '</td>' +
-                        '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
-                        storeEditLinkCell(store, canWrite) +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load store languages.')) + '</p>';
-        });
-    }
-
-    function renderStoreCurrenciesPage(container) {
-        container.innerHTML = '<h2>Currencies</h2><div id="store-currencies-grid"></div>';
-        var canWrite = userHasPermission("settings.write");
-
-        var grid = document.getElementById('store-currencies-grid');
-        api('/admin/stores').then(function (body) {
-            if (body && body.error && body.error.code === 'forbidden') {
-                grid.innerHTML = '<p role="alert">Your account does not have stores access.</p>';
-                return;
-            }
-
-            var storesRaw = body && body.data && body.data.stores;
-            if (!Array.isArray(storesRaw)) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, 'Failed to load store currencies.')) + '</p>';
-                return;
-            }
-
-            var stores = normalizeStores(storesRaw);
-            var html = '<table class="admin-table admin-table-list"><thead><tr>' +
-                '<th>Store</th><th>Currency</th><th>Language</th><th>Domain</th><th>Default</th>' +
-                (canWrite ? '<th>Actions</th>' : '') +
-                '</tr></thead><tbody>';
-
-            if (stores.length === 0) {
-                html += emptyStateCell(canWrite ? 6 : 5, "No store currencies found.");
-            } else {
-                for (var i = 0; i < stores.length; i++) {
-                    var store = stores[i];
-                    html += '<tr>' +
-                        '<td>' + esc(store.name || store.code || store.id || '') + '</td>' +
-                        '<td>' + esc(store.currency || '') + '</td>' +
-                        '<td>' + esc(store.language || '') + '</td>' +
-                        '<td>' + esc(store.domain || '') + '</td>' +
-                        '<td>' + esc(store.is_default ? 'Yes' : 'No') + '</td>' +
-                        storeEditLinkCell(store, canWrite) +
-                        '</tr>';
-                }
-            }
-
-            html += '</tbody></table>';
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, 'Failed to load store currencies.')) + '</p>';
-        });
     }
 
     function storeCreditApi(url, currency, options) {
@@ -10397,11 +9862,11 @@
                     var html = "<div id=\"customer-store-credit-msg\"></div>" +
                         "<p><strong>Balance:</strong> " + esc(formatMoney(balanceAmount, balanceCurrency)) + "</p>" +
                         "<label>Currency <select id=\"customer-store-credit-currency\">" + currencyOptions + "</select></label>" +
-                        "<form id=\"customer-store-credit-issue-form\" style=\"margin-top:1rem\">" +
+                        "<form id=\"customer-store-credit-issue-form\" class=\"admin-form\" style=\"margin-top:1rem\">" +
                         "<label>Issue amount<input name=\"amount\" type=\"number\" min=\"" + esc(ShopandaAdminMoney.moneyStep(balanceCurrency)) + "\" step=\"" + esc(ShopandaAdminMoney.moneyStep(balanceCurrency)) + "\" required></label>" +
                         "<p class=\"settings-scope-note\">Enter the amount in major units (e.g. " + esc(formatMoney(ShopandaAdminMoney.toMinorUnits(25, balanceCurrency), balanceCurrency)) + ").</p>" +
                         "<label>Note<input name=\"note\" placeholder=\"Goodwill credit\"></label>" +
-                        "<div style=\"margin-top:0.75rem\"><button type=\"submit\">Issue credit</button></div>" +
+                        "<div class=\"admin-form-actions\"><button type=\"submit\">Issue credit</button></div>" +
                         "</form>" +
                         "<h4 style=\"margin-top:1.5rem\">Recent ledger</h4>";
 
@@ -10516,8 +9981,8 @@
                 '<p><strong>Updated:</strong> ' + esc(formatDate(customer.updated_at)) + '</p>' +
                 '<p><strong>Customer ID:</strong> ' + esc(customer.id || '') + '</p>' +
                 '</div>' +
-                '<section style="margin-top:2rem"><h3>Customer Group</h3><div id="customer-group-panel"></div></section>' +
-                '<section style="margin-top:2rem"><h3>Store Credit</h3><div id="customer-store-credit"></div></section>' +
+                '<section class="admin-section"><h3>Customer Group</h3><div id="customer-group-panel"></div></section>' +
+                '<section class="admin-section"><h3>Store Credit</h3><div id="customer-store-credit"></div></section>' +
                 '<div id="customer-download-grants-panel"></div>';
             mountCustomerGroupPanel(document.getElementById("customer-group-panel"), customerID);
             mountCustomerStoreCreditPanel(document.getElementById("customer-store-credit"), customerID);
@@ -10531,21 +9996,50 @@
         container.innerHTML =
             '<div class="media-toolbar">' +
             '<h2>Media Library</h2>' +
-            '<input type="file" id="media-upload-input" accept="image/*,.ico,image/x-icon" multiple>' +
+            '<input type="file" id="media-upload-input" accept="image/*,.ico,image/x-icon,.svg,image/svg+xml,.pdf,application/pdf" multiple>' +
             '</div>' +
             '<label class="media-private-download"><input type="checkbox" id="media-private-download"> Private download (store under private/downloads/ for downloadable products)</label>' +
             '<div id="media-msg"></div>' +
-            '<div id="media-dropzone" class="media-dropzone">Drop images or an .ico favicon here, or use the file picker.</div>' +
+            '<div id="media-dropzone" class="media-dropzone">Drop images, PDF documents, an .svg logo or an .ico favicon here, or use the file picker.</div>' +
             '<progress id="media-upload-progress" value="0" max="100" style="display:none"></progress>' +
-            '<div id="media-grid" class="media-grid"></div>';
+            '<div id="media-grid"></div>';
+
+        // PR-1918f3: the library is a paged grid (name search, type, sort,
+        // batch delete of unused files); uploads reload it.
+        var host = document.getElementById("media-grid");
+        if (typeof ShopandaMediaGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load media library.</p>';
+            return;
+        }
+        var library = ShopandaMediaGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("media.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDate,
+            formatBytes: formatBytes,
+            preview: function (asset) {
+                openAssetPreview(normalizeAssets([asset])[0], null);
+            },
+            copy: function (asset) {
+                copyText(asset.url);
+            },
+            confirm: confirmAdmin
+        });
 
         setupMediaManager({
             messageID: "media-msg",
-            gridID: "media-grid",
             fileInputID: "media-upload-input",
             dropzoneID: "media-dropzone",
             progressID: "media-upload-progress",
-            privateDownloadCheckboxID: "media-private-download"
+            privateDownloadCheckboxID: "media-private-download",
+            reload: library.reload
         });
     }
 
@@ -10555,10 +10049,11 @@
             '<div id="settings-global-msg"></div>' +
             '<div id="settings-scope-banner" class="settings-scope-banner"></div>' +
             '<p class="settings-scope-note">Operational configuration has moved to <a href="/admin/operations/shipping" data-link>Shipping</a> and <a href="/admin/operations/payments" data-link>Payments</a>. Legal name, contact emails, and tax IDs are under <a href="/admin/settings/store-information" data-link>Store Information</a>. Structured addresses are under <a href="/admin/settings/store-addresses" data-link>Store Addresses</a>. Logo and favicon are under <a href="/admin/appearance/site-identity" data-link>Site Identity</a>; legacy store.logo URLs remain until a media logo is set.</p>' +
+            // PR-1971b: store details are edited on Store → Stores only.
+            settingsScope.storeDetailsMovedHTML(adminScreenLink('/admin/store')) +
             '<div class="settings-grid">' +
-            '<section><h3>Store</h3><div id="settings-store-msg"></div><form id="settings-store-form"></form></section>' +
-            '<section><h3>Email</h3><div id="settings-email-msg"></div><form id="settings-email-form"></form></section>' +
-            '<section><h3>Media</h3><div id="settings-media-msg"></div><form id="settings-media-form"></form></section>' +
+            '<section id="settings-email"><h3>Email</h3><div id="settings-email-msg"></div><form id="settings-email-form" class="admin-form"></form></section>' +
+            '<section><h3>Media</h3><div id="settings-media-msg"></div><form id="settings-media-form" class="admin-form"></form></section>' +
             '</div>';
 
         Promise.all([
@@ -10573,8 +10068,6 @@
             var activeScope = resolveSettingsScope([emailPayload, mediaPayload]);
             renderSettingsScopeBanner(stores, activeScope);
 
-            var scopedStore = findStoreByID(stores, activeScope.storeID) || choosePrimaryStore(stores);
-            renderStoreSettingsForm(container, scopedStore, activeScope.storeID);
             renderEmailSettingsForm(container, emailPayload.entries, emailPayload.fieldScopes, activeScope.storeID);
             renderMediaSettingsForm(container, mediaPayload.entries, mediaPayload.fieldScopes, activeScope.storeID);
         }).catch(function () {
@@ -10650,7 +10143,7 @@
                     '<td>' +
                     '<button type="button" class="shipping-zone-edit-btn" data-zone-id="' + esc(zone.id || '') + '">Edit</button> ' +
                     '<button type="button" class="shipping-zone-rates-btn" data-zone-id="' + esc(zone.id || '') + '">Rates</button> ' +
-                    '<button type="button" class="shipping-zone-delete-btn danger" data-zone-id="' + esc(zone.id || '') + '">Delete</button>' +
+                    '<button type="button" class="shipping-zone-delete-btn admin-button-danger" data-zone-id="' + esc(zone.id || '') + '">Delete</button>' +
                     '</td></tr>';
             }
         }
@@ -10738,12 +10231,12 @@
         var isEdit = !!zone;
         host.innerHTML = '' +
             '<h4>' + (isEdit ? 'Edit zone' : 'New zone') + '</h4>' +
-            '<form id="shipping-zone-form">' +
+            '<form id="shipping-zone-form" class="admin-form">' +
             '<label>Name<input name="name" required value="' + esc(zone ? (zone.name || '') : '') + '"></label>' +
             '<label>Countries you sell to (ISO codes, comma-separated)<input name="countries" required value="' + esc(zone ? formatShippingCountries(zone.countries) : '') + '" placeholder="PL, DE"></label>' +
             '<label>Priority<input name="priority" type="number" value="' + esc(zone ? String(zone.priority || 0) : '0') + '"></label>' +
             (isEdit ? '<label><input type="checkbox" name="active"' + (zone.active ? ' checked' : '') + '> Active</label>' : '') +
-            '<div style="margin-top:0.75rem">' +
+            '<div class="admin-form-actions">' +
             '<button type="submit">' + (isEdit ? 'Save zone' : 'Create zone') + '</button> ' +
             '<button type="button" class="shipping-zone-form-cancel">Cancel</button>' +
             '</div></form>';
@@ -10830,18 +10323,18 @@
                         '<td>' + esc(ShopandaProductWeightField.formatWeightNumber(rate.min_weight, unit) || '0') + '</td>' +
                         '<td>' + (Number(rate.max_weight) > 0 ? esc(ShopandaProductWeightField.formatWeightNumber(rate.max_weight, unit)) : 'no limit') + '</td>' +
                         '<td>' + esc(formatMoney(Number(rate.price || 0), rate.currency || 'EUR')) + '</td>' +
-                        '<td><button type="button" class="shipping-rate-delete-btn danger" data-rate-id="' + esc(rate.id || '') + '">Delete</button></td>' +
+                        '<td><button type="button" class="shipping-rate-delete-btn admin-button-danger" data-rate-id="' + esc(rate.id || '') + '">Delete</button></td>' +
                         '</tr>';
                 }
             }
             html += '</tbody></table>' +
                 '<h5>Add rate tier</h5>' +
-                '<form id="shipping-rate-create-form">' +
+                '<form id="shipping-rate-create-form" class="admin-form">' +
                 '<label>Min weight (' + unit + ')<input name="min_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
                 '<label>Max weight (' + unit + ', 0 = unlimited)<input name="max_weight" type="text" inputmode="decimal" autocomplete="off" value="0"></label>' +
-                '<label>Price (minor units)<input name="price" type="number" min="0" required></label>' +
+                '<label>Price, smallest currency unit (1999 = 19.99)<input name="price" type="number" min="0" required></label>' +
                 '<label>Currency<input name="currency" value="EUR"></label>' +
-                '<div style="margin-top:0.75rem"><button type="submit">Add rate</button></div>' +
+                '<div class="admin-form-actions"><button type="submit">Add rate</button></div>' +
                 '</form>';
 
             host.innerHTML = html;
@@ -11046,23 +10539,21 @@
             '<div id="shipping-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
             '<section><h3>Shipping methods</h3><div id="shipping-methods-msg"></div><div id="shipping-methods-panel"></div></section>' +
-            '<section><h3>Tax Rules</h3><div id="settings-tax-msg"></div><form id="settings-tax-form"></form></section>' +
-            '<section><h3>EU Price Indication (Omnibus)</h3><div id="settings-legal-msg"></div><form id="settings-legal-form"></form></section>' +
+            '<section><h3>Tax rules</h3><p>Default tax class and whether prices include tax are set on ' +
+            adminScreenLink('/admin/settings/tax') + ', next to the tax rates.</p></section>' +
+            '<section><h3>EU Price Indication (Omnibus)</h3><div id="settings-legal-msg"></div><form id="settings-legal-form" class="admin-form"></form></section>' +
             '<section><h3>Shipping Zones</h3><div id="shipping-zones-msg"></div><div id="shipping-zones-panel"></div></section>' +
             '</div>';
 
         Promise.all([
             api('/admin/stores'),
-            api('/admin/config?group=tax'),
             api('/admin/config?group=legal')
         ]).then(function (results) {
             var stores = normalizeStores(results[0] && results[0].data && results[0].data.stores ? results[0].data.stores : []);
-            var taxPayload = settingsPayloadFromResult(results[1]);
-            var legalPayload = settingsPayloadFromResult(results[2]);
-            var activeScope = resolveSettingsScope([taxPayload, legalPayload]);
+            var legalPayload = settingsPayloadFromResult(results[1]);
+            var activeScope = resolveSettingsScope([legalPayload]);
 
             renderSettingsScopeBanner(stores, activeScope, 'shipping-scope-banner');
-            renderTaxSettingsForm(container, taxPayload.entries, taxPayload.fieldScopes, activeScope.storeID);
             renderLegalSettingsForm(container, legalPayload.entries, legalPayload.fieldScopes, activeScope.storeID);
             loadCheckoutMethodsPanel('shipping', 'shipping-methods-panel', 'shipping-methods-msg', activeScope, 'No shipping methods.');
             loadShippingZonesPanel();
@@ -11077,7 +10568,7 @@
             '<div id="payments-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
             '<section><h3>Payment methods</h3><div id="payment-methods-msg"></div><div id="payment-methods-panel"></div></section>' +
-            '<section><h3>Currency & Display</h3><div id="settings-currency-msg"></div><form id="settings-currency-form"></form></section>' +
+            '<section><h3>Currency & Display</h3><div id="settings-currency-msg"></div><form id="settings-currency-form" class="admin-form"></form></section>' +
             '</div>';
 
         // The methods panel must not depend on the currency settings call: a failure there
@@ -11173,7 +10664,7 @@
     // PR-2239b: Storefront wording — merchant overrides of language pack
     // texts per store language, on the PR-2239 API. Helpers (filter, paging,
     // markup, request bodies) live in wording_admin_ui.js.
-    var WORDING_PAGE_SIZE = 50;
+    var WORDING_PAGE_SIZES = [20, 50, 100, 200];
 
     function renderWordingPage(container) {
         var W = window.ShopandaWordingAdminUI;
@@ -11194,7 +10685,7 @@
         var search = document.getElementById("wording-search");
         var show = document.getElementById("wording-show");
         var grid = document.getElementById("wording-grid");
-        var state = { language: "", messages: [], pluralForms: [], page: 1, visible: [], seq: 0 };
+        var state = { language: "", messages: [], pluralForms: [], page: 1, size: 50, visible: [], seq: 0 };
 
         function fail(body, fallback) {
             if (body && body.error && body.error.code === "forbidden") {
@@ -11208,9 +10699,9 @@
             return "/admin/wording/" + encodeURIComponent(lang);
         }
 
-        function paint() {
+        function paint(focusPager) {
             var filtered = W.filterMessages(state.messages, search.value, show.value);
-            var p = W.pageSlice(filtered, state.page, WORDING_PAGE_SIZE);
+            var p = W.pageSlice(filtered, state.page, state.size);
             state.page = p.page;
             state.visible = p.items;
             var html = '<table class="admin-table admin-table-list wording-table"><thead><tr>' +
@@ -11222,11 +10713,22 @@
                 html += W.rowHTML(p.items[i], i, state.pluralForms, canWrite);
             }
             html += "</tbody></table>";
-            html += '<nav class="wording-pager" aria-label="Pages">' +
-                '<button type="button" class="secondary outline" data-action="prev"' + (p.page <= 1 ? " disabled" : "") + ">Previous</button> " +
-                "<span>Page " + p.page + " of " + p.pages + " (" + filtered.length + " texts)</span> " +
-                '<button type="button" class="secondary outline" data-action="next"' + (p.page >= p.pages ? " disabled" : "") + ">Next</button></nav>";
+            html += ShopandaAdminPager.pagerHTML({ page: p.page, size: state.size, total: filtered.length, noun: "Texts", label: "Text pages", sizes: WORDING_PAGE_SIZES });
             grid.innerHTML = html;
+            ShopandaAdminPager.bind(grid, function (page) {
+                state.page = page;
+                paint(true);
+            }, function (size) {
+                state.size = size;
+                state.page = 1;
+                paint(true);
+            });
+            if (focusPager) {
+                var current = grid.querySelector('[aria-current="page"]');
+                if (current) {
+                    current.focus();
+                }
+            }
         }
 
         function load() {
@@ -11319,10 +10821,7 @@
             }
             var action = btn.getAttribute("data-action");
             var index = parseInt(btn.getAttribute("data-index"), 10);
-            if (action === "prev" || action === "next") {
-                state.page += action === "next" ? 1 : -1;
-                paint();
-            } else if (action === "save") {
+            if (action === "save") {
                 save(index);
             } else if (action === "reset") {
                 reset(index);
@@ -11974,7 +11473,7 @@
             '<h2>Abandoned Cart</h2>' +
             '<p class="admin-form-hint">Send reminder emails to signed-in customers who leave items in their cart.</p>' +
             '<div class="settings-grid">' +
-            '<section><h3>Recovery emails</h3><div id="abandoned-cart-msg"></div><form id="abandoned-cart-form"></form></section>' +
+            '<section><h3>Recovery emails</h3><div id="abandoned-cart-msg"></div><form id="abandoned-cart-form" class="admin-form"></form></section>' +
             '</div>';
 
         api('/admin/config?group=marketing').then(function (body) {
@@ -12005,11 +11504,11 @@
         var enabled = truthy(valueOf(settings, 'marketing.cart_recovery.enabled', true));
         var delayHours = valueOf(settings, 'marketing.cart_recovery.delay_hours', 24);
         form.innerHTML = '' +
-            '<label><input type="checkbox" name="cart_recovery_enabled" ' + (enabled ? 'checked' : '') + '> Send abandoned cart recovery emails</label>' +
-            '<small class="admin-form-hint">When disabled, the scheduled recovery job skips sending emails. Carts stay active so shoppers can return anytime.</small>' +
-            '<label>Delay (hours)<input type="number" name="cart_recovery_delay_hours" min="1" max="720" step="1" value="' + esc(String(delayHours)) + '"></label>' +
-            '<small class="admin-form-hint">Hours of inactivity before the first recovery email is sent (1–720).</small>' +
-            '<p class="admin-form-hint">Email template: <a href="/admin/content/email-templates/cart_recovery" data-link><strong>cart_recovery</strong></a> (“You left items in your cart”). Configure SMTP under <a href="/admin/settings" data-link>Settings → General</a>.</p>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="cart_recovery_enabled" ' + (enabled ? 'checked' : '') + '> Send abandoned cart recovery emails</label>' +
+            '<small class="admin-form-hint">When disabled, the scheduled recovery job skips sending emails. Carts stay active so shoppers can return anytime.</small></div>' +
+            '<div class="admin-field"><label>Delay (hours)<input type="number" name="cart_recovery_delay_hours" min="1" max="720" step="1" value="' + esc(String(delayHours)) + '"></label>' +
+            '<small class="admin-form-hint">Hours of inactivity before the first recovery email is sent (1–720).</small></div>' +
+            '<p class="admin-form-hint">Email template: <a href="/admin/content/email-templates/cart_recovery" data-link><strong>cart_recovery</strong></a> (“You left items in your cart”). Configure SMTP under ' + adminScreenLink('/admin/settings', { suffix: ' → Email', fragment: 'settings-email' }) + '.</p>' +
             '<button type="submit">Save</button>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -12031,7 +11530,7 @@
             '<h2>Recommendations</h2>' +
             '<p class="admin-form-hint">Choose which product suggestions the storefront shows.</p>' +
             '<div class="settings-grid">' +
-            '<section><h3>Product page</h3><div id="recommendations-msg"></div><form id="recommendations-form"></form></section>' +
+            '<section><h3>Product page</h3><div id="recommendations-msg"></div><form id="recommendations-form" class="admin-form"></form></section>' +
             '</div>';
 
         api('/admin/config?group=marketing').then(function (body) {
@@ -12062,12 +11561,12 @@
         var upsell = truthy(valueOf(settings, 'marketing.upsell.enabled', true));
         var crossSell = truthy(valueOf(settings, 'marketing.cross_sell.enabled', true));
         form.innerHTML = '' +
-            '<label><input type="checkbox" name="similar_products_enabled" ' + (similar ? 'checked' : '') + '> Show similar products on the product page</label>' +
-            '<small class="admin-form-hint">Up to 8 products from the same category, the ones sharing the most attribute values first. Hidden and not purchasable products are left out.</small>' +
-            '<label><input type="checkbox" name="upsell_enabled" ' + (upsell ? 'checked' : '') + '> Show upsells on the product page</label>' +
-            '<small class="admin-form-hint">The products picked under Related products → Upsells on each product form, in that order.</small>' +
-            '<label><input type="checkbox" name="cross_sell_enabled" ' + (crossSell ? 'checked' : '') + '> Show cross-sells in the cart</label>' +
-            '<small class="admin-form-hint">The cross-sells of the products in the cart, without products already in it.</small>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="similar_products_enabled" ' + (similar ? 'checked' : '') + '> Show similar products on the product page</label>' +
+            '<small class="admin-form-hint">Up to 8 products from the same category, the ones sharing the most attribute values first. Hidden and not purchasable products are left out.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="upsell_enabled" ' + (upsell ? 'checked' : '') + '> Show upsells on the product page</label>' +
+            '<small class="admin-form-hint">The products picked under Related products → Upsells on each product form (' + adminScreenLink('/admin/products') + '), in that order.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="cross_sell_enabled" ' + (crossSell ? 'checked' : '') + '> Show cross-sells in the cart</label>' +
+            '<small class="admin-form-hint">The cross-sells of the products in the cart, without products already in it.</small></div>' +
             '<button type="submit">Save</button>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -12078,6 +11577,9 @@
             });
         });
     }
+
+    // Scope wording for settings pages (settings_scope_ui.js, PR-1971b).
+    var settingsScope = ShopandaSettingsScope;
 
     var storeInfoUI = (typeof ShopandaStoreInformationAdminUI !== "undefined")
         ? ShopandaStoreInformationAdminUI
@@ -12612,6 +12114,7 @@
             }
             var notes = taxRatesUI.noticesHTML ? taxRatesUI.noticesHTML(notices) : "";
             host.innerHTML = notes + taxRatesUI.tableHTML(shownRates, canWrite);
+            paintRules();
         }
         function showTaxOutcome(outcome) {
             if (!outcome) {
@@ -12683,6 +12186,93 @@
                 });
             });
         }
+        var rulesState = null;
+        // paintRules renders the Tax rules form (PR-1913c). The class hints use
+        // the rates on screen and the active store's country (default store
+        // when no store is chosen). A repaint keeps an unsaved selection.
+        function paintRules() {
+            var form = document.getElementById("tax-rules-form");
+            if (!form || !rulesState || !taxRatesUI || !taxRatesUI.rulesFormHTML) {
+                return;
+            }
+            var switches = taxRatesUI.displaySwitches || [];
+            var keepEdits = !!form.elements.default_class;
+            var opts = {
+                defaultClass: valueOf(rulesState.entries, "tax.default_class", "standard"),
+                // PR-1913g: unset means on (prices include tax).
+                included: truthy(valueOf(rulesState.entries, "tax.included", true))
+            };
+            if (keepEdits) {
+                opts.defaultClass = form.elements.default_class.value;
+                opts.included = !!form.elements.tax_included.checked;
+            }
+            var scopeKeys = ["tax.default_class", "tax.included"];
+            var badges = {
+                "class": renderFieldScopeBadge(rulesState.fieldScopes, "tax.default_class"),
+                included: renderFieldScopeBadge(rulesState.fieldScopes, "tax.included")
+            };
+            // PR-1913d: product page VAT note; unset rate means on.
+            for (var si = 0; si < switches.length; si++) {
+                var sw = switches[si];
+                opts[sw[1]] = keepEdits && form.elements[sw[0]] ?
+                    !!form.elements[sw[0]].checked :
+                    truthy(valueOf(rulesState.entries, sw[2], sw[2] === "tax.display_tax_rate"));
+                scopeKeys.push(sw[2]);
+                badges[sw[0]] = renderFieldScopeBadge(rulesState.fieldScopes, sw[2]);
+            }
+            opts.rates = shownRates;
+            opts.country = rulesState.country;
+            opts.storeID = rulesState.storeID;
+            opts.canWrite = canWrite;
+            opts.scopeNote = settingsScope.legendHTML() + renderFormScopeNote(rulesState.fieldScopes, scopeKeys, rulesState.storeID);
+            opts.badges = badges;
+            form.innerHTML = taxRatesUI.rulesFormHTML(opts);
+        }
+        function loadRules(stores) {
+            return api("/admin/config?group=tax").then(function (result) {
+                if (result && result.error) {
+                    setSettingsMessage("tax-rules-msg", extractErrorMessage(result, "Failed to load tax rules."), true);
+                    return;
+                }
+                var payload = settingsPayloadFromResult(result);
+                var scope = resolveSettingsScope([payload]);
+                var list = normalizeStores(stores);
+                var store = null;
+                for (var i = 0; i < list.length; i++) {
+                    if ((scope.storeID && list[i].id === scope.storeID) || (!scope.storeID && list[i].is_default)) {
+                        store = list[i];
+                    }
+                }
+                rulesState = {
+                    entries: payload.entries,
+                    fieldScopes: payload.fieldScopes,
+                    storeID: scope.storeID,
+                    country: store && store.country ? store.country : ""
+                };
+                paintRules();
+            }).catch(function (err) {
+                setSettingsMessage("tax-rules-msg", extractErrorMessage(err, "Failed to load tax rules."), true);
+            });
+        }
+        var rulesForm = document.getElementById("tax-rules-form");
+        if (rulesForm) {
+            rulesForm.addEventListener("submit", function (event) {
+                event.preventDefault();
+                if (!canWrite || !taxRatesUI || !taxRatesUI.rulesSaveEntries) {
+                    return;
+                }
+                var values = {
+                    default_class: rulesForm.elements.default_class.value,
+                    tax_included: !!rulesForm.elements.tax_included.checked
+                };
+                var switches = taxRatesUI.displaySwitches || [];
+                for (var si = 0; si < switches.length; si++) {
+                    var field = rulesForm.elements[switches[si][0]];
+                    values[switches[si][0]] = !!(field && field.checked);
+                }
+                saveSettingsEntries("tax-rules-msg", taxRatesUI.rulesSaveEntries(values));
+            });
+        }
         var taxLoadInFlight = false;
         function runTaxWrite(kind, request, onSuccess, fallback) {
             setTaxWriteLock(true);
@@ -12734,6 +12324,9 @@
                     ratesHydrated = false;
                     setTaxMessage(extractErrorMessage(response, loaded.message), true);
                     paintForm(stores, storesReady);
+                    if (!rulesState) {
+                        loadRules(stores);
+                    }
                     return;
                 }
                 if (loaded.clearMessage) {
@@ -12742,6 +12335,9 @@
                 paintRates(loaded.rates, loaded.notices);
                 ratesHydrated = true;
                 paintForm(stores, storesReady);
+                if (!rulesState) {
+                    loadRules(stores);
+                }
             }).catch(function (err) {
                 ratesHydrated = false;
                 setTaxMessage(extractErrorMessage(err, "Failed to load tax rates."), true);
@@ -12924,7 +12520,7 @@
             '<div id="store-info-scope-banner" class="settings-scope-banner"></div>' +
             '<div id="store-info-global-msg"></div>' +
             '<div class="settings-grid">' +
-            '<section><h3>Legal &amp; contact</h3><div id="store-identity-msg"></div><form id="store-identity-form"></form></section>' +
+            '<section><h3>Legal &amp; contact</h3><div id="store-identity-msg"></div><form id="store-identity-form" class="admin-form"></form></section>' +
             '<section><h3>Tax identifiers</h3><div id="store-tax-msg"></div><div id="store-tax-panel"></div></section>' +
             '</div>';
 
@@ -13075,7 +12671,7 @@
             return;
         }
         form.innerHTML = '' +
-            '<p class="settings-scope-note">Company legal name and contact emails shown on invoices, imprint, and the storefront. SMTP From stays under Settings → General → Email.</p>' +
+            '<p class="settings-scope-note">Company legal name and contact emails shown on invoices, imprint, and the storefront. SMTP From stays under ' + adminScreenLink('/admin/settings', { suffix: ' → Email', fragment: 'settings-email' }) + '.</p>' +
             '<label>Legal name<input name="legal_name" maxlength="255"></label>' +
             '<label>Phone<input name="phone" maxlength="64"></label>' +
             '<label>Hours<textarea name="hours" maxlength="255" rows="3"></textarea></label>' +
@@ -13270,12 +12866,12 @@
                 html += '<tr>' +
                     '<td>' + esc(label) + ' <code>' + esc(row.type) + '</code></td>' +
                     '<td>' + esc(row.value) + '</td>' +
-                    '<td><button type="button" data-tax-delete="' + storeInfoEscAttr(row.type) + '">Delete</button></td>' +
+                    '<td><button type="button" class="admin-button-danger" data-tax-delete="' + storeInfoEscAttr(row.type) + '">Delete</button></td>' +
                     '</tr>';
             }
         }
         html += '</tbody></table>';
-        html += '<form id="store-tax-form">' +
+        html += '<form id="store-tax-form" class="admin-form">' +
             '<label>Type<select name="type" required>' +
             '<option value="">Select type…</option>' +
             '<optgroup label="Applicable">' + renderTaxTypeOptions(applicable) + '</optgroup>' +
@@ -13751,7 +13347,7 @@
         var byRole = storeAddressesUI.indexByRole(addresses);
         var roles = storeAddressesUI.addressRoles();
 
-        var html = '<p class="settings-scope-note">Four Magento-like address roles. Invoice falls back to general; returns fall back to shipping origin, then general.</p>';
+        var html = '<p class="settings-scope-note">Your shop has four addresses: general, shipping origin, returns and invoice. If you leave one empty, invoices use the general address, and returns use the shipping origin, then the general address.</p>';
         html += '<div class="settings-grid">';
         for (var r = 0; r < roles.length; r++) {
             var meta = roles[r];
@@ -13790,7 +13386,7 @@
             "<h2>" + esc(meta.label || "Store Address") + "</h2>" +
             '<div id="store-addresses-scope-banner" class="settings-scope-banner"></div>' +
             '<div id="store-address-role-msg"></div>' +
-            '<form id="store-address-role-form" data-role="' + storeAddressesUI.escAttr(normalizedRole) + '"><p class="settings-scope-note">Loading…</p></form>';
+            '<form id="store-address-role-form" class="admin-form" data-role="' + storeAddressesUI.escAttr(normalizedRole) + '"><p class="settings-scope-note">Loading…</p></form>';
 
         var reqs = [api("/admin/stores")];
         if (storeID) {
@@ -13993,8 +13589,8 @@
             '<h2>Localization</h2>' +
             '<div id="localization-scope-banner" class="settings-scope-banner"></div>' +
             '<div class="settings-grid">' +
-            '<section><h3>Currency & Display</h3><div id="settings-currency-msg"></div><form id="settings-currency-form"></form></section>' +
-            '<section><h3>Regional settings</h3><div id="settings-regional-msg"></div><form id="settings-regional-form"></form></section>' +
+            '<section><h3>Currency & Display</h3><div id="settings-currency-msg"></div><form id="settings-currency-form" class="admin-form"></form></section>' +
+            '<section><h3>Regional settings</h3><div id="settings-regional-msg"></div><form id="settings-regional-form" class="admin-form"></form></section>' +
             '<section><h3>Store Languages</h3><div id="localization-language-grid"></div></section>' +
             '</div>';
 
@@ -14126,48 +13722,22 @@
             "<div id=\"idempotency-grid\"></div>";
 
         var grid = document.getElementById("idempotency-grid");
-        api("/admin/integrations/idempotency?offset=0&limit=50").then(function (body) {
-            if (body && body.error && body.error.code === "forbidden") {
-                grid.innerHTML = "<p role=\"alert\">Your account does not have settings access.</p>";
-                return;
-            }
-            if (body && body.error) {
-                grid.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(body, "Failed to load idempotency records.")) + "</p>";
-                return;
-            }
-
-            var records = body && body.data && body.data.records;
-            if (!Array.isArray(records)) {
-                grid.innerHTML = "<p role=\"alert\">Failed to load idempotency records.</p>";
-                return;
-            }
-
-            var html = "<table class='admin-table admin-table-list'><thead><tr>" +
-                "<th>Plugin</th><th>Key</th><th>Method</th><th>Path</th><th>Status</th><th>Completed</th><th>Created</th>" +
-                "</tr></thead><tbody>";
-            if (records.length === 0) {
-                html += emptyStateCell(7, "No idempotency records yet.");
-            } else {
-                for (var i = 0; i < records.length; i++) {
-                    var record = records[i];
-                    var detailHref = "/admin/integrations/idempotency/" +
-                        encodeURIComponent(record.plugin_slug || "") + "/" +
-                        encodeURIComponent(record.idempotency_key || "");
-                    html += "<tr>" +
-                        "<td>" + esc(record.plugin_slug || "") + "</td>" +
-                        "<td><a href=\"" + detailHref + "\" data-link>" + esc(record.idempotency_key || "") + "</a></td>" +
-                        "<td>" + esc(record.method || "") + "</td>" +
-                        "<td>" + esc(record.path || "") + "</td>" +
-                        "<td>" + esc(String(record.status_code || "")) + "</td>" +
-                        "<td>" + statusBadge(record.completed ? "active" : "inactive", record.completed ? "yes" : "no") + "</td>" +
-                        "<td>" + esc(record.created_at ? String(record.created_at).substring(0, 19) : "") + "</td>" +
-                        "</tr>";
+        var screenPath = location.pathname;
+        ShopandaIdempotencyGrid.mount({
+            host: grid,
+            api: api,
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry; a late answer after leaving the screen
+                // leaves the other screen's address alone.
+                if (location.pathname !== screenPath) {
+                    return;
                 }
-            }
-            html += "</tbody></table>";
-            grid.innerHTML = html;
-        }).catch(function (err) {
-            grid.innerHTML = "<p role=\"alert\">" + esc(extractErrorMessage(err, "Failed to load idempotency records.")) + "</p>";
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatJobTimestamp
         });
     }
 
@@ -14305,8 +13875,8 @@
         if (endpoint) {
             html += "<label><input type=\"checkbox\" name=\"rotate_secret\"> Rotate signing secret</label>";
         }
-        html += "<div style=\"margin-top:1rem\"><button type=\"submit\">Save</button>" +
-            (endpoint ? " <button type=\"button\" id=\"delete-webhook-btn\" class=\"danger\">Delete</button>" : "") +
+        html += "<div class=\"admin-form-actions\"><button type=\"submit\">Save</button>" +
+            (endpoint ? " <button type=\"button\" id=\"delete-webhook-btn\" class=\"admin-button-danger\">Delete</button>" : "") +
             "</div>";
         return html;
     }
@@ -14318,7 +13888,7 @@
             "<p class=\"admin-back\"><a href=\"/admin/integrations/webhooks\" data-link>Back to webhooks</a></p>" +
             "<h2>" + title + "</h2>" +
             "<div id=\"webhook-form-msg\"></div>" +
-            "<form id=\"webhook-form\"><p>Loading…</p></form>";
+            "<form id=\"webhook-form\" class=\"admin-form\"><p>Loading…</p></form>";
 
         var msg = document.getElementById("webhook-form-msg");
         var form = document.getElementById("webhook-form");
@@ -14518,8 +14088,7 @@
                 '</section>' +
                 '<section>' +
                 '<h3>Operational Providers</h3>' +
-                '<p>Shipping and payment provider configuration is managed under Operations.</p>' +
-                '<p><a href="/admin/operations/shipping" data-link>Shipping</a> and <a href="/admin/operations/payments" data-link>Payments</a></p>' +
+                '<p>Shipping and payment provider configuration is managed under ' + adminScreenLink('/admin/operations/shipping') + ' and ' + adminScreenLink('/admin/operations/payments') + '.</p>' +
                 '</section>' +
                 pluginSectionHTML +
                 '</div>';
@@ -14548,17 +14117,18 @@
             } else {
                 inputHTML = '<input type="' + esc(inputType) + '" id="plugin-' + esc(field.key) + '" data-plugin-key="' + esc(field.key) + '" value="' + esc(value) + '">';
             }
-            fieldsHTML += '<label for="plugin-' + esc(field.key) + '"><strong>' + esc(field.label || field.key) + '</strong></label>';
+            // One cell per field (PR-2155b): label, description, control and plugin.
+            fieldsHTML += '<div class="admin-field admin-form-wide"><label for="plugin-' + esc(field.key) + '"><strong>' + esc(field.label || field.key) + '</strong></label>';
             if (field.description) {
                 fieldsHTML += '<p class="hint">' + esc(field.description) + '</p>';
             }
             fieldsHTML += inputHTML;
-            fieldsHTML += '<p class="hint">Plugin: ' + esc(field.plugin || '') + '</p>';
+            fieldsHTML += '<p class="hint">Plugin: ' + esc(field.plugin || '') + '</p></div>';
         }
 
         return '<section>' +
             '<h3>Plugin Settings</h3>' +
-            '<form id="integrations-plugin-form" class="settings-form">' +
+            '<form id="integrations-plugin-form" class="settings-form admin-form">' +
             fieldsHTML +
             '<button type="submit">Save plugin settings</button>' +
             '<div id="integrations-plugin-msg"></div>' +
@@ -14635,6 +14205,8 @@
         return out;
     }
 
+    // renderSettingsScopeBanner says which level the page edits and explains
+    // the field badges once (PR-1971b wording in settings_scope_ui.js).
     function renderSettingsScopeBanner(stores, scope, bannerID) {
         var targetID = bannerID || 'settings-scope-banner';
         var banner = document.getElementById(targetID);
@@ -14642,8 +14214,6 @@
             return;
         }
         var storeID = scope && scope.storeID ? scope.storeID : '';
-        var language = scope && scope.language ? scope.language : '';
-        var currency = scope && scope.currency ? scope.currency : '';
         var storeName = '';
         for (var i = 0; i < stores.length; i++) {
             if (stores[i] && stores[i].id === storeID) {
@@ -14651,18 +14221,12 @@
                 break;
             }
         }
-        var contextMeta = '';
-        if (language) {
-            contextMeta += ' Language: <strong>' + esc(language) + '</strong>.';
-        }
-        if (currency) {
-            contextMeta += ' Currency: <strong>' + esc(currency) + '</strong>.';
-        }
-        if (storeID) {
-            banner.innerHTML = '<p><strong>Current settings scope:</strong> Store override for <strong>' + esc(storeName || storeID) + '</strong>.' + contextMeta + ' Change store in the header switcher to edit another store override.</p>';
-            return;
-        }
-        banner.innerHTML = '<p><strong>Current settings scope:</strong> Global defaults.' + contextMeta + ' Select a store in the header switcher to edit store-specific overrides.</p>';
+        banner.innerHTML = settingsScope.bannerHTML({
+            storeID: storeID,
+            storeName: storeName,
+            language: scope && scope.language ? scope.language : '',
+            currency: scope && scope.currency ? scope.currency : ''
+        }) + settingsScope.legendHTML();
     }
 
     function fieldScopeType(fieldScopes, key) {
@@ -14673,14 +14237,7 @@
     }
 
     function renderFieldScopeBadge(fieldScopes, key) {
-        var scope = fieldScopeType(fieldScopes, key);
-        if (scope === 'store') {
-            return ' <span class="settings-scope-badge settings-scope-badge-store">Store-scoped</span>';
-        }
-        if (scope === 'translatable') {
-            return ' <span class="settings-scope-badge settings-scope-badge-translatable">Translatable</span>';
-        }
-        return ' <span class="settings-scope-badge settings-scope-badge-global">Global</span>';
+        return settingsScope.badgeHTML(fieldScopeType(fieldScopes, key));
     }
 
     function renderFormScopeNote(fieldScopes, keys, storeID) {
@@ -14691,13 +14248,7 @@
                 break;
             }
         }
-        if (hasStoreScoped) {
-            if (storeID) {
-                return '<p class="settings-scope-note">Edits to store-scoped fields save as overrides for the current store context.</p>';
-            }
-            return '<p class="settings-scope-note">Store-scoped fields currently save as global defaults because no store context is active.</p>';
-        }
-        return '<p class="settings-scope-note">These fields are global and apply across stores.</p>';
+        return settingsScope.formNoteHTML(hasStoreScoped, storeID);
     }
 
     function choosePrimaryStore(stores) {
@@ -14712,69 +14263,9 @@
         return stores[0];
     }
 
-    function renderStoreSettingsForm(container, store, activeStoreID) {
-        var form = document.getElementById('settings-store-form');
-        var scopeNote = activeStoreID
-            ? 'Editing the store selected in the header switcher (or the default when none matches).'
-            : 'No store selected in the header; editing the primary/default store.';
-        form.innerHTML = '' +
-            '<p class="settings-scope-note">Store code, name, domain, country, language, and currency. Legal contact fields are on <a href="/admin/settings/store-information" data-link>Store Information</a>. ' + esc(scopeNote) + '</p>' +
-            storeInfoUI.generalStoreFieldsHTML() +
-            '<div class="admin-form-actions"><button type="submit">Save Store</button></div>';
-        if (storeInfoUI && storeInfoUI.applyGeneralStoreValues) {
-            storeInfoUI.applyGeneralStoreValues({
-                code: form.elements.code,
-                name: form.elements.name,
-                domain: form.elements.domain,
-                country: form.elements.country,
-                language: form.elements.language,
-                extra_languages: form.elements.extra_languages,
-                currency: form.elements.currency,
-                is_default: form.elements.is_default
-            }, store || {});
-        } else if (store) {
-            form.elements.code.value = store.code || "";
-            form.elements.name.value = store.name || "";
-            form.elements.domain.value = store.domain || "";
-            form.elements.country.value = store.country || "";
-            form.elements.language.value = store.language || "";
-            form.elements.currency.value = store.currency || "";
-            form.elements.is_default.checked = !!store.is_default;
-        }
-        setupStorePriceCurrencyWarning(form, store);
-
-        form.addEventListener('submit', function (e) {
-            e.preventDefault();
-            var fields = {
-                code: form.elements.code.value,
-                name: form.elements.name.value,
-                domain: form.elements.domain.value,
-                country: form.elements.country.value,
-                language: form.elements.language.value,
-                extra_languages: form.elements.extra_languages.value,
-                currency: form.elements.currency.value,
-                is_default: !!form.elements.is_default.checked
-            };
-            var payload = storeInfoUI && storeInfoUI.buildGeneralStorePutBody
-                ? storeInfoUI.buildGeneralStorePutBody(fields)
-                : fields;
-            var target = storeInfoUI.storeSaveRequest(store && store.id);
-            var storeReq = api(target.path, { method: target.method, body: JSON.stringify(payload) });
-            storeReq.then(function (response) {
-                if (response && response.error) {
-                    setSettingsMessage('settings-store-msg', extractErrorMessage(response, 'Failed to save store settings.'), true);
-                    return;
-                }
-                setSettingsMessage('settings-store-msg', 'Store settings saved.', false);
-                renderSettingsPage(container);
-            }).catch(function (err) {
-                setSettingsMessage('settings-store-msg', extractErrorMessage(err, 'Failed to save store settings.'), true);
-            });
-        });
-    }
-
-    // PR-1972: warn on Settings → Store when price rows are in another
-    // currency than the store, and offer to relabel them (amount unchanged).
+    // PR-1972: warn in the store editor (Store → Stores since PR-1971b) when
+    // price rows are in another currency than the store, and offer to
+    // relabel them (amount unchanged).
     function setupStorePriceCurrencyWarning(form, store) {
         var ui = (typeof ShopandaPriceCurrencyAdminUI !== "undefined") ? ShopandaPriceCurrencyAdminUI : null;
         if (!ui || !form || !form.parentNode || !store || !store.id || !userHasPermission("products.read")) {
@@ -14868,7 +14359,7 @@
             '<label>SMTP Host' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.host') + '<input name="host" value="' + esc(valueOf(settings, 'mail.smtp.host', '')) + '"></label>' +
             '<label>SMTP Port' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.port') + '<input name="port" type="number" min="1" value="' + esc(String(valueOf(settings, 'mail.smtp.port', 0) || '')) + '"></label>' +
             '<label>SMTP User' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.user') + '<input name="user" value="' + esc(valueOf(settings, 'mail.smtp.user', '')) + '"></label>' +
-            '<label>SMTP Password' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.password') + '<input name="password" type="password" value="' + esc(passwordValue) + '"></label>' +
+            '<div class="admin-field"><label>SMTP Password' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.password') + '<input name="password" type="password" value="' + esc(passwordValue) + '"></label></div>' +
             '<label>From Address' + renderFieldScopeBadge(fieldScopes, 'mail.smtp.from') + '<input name="from" value="' + esc(valueOf(settings, 'mail.smtp.from', '')) + '"></label>' +
             '<label>Test Recipient<input name="test_to" type="email" placeholder="merchant@example.com"></label>' +
             '<div class="admin-form-actions settings-actions">' +
@@ -14951,8 +14442,8 @@
         var form = document.getElementById('settings-currency-form');
         form.innerHTML = '' +
             renderFormScopeNote(fieldScopes, ['default_currency'], activeStoreID) +
-            '<label>Default Currency' + renderFieldScopeBadge(fieldScopes, 'default_currency') + '<input name="default_currency" value="' + esc(valueOf(settings, 'default_currency', 'EUR')) + '"></label>' +
-            '<small class="admin-form-hint">Shoppers see prices formatted for the store language and country, for example "$1,234.50" or "1234,50 zł".</small>' +
+            '<div class="admin-field admin-form-wide"><label>Default Currency' + renderFieldScopeBadge(fieldScopes, 'default_currency') + '<input name="default_currency" value="' + esc(valueOf(settings, 'default_currency', 'EUR')) + '"></label>' +
+            '<small class="admin-form-hint">Shoppers see prices formatted for the store language and country, for example "$1,234.50" or "1234,50 zł".</small></div>' +
             '<div class="admin-form-actions"><button type="submit">Save Currency Settings</button></div>';
         form.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -14985,11 +14476,11 @@
         };
         form.innerHTML = '' +
             renderFormScopeNote(fieldScopes, keys, activeStoreID) +
-            '<label>Format locale' + renderFieldScopeBadge(fieldScopes, 'locale.format') + '<input name="format" value="' + esc(valueOf(settings, 'locale.format', '')) + '" placeholder="Automatic, e.g. en-US"></label>' +
-            '<small class="admin-form-hint">A locale such as en-US or pl-PL. Leave blank to use the store language and country.</small>' +
-            '<label>Time zone' + renderFieldScopeBadge(fieldScopes, 'locale.time_zone') + '<input name="time_zone" list="settings-regional-zones" value="' + esc(valueOf(settings, 'locale.time_zone', 'Europe/Warsaw')) + '"' + (activeStoreID ? '' : ' required') + '></label>' +
+            '<div class="admin-field admin-form-wide"><label>Format locale' + renderFieldScopeBadge(fieldScopes, 'locale.format') + '<input name="format" value="' + esc(valueOf(settings, 'locale.format', '')) + '" placeholder="Automatic, e.g. en-US"></label>' +
+            '<small class="admin-form-hint">A locale such as en-US or pl-PL. Leave blank to use the store language and country.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label>Time zone' + renderFieldScopeBadge(fieldScopes, 'locale.time_zone') + '<input name="time_zone" list="settings-regional-zones" value="' + esc(valueOf(settings, 'locale.time_zone', 'Europe/Warsaw')) + '"' + (activeStoreID ? '' : ' required') + '></label>' +
             '<datalist id="settings-regional-zones">' + zoneOptions + '</datalist>' +
-            '<small class="admin-form-hint">An IANA name such as Europe/Warsaw. Promotion date, day of the week and time of day conditions use the time zone of the cart\'s store.' + (activeStoreID ? ' Leave blank to use the shop time zone.' : '') + '</small>' +
+            '<small class="admin-form-hint">An IANA name such as Europe/Warsaw. Promotion date, day of the week and time of day conditions use the time zone of the cart\'s store.' + (activeStoreID ? ' Leave blank to use the shop time zone.' : '') + '</small></div>' +
             '<label>Weight unit' + renderFieldScopeBadge(fieldScopes, 'locale.weight_unit') + choice('weight_unit', String(valueOf(settings, 'locale.weight_unit', '')), [['', 'Automatic (lb in US, LR, MM; else kg)'], ['kg', 'Kilograms (kg)'], ['lb', 'Pounds (lb)']]) + '</label>' +
             '<label>First day of the week' + renderFieldScopeBadge(fieldScopes, 'locale.first_day_of_week') + choice('first_day_of_week', String(valueOf(settings, 'locale.first_day_of_week', '')), [['', 'Automatic (from the store country)'], ['monday', 'Monday'], ['sunday', 'Sunday'], ['saturday', 'Saturday']]) + '</label>' +
             '<div class="admin-form-actions"><button type="submit">Save Regional Settings</button></div>';
@@ -15005,22 +14496,6 @@
                 'locale.time_zone': zone,
                 'locale.weight_unit': form.elements.weight_unit.value,
                 'locale.first_day_of_week': form.elements.first_day_of_week.value
-            });
-        });
-    }
-
-    function renderTaxSettingsForm(container, settings, fieldScopes, activeStoreID) {
-        var form = document.getElementById('settings-tax-form');
-        form.innerHTML = '' +
-            renderFormScopeNote(fieldScopes, ['tax.default_class', 'tax.included'], activeStoreID) +
-            '<label>Default Tax Class' + renderFieldScopeBadge(fieldScopes, 'tax.default_class') + '<input name="default_class" value="' + esc(valueOf(settings, 'tax.default_class', 'standard')) + '"></label>' +
-            '<label><input type="checkbox" name="tax_included" ' + (truthy(valueOf(settings, 'tax.included', false)) ? 'checked' : '') + '> Prices Include Tax' + renderFieldScopeBadge(fieldScopes, 'tax.included') + '</label>' +
-            '<div class="admin-form-actions"><button type="submit">Save Tax Settings</button></div>';
-        form.addEventListener('submit', function (e) {
-            e.preventDefault();
-            saveSettingsEntries('settings-tax-msg', {
-                'tax.default_class': form.elements.default_class.value,
-                'tax.included': !!form.elements.tax_included.checked
             });
         });
     }
@@ -15105,21 +14580,21 @@
         var form = document.getElementById('settings-legal-form');
         form.innerHTML = '' +
             renderFormScopeNote(fieldScopes, ['legal.omnibus_enabled', 'legal.weee_enabled', 'legal.weee_producer_registration', 'legal.epr_enabled', 'legal.epr_scheme_registration_id', 'legal.gpsr_enabled', 'legal.gpsr_manufacturer_name', 'legal.gpsr_manufacturer_contact', 'legal.oss_enabled'], activeStoreID) +
-            '<label><input type="checkbox" name="omnibus_enabled" ' + (truthy(valueOf(settings, 'legal.omnibus_enabled', true)) ? 'checked' : '') + '> Show lowest price in last 30 days on discounted products (EU Omnibus)' + renderFieldScopeBadge(fieldScopes, 'legal.omnibus_enabled') + '</label>' +
-            '<small class="admin-form-hint">When enabled, product and listing pages show the lowest prior price when the current price is reduced.</small>' +
-            '<label><input type="checkbox" name="weee_enabled" ' + (truthy(valueOf(settings, 'legal.weee_enabled', false)) ? 'checked' : '') + '> Show WEEE recycling disclosure on product pages' + renderFieldScopeBadge(fieldScopes, 'legal.weee_enabled') + '</label>' +
-            '<small class="admin-form-hint">Enable for electronics sellers. Configure per-product WEEE fields via Catalog → Attributes and the product form.</small>' +
-            '<label>Default producer registration number' + renderFieldScopeBadge(fieldScopes, 'legal.weee_producer_registration') + '<input name="weee_producer_registration" value="' + esc(valueOf(settings, 'legal.weee_producer_registration', '')) + '" placeholder="e.g. PL-WEEE-12345"></label>' +
-            '<small class="admin-form-hint">Used on the storefront footer and as a fallback when a product has no producer registration attribute.</small>' +
-            '<label><input type="checkbox" name="epr_enabled" ' + (truthy(valueOf(settings, 'legal.epr_enabled', false)) ? 'checked' : '') + '> Track EPR packaging metadata' + renderFieldScopeBadge(fieldScopes, 'legal.epr_enabled') + '</label>' +
-            '<small class="admin-form-hint">Enable for merchants reporting packaging placed on market. Configure fields via Catalog → Attributes and export below.</small>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="omnibus_enabled" ' + (truthy(valueOf(settings, 'legal.omnibus_enabled', true)) ? 'checked' : '') + '> Show lowest price in last 30 days on discounted products (EU Omnibus)' + renderFieldScopeBadge(fieldScopes, 'legal.omnibus_enabled') + '</label>' +
+            '<small class="admin-form-hint">When enabled, product and listing pages show the lowest prior price when the current price is reduced.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="weee_enabled" ' + (truthy(valueOf(settings, 'legal.weee_enabled', false)) ? 'checked' : '') + '> Show WEEE recycling disclosure on product pages' + renderFieldScopeBadge(fieldScopes, 'legal.weee_enabled') + '</label>' +
+            '<small class="admin-form-hint">Enable for electronics sellers. Configure per-product WEEE fields via ' + adminScreenLink('/admin/catalog/attributes') + ' and the product form.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label>Default producer registration number' + renderFieldScopeBadge(fieldScopes, 'legal.weee_producer_registration') + '<input name="weee_producer_registration" value="' + esc(valueOf(settings, 'legal.weee_producer_registration', '')) + '" placeholder="e.g. PL-WEEE-12345"></label>' +
+            '<small class="admin-form-hint">Used on the storefront footer and as a fallback when a product has no producer registration attribute.</small></div>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="epr_enabled" ' + (truthy(valueOf(settings, 'legal.epr_enabled', false)) ? 'checked' : '') + '> Track EPR packaging metadata' + renderFieldScopeBadge(fieldScopes, 'legal.epr_enabled') + '</label>' +
+            '<small class="admin-form-hint">Enable for merchants reporting packaging placed on market. Configure fields via ' + adminScreenLink('/admin/catalog/attributes') + ' and export below.</small></div>' +
             '<label>Default EPR scheme registration ID' + renderFieldScopeBadge(fieldScopes, 'legal.epr_scheme_registration_id') + '<input name="epr_scheme_registration_id" value="' + esc(valueOf(settings, 'legal.epr_scheme_registration_id', '')) + '" placeholder="e.g. DE-LUCID-12345"></label>' +
-            '<label><input type="checkbox" name="gpsr_enabled" ' + (truthy(valueOf(settings, 'legal.gpsr_enabled', false)) ? 'checked' : '') + '> Show GPSR product safety disclosure on product pages' + renderFieldScopeBadge(fieldScopes, 'legal.gpsr_enabled') + '</label>' +
-            '<small class="admin-form-hint">Enable for EU product safety (GPSR). Configure per-product fields via Catalog → Attributes and the product form.</small>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="gpsr_enabled" ' + (truthy(valueOf(settings, 'legal.gpsr_enabled', false)) ? 'checked' : '') + '> Show GPSR product safety disclosure on product pages' + renderFieldScopeBadge(fieldScopes, 'legal.gpsr_enabled') + '</label>' +
+            '<small class="admin-form-hint">Enable for EU product safety (GPSR). Configure per-product fields via ' + adminScreenLink('/admin/catalog/attributes') + ' and the product form.</small></div>' +
             '<label>Default manufacturer name' + renderFieldScopeBadge(fieldScopes, 'legal.gpsr_manufacturer_name') + '<input name="gpsr_manufacturer_name" value="' + esc(valueOf(settings, 'legal.gpsr_manufacturer_name', '')) + '" placeholder="e.g. Demo Apparel GmbH"></label>' +
             '<label>Default manufacturer EU contact' + renderFieldScopeBadge(fieldScopes, 'legal.gpsr_manufacturer_contact') + '<input name="gpsr_manufacturer_contact" value="' + esc(valueOf(settings, 'legal.gpsr_manufacturer_contact', '')) + '" placeholder="e.g. safety@merchant.example"></label>' +
-            '<label><input type="checkbox" name="oss_enabled" ' + (truthy(valueOf(settings, 'legal.oss_enabled', false)) ? 'checked' : '') + '> Enable OSS/IOSS tax export helpers' + renderFieldScopeBadge(fieldScopes, 'legal.oss_enabled') + '</label>' +
-            '<small class="admin-form-hint">Export paid-order VAT breakdown by shipping destination country for OSS return filing (external accounting).</small>' +
+            '<div class="admin-field admin-form-wide"><label><input type="checkbox" name="oss_enabled" ' + (truthy(valueOf(settings, 'legal.oss_enabled', false)) ? 'checked' : '') + '> Enable OSS/IOSS tax export helpers' + renderFieldScopeBadge(fieldScopes, 'legal.oss_enabled') + '</label>' +
+            '<small class="admin-form-hint">Export paid-order VAT breakdown by shipping destination country for OSS return filing (external accounting).</small></div>' +
             '<label>OSS report from<input type="date" name="oss_from"></label>' +
             '<label>OSS report to<input type="date" name="oss_to"></label>' +
             '<div class="admin-form-actions">' +
@@ -15195,24 +14670,16 @@
         return value === true || value === 'true' || value === 1 || value === '1';
     }
 
+    // setupMediaManager wires the library's upload input and drop zone;
+    // options.reload refreshes the grid after uploads.
     function setupMediaManager(options) {
         var msg = document.getElementById(options.messageID);
-        var grid = document.getElementById(options.gridID);
         var fileInput = document.getElementById(options.fileInputID);
         var dropzone = document.getElementById(options.dropzoneID);
         var progress = document.getElementById(options.progressID);
 
         function showMessage(text, isError) {
             msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
-        }
-
-        function loadAssets() {
-            api("/admin/media?offset=0&limit=100").then(function (body) {
-                var assets = normalizeAssets(body && body.data && body.data.assets ? body.data.assets : []);
-                renderMediaAssets(grid, assets, options.onSelect, loadAssets, showMessage);
-            }).catch(function () {
-                grid.innerHTML = '<p role="alert">Failed to load media library.</p>';
-            });
         }
 
         function handleFiles(files) {
@@ -15228,7 +14695,7 @@
                     progress.style.display = "none";
                     progress.value = 0;
                     fileInput.value = "";
-                    loadAssets();
+                    options.reload();
                     showMessage(queue.length + ' file(s) uploaded.', false);
                     return;
                 }
@@ -15268,8 +14735,6 @@
             dropzone.classList.remove("is-dragover");
             handleFiles(e.dataTransfer.files);
         });
-
-        loadAssets();
     }
 
     function renderMediaAssets(container, assets, onSelect, reload, showMessage) {
@@ -15294,7 +14759,7 @@
                 '<button type="button" class="secondary media-preview-btn">Preview</button>' +
                 '<button type="button" class="secondary media-copy-btn">Copy URL</button>' +
                 (onSelect ? '<button type="button" class="media-select-btn">Select</button>' : '') +
-                '<button type="button" class="contrast media-delete-btn">Delete</button>' +
+                '<button type="button" class="admin-button-danger media-delete-btn">Delete</button>' +
                 '</div>' +
                 '</div>' +
                 '</article>';
@@ -15341,13 +14806,17 @@
 
     var MEDIA_PICKER_PAGE_SIZE = 24;
 
-    function openMediaPicker(onSelect) {
+    // openMediaPicker lists the media library to pick one file. opts.kind
+    // "pdf" picks a PDF (product documents, PR-1962c2); the default is an
+    // image.
+    function openMediaPicker(onSelect, opts) {
+        var kind = (opts && opts.kind === "pdf") ? "pdf" : "image";
         var paging = ShopandaMediaPickerPaging;
         var overlay = document.createElement("div");
         overlay.className = "media-modal-overlay";
         overlay.innerHTML = '' +
             '<div class="media-modal">' +
-            '<header><h3>Select Image</h3><button type="button" id="close-media-modal" class="secondary">Close</button></header>' +
+            '<header><h3>' + (kind === "pdf" ? 'Select Document' : 'Select Image') + '</h3><button type="button" id="close-media-modal" class="secondary">Close</button></header>' +
             '<div id="media-picker-upload"></div>' +
             '<div id="media-picker-search"></div>' +
             '<div id="media-picker-msg"></div>' +
@@ -15382,7 +14851,7 @@
             msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
         }
 
-        mountMediaPickerUpload(document.getElementById("media-picker-upload"), msg, choose);
+        mountMediaPickerUpload(document.getElementById("media-picker-upload"), msg, choose, kind);
 
         searchBox.innerHTML = paging.searchHTML(state.search);
         var searchForm = searchBox.querySelector("[data-media-picker-search]");
@@ -15396,12 +14865,14 @@
 
         function load() {
             pager.innerHTML = "";
-            api(paging.listURL(state.search, state.offset, MEDIA_PICKER_PAGE_SIZE)).then(function (body) {
+            api(paging.listURL(state.search, state.offset, MEDIA_PICKER_PAGE_SIZE, kind)).then(function (body) {
                 if (body && body.error) {
                     grid.innerHTML = '<p role="alert">' + esc(body.error.message || 'Failed to load media library.') + '</p>';
                     return;
                 }
-                var page = paging.pageSlice(normalizeAssets(body && body.data && body.data.assets ? body.data.assets : []), MEDIA_PICKER_PAGE_SIZE);
+                var data = (body && body.data) || {};
+                var page = paging.pageSlice(normalizeAssets(data.assets || []), MEDIA_PICKER_PAGE_SIZE);
+                var total = typeof data.total === "number" ? data.total : null;
                 if (page.rows.length === 0 && state.offset > 0) {
                     state.offset = Math.max(0, state.offset - MEDIA_PICKER_PAGE_SIZE);
                     load();
@@ -15412,15 +14883,11 @@
                 } else {
                     renderMediaAssets(grid, page.rows, choose, load, showMessage);
                 }
-                pager.innerHTML = paging.pagerHTML(state.offset, MEDIA_PICKER_PAGE_SIZE, page.rows.length, page.hasNext);
-                var buttons = pager.querySelectorAll("[data-media-picker-page]");
-                for (var i = 0; i < buttons.length; i++) {
-                    buttons[i].addEventListener("click", function () {
-                        var step = this.getAttribute("data-media-picker-page") === "next" ? MEDIA_PICKER_PAGE_SIZE : -MEDIA_PICKER_PAGE_SIZE;
-                        state.offset = Math.max(0, state.offset + step);
-                        load();
-                    });
-                }
+                pager.innerHTML = paging.pagerHTML(state.offset, MEDIA_PICKER_PAGE_SIZE, page.hasNext, total);
+                ShopandaAdminPager.bind(pager, function (target) {
+                    state.offset = (Math.max(1, target) - 1) * MEDIA_PICKER_PAGE_SIZE;
+                    load();
+                });
             }).catch(function () {
                 grid.innerHTML = '<p role="alert">Failed to load media library.</p>';
             });
@@ -15430,11 +14897,11 @@
 
     // mountMediaPickerUpload adds "Upload new" to the media picker (PR-1974).
     // The uploaded file is selected right away, as if picked from the list.
-    function mountMediaPickerUpload(host, msg, onUploaded) {
+    function mountMediaPickerUpload(host, msg, onUploaded, kind) {
         if (!host || typeof ShopandaMediaPickerUpload === "undefined") {
             return;
         }
-        host.innerHTML = ShopandaMediaPickerUpload.controlsHTML();
+        host.innerHTML = ShopandaMediaPickerUpload.controlsHTML(kind);
         ShopandaMediaPickerUpload.bind(
             document.getElementById("media-picker-upload-input"),
             document.getElementById("media-picker-upload-progress"),
@@ -15447,7 +14914,8 @@
                 showMessage: function (text, isError) {
                     msg.innerHTML = text ? '<p' + (isError ? ' role="alert"' : '') + '>' + esc(text) + '</p>' : '';
                 },
-                errorMessage: extractErrorMessage
+                errorMessage: extractErrorMessage,
+                kind: kind
             }
         );
     }
@@ -15797,7 +15265,9 @@
                     body.innerHTML = "<p role=\"alert\">" + esc((res.error && res.error.message) || "Failed to load vouchers") + "</p>";
                     return;
                 }
-                var rows = (res && res.vouchers) || [];
+                // The list is under data (PR-1918e3: it was read from the top
+                // level, so the panel was always empty).
+                var rows = (res && res.data && res.data.vouchers) || [];
                 body.innerHTML = ui ? ui.vouchersTableHTML(rows, canWrite, { list: false }) : "";
                 bindVoucherActions(mountEl, load);
             });
@@ -15806,53 +15276,35 @@
         if (msg) { msg.innerHTML = ""; }
     }
 
+    // renderVouchersGrid mounts the Vouchers grid (PR-1918e3): code and
+    // buyer email search, status, sort and paging on the server, with the
+    // register's row actions. Status, sort and page live in the query
+    // string; the code and email filters do not.
     function renderVouchersGrid(container) {
         if (!userHasPermission("vouchers.read")) {
             container.innerHTML = "<h1>Vouchers</h1><p>Your account does not have voucher access.</p>";
             return;
         }
-        var ui = voucherUI();
-        var canWrite = userHasPermission("vouchers.write");
-        container.innerHTML =
-            '<h1>Vouchers</h1>' +
-            '<form id="voucher-lookup-form" style="margin-bottom:1rem">' +
-            '<label>Lookup code <input name="code" placeholder="XXXX-XXXX-XXXX" required></label> ' +
-            '<button type="submit">Lookup</button></form>' +
-            '<div id="voucher-lookup-result"></div>' +
-            '<div id="voucher-grid-msg"></div>' +
-            '<div id="voucher-grid-body">Loading…</div>';
-        function loadList() {
-            api("/admin/vouchers?limit=50").then(function (res) {
-                var body = document.getElementById("voucher-grid-body");
-                if (!body) { return; }
-                if (res && res.error) {
-                    body.innerHTML = "<p role=\"alert\">" + esc((res.error && res.error.message) || "Failed") + "</p>";
-                    return;
-                }
-                body.innerHTML = ui ? ui.vouchersTableHTML((res && res.vouchers) || [], canWrite) : "";
-                bindVoucherActions(container, loadList);
-            });
+        container.innerHTML = '<h1>Vouchers</h1><div id="vouchers-grid"></div>';
+        var host = document.getElementById("vouchers-grid");
+        if (typeof ShopandaVouchersGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load vouchers.</p>';
+            return;
         }
-        loadList();
-        var form = document.getElementById("voucher-lookup-form");
-        if (form) {
-            form.addEventListener("submit", function (e) {
-                e.preventDefault();
-                var code = form.elements.code.value;
-                api("/admin/vouchers/lookup?code=" + encodeURIComponent(code)).then(function (res) {
-                    var box = document.getElementById("voucher-lookup-result");
-                    if (!box) { return; }
-                    if (res && res.error) {
-                        box.innerHTML = "<p role=\"alert\">" + esc((res.error && res.error.message) || "Not found") + "</p>";
-                        return;
-                    }
-                    box.innerHTML = ui ? ui.vouchersTableHTML([res], canWrite) : "";
-                    bindVoucherActions(box, function () {
-                        form.dispatchEvent(new Event("submit", { cancelable: true }));
-                    });
-                });
-            });
-        }
+        ShopandaVouchersGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("vouchers.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatDate,
+            bindActions: bindVoucherActions
+        });
     }
 
     function refreshVouchersNavVisibility() {
@@ -15931,7 +15383,7 @@
             return;
         }
         if (!ui) {
-            mountEl.innerHTML = '<section style="margin-top:2rem"><h3>Download grants</h3><p role="alert">Download grant UI failed to load.</p></section>';
+            mountEl.innerHTML = '<section class="admin-section"><h3>Download grants</h3><p role="alert">Download grant UI failed to load.</p></section>';
             return;
         }
         mountEl.innerHTML = ui.panelHTML("Download grants");
@@ -15962,7 +15414,7 @@
             return;
         }
         if (!ui) {
-            mountEl.innerHTML = '<section style="margin-top:2rem"><h3>Download grants</h3><p role="alert">Download grant UI failed to load.</p></section>';
+            mountEl.innerHTML = '<section class="admin-section"><h3>Download grants</h3><p role="alert">Download grant UI failed to load.</p></section>';
             return;
         }
         mountEl.innerHTML = ui.panelHTML("Download grants");
@@ -16277,6 +15729,17 @@
         });
     }
 
+    // orderExtensionValueText (PR-1957b): an enum line value shows its
+    // option label with the stored value after it when they differ.
+    function orderExtensionValueText(ext) {
+        var value = String(ext.value != null ? ext.value : "");
+        var label = ext.value_label ? String(ext.value_label) : "";
+        if (label === "" || label === value) {
+            return value;
+        }
+        return label + " (" + value + ")";
+    }
+
     function renderOrderDetail(container, orderID) {
         container.innerHTML =
             '<p class="admin-back"><a href="/admin/orders" data-link>Back to orders</a></p>' +
@@ -16298,7 +15761,7 @@
                 var next = getNextOrderStatuses(order.status);
                 var statusForm = '<p class="admin-muted">No further status transitions available.</p>';
                 if (next.length > 0) {
-                    statusForm = '<form id="order-status-form">' +
+                    statusForm = '<form id="order-status-form" class="admin-form">' +
                         '<label>Change Status<select name="status">';
                     for (var i = 0; i < next.length; i++) {
                         statusForm += '<option value="' + esc(next[i]) + '">' + esc(next[i]) + '</option>';
@@ -16326,7 +15789,7 @@
                             for (var k = 0; k < extList.length; k++) {
                                 var ext = extList[k] || {};
                                 var extLabel = ext.label || ext.field_code || "Extension";
-                                extHtml += '<li><strong>' + esc(extLabel) + ':</strong> ' + esc(String(ext.value != null ? ext.value : "")) + '</li>';
+                                extHtml += '<li><strong>' + esc(extLabel) + ':</strong> ' + esc(orderExtensionValueText(ext)) + '</li>';
                             }
                             extHtml += "</ul>";
                         }
@@ -16347,16 +15810,28 @@
                     return '<dt' + (cls ? ' class="' + cls + '"' : '') + '>' + label + '</dt>' +
                         '<dd' + (cls ? ' class="' + cls + '"' : '') + '>' + value + '</dd>';
                 }
+                // PR-1913g: a tax-inclusive order shows the shelf amounts
+                // (goods and shipping with VAT) and the VAT inside the total.
+                var taxIncluded = !!order.tax_included;
+                var shownSubtotal = orderSubtotal(order);
+                var shownShipping = Number(order.shipping_amount || 0);
+                if (taxIncluded) {
+                    shownSubtotal = 0;
+                    for (var si = 0; si < items.length; si++) {
+                        shownSubtotal += Number(items[si].unit_price || 0) * Number(items[si].quantity || 0);
+                    }
+                    shownShipping += Number(order.shipping_tax_amount || 0);
+                }
                 var totalsHtml = '<dl class="order-totals">' +
-                    totalRow('Subtotal', formatMoney(orderSubtotal(order), order.currency)) +
+                    totalRow('Subtotal', formatMoney(shownSubtotal, order.currency)) +
                     (Number(order.discount_amount || 0) > 0
                         ? totalRow('Discount', '-' + formatMoney(Number(order.discount_amount), order.currency))
                         : '') +
-                    totalRow('Shipping', formatMoney(Number(order.shipping_amount || 0), order.currency)) +
+                    totalRow('Shipping', formatMoney(shownShipping, order.currency)) +
                     (Number(order.fee_amount || 0) > 0
                         ? totalRow('Fees', formatMoney(Number(order.fee_amount), order.currency))
                         : '') +
-                    totalRow('Tax', formatMoney(Number(order.tax_amount || 0), order.currency)) +
+                    totalRow(taxIncluded ? 'Including VAT' : 'Tax', formatMoney(Number(order.tax_amount || 0), order.currency)) +
                     totalRow('Total', formatMoney(orderGrandTotal(order), order.currency), 'order-total') +
                     (Number(order.store_credit_applied || 0) > 0
                         ? totalRow('Store credit', formatMoney(Number(order.store_credit_applied), order.currency)) +
@@ -16458,15 +15933,15 @@
             }
             html += "</dl>";
             if (sh.status === "pending") {
-                html += '<form id="order-shipment-ship-form">' +
+                html += '<form id="order-shipment-ship-form" class="admin-form">' +
                     '<label>Tracking number <input name="tracking_number" required autocomplete="off"></label> ' +
                     '<label>Provider ref <input name="provider_ref" autocomplete="off"></label> ' +
                     '<div class="admin-form-actions"><button type="submit">Mark shipped</button></div></form>' +
                     '<p class="admin-form-hint">Cancel is permanent for this order (no re-ship without database repair).</p>' +
-                    '<form id="order-shipment-cancel-form">' +
+                    '<form id="order-shipment-cancel-form" class="admin-form">' +
                     '<div class="admin-form-actions"><button type="submit" class="admin-button-danger">Cancel shipment</button></div></form>';
             } else if (sh.status === "shipped") {
-                html += '<form id="order-shipment-deliver-form">' +
+                html += '<form id="order-shipment-deliver-form" class="admin-form">' +
                     '<div class="admin-form-actions"><button type="submit">Mark delivered</button></div></form>';
             } else if (sh.status === "cancelled") {
                 html += "<p>Shipment cancelled — cannot re-ship this order.</p>";
@@ -16553,19 +16028,6 @@
         }
 
         loadShipment();
-    }
-
-    function derivePaymentStatus(orderStatus) {
-        if (orderStatus === "paid") {
-            return "paid";
-        }
-        if (orderStatus === "failed") {
-            return "failed";
-        }
-        if (orderStatus === "cancelled") {
-            return "cancelled";
-        }
-        return "pending";
     }
 
     function adminAlertHTML(message, tone) {
@@ -16659,9 +16121,6 @@
 
     // --- Jobs ---
 
-    var JOB_STATUS_OPTIONS = ["pending", "processing", "done", "failed", "cancelled"];
-    var JOBS_PAGE_SIZE = 50;
-
     // withButtonBusy disables btn and swaps its label for the duration of
     // startAction()'s promise, guarding against a fast double-click firing
     // the same POST twice — the backend's status guard would reject a
@@ -16687,163 +16146,32 @@
         startAction().then(restore, restore);
     }
 
+    // renderJobsGrid mounts the jobs grid (PR-1918g: job id search, type and
+    // status, sort on every column, pages without a total, batch retry).
     function renderJobsGrid(container) {
         if (!userHasPermission("jobs.read")) {
             container.innerHTML = '<h2>Jobs</h2><p role="alert">Your account does not have jobs access.</p>';
             return;
         }
-
-        var statusOptions = '<option value="">All</option>';
-        for (var s = 0; s < JOB_STATUS_OPTIONS.length; s++) {
-            statusOptions += '<option value="' + JOB_STATUS_OPTIONS[s] + '">' + JOB_STATUS_OPTIONS[s] + '</option>';
-        }
-
-        container.innerHTML =
-            '<h2>Jobs</h2>' +
-            '<form id="jobs-filter-form" style="margin-bottom:1rem">' +
-            '<label>Type <input type="text" name="type" placeholder="e.g. email.send"></label> ' +
-            '<label>Status <select name="status">' + statusOptions + '</select></label> ' +
-            '<button type="submit">Filter</button>' +
-            '</form>' +
-            '<div id="jobs-grid-msg"></div>' +
-            '<div id="jobs-grid"></div>' +
-            '<p id="jobs-grid-more"></p>';
-
-        var grid = document.getElementById("jobs-grid");
-        var msg = document.getElementById("jobs-grid-msg");
-        var moreBox = document.getElementById("jobs-grid-more");
-        var filterForm = document.getElementById("jobs-filter-form");
-        var canWrite = userHasPermission("jobs.write");
-        var currentType = "";
-        var currentStatus = "";
-        var allJobs = [];
-
-        function buildQuery(offset) {
-            var query = "/admin/jobs?offset=" + offset + "&limit=" + JOBS_PAGE_SIZE;
-            if (currentType) {
-                query += "&type=" + encodeURIComponent(currentType);
-            }
-            if (currentStatus) {
-                query += "&status=" + encodeURIComponent(currentStatus);
-            }
-            return query;
-        }
-
-        // loadRows resets to the first page (used on initial load and on
-        // filter change); loadMore appends the next page to what's already
-        // shown. Neither replaces jobs-grid-msg's content unless it's a
-        // fresh load-failure — action results write there separately (see
-        // renderJobsTable), so a filter/reload never clobbers a still-
-        // relevant action message and vice versa.
-        function loadRows() {
-            allJobs = [];
-            moreBox.innerHTML = "";
-            grid.innerHTML = "<p>Loading…</p>";
-            api(buildQuery(0)).then(function (body) {
-                if (body && body.error && body.error.code === "forbidden") {
-                    grid.innerHTML = '<p role="alert">Your account does not have jobs access.</p>';
-                    return;
-                }
-                var jobList = body && body.data && body.data.jobs;
-                if (!Array.isArray(jobList)) {
-                    grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load jobs.")) + "</p>";
-                    return;
-                }
-                allJobs = jobList;
-                renderJobsTable(grid, msg, allJobs, canWrite, loadRows);
-                renderJobsMoreControl(moreBox, jobList.length, loadMore);
-            }).catch(function (err) {
-                grid.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load jobs.")) + "</p>";
-            });
-        }
-
-        function loadMore() {
-            moreBox.innerHTML = "<p>Loading…</p>";
-            api(buildQuery(allJobs.length)).then(function (body) {
-                var jobList = body && body.data && body.data.jobs;
-                if (!Array.isArray(jobList)) {
-                    moreBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load more jobs.")) + "</p>";
-                    return;
-                }
-                allJobs = allJobs.concat(jobList);
-                renderJobsTable(grid, msg, allJobs, canWrite, loadRows);
-                renderJobsMoreControl(moreBox, jobList.length, loadMore);
-            }).catch(function (err) {
-                moreBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load more jobs.")) + "</p>";
-            });
-        }
-
-        filterForm.addEventListener("submit", function (e) {
-            e.preventDefault();
-            currentType = filterForm.elements.type.value.trim();
-            currentStatus = filterForm.elements.status.value;
-            loadRows();
-        });
-        loadRows();
-    }
-
-    // renderJobsMoreControl shows a "Load more" button only when the most
-    // recently fetched page came back full — a short page means there's
-    // nothing further to fetch. Reviews use Previous/Next (.admin-pagination).
-    // Jobs stay append-only because the queue is consumed from the top.
-    function renderJobsMoreControl(moreBox, lastPageLength, loadMore) {
-        if (lastPageLength < JOBS_PAGE_SIZE) {
-            moreBox.innerHTML = "";
+        container.innerHTML = '<h2>Jobs</h2><div id="jobs-grid"></div>';
+        var host = document.getElementById("jobs-grid");
+        if (typeof ShopandaJobsGrid === "undefined") {
+            host.innerHTML = '<p role="alert">Failed to load jobs.</p>';
             return;
         }
-        moreBox.innerHTML = '<div class="admin-pagination"><button type="button" id="jobs-load-more">Load more</button></div>';
-        document.getElementById("jobs-load-more").addEventListener("click", loadMore);
-    }
-
-    function renderJobsTable(grid, msg, jobList, canWrite, reload) {
-        var html = "<table class='admin-table admin-table-list'><thead><tr>" +
-            "<th>ID</th><th>Type</th><th>Status</th><th>Attempts</th><th>Run at</th><th>Action</th>" +
-            "</tr></thead><tbody>";
-        if (jobList.length === 0) {
-            html += emptyStateCell(6, "No jobs found.");
-        } else {
-            for (var i = 0; i < jobList.length; i++) {
-                var job = jobList[i];
-                var actions = '<a href="/admin/operations/jobs/' + esc(job.id) + '" data-link>View</a>';
-                if (canWrite && job.status === "failed") {
-                    actions += ' <button type="button" class="chip job-row-action" data-id="' + esc(job.id) + '" data-action="retry">Retry</button>';
-                } else if (canWrite && job.status === "pending") {
-                    actions += ' <button type="button" class="chip job-row-action" data-id="' + esc(job.id) + '" data-action="cancel">Cancel</button>';
-                }
-                html += "<tr>" +
-                    "<td>" + esc(job.id || "") + "</td>" +
-                    "<td>" + esc(job.type || "") + "</td>" +
-                    "<td>" + statusBadge(job.status || "") + "</td>" +
-                    "<td>" + esc(String(job.attempts != null ? job.attempts : 0)) + "</td>" +
-                    "<td>" + esc(formatJobTimestamp(job.run_at)) + "</td>" +
-                    "<td>" + actions + "</td>" +
-                    "</tr>";
-            }
-        }
-        html += "</tbody></table>";
-        grid.innerHTML = html;
-
-        var buttons = grid.querySelectorAll(".job-row-action");
-        for (var k = 0; k < buttons.length; k++) {
-            buttons[k].addEventListener("click", function () {
-                var btn = this;
-                var id = btn.getAttribute("data-id");
-                var action = btn.getAttribute("data-action");
-                var busyLabel = action === "retry" ? "Retrying…" : "Cancelling…";
-                withButtonBusy(btn, busyLabel, function () {
-                    return api("/admin/jobs/" + encodeURIComponent(id) + "/" + action, { method: "POST" }).then(function (res) {
-                        if (res && res.error) {
-                            msg.innerHTML = '<p role="alert">' + esc(extractErrorMessage(res, action + " failed.")) + "</p>";
-                            return;
-                        }
-                        msg.innerHTML = "";
-                        reload();
-                    }).catch(function () {
-                        msg.innerHTML = '<p role="alert">' + esc(action) + " failed.</p>";
-                    });
-                });
-            });
-        }
+        ShopandaJobsGrid.mount({
+            host: host,
+            api: api,
+            canWrite: userHasPermission("jobs.write"),
+            query: new URLSearchParams(location.search),
+            onState: function (qs) {
+                // Keep the view in the address (PR-1918b), without a new
+                // history entry.
+                routedURL = location.pathname + qs;
+                history.replaceState(null, "", routedURL);
+            },
+            formatDate: formatJobTimestamp
+        });
     }
 
     function formatJobTimestamp(value) {
@@ -17081,7 +16409,6 @@
 
     // --- Search reindex (PR-1038) ---
 
-    var REINDEX_HISTORY_PAGE_SIZE = 20;
     // reindexPollDelayMS is fixed, not backoff — a run's total_count is
     // usually small enough (single-digit thousands) that a run finishes
     // within seconds to low minutes; unlike categoryIndexRetryBaseDelay's
@@ -17108,7 +16435,7 @@
 
         container.innerHTML =
             '<h2>Search</h2>' +
-            '<form id="reindex-trigger-form" style="margin-bottom:1rem">' +
+            '<form id="reindex-trigger-form" class="admin-form" style="margin-bottom:1rem">' +
             '<label>Scope <select name="scope" id="reindex-scope-select">' +
             '<option value="all">All</option>' +
             '<option value="products">Products</option>' +
@@ -17122,9 +16449,7 @@
             '<div id="reindex-trigger-msg"></div>' +
             '<div id="reindex-progress"></div>' +
             '<h3>Run history</h3>' +
-            '<div id="reindex-history-msg"></div>' +
-            '<div id="reindex-history"></div>' +
-            '<div id="reindex-history-more"></div>';
+            '<div id="reindex-history"></div>';
 
         var form = document.getElementById("reindex-trigger-form");
         var scopeSelect = document.getElementById("reindex-scope-select");
@@ -17132,10 +16457,7 @@
         var sinceField = document.getElementById("reindex-since-field");
         var triggerMsg = document.getElementById("reindex-trigger-msg");
         var progressBox = document.getElementById("reindex-progress");
-        var historyMsg = document.getElementById("reindex-history-msg");
         var historyBox = document.getElementById("reindex-history");
-        var historyMoreBox = document.getElementById("reindex-history-more");
-        var allRuns = [];
         var ownPath = "/admin/operations/search";
         // myGeneration pins this call's own render to searchReindexGeneration
         // at the moment it ran. pollRun checks both this and location.pathname
@@ -17160,43 +16482,29 @@
         scopeSelect.addEventListener("change", updateFieldVisibility);
         updateFieldVisibility();
 
-        function loadHistory() {
-            allRuns = [];
-            historyMoreBox.innerHTML = "";
-            historyMsg.innerHTML = "";
-            historyBox.innerHTML = "<p>Loading…</p>";
-            api("/admin/search/reindex?offset=0&limit=" + REINDEX_HISTORY_PAGE_SIZE).then(function (body) {
-                if (body && body.error) {
-                    historyBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load run history.")) + "</p>";
-                    return;
-                }
-                var runList = body && body.data && body.data.runs;
-                if (!Array.isArray(runList)) {
-                    historyBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load run history.")) + "</p>";
-                    return;
-                }
-                allRuns = runList;
-                renderReindexHistoryTable(historyBox, allRuns);
-                renderReindexHistoryMoreControl(historyMoreBox, runList.length, loadMoreHistory);
-            }).catch(function (err) {
-                historyBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load run history.")) + "</p>";
+        // The run history grid (PR-1918g2: run id search, scope and
+        // status, sort, a total); the view stays in the address while this
+        // screen is open.
+        var runsGrid = { reload: function () {} };
+        if (typeof ShopandaReindexRunsGrid === "undefined") {
+            historyBox.innerHTML = '<p role="alert">Failed to load run history.</p>';
+        } else {
+            runsGrid = ShopandaReindexRunsGrid.mount({
+                host: historyBox,
+                api: api,
+                query: new URLSearchParams(location.search),
+                onState: function (qs) {
+                    if (stopPolling()) {
+                        return;
+                    }
+                    routedURL = location.pathname + qs;
+                    history.replaceState(null, "", routedURL);
+                },
+                formatDate: formatJobTimestamp
             });
         }
-
-        function loadMoreHistory() {
-            historyMoreBox.innerHTML = "<p>Loading…</p>";
-            api("/admin/search/reindex?offset=" + allRuns.length + "&limit=" + REINDEX_HISTORY_PAGE_SIZE).then(function (body) {
-                var runList = body && body.data && body.data.runs;
-                if (!Array.isArray(runList)) {
-                    historyMoreBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(body, "Failed to load more runs.")) + "</p>";
-                    return;
-                }
-                allRuns = allRuns.concat(runList);
-                renderReindexHistoryTable(historyBox, allRuns);
-                renderReindexHistoryMoreControl(historyMoreBox, runList.length, loadMoreHistory);
-            }).catch(function (err) {
-                historyMoreBox.innerHTML = '<p role="alert">' + esc(extractErrorMessage(err, "Failed to load more runs.")) + "</p>";
-            });
+        function loadHistory() {
+            runsGrid.reload();
         }
 
         function renderProgress(run) {
@@ -17290,43 +16598,6 @@
                 });
             });
         });
-
-        loadHistory();
-    }
-
-    // renderReindexHistoryMoreControl mirrors renderJobsMoreControl: shows
-    // a "Load more" button only when the most recently fetched page came
-    // back full — a short page means there's nothing further to fetch.
-    function renderReindexHistoryMoreControl(moreBox, lastPageLength, loadMore) {
-        if (lastPageLength < REINDEX_HISTORY_PAGE_SIZE) {
-            moreBox.innerHTML = "";
-            return;
-        }
-        moreBox.innerHTML = '<button type="button" id="reindex-history-load-more">Load more</button>';
-        document.getElementById("reindex-history-load-more").addEventListener("click", loadMore);
-    }
-
-    function renderReindexHistoryTable(container, runList) {
-        var html = "<table class='admin-table admin-table-list'><thead><tr>" +
-            "<th>ID</th><th>Scope</th><th>Status</th><th>Progress</th><th>Started</th><th>Finished</th>" +
-            "</tr></thead><tbody>";
-        if (runList.length === 0) {
-            html += emptyStateCell(6, "No reindex runs yet.");
-        } else {
-            for (var i = 0; i < runList.length; i++) {
-                var run = runList[i];
-                html += "<tr>" +
-                    "<td>" + esc(run.id || "") + "</td>" +
-                    "<td>" + esc(run.scope || "") + "</td>" +
-                    "<td>" + statusBadge(run.status || "") + "</td>" +
-                    "<td>" + esc(String(run.processed_count != null ? run.processed_count : 0)) + " / " + esc(String(run.total_count != null ? run.total_count : 0)) + "</td>" +
-                    "<td>" + esc(formatJobTimestamp(run.started_at)) + "</td>" +
-                    "<td>" + esc(formatJobTimestamp(run.finished_at)) + "</td>" +
-                    "</tr>";
-            }
-        }
-        html += "</tbody></table>";
-        container.innerHTML = html;
     }
 
     function formatCacheCount(n) {
@@ -17378,11 +16649,11 @@
         if (modes.length > 0) {
             clearForm =
                 "<h3>Clear cache</h3>" +
-                '<form id="cache-clear-form">' +
+                '<form id="cache-clear-form" class="admin-form">' +
                 '<label>Mode <select name="mode" id="cache-clear-mode">' + modeOptionsHtml + "</select></label> " +
-                '<span id="cache-clear-value-field" class="cache-clear-value-field"><label>Value <input type="text" name="value" id="cache-clear-value" autocomplete="off"></label></span>' +
+                '<span id="cache-clear-value-field" class="cache-clear-value-field"><span id="cache-clear-choice"></span><label id="cache-clear-other">Value <input type="text" name="value" id="cache-clear-value" autocomplete="off"></label></span>' +
                 '<div id="cache-clear-all-confirm" class="cache-confirm-all" hidden>' +
-                '<p id="cache-clear-all-help">This flushes the entire L2 store and this API process\'s L1. Other replicas keep their L1 until TTL. Type <strong>CLEAR ALL</strong> to enable the button — a single click is not enough.</p>' +
+                '<p id="cache-clear-all-help">This empties the shared cache and this server\'s memory cache. Shop pages load more slowly until they are stored again. Other servers keep their memory cache until its entries expire. Type <strong>CLEAR ALL</strong> to enable the button — a single click is not enough.</p>' +
                 '<label>Confirmation <input type="text" name="confirm" id="cache-clear-confirm" autocomplete="off" placeholder="CLEAR ALL" aria-describedby="cache-clear-all-help"></label>' +
                 "</div> " +
                 '<button type="submit" id="cache-clear-submit">Clear</button>' +
@@ -17392,12 +16663,12 @@
 
         container.innerHTML =
             "<h2>Cache</h2>" +
-            '<p class="settings-scope-note">L2 occupancy is not a live hit rate. Postgres may mark the count approximate. A full flush clears L1 only in this API process; other replicas keep their L1 until invalidation or TTL. The CLI cannot clear this process\'s L1. This screen follows compiled role defaults, not database grants or revokes of cache permissions.</p>' +
+            '<p class="settings-scope-note">The numbers show what is stored, not how often it is used. With the database as shared cache the entry count can be an estimate. Clearing everything empties the memory cache of this server only; other servers keep theirs until its entries expire, and the command line cannot empty it. Who may clear the cache follows the built-in roles.</p>' +
             '<div id="cache-stats-msg"></div>' +
             '<div id="cache-stats-cards" class="stats-cards"><p>Loading…</p></div>' +
-            "<h3>L1 stores (this process)</h3>" +
+            "<h3>This server's memory cache (L1)</h3>" +
             '<div id="cache-l1"></div>' +
-            "<h3>Full-page cache (this process)</h3>" +
+            "<h3>Stored pages (full-page cache, this server)</h3>" +
             '<p class="settings-scope-note">Hit rate is hits/(hits+misses); bypasses are separate. Backend Get errors are <code>shopanda_fpc_backend_get_errors_total</code> (and this process&rsquo;s <code>backend_get_errors</code>), not a request outcome. <code>pages_stored</code> tracks keys this process stored with their expiry (hard TTL refill of the same key does not inflate it). Counters are lifetime for this API process only. Tag-invalidation totals here exclude purges that ran on a worker process — scrape <code>shopanda_fpc_purge_total</code> on both serve and worker for the full picture. Prefer Prometheus for historical rates.</p>' +
             '<div id="cache-fpc"></div>' +
             '<p><button type="button" id="cache-stats-refresh">Refresh stats</button></p>' +
@@ -17421,18 +16692,18 @@
             var l2 = (snap && snap.l2) || {};
             var approx = l2.approximate ? " " + statusBadge("approximate") : "";
             statsCards.innerHTML =
-                '<article class="stat-card"><header>L2 backend</header><p>' + esc(l2.backend || "—") + "</p></article>" +
-                '<article class="stat-card"><header>L2 keys</header><p>' + esc(formatCacheCount(l2.keys)) + approx + "</p></article>" +
-                '<article class="stat-card"><header>L2 tag rows</header><p>' + esc(formatCacheCount(l2.tag_rows)) + "</p></article>" +
-                '<article class="stat-card"><header>L2 memory</header><p>' + esc(formatCacheBytes(l2.memory_used_bytes)) + "</p></article>";
+                '<article class="stat-card"><header>Shared cache (L2)</header><p>' + esc(l2.backend || "—") + "</p></article>" +
+                '<article class="stat-card"><header>Shared cache entries</header><p>' + esc(formatCacheCount(l2.keys)) + approx + "</p></article>" +
+                '<article class="stat-card"><header>Shared cache tags</header><p>' + esc(formatCacheCount(l2.tag_rows)) + "</p></article>" +
+                '<article class="stat-card"><header>Shared cache memory</header><p>' + esc(formatCacheBytes(l2.memory_used_bytes)) + "</p></article>";
 
             var l1 = cacheUI.normalizeL1(snap && snap.l1);
             if (l1 == null) {
-                l1Box.innerHTML = '<p role="alert">Failed to load L1 stats.</p>';
+                l1Box.innerHTML = '<p role="alert">Failed to load the memory cache statistics.</p>';
             } else {
                 var html = "<table class='admin-table'><thead><tr><th>Name</th><th>Entries</th><th>Hits</th><th>Misses</th></tr></thead><tbody>";
                 if (l1.length === 0) {
-                    html += emptyStateCell(4, "No L1 stores registered in this process.");
+                    html += emptyStateCell(4, "This server has no memory cache.");
                 } else {
                     for (var i = 0; i < l1.length; i++) {
                         var row = l1[i];
@@ -17450,7 +16721,7 @@
 
             var fpc = snap && snap.fpc;
             if (!fpc) {
-                fpcBox.innerHTML = "<p>Full-page cache metrics are not wired in this process (FPC disabled or observer not attached).</p>";
+                fpcBox.innerHTML = "<p>No stored-page statistics on this server: the full-page cache is off here.</p>";
                 return;
             }
             var purges = fpc.purges || {};
@@ -17464,7 +16735,7 @@
                 "<table class='admin-table'><thead><tr><th>Route</th><th>Hits</th><th>Misses</th><th>Bypasses</th><th>Hit rate</th></tr></thead><tbody>";
             var routes = Array.isArray(fpc.routes) ? fpc.routes : [];
             if (routes.length === 0) {
-                fpcHtml += emptyStateCell(5, "No FPC requests recorded yet in this process.");
+                fpcHtml += emptyStateCell(5, "No page requests recorded on this server yet.");
             } else {
                 for (var ri = 0; ri < routes.length; ri++) {
                     var rr = routes[ri] || {};
@@ -17524,9 +16795,23 @@
         var form = document.getElementById("cache-clear-form");
         if (form) {
             var clearMsg = document.getElementById("cache-clear-msg");
+            var modeSelect = document.getElementById("cache-clear-mode");
+            // PR-1906c: Tag and Prefix pick from what the shop writes.
+            var chooser = window.ShopandaCacheClearChooser ? window.ShopandaCacheClearChooser.mount({
+                host: document.getElementById("cache-clear-choice"),
+                otherField: document.getElementById("cache-clear-other"),
+                valueInput: document.getElementById("cache-clear-value"),
+                api: api
+            }) : null;
+            if (chooser) {
+                chooser.setMode(modeSelect.value);
+                modeSelect.addEventListener("change", function () {
+                    chooser.setMode(modeSelect.value);
+                });
+            }
             cacheUI.bindClearForm({
                 form: form,
-                modeSelect: document.getElementById("cache-clear-mode"),
+                modeSelect: modeSelect,
                 valueField: document.getElementById("cache-clear-value-field"),
                 valueInput: document.getElementById("cache-clear-value"),
                 confirmBox: document.getElementById("cache-clear-all-confirm"),
@@ -17535,6 +16820,11 @@
             }, {
                 withBusy: withButtonBusy,
                 loadStats: loadStats,
+                onCleared: function () {
+                    if (chooser) {
+                        chooser.reset();
+                    }
+                },
                 onMessage: function (kind, text) {
                     if (kind === "error") {
                         clearMsg.innerHTML = '<p role="alert">' + esc(text || "Clear failed.") + "</p>";
@@ -17603,6 +16893,10 @@
         bindContextSwitcher();
         bindNavDrawer();
 
+        if (typeof ShopandaAdminScreenLink !== "undefined") {
+            ShopandaAdminScreenLink.configure({ can: userHasPermission });
+        }
+
         // Intercept sidebar link clicks for client-side navigation.
         document.addEventListener("click", function (e) {
             var link = e.target.closest("a[data-link]");
@@ -17617,7 +16911,19 @@
             logoutBtn.addEventListener("click", handleLogout);
         }
 
-        window.addEventListener("popstate", handleRoute);
+        window.addEventListener("popstate", function () {
+            // The address has already changed; Stay puts it back.
+            withLeave(handleRoute, function () {
+                history.pushState(null, "", routedURL);
+            });
+        });
+        window.addEventListener("beforeunload", function (e) {
+            if (hasPendingEdits()) {
+                e.preventDefault();
+                e.returnValue = LEAVE_MESSAGE;
+                return LEAVE_MESSAGE;
+            }
+        });
         loadCurrentUser().then(function () {
             return loadContextSwitcherData();
         }).then(function () {

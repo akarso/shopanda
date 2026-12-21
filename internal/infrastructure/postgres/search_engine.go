@@ -156,7 +156,7 @@ func (e *SearchEngine) Suggest(ctx context.Context, query search.SuggestQuery) (
 
 // appendSharedProductFilters applies Filters keys shared by Search and Suggest:
 // category, attr_<code>, visibility axes, purchasable, and type. Price /
-// in_stock remain Search-only (Postgres price shape differs from Meili).
+// in_stock (compileProductFilter) remain Search-only (Postgres price shape differs from Meili).
 func appendSharedProductFilters(
 	filters map[string]interface{},
 	nextArg func(interface{}) string,

@@ -460,8 +460,11 @@ func buildFilterExpression(filters map[string]interface{}, requireActive bool) s
 					parts = append(parts, fmt.Sprintf("price <= %d", n))
 				}
 			}
-		case "in_stock":
-			parts = append(parts, fmt.Sprintf("in_stock = %v", v))
+		case search.FilterInStock:
+			// PR-1983b: only true filters; false is not an "out of stock" filter.
+			if search.FilterBoolTrue(v) {
+				parts = append(parts, "in_stock = true")
+			}
 		case search.FilterVisibleInSearch, search.FilterVisibleInCatalog, search.FilterPurchasable:
 			if search.FilterBoolTrue(v) {
 				parts = append(parts, search.MeiliVisibilityEqualsTrue(k))
