@@ -81,7 +81,6 @@ func (r *e2eCartRepo) DeleteEmptyGuestIfUnchanged(_ context.Context, cartID stri
 	return true, nil
 }
 
-
 func (r *e2eCartRepo) FindRecoveryCandidates(_ context.Context, _ time.Time, _ int) ([]*domainCart.Cart, error) {
 	return nil, nil
 }
@@ -214,7 +213,6 @@ func (r *e2eOrderRepo) ListPaidTaxSnapshots(context.Context, time.Time, time.Tim
 func (r *e2eOrderRepo) ListCreatedSince(context.Context, time.Time, string, int) ([]order.Order, error) {
 	return nil, nil
 }
-
 
 func e2eLogger() logger.Logger {
 	return logger.NewWithWriter(io.Discard, "error")

@@ -111,19 +111,19 @@ func TestCreateOrderStep_ExplodedOrderTaxStaysOnOrder(t *testing.T) {
 func assertOrderItemFieldsKnown(t *testing.T, item order.Item) {
 	t.Helper()
 	allowed := map[string]struct{}{
-		"VariantID":               {},
-		"SKU":                     {},
-		"Name":                    {},
-		"Quantity":                {},
-		"UnitPrice":               {},
-		"DiscountAmount":          {}, // PR-1917: line discount, not tax
-		"TaxAmount":               {}, // PR-1926: line VAT for return refunds (D9); the order tax total is unchanged
-		"TaxIncluded":             {}, // PR-1913b: VAT is inside UnitPrice and DiscountAmount
-		"Restockable":             {},
-		"BackorderedQty":          {}, // PR-1982: units sold below zero stock
-		"VoucherCodesPerUnit":     {},
-		"VoucherMaxRedemptions":   {},
-		"CreatedAt":               {},
+		"VariantID":             {},
+		"SKU":                   {},
+		"Name":                  {},
+		"Quantity":              {},
+		"UnitPrice":             {},
+		"DiscountAmount":        {}, // PR-1917: line discount, not tax
+		"TaxAmount":             {}, // PR-1926: line VAT for return refunds (D9); the order tax total is unchanged
+		"TaxIncluded":           {}, // PR-1913b: VAT is inside UnitPrice and DiscountAmount
+		"Restockable":           {},
+		"BackorderedQty":        {}, // PR-1982: units sold below zero stock
+		"VoucherCodesPerUnit":   {},
+		"VoucherMaxRedemptions": {},
+		"CreatedAt":             {},
 	}
 	typ := reflect.TypeOf(item)
 	if typ.NumField() != len(allowed) {

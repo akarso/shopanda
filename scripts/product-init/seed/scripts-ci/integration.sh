@@ -61,6 +61,7 @@ canaries=(
   "github.com/akarso/shopanda/internal/infrastructure/postgres|TestProductRepo_CreateAndFindByID"
   "github.com/akarso/shopanda/plugins/b2b/groups|TestPostgresRepo_SaveListFind"
   "github.com/akarso/shopanda/internal/application/tax|TestServiceSave_PostgresMirror"
+  "github.com/akarso/shopanda/internal/infrastructure/postgres|TestConfigurableVariantBindingRepo_ReplaceListUniqueAndCascade"
 )
 if [[ -n "${SHOPANDA_TEST_REDIS_URL:-}" ]]; then
   canaries+=(

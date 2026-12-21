@@ -100,7 +100,6 @@ func (r *stubOrderRepo) ListCreatedSince(context.Context, time.Time, string, int
 	return nil, nil
 }
 
-
 // ── helpers ─────────────────────────────────────────────────────────────
 
 func orderSetup() (*stubOrderRepo, *http.ServeMux) {

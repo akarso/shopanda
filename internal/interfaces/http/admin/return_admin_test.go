@@ -131,7 +131,6 @@ func (r *returnHTTPOrderRepo) ListCreatedSince(context.Context, time.Time, strin
 	return nil, nil
 }
 
-
 type returnHTTPStockRepo struct {
 	qty map[string]int
 }

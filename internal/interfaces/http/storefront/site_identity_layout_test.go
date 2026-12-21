@@ -123,8 +123,8 @@ type warnLog struct {
 	events []string
 }
 
-func (w *warnLog) Info(string, map[string]interface{})           {}
-func (w *warnLog) Error(string, error, map[string]interface{})   {}
+func (w *warnLog) Info(string, map[string]interface{})         {}
+func (w *warnLog) Error(string, error, map[string]interface{}) {}
 func (w *warnLog) Warn(event string, _ map[string]interface{}) {
 	w.events = append(w.events, event)
 }
