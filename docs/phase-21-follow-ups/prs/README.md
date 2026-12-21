@@ -50,5 +50,6 @@
 | [PR-2159b](PR-2159b.md) | done | Sort direction marks in grid headers use the sprite arrows |
 | [PR-2160](PR-2160.md) | done | Dead customer group copy removed from core; its tests move to the b2b plugin |
 | PR-2161 | planned | `COMMERCIAL.md` draft: free core plus separate paid modules |
+| [PR-2162](PR-2162.md) | done | `unit.sh` passes on `dev` again: gofmt on 25 files, gofmt step on tracked files only, seed copy re-synced |
 
 A PR spec (`PR-<id>.md`) is written when the PR is done.

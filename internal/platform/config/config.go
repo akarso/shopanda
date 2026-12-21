@@ -621,7 +621,7 @@ type PluginsConfig struct {
 	WarehouseDemo   WarehouseDemoPluginConfig   `yaml:"warehousedemo"`
 	PimDemo         PimDemoPluginConfig         `yaml:"pimdemo"`
 	B2B             B2BPluginConfig             `yaml:"b2b"`
-	ExtRef ExtRefPluginConfig `yaml:"extref"`
+	ExtRef          ExtRefPluginConfig          `yaml:"extref"`
 	// Extra holds unknown plugins.<slug> maps for product plugins (see
 	// UnmarshalYAML). Flattened as plugins.<slug>.<key>; env overlay
 	// SHOPANDA_PLUGINS_<SLUG>_<KEY>. Typed fields above win when both exist.
@@ -727,9 +727,9 @@ type CorePluginsConfig struct {
 }
 
 type FrontendConfig struct {
-	Enabled           bool   `yaml:"enabled"`
-	Mode              string `yaml:"mode"`
-	ThemePath         string `yaml:"theme_path"`
+	Enabled   bool   `yaml:"enabled"`
+	Mode      string `yaml:"mode"`
+	ThemePath string `yaml:"theme_path"`
 	// ThemesDir is the catalog root scanned for theme.yaml (PR-1220).
 	// ThemePath remains the deploy fallback when no store activation exists.
 	ThemesDir         string `yaml:"themes_dir"`

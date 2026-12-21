@@ -17,7 +17,12 @@ echo "==> go mod verify"
 go mod verify
 
 echo "==> gofmt"
-files="$(gofmt -l .)"
+# Tracked files only: untracked trees (e.g. local worktrees) are not this repo's code.
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  files="$(git ls-files -z -- '*.go' | xargs -0 -r gofmt -l)"
+else
+  files="$(gofmt -l .)"
+fi
 if [[ -n "${files}" ]]; then
   echo "gofmt needed on:" >&2
   echo "${files}" >&2

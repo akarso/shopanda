@@ -101,7 +101,6 @@ func (r *stubOrderRepo) ListCreatedSince(context.Context, time.Time, string, int
 	return nil, nil
 }
 
-
 func seedOrder(t *testing.T, repo *stubOrderRepo, id, customerID string) *order.Order {
 	t.Helper()
 	items := []order.Item{

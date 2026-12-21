@@ -157,9 +157,11 @@ func (s *dlAdminAssetRepo) Save(context.Context, *media.Asset) error { return ni
 func (s *dlAdminAssetRepo) FindByID(_ context.Context, id string) (*media.Asset, error) {
 	return s.byID[id], nil
 }
-func (s *dlAdminAssetRepo) List(context.Context, media.ListFilter) ([]media.Asset, error) { return nil, nil }
-func (s *dlAdminAssetRepo) Delete(context.Context, string) error                  { return nil }
-func (s *dlAdminAssetRepo) WithTx(*sql.Tx) media.AssetRepository                  { return s }
+func (s *dlAdminAssetRepo) List(context.Context, media.ListFilter) ([]media.Asset, error) {
+	return nil, nil
+}
+func (s *dlAdminAssetRepo) Delete(context.Context, string) error { return nil }
+func (s *dlAdminAssetRepo) WithTx(*sql.Tx) media.AssetRepository { return s }
 func (s *dlAdminAssetRepo) LockForUpdate(_ context.Context, id string) (*media.Asset, error) {
 	if s.byID == nil || s.byID[id] == nil {
 		return nil, apperror.NotFound("asset not found")
